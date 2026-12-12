@@ -1,0 +1,115 @@
+name: Frost native copy with guarded live identity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/frost-native-hard-extent-isolation.yml'
+      - 'tools/frost-native-hard-extent/**'
+permissions:
+  contents: read
+jobs:
+  frost-x11:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 40
+    env:
+      EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+      CORE_HEAD: 2017e3dcd4c458544ce9fd2bef2138aa1ba587bc
+      FROST_HEAD: cd0db22316e148f5049205cc54a7cae21e2f8572
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends xterm=398-1 ca-certificates curl git build-essential pkg-config \
+            xvfb xauth xdotool xclip x11-utils openbox libxtst6 dbus-x11 fonts-dejavu-core \
+            imagemagick tesseract-ocr python3 python3-pil libfontconfig1-dev libwayland-dev libx11-dev libx11-xcb-dev \
+            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxkbcommon-dev libxkbcommon-x11-0 libegl1-mesa-dev libgl1-mesa-dev mesa-vulkan-drivers
+          test "$(xterm -version)" = 'XTerm(398)'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Verify harness syntax before building
+        run: /usr/bin/python3 -m py_compile tools/frost-native-hard-extent/*.py
+      - name: Build the immutable Frost checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD)" = "$EXACT_HEAD"
+          test "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse HEAD^)" = "$CORE_HEAD"
+          diff -u <(printf '%s\n' .github/workflows/frost-native-hard-extent-isolation.yml tools/frost-native-hard-extent/driver.py tools/frost-native-hard-extent/fixture.py tools/frost-native-hard-extent/private_overlay.py) \
+            <(git -c safe.directory="$GITHUB_WORKSPACE" diff --name-only "$CORE_HEAD" HEAD | sort)
+          src="$RUNNER_TEMP/frost"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 https://github.com/beamiter/frost.git "$FROST_HEAD"
+          git -C "$src" checkout --detach FETCH_HEAD
+          test "$(git -C "$src" rev-parse HEAD)" = "$FROST_HEAD"
+          cd "$src"
+          export CARGO_HOME="$RUNNER_TEMP/frost-erase-cargo"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/frost-erase-patched-target"
+          out="$RUNNER_TEMP/frost-native-erase"
+          mkdir -p "$CARGO_HOME" "$out"
+          bash scripts/materialize-shared-core.sh
+          cargo metadata --format-version=1 --locked --offline > "$out/locked-metadata.json"
+          engine=$(python3 - "$out/locked-metadata.json" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          packages = json.load(open(sys.argv[1]))["packages"]
+          package, = [x for x in packages if x["name"] == "jterm_engine" and x.get("source") and
+                      x["source"].endswith("#1d427dad76d4d0bb4255cee8b87820c707b288ec")]
+          engine = Path(package["manifest_path"]).resolve(strict=True).parent
+          assert engine.is_relative_to(Path(os.environ["CARGO_HOME"],"git","checkouts").resolve(strict=True))
+          print(engine)
+          PY
+          )
+          depot=$(git -C "$engine" rev-parse --show-toplevel)
+          test "$(git -C "$depot" rev-parse HEAD)" = "1d427dad76d4d0bb4255cee8b87820c707b288ec"
+          git -C "$depot" diff --exit-code
+          python3 - "$engine/src/semantics.rs" <<'PY'
+          import sys
+          from pathlib import Path
+          path = Path(sys.argv[1])
+          source = path.read_text()
+          before = "    Some(RowMutation {\n        row,\n        row_id: screen.grid.row_id(row),\n        changed,\n        printed: None,\n    })\n}\n\nfn kitty_keyboard_csi"
+          after = "    if cmd == b'X' || (cmd == b'K' && first.unwrap_or(0) == 0) {\n        screen.grid.row_wrapped[row] = false;\n    }\n    Some(RowMutation {\n        row,\n        row_id: screen.grid.row_id(row),\n        changed,\n        printed: None,\n    })\n}\n\nfn kitty_keyboard_csi"
+          assert source.count(before) == 1
+          path.write_text(source.replace(before, after))
+          PY
+          python3 "$GITHUB_WORKSPACE/tools/frost-native-hard-extent/private_overlay.py" "$GITHUB_WORKSPACE" "$engine" "$src"
+          test "$(git -C "$depot" diff --name-only)" = "$(printf '%s\n' crates/jterm_engine/src/grid.rs crates/jterm_engine/src/semantics.rs)"
+          test "$(git -C "$src" diff --name-only)" = "src/terminal.rs"
+          git -C "$src" diff -- src/terminal.rs >"$out/temporary-frost-copy.patch"
+          git -C "$depot" diff > "$out/temporary-engine.patch"
+          git -C "$depot" rev-parse HEAD > "$out/pinned-engine.txt"
+          cargo build --locked --offline --bin frost -vv 2>&1 | tee "$out/candidate-build.log"
+          test -s "$CARGO_TARGET_DIR/debug/frost"
+          sha256sum "$CARGO_TARGET_DIR/debug/frost" "$engine/src/semantics.rs" Cargo.lock scripts/native-desktop-smoke.py > "$out/frost-binary.txt"
+          git diff --exit-code -- Cargo.toml Cargo.lock
+      - name: Capture Frost real X11 clipboard and xterm reference
+        shell: bash
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/frost"
+          out="$RUNNER_TEMP/frost-native-erase"
+          harness="$PWD/tools/frost-native-hard-extent"
+          /usr/bin/python3 -m py_compile "$harness/"*.py
+          dbus-run-session -- /usr/bin/python3 "$harness/driver.py" --out "$out" \
+            --binary "$RUNNER_TEMP/frost-erase-patched-target/debug/frost" --smoke "$src/scripts/native-desktop-smoke.py" \
+            --fixture "$harness/fixture.py"
+          oracle="$PWD/tests/terminal-family/differential/xterm_oracle.py"
+          xvfb-run -a /usr/bin/python3 "$oracle" --self-test "$out/oracle-controls"
+          for mode in whole byte; do
+            xvfb-run -a -s '-screen 0 1600x1200x24 -nolisten tcp' /usr/bin/python3 \
+              "$oracle" "$out/corpus.json" "$out/xterm-$mode" --fragmentation "$mode"
+          done
+          /usr/bin/python3 "$harness/driver.py" --out "$out" --summarize
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: frost-native-hard-extent-x11
+          path: ${{ runner.temp }}/frost-native-erase
+          if-no-files-found: warn
