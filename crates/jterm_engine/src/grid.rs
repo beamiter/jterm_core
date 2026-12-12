@@ -567,8 +567,9 @@ impl PaletteSpan {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ArchiveCertificate {
     Prefix(ArchivePrefix),
-    // A globally unique group whose bytes were certified by similar_rows.
-    Similar([u8; 8]),
+    // Globally unique group and touched column pairs. Byte arrays keep
+    // the same alignment and storage as the existing prefix certificate.
+    Similar([u8; 8], [u8; 8]),
     Replay([u8; 8]),
     Number([u8; 8], u16, u8),
     Rgb(RgbLine),
@@ -579,14 +580,23 @@ impl ArchiveCertificate {
     fn prefix(self) -> Option<ArchivePrefix> {
         match self {
             Self::Prefix(prefix) => Some(prefix),
-            Self::Similar(_) | Self::Replay(_) | Self::Number(..) | Self::Rgb(_) => None,
+            Self::Similar(..) | Self::Replay(_) | Self::Number(..) | Self::Rgb(_) => None,
         }
     }
-    #[inline]
+    #[cfg(test)]
     fn shape(&self) -> u64 {
-        match self {
-            Self::Similar(bytes) => u64::from_le_bytes(*bytes),
-            Self::Prefix(_) | Self::Replay(_) | Self::Number(..) | Self::Rgb(_) => 0,
+        self.binding().token
+    }
+
+    #[inline]
+    fn binding(&self) -> compact_wide::SimilarBinding {
+        if let Self::Similar(id, pairs) = self {
+            compact_wide::SimilarBinding {
+                token: u64::from_le_bytes(*id),
+                pairs: u64::from_le_bytes(*pairs),
+            }
+        } else {
+            compact_wide::SimilarBinding::default()
         }
     }
 }
@@ -2031,7 +2041,9 @@ impl TerminalGrid {
         lines: impl ExactSizeIterator<Item = &'a [(u8, C)]>,
         allocate_id: impl FnMut() -> RawRowId,
     ) {
-        if certify {
+        // One bit per pair covers the whole 128-column template. Wider
+        // inputs, if supplied, can still scroll without a certificate.
+        if certify && width <= u64::BITS as usize * 2 {
             self.scroll_similar_rows_impl::<true, _>(width, lines, allocate_id);
         } else {
             self.scroll_similar_rows_impl::<false, _>(width, lines, allocate_id);
@@ -2051,11 +2063,11 @@ impl TerminalGrid {
         if CERTIFY
             && !matches!(
                 self.archive_certificates[self.rows - 1],
-                Some(ArchiveCertificate::Similar(_))
+                Some(ArchiveCertificate::Similar(..))
             )
         {
             self.archive_certificates[self.rows - 1] =
-                Self::archive_token().map(ArchiveCertificate::Similar);
+                Self::archive_token().map(|id| ArchiveCertificate::Similar(id, [0; 8]));
         }
         self.scroll_printed_rows::<_, { Self::MAX_SIMILAR_SCROLL }>(
             lines,
@@ -2065,13 +2077,24 @@ impl TerminalGrid {
                 let src = grid.cells.physical_offset(source * grid.cols);
                 let dst = grid.cells.physical_offset(row * grid.cols);
                 grid.cells.storage.copy_within(src..src + width, dst);
-                if CERTIFY {
-                    grid.archive_certificates[row] = grid.archive_certificates[source];
-                }
                 let target = &mut grid.cells.storage[dst..dst + width];
+                let mut touched = 0u64;
                 for &(column, glyph) in changes {
                     target[usize::from(column)].character =
                         char::from_u32(glyph.into()).expect("validated scalar");
+                    if CERTIFY {
+                        touched |= 1u64 << (column / 2);
+                    }
+                }
+                if CERTIFY {
+                    if let Some(ArchiveCertificate::Similar(id, earlier)) =
+                        grid.archive_certificates[source]
+                    {
+                        grid.archive_certificates[row] = Some(ArchiveCertificate::Similar(
+                            id,
+                            (u64::from_le_bytes(earlier) | touched).to_le_bytes(),
+                        ));
+                    }
                 }
                 if !grid.annotations.is_empty() {
                     grid.annotations[row] = grid.annotations[source]
@@ -3115,7 +3138,10 @@ impl TerminalGrid {
             .archive_certificates
             .get(row)
             .and_then(Option::as_ref)
-            .map_or(0, ArchiveCertificate::shape);
+            .map_or_else(
+                compact_wide::SimilarBinding::default,
+                ArchiveCertificate::binding,
+            );
         let cached = cache
             .as_deref_mut()
             .and_then(|cache| cache.reuse_in_shape(cells, wrapped, archive_end, shape));

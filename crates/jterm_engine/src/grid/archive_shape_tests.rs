@@ -80,6 +80,24 @@ fn similar_archive_proof_uses_the_existing_certificate_footprint() {
 }
 
 #[test]
+fn similar_rows_outside_the_mask_still_scroll_without_a_proof() {
+    let mut grid = TerminalGrid::new(4, 150);
+    grid[3][..149].fill(TerminalCell {
+        character: 'R',
+        ..TerminalCell::default()
+    });
+    let edits = [[(148, b'1')], [(148, b'2')]];
+    grid.scroll_similar_rows(149, true, edits.iter().map(|edits| &edits[..]), || {
+        RawRowId::UNTRACKED
+    });
+    assert_eq!(grid[0][148].character, 'R');
+    assert_eq!(grid[1][148].character, '1');
+    assert_eq!(grid[2][148].character, '2');
+    assert!(grid.archive_certificates.iter().all(Option::is_none));
+    same(&grid, &mut WideArchiveCache::default());
+}
+
+#[test]
 fn similar_archive_proof_retires_on_edit_resize_and_clone_branch() {
     let source = seeded(Color::Rgb(13, 79, 211));
     let mut cache = WideArchiveCache::default();

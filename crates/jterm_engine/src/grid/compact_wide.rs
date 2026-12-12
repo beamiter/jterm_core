@@ -984,8 +984,16 @@ thread_local! {
     pub(super) static CERTIFIED_PATCH_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+// A set bit marks two columns that may differ from the first row of a
+// certified group. A bound template includes its own differences as well.
+#[derive(Clone, Copy, Default)]
+pub(super) struct SimilarBinding {
+    pub(super) token: u64,
+    pub(super) pairs: u64,
+}
+
 struct WideTemplate {
-    shape: u64,
+    shape: SimilarBinding,
     explicit_cells: Box<[TemplateCell]>,
     line: ScrollbackLine,
     text_start: usize,
@@ -1044,8 +1052,10 @@ impl WideTemplate {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
-        certified_shape: bool,
+        shape: SimilarBinding,
+        updated: &mut SimilarBinding,
     ) -> Option<ScrollbackLine> {
+        let certified_shape = shape.token != 0 && shape.token == self.shape.token;
         if cells.len() != self.line.columns() || is_wrapped != self.line.is_wrapped {
             return None;
         }
@@ -1083,21 +1093,41 @@ impl WideTemplate {
             #[cfg(test)]
             CERTIFIED_PATCH_SCANS.with(|hits| hits.set(hits.get() + 1));
             let mut count = 0;
-            for (column, (current, old)) in prefix.iter().zip(&self.explicit_cells).enumerate() {
-                debug_assert!(old.matches_pen(current), "stale similar-row certificate");
-                if current.character == old.character {
-                    continue;
+            let mut pairs = shape.pairs | self.shape.pairs;
+            debug_assert!(
+                prefix
+                    .iter()
+                    .zip(&self.explicit_cells)
+                    .enumerate()
+                    .all(|(col, (current, old))| {
+                        old.matches_pen(current)
+                            && (current.character == old.character
+                                || pairs & (1u64 << (col / 2)) != 0)
+                    }),
+                "stale similar-row certificate"
+            );
+            while pairs != 0 {
+                let first = pairs.trailing_zeros() as usize * 2;
+                if first >= prefix.len() {
+                    break;
                 }
-                if count == MAX_SCALAR_PATCHES {
-                    // A dense wide row can still reuse its selectors. Resume
-                    // full validation at this first unrecorded difference.
-                    return self.rewrite_dense_text(cells, column, archive_end);
+                for (offset, cell) in prefix[first..].iter().take(2).enumerate() {
+                    let column = first + offset;
+                    let current = cell.character;
+                    let old = self.explicit_cells[column].character;
+                    if current == old {
+                        continue;
+                    }
+                    if count == MAX_SCALAR_PATCHES {
+                        return self.rewrite_dense_text(cells, column, archive_end);
+                    }
+                    if !self.patchable(current, old) {
+                        return None;
+                    }
+                    changes[count] = column as u8;
+                    count += 1;
                 }
-                if !self.patchable(current.character, old.character) {
-                    return None;
-                }
-                changes[count] = column as u8;
-                count += 1;
+                pairs &= pairs - 1;
             }
             count
         } else if let Some(count) = vector_count {
@@ -1146,6 +1176,17 @@ impl WideTemplate {
             && self.reaches_legacy_bound(cells, bytes, bytes.len())
         {
             return None;
+        }
+        if certified_shape {
+            *updated = self.shape;
+        } else if shape.token != 0 {
+            // The first archived member need not be the group's source.
+            // Its edits and its differences from this template together
+            // cover every column at which the source could differ.
+            *updated = shape;
+            for &at in &changes[..change_count] {
+                updated.pairs |= 1u64 << (at / 2);
+            }
         }
         let mut patched = bytes.clone();
         for &changed in &changes[..change_count] {
@@ -1453,7 +1494,7 @@ impl WideArchiveCache {
         is_wrapped: bool,
         archive_end: usize,
     ) -> Option<ScrollbackLine> {
-        self.reuse_in_shape(cells, is_wrapped, archive_end, 0)
+        self.reuse_in_shape(cells, is_wrapped, archive_end, SimilarBinding::default())
     }
 
     #[inline]
@@ -1462,7 +1503,7 @@ impl WideArchiveCache {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
-        shape: u64,
+        shape: SimilarBinding,
     ) -> Option<ScrollbackLine> {
         if let Some(row) =
             Self::reuse_template(&mut self.template, cells, is_wrapped, archive_end, shape)
@@ -1490,7 +1531,7 @@ impl WideArchiveCache {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
-        shape: u64,
+        shape: SimilarBinding,
     ) -> Option<ScrollbackLine> {
         let template = slot.as_mut()?;
         // A template ends at its last non-default cell. The current row is
@@ -1503,20 +1544,17 @@ impl WideArchiveCache {
         if !template.matched && template.consecutive_misses >= MISSES_BEFORE_COOLDOWN {
             return None;
         }
+        let mut updated = SimilarBinding {
+            token: shape.token,
+            pairs: u64::MAX,
+        };
         let row = if template.varied_text {
             template.rewrite_varied_text(cells, is_wrapped, archive_end)
         } else {
-            template.reuse(
-                cells,
-                is_wrapped,
-                archive_end,
-                shape != 0 && shape == template.shape,
-            )
+            template.reuse(cells, is_wrapped, archive_end, shape, &mut updated)
         };
         if row.is_some() {
-            // A normal reuse validated the new group's full cell rendition.
-            // Only further rows carrying that exact group can omit the check.
-            template.shape = shape;
+            template.shape = updated;
             template.consecutive_misses = 0;
             template.matched = true;
         }
@@ -1531,7 +1569,7 @@ impl WideArchiveCache {
         budget: usize,
         archive_end: usize,
     ) {
-        self.observe_in_shape(cells, line, budget, archive_end, 0);
+        self.observe_in_shape(cells, line, budget, archive_end, SimilarBinding::default());
     }
 
     #[inline(never)]
@@ -1541,7 +1579,7 @@ impl WideArchiveCache {
         line: &ScrollbackLine,
         budget: usize,
         archive_end: usize,
-        shape: u64,
+        shape: SimilarBinding,
     ) {
         let budget = self.retain_within(budget);
         if !(32..=INLINE_COLUMNS).contains(&cells.len()) {
@@ -1660,7 +1698,7 @@ impl WideArchiveCache {
         bytes: &[u8],
         varied_text: bool,
         archive_end: usize,
-        shape: u64,
+        shape: SimilarBinding,
     ) {
         let ascii = matches!(bytes.get(..3), Some([0, b'S', 1 | 2]))
             || super::compact_ascii_spans::has_tag(bytes);
@@ -2641,7 +2679,16 @@ mod template_tests {
         let mut certified = WideArchiveCache::default();
         for _ in 0..3 {
             cache.observe(&cells, &reference, ARCHIVE_SCRATCH_LIMIT, cells.len());
-            certified.observe_in_shape(&cells, &reference, ARCHIVE_SCRATCH_LIMIT, cells.len(), 7);
+            certified.observe_in_shape(
+                &cells,
+                &reference,
+                ARCHIVE_SCRATCH_LIMIT,
+                cells.len(),
+                SimilarBinding {
+                    token: 7,
+                    pairs: u64::MAX,
+                },
+            );
         }
         let columns: Vec<_> = cells
             .iter()
@@ -2664,12 +2711,142 @@ mod template_tests {
                 &fresh(&next, true),
             );
             CERTIFIED_PATCH_SCANS.with(|hits| hits.set(0));
-            let reused = certified.reuse_in_shape(&next, true, next.len(), 7);
+            let reused = certified.reuse_in_shape(
+                &next,
+                true,
+                next.len(),
+                SimilarBinding {
+                    token: 7,
+                    pairs: u64::MAX,
+                },
+            );
             assert_eq!(CERTIFIED_PATCH_SCANS.with(|hits| hits.get()), 1);
             assert_same(
                 &reused.expect("certified rows can also rewrite dense text"),
                 &fresh(&next, true),
             );
+        }
+    }
+
+    #[test]
+    fn template_shape_transfer_includes_edits_back_to_the_previous_template() {
+        let original = wide_row();
+        let stored = fresh(&original, false);
+        let mut cache = WideArchiveCache::default();
+        for _ in 0..3 {
+            cache.observe(&original, &stored, ARCHIVE_SCRATCH_LIMIT, original.len());
+        }
+        let mut source = original.clone();
+        source[0].character = '7';
+        source[3].character = '城';
+        source[11].character = '龍';
+        let mut first = source.clone();
+        first[0].character = original[0].character;
+        first[11].character = original[11].character;
+        let binding = SimilarBinding {
+            token: 42,
+            pairs: 1 | (1 << 5),
+        };
+        let actual = cache
+            .reuse_in_shape(&first, false, first.len(), binding)
+            .unwrap();
+        assert_same(&actual, &fresh(&first, false));
+        // These positions agree with the older template in the first
+        // observed member. The unedited source must still patch both.
+        for col in [1, 5, 9, 23, 7, 1, 3] {
+            let mut current = source.clone();
+            current[col].character = match source[col].character.len_utf8() {
+                1 => '4',
+                3 => '界',
+                4 => '🌱',
+                _ => unreachable!(),
+            };
+            let proof = SimilarBinding {
+                token: 42,
+                pairs: 1 << (col / 2),
+            };
+            let actual = cache
+                .reuse_in_shape(&current, false, current.len(), proof)
+                .unwrap();
+            assert_same(&actual, &fresh(&current, false));
+            let actual = cache
+                .reuse_in_shape(
+                    &source,
+                    false,
+                    source.len(),
+                    SimilarBinding {
+                        token: 42,
+                        pairs: 0,
+                    },
+                )
+                .unwrap();
+            assert_same(&actual, &fresh(&source, false));
+        }
+        // A differing UTF-8 length cannot use the old byte offsets.
+        let mut shorter = source.clone();
+        shorter[9].character = '界';
+        assert!(cache
+            .reuse_in_shape(
+                &shorter,
+                false,
+                shorter.len(),
+                SimilarBinding {
+                    token: 42,
+                    pairs: 1 << 4
+                }
+            )
+            .is_none());
+    }
+
+    #[test]
+    fn template_shape_pair_masks_cover_every_column_and_odd_tail() {
+        for len in [79, 127, 128] {
+            let source: Vec<_> = (0..len)
+                .map(|i| TerminalCell {
+                    character: char::from(b'A' + (i % 26) as u8),
+                    foreground: Color::Rgb(3, 11, 171),
+                    background: Color::Rgb(5, 92, 109),
+                    ..TerminalCell::default()
+                })
+                .collect();
+            let mut stored = source.clone();
+            stored[0].character = '0';
+            stored[len - 1].character = '1';
+            let mut cache = WideArchiveCache::default();
+            let binding = SimilarBinding {
+                token: 5,
+                pairs: 1 | (1 << ((len - 1) / 2)),
+            };
+            for _ in 0..3 {
+                cache.observe_in_shape(
+                    &stored,
+                    &fresh(&stored, false),
+                    ARCHIVE_SCRATCH_LIMIT,
+                    len,
+                    binding,
+                );
+            }
+            CERTIFIED_PATCH_SCANS.with(|v| v.set(0));
+            for col in (0..len).rev() {
+                let mut changed = source.clone();
+                changed[col].character = '!';
+                let proof = SimilarBinding {
+                    token: 5,
+                    pairs: 1 << (col / 2),
+                };
+                let actual = cache.reuse_in_shape(&changed, false, len, proof).unwrap();
+                let reference = fresh(&changed, false);
+                let (ScrollbackContent::Encoded(a), ScrollbackContent::Encoded(b)) =
+                    (actual.content(), reference.content())
+                else {
+                    panic!("expected encoded ASCII")
+                };
+                assert_eq!(a, b);
+                assert_eq!(actual.decompress(), reference.decompress());
+                assert_eq!(actual.retained_bytes(), reference.retained_bytes());
+                assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
+            }
+            assert_eq!(CERTIFIED_PATCH_SCANS.with(|v| v.get()), len);
         }
     }
 
