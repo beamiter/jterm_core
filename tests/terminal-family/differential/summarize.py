@@ -57,7 +57,9 @@ def summarize(before, after):
                     "oracle_copy_utf8": bytes.fromhex(row["oracle_copy_hex"]).decode("utf-8"),
                     "actual_copy_utf8": bytes.fromhex(row["actual_copy_hex"]).decode("utf-8"),
                     "checked_fields": row.get("checked_fields"), "cpr_equal": row.get("cpr_equal"),
-                    "geometry_equal": row.get("geometry_equal"), "scope": row["scope"]})
+                    "geometry_equal": row.get("geometry_equal"),
+                    **({"byte_difference_kind": row["byte_difference_kind"]} if "byte_difference_kind" in row else {}),
+                    "scope": row["scope"]})
         all_before.extend(old.values())
         all_after.extend(new.values())
         frontends[app] = {

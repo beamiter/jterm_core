@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 import tarfile
 import tomllib
 
@@ -241,7 +242,7 @@ def compare(case, expected, actual, *, reflow=False, retained=None):
     if not actual or actual.get("status") != "observed":
         return {"status": "blocked", "reason": (actual or {}).get("reason", (actual or {}).get("error", "adapter observation unavailable"))}
     want, got = expected["copy_hex"], actual["copy_hex"]
-    bytes.fromhex(want); bytes.fromhex(got)
+    want_bytes, got_bytes = bytes.fromhex(want), bytes.fromhex(got)
     details = {"oracle_copy_hex": want, "actual_copy_hex": got, "raw_equal": want == got}
     if reflow and case["comparison"] == "reflow-policy":
         contract = case["reflow_contract"]
@@ -252,6 +253,16 @@ def compare(case, expected, actual, *, reflow=False, retained=None):
                 "reason": "xterm physical resize and product logical reflow are separate contracts"}
     cpr_equal = actual["cpr"] == expected["cpr"] if "cpr" in actual else None
     geometry_equal = actual["geometry"] == expected["geometry"] if "geometry" in actual else None
+    if want != got and cpr_equal is True and geometry_equal is True:
+        # Triage annotation only. Keep raw byte comparison, the mismatch
+        # status and all compatibility gates exactly as before.
+        try:
+            want_text, got_text = want_bytes.decode("utf-8"), got_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        else:
+            if unicodedata.normalize("NFC", want_text) == unicodedata.normalize("NFC", got_text):
+                details["byte_difference_kind"] = "canonical_unicode"
     return {**details, "status": "pass" if want == got and cpr_equal is not False and geometry_equal is not False else "mismatch",
             "cpr_equal": cpr_equal, "geometry_equal": geometry_equal,
             "checked_fields": ["copy_bytes"] + (["cpr"] if cpr_equal is not None else []) + (["geometry"] if geometry_equal is not None else []),

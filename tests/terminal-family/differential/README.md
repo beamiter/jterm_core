@@ -74,7 +74,7 @@ python3 tests/terminal-family/differential/summarize.py \
 
 选区坐标统一为 `[row, column]`，从零开始，按物理 cell 定义半开区间。adapter 必须显式转换到应用自己的 inclusive pointer/selection 模型。宽字符 continuation、完整组合字符、正反向选择、行末 padding 与显式空格不得混为一谈。xterm 的 `byte` 模式记录 PTY 写粒度；无法宣称它内部的每次 `read()` 也恰好只有一个字节。engine/native host 的 byte 模式则实际逐字节调用生产 feed。
 
-xterm398 使用物理 resize，GTK 普通 terminal 使用 logical reflow。三个专门的 reflow case 同时给出手写的 retained-text 和 selected-text 合约；两者都通过才可标 `policy_difference`。普通 case 没有这项豁免，组合字符也没有自动 NFC 豁免。
+xterm398 使用物理 resize，GTK 普通 terminal 使用 logical reflow。三个专门的 reflow case 同时给出手写的 retained-text 和 selected-text 合约；两者都通过才可标 `policy_difference`。普通 case 没有这项豁免，组合字符也没有自动 NFC 豁免。若两个 UTF-8 文本字节不同、NFC 等价，且光标和网格均经比对一致，报告加注 `byte_difference_kind: canonical_unicode`，状态仍为 `mismatch`；原始字节与验收条件不变。当前 GTK 的 [组合字符实测](https://github.com/beamiter/jterm_core/actions/runs/48962059374)保留了输入的分解字符，而 xterm398 回传对应的预组合字符。这份观察来自 GTK 文本缓冲区，不代表所有前端或真实鼠标选区均已验收。
 
 ## 产物和状态
 
