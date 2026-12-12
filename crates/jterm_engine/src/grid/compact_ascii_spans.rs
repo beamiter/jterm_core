@@ -1,3 +1,7 @@
+use super::foreground_runs::{
+    short_record, Runs, ASCII as FOREGROUND_TAG, MAX_RUNS as MAX_SPANS,
+    PRINTED_ASCII as FOREGROUND_PRINTED_TAG, SHORT_MASK,
+};
 use super::{
     Color, HyperlinkId, ScrollbackLine, StyleFlags, TerminalCell, ARCHIVE_CELL_CONCEALED,
     ARCHIVE_CELL_OVERLINE, PRINTED_SPACE_BIT, TAB_PADDING_BIT,
@@ -7,9 +11,12 @@ use std::{ops::Range, sync::Arc};
 
 const TAG: [u8; 3] = [0, b'S', 3];
 const NAMED_TAG: [u8; 3] = [0, b'S', 5];
+// Same records, but every space in the text is a literal printed space.
+// Keep this distinct from the untracked format and its occupancy bitmap.
+const NAMED_PRINTED_TAG: [u8; 3] = [0, b'S', 7];
 const NAMED_RECORD_LEN: usize = 4;
+const SHORT_RECORD_LEN: usize = 2;
 pub(super) const HEADER_LEN: usize = 6;
-const MAX_SPANS: usize = 8;
 const STAGED_CELLS: usize = u128::BITS as usize;
 const SPACE_BITS: u16 = PRINTED_SPACE_BIT | TAB_PADDING_BIT;
 const EXTRA_RENDITION: u8 = 4 | ARCHIVE_CELL_OVERLINE | ARCHIVE_CELL_CONCEALED;
@@ -97,8 +104,20 @@ fn encode_named_rendition(cell: &TerminalCell, flags: StyleFlags, preserve_blink
         | (u32::from(ScrollbackLine::archive_extra(flags, preserve_blink)) << 25)
 }
 
-// For these rows every space is drawn, so a bitmap restores the same
-// occupancy on each space while the pens share identical space rendition.
+pub(super) fn foreground_record(
+    first: &TerminalCell,
+    flags: StyleFlags,
+    preserve_blink: bool,
+) -> Option<u16> {
+    if !named_pen(first) {
+        return None;
+    }
+    let full = encode_named_rendition(first, flags, preserve_blink);
+    (full & !SHORT_MASK == 0).then(|| short_record(full))
+}
+
+// Every space must be drawn with one uniform provenance. Rows containing
+// tabs, erases or mixed space policies use the general span codec.
 // A little-endian record packs the exclusive end minus one in seven bits,
 // two five-bit archive color codes, eight rendition bits and seven extra bits.
 #[inline(never)]
@@ -119,12 +138,31 @@ fn encode_named_drawn(
     let mut span_count = 0;
     let mut previous_pen = u64::MAX;
     let mut flags = 0;
+    let mut spaces = 0;
     for (column, cell) in cells.iter().enumerate() {
         let character = cell.character;
         if !matches!(character, ' '..='~') {
-            return None;
+            // A styled UTF-8 row may begin with indentation or ASCII labels.
+            if !crate::graphemes::palette_narrow(character) {
+                return None;
+            }
+            return super::compact_wide::encode_narrow_drawn(
+                cells,
+                preserve_blink,
+                collect_drawn_spaces,
+            );
         }
-        let bits = cell.flags.0 ^ (u16::from(character == ' ') * TAB_PADDING_BIT);
+        let mut bits = cell.flags.0;
+        if character == ' ' {
+            let marker = bits & SPACE_BITS;
+            if !matches!(marker, PRINTED_SPACE_BIT | TAB_PADDING_BIT)
+                || (spaces != 0 && spaces != marker)
+            {
+                return None;
+            }
+            spaces = marker;
+            bits ^= marker;
+        }
         let pen = u64::from(cell.foreground.tag())
             | (u64::from(cell.background.tag()) << 8)
             | (u64::from(bits) << 16)
@@ -157,36 +195,88 @@ fn encode_named_drawn(
     write_named_drawn(
         &text[..length],
         &records[..span_count],
-        flags,
+        flags | (spaces & PRINTED_SPACE_BIT),
         collect_drawn_spaces,
     )
 }
 
 // The grid proves each span is printable ASCII with the same named pen and
-// knows that its spaces were painted with the untracked drawn-space marker.
+// records the space policy used at paint time, independently of later edits.
 pub(super) fn encode_certified_named(
     cells: &[TerminalCell],
-    ends: &[u8],
-) -> Option<(Box<[u8]>, u16, u128)> {
-    debug_assert!((2..=MAX_SPANS).contains(&ends.len()) && cells.len() <= STAGED_CELLS);
-    let mut text = [0; STAGED_CELLS];
+    records: &[[u8; 2]],
+    tracked: bool,
+) -> Option<(super::CompressedLineData, u16, u128)> {
+    debug_assert!((1..=MAX_SPANS).contains(&records.len()) && cells.len() <= STAGED_CELLS);
+    if records.len() == 1 && u16::from_le_bytes(records[0]) < 128 {
+        return None;
+    }
+    let mut data = [0; HEADER_LEN + STAGED_CELLS + MAX_SPANS * SHORT_RECORD_LEN];
+    let end_text = HEADER_LEN + cells.len();
+    let total = end_text + records.len() * SHORT_RECORD_LEN;
+    let (header, payload) = data.split_at_mut(HEADER_LEN);
+    let text = &mut payload[..cells.len()];
     for (target, cell) in text.iter_mut().zip(cells) {
         debug_assert!(matches!(cell.character, ' '..='~'));
         *target = cell.character as u8;
     }
-    let mut records = [0; MAX_SPANS];
-    let mut start = 0;
-    let mut flags = 0;
-    for (&end, record) in ends.iter().zip(&mut records) {
-        let head = &cells[start];
-        debug_assert!(named_pen(head));
-        let base = StyleFlags(head.flags.0 & !SPACE_BITS);
-        *record = encode_named_rendition(head, base, false) | u32::from(end - 1);
-        flags |= base.0;
-        start = usize::from(end);
+    let edges = records[..records.len() - 1]
+        .iter()
+        .map(|v| usize::from((v[0] & 127) + 1));
+    if total >= records.len() * 9 && !smaller_than_legacy(text, edges, total) {
+        return None;
     }
-    debug_assert_eq!(start, cells.len());
-    write_named_drawn(&text[..cells.len()], &records[..ends.len()], flags, true)
+    // The scratch suffix is still zero-filled. Process complete words
+    // before appending records so the tail cannot introduce false spaces.
+    let spaces = padded_space_mask(&payload[..STAGED_CELLS], cells.len());
+    let printed = tracked && spaces != 0;
+    let tag = if printed {
+        FOREGROUND_PRINTED_TAG
+    } else {
+        FOREGROUND_TAG
+    };
+    header.copy_from_slice(&[
+        tag[0],
+        tag[1],
+        tag[2],
+        cells.len() as u8,
+        0,
+        records.len() as u8,
+    ]);
+    let mask = if tracked { 0 } else { spaces };
+    data[end_text..total].copy_from_slice(records.as_flattened());
+    let data = super::CompressedLineData::encoded_slice(&data[..total]);
+    Some((data, u16::from(printed) * PRINTED_SPACE_BIT, mask))
+}
+
+pub(super) fn encode_single(
+    cells: &[TerminalCell],
+    flags: StyleFlags,
+    space: Option<StyleFlags>,
+    preserve_blink: bool,
+) -> Option<Box<[u8]>> {
+    let first = &cells[0];
+    if !named_pen(first)
+        || space.is_some_and(|s| !matches!(s.0 & SPACE_BITS, PRINTED_SPACE_BIT | TAB_PADDING_BIT))
+    {
+        return None;
+    }
+    let full = encode_named_rendition(first, flags, preserve_blink);
+    if full == 0 || full & !SHORT_MASK != 0 {
+        return None;
+    }
+    let mut text = [0; STAGED_CELLS];
+    for (byte, cell) in text.iter_mut().zip(cells) {
+        *byte = cell.character as u8;
+    }
+    let flags = u16::from(space.is_some_and(|s| s.printed_space())) * PRINTED_SPACE_BIT;
+    write_named_drawn(
+        &text[..cells.len()],
+        &[full | (cells.len() - 1) as u32],
+        flags,
+        false,
+    )
+    .map(|(bytes, _, _)| bytes)
 }
 
 fn write_named_drawn(
@@ -197,39 +287,50 @@ fn write_named_drawn(
 ) -> Option<(Box<[u8]>, u16, u128)> {
     let length = text.len();
     let span_count = records.len();
-    let total = HEADER_LEN + length + NAMED_RECORD_LEN * span_count;
+    let short = records.iter().all(|&record| record & !SHORT_MASK == 0);
+    let record_len = if short {
+        SHORT_RECORD_LEN
+    } else {
+        NAMED_RECORD_LEN
+    };
+    let total = HEADER_LEN + length + record_len * span_count;
     let edges = records[..span_count - 1]
         .iter()
         .map(|record| ((record & 0x7f) + 1) as usize);
-    if !smaller_than_legacy(text, edges, total) {
+    if total >= records.len() * 9 && !smaller_than_legacy(text, edges, total) {
         return None;
     }
     let mut data = Vec::with_capacity(total);
     let [low, high] = (length as u16).to_le_bytes();
-    data.extend_from_slice(&[
-        NAMED_TAG[0],
-        NAMED_TAG[1],
-        NAMED_TAG[2],
-        low,
-        high,
-        span_count as u8,
-    ]);
+    let printed = flags & PRINTED_SPACE_BIT != 0;
+    let tag = match (short, printed) {
+        (true, false) => FOREGROUND_TAG,
+        (true, true) => FOREGROUND_PRINTED_TAG,
+        (false, false) => NAMED_TAG,
+        (false, true) => NAMED_PRINTED_TAG,
+    };
+    data.extend_from_slice(&[tag[0], tag[1], tag[2], low, high, span_count as u8]);
     data.extend_from_slice(text);
-    #[cfg(target_endian = "little")]
-    {
-        // SAFETY: Each u32 occupies four fully initialized bytes in the
-        // wire order, and the byte slice is within the original slice.
-        let bytes = unsafe {
-            std::slice::from_raw_parts(records.as_ptr().cast::<u8>(), size_of_val(records))
-        };
-        data.extend_from_slice(bytes);
+    if short {
+        for &record in records {
+            data.extend_from_slice(&short_record(record).to_le_bytes());
+        }
+    } else {
+        #[cfg(target_endian = "little")]
+        {
+            // SAFETY: Each u32 occupies four fully initialized bytes in the
+            // wire order, and the byte slice is within the original slice.
+            let bytes = unsafe {
+                std::slice::from_raw_parts(records.as_ptr().cast::<u8>(), size_of_val(records))
+            };
+            data.extend_from_slice(bytes);
+        }
+        #[cfg(target_endian = "big")]
+        for record in records {
+            data.extend_from_slice(&record.to_le_bytes());
+        }
     }
-    #[cfg(target_endian = "big")]
-    for record in records {
-        data.extend_from_slice(&record.to_le_bytes());
-    }
-    // All printable spaces in this format have an untracked drawn marker.
-    let space_mask = if collect_drawn_spaces {
+    let space_mask = if collect_drawn_spaces && !printed {
         ascii_space_mask(text)
     } else {
         0
@@ -425,6 +526,42 @@ fn archived_spaces(text: &[u8], spans: &[(u16, StyleFlags)]) -> u128 {
     ascii_space_mask(text) & allowed
 }
 
+#[inline]
+fn padded_space_mask(payload: &[u8], len: usize) -> u128 {
+    debug_assert!(len <= STAGED_CELLS && payload.len() == STAGED_CELLS);
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+    {
+        use std::arch::x86_64::{
+            _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
+        };
+        #[inline]
+        fn mask(bytes: &[u8; 16]) -> u128 {
+            // SAFETY: The fixed-size slice covers the entire unaligned SSE2 load.
+            unsafe {
+                let word = _mm_loadu_si128(bytes.as_ptr().cast());
+                _mm_movemask_epi8(_mm_cmpeq_epi8(word, _mm_set1_epi8(b' ' as i8))) as u128
+            }
+        }
+        let block = |i: usize| {
+            let bytes = &payload[i..i + 32];
+            mask(bytes[..16].try_into().unwrap()) | mask(bytes[16..].try_into().unwrap()) << 16
+        };
+        let mut bits = block(0);
+        if len > 32 {
+            bits |= block(32) << 32;
+        }
+        if len > 64 {
+            bits |= block(64) << 64;
+        }
+        if len > 96 {
+            bits |= block(96) << 96;
+        }
+        bits
+    }
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
+    ascii_space_mask(&payload[..len.next_multiple_of(8)])
+}
+
 #[inline(never)]
 fn ascii_space_mask(text: &[u8]) -> u128 {
     debug_assert!(text.len() <= STAGED_CELLS);
@@ -538,10 +675,47 @@ impl CompactAsciiSpans<'_> {
 }
 
 pub(super) fn has_tag(data: &[u8]) -> bool {
-    data.starts_with(&TAG) || data.starts_with(&NAMED_TAG)
+    data.starts_with(&TAG) || named_record_len(data).is_some()
+}
+
+fn named_record_len(data: &[u8]) -> Option<usize> {
+    match data.first_chunk::<3>()? {
+        &NAMED_TAG | &NAMED_PRINTED_TAG => Some(NAMED_RECORD_LEN),
+        &FOREGROUND_TAG | &FOREGROUND_PRINTED_TAG => Some(SHORT_RECORD_LEN),
+        _ => None,
+    }
 }
 
 fn decode_named(data: &[u8], cols: usize, archive_flags: u8) -> Option<CompactAsciiSpans<'_>> {
+    let record_len = named_record_len(data)?;
+    if record_len == SHORT_RECORD_LEN {
+        let checked = Runs::parse(data, cols, archive_flags)?;
+        let spans = checked
+            .pens()
+            .map(|(end, foreground, style)| {
+                let flags = ScrollbackLine::decode_flags(style);
+                let mut space = flags;
+                space.set_printed_space(checked.printed);
+                Span {
+                    end,
+                    pen: TerminalCell {
+                        foreground,
+                        flags,
+                        ..TerminalCell::DEFAULT
+                    },
+                    space,
+                }
+            })
+            .collect();
+        return Some(CompactAsciiSpans {
+            text: checked.text.as_bytes(),
+            spans,
+        });
+    }
+    let printed = data.starts_with(&NAMED_PRINTED_TAG);
+    if printed && archive_flags & super::ARCHIVE_PRINTED_SPACES == 0 {
+        return None;
+    }
     let length = usize::from(u16::from_le_bytes(data.get(3..5)?.try_into().ok()?));
     let count = usize::from(*data.get(5)?);
     if length > STAGED_CELLS || length > cols || !(2..=MAX_SPANS).contains(&count) {
@@ -550,14 +724,13 @@ fn decode_named(data: &[u8], cols: usize, archive_flags: u8) -> Option<CompactAs
     let text_end = HEADER_LEN + length;
     let text = data.get(HEADER_LEN..text_end)?;
     let records = data.get(text_end..)?;
-    if records.len() != count * NAMED_RECORD_LEN
-        || crate::parser::printable_ascii_prefix(text) != length
+    if records.len() != count * record_len || crate::parser::printable_ascii_prefix(text) != length
     {
         return None;
     }
     let mut spans = SmallVec::new();
     let mut previous_end = 0;
-    for record in records.chunks_exact(NAMED_RECORD_LEN) {
+    for record in records.chunks_exact(record_len) {
         let record = u32::from_le_bytes(record.try_into().ok()?);
         let end = ((record & 0x7f) + 1) as usize;
         let foreground = ((record >> 7) & 31) as u8;
@@ -585,14 +758,14 @@ fn decode_named(data: &[u8], cols: usize, archive_flags: u8) -> Option<CompactAs
                 flags,
                 hyperlink_id: HyperlinkId::NONE,
             },
-            space: flags,
+            space: StyleFlags(flags.0 | (u16::from(printed) * PRINTED_SPACE_BIT)),
         });
     }
     (previous_end == length).then_some(CompactAsciiSpans { text, spans })
 }
 
 pub(super) fn decode(data: &[u8], cols: usize, archive_flags: u8) -> Option<CompactAsciiSpans<'_>> {
-    if data.starts_with(&NAMED_TAG) {
+    if named_record_len(data).is_some() {
         return decode_named(data, cols, archive_flags);
     }
     if !data.starts_with(&TAG) {
@@ -662,13 +835,19 @@ mod tests {
         let mut text = [b'!'; STAGED_CELLS];
         for length in 0..=text.len() {
             assert_eq!(ascii_space_mask(&text[..length]), 0);
+            assert_eq!(padded_space_mask(&text, length), 0);
             for column in 0..length {
                 text[column] = b' ';
                 assert_eq!(ascii_space_mask(&text[..length]), 1u128 << column);
+                assert_eq!(padded_space_mask(&text, length), 1u128 << column);
                 text[column] = b'!';
             }
         }
         assert_eq!(ascii_space_mask(&[b' '; STAGED_CELLS]), u128::MAX);
+        assert_eq!(
+            padded_space_mask(&[b' '; STAGED_CELLS], STAGED_CELLS),
+            u128::MAX
+        );
     }
 
     #[test]
@@ -742,6 +921,53 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn named_literal_spaces_have_checked_provenance_without_an_occupancy_bitmap() {
+        let mut cells: Vec<_> = b"  head word  and a colored tail! "
+            .iter()
+            .enumerate()
+            .map(|(col, &byte)| {
+                let mut cell = TerminalCell {
+                    character: char::from(byte),
+                    foreground: if col < 13 { Color::Red } else { Color::Green },
+                    ..TerminalCell::DEFAULT
+                };
+                cell.flags.set_printed_space(byte == b' ');
+                cell
+            })
+            .collect();
+        let (data, flags, mask) = encode_with_flags(&cells, false).unwrap();
+        assert!(data.starts_with(&FOREGROUND_PRINTED_TAG));
+        assert_eq!(flags, PRINTED_SPACE_BIT);
+        assert_eq!(mask, 0);
+        let certified = encode_certified_named(
+            &cells,
+            &[
+                ((2u16 << 7) | 12).to_le_bytes(),
+                ((3 << 7) | (cells.len() - 1) as u16).to_le_bytes(),
+            ],
+            true,
+        )
+        .unwrap()
+        .0;
+        assert!(
+            matches!(certified.content(), super::super::ScrollbackContent::Encoded(bytes) if bytes == &*data)
+        );
+        let printed = super::super::ARCHIVE_PRINTED_SPACES;
+        assert!(decode(&data, cells.len(), 0).is_none());
+        let decoded = decode(&data, cells.len(), printed).unwrap();
+        assert_eq!(decoded.copy_end(), cells.len());
+        assert_eq!(decoded.cells().collect::<Vec<_>>(), cells);
+        for end in 0..data.len() {
+            assert!(decode(&data[..end], cells.len(), printed).is_none());
+        }
+        // Mixed markers, tabs and unwritten blanks cannot share one policy.
+        for marker in [TAB_PADDING_BIT, SPACE_BITS, 0] {
+            cells[0].flags = StyleFlags(marker);
+            assert!(encode_named_drawn(&cells, false, true).is_none());
         }
     }
 

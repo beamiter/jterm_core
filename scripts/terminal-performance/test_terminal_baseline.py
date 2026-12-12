@@ -150,6 +150,34 @@ class TreeTests(unittest.TestCase):
         self.assertEqual([p['pid'] for p in result['processes']], [10, 11, 12])
         self.assertEqual(result['processes'][2]['start_ticks'], '102')
 
+    def test_unrelated_process_exits_after_stat_open(self):
+        self.write(13, 1, '103', 50)
+        original = Path.read_text
+
+        def vanished(path, *args, **kwargs):
+            if path == self.proc / '13' / 'stat':
+                raise ProcessLookupError
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'read_text', vanished):
+            self.assertEqual(self.sample()['total_rss_kib'], 90)
+
+    def test_selected_process_exits_after_stat_open(self):
+        original = Path.read_text
+        calls = 0
+
+        def vanished(path, *args, **kwargs):
+            nonlocal calls
+            if path == self.proc / '12' / 'stat':
+                calls += 1
+                if calls == 2:
+                    raise ProcessLookupError
+            return original(path, *args, **kwargs)
+
+        with mock.patch.object(Path, 'read_text', vanished):
+            with self.assertRaises(ProcessLookupError):
+                self.sample()
+
     def test_exclude_measurement_subtree_only(self):
         self.assertEqual(self.sample(exclude=11)['total_rss_kib'], 20)
         with self.assertRaisesRegex(RuntimeError, 'measurement process'):

@@ -1,3 +1,4 @@
+use super::foreground_runs::{Runs, MAX_RUNS, NARROW as NARROW_RUNS};
 use super::{Color, CompressedLineData, HyperlinkId, ScrollbackLine, TerminalCell};
 use smallvec::SmallVec;
 use std::{mem::MaybeUninit, sync::Arc};
@@ -5,6 +6,7 @@ use std::{mem::MaybeUninit, sync::Arc};
 const TAG: [u8; 3] = [0, b'S', 4];
 const PACKED_SELECTORS_TAG: [u8; 3] = [0, b'S', 6];
 const HEADER_LEN: usize = 6;
+
 // Keep a fixed-size lookup for the common first eight entries.
 const COMMON_PENS: usize = 8;
 const MAX_PENS: usize = 12;
@@ -145,16 +147,119 @@ pub(super) fn encode(cells: &[TerminalCell], preserve_blink: bool) -> Option<Box
     Some(data.into_boxed_slice())
 }
 
-// For at most 128 narrow cells with named colors, a 26-bit key holds both
+// Short foreground runs keep the text in UTF-8 for search and copying.
+// This scan is needed only on rows without a still-valid write certificate.
+pub(super) fn encode_narrow_drawn(
+    cells: &[TerminalCell],
+    preserve_blink: bool,
+    collect_drawn_spaces: bool,
+) -> Option<(Box<[u8]>, u16, u128)> {
+    use super::{PRINTED_SPACE_BIT, TAB_PADDING_BIT};
+    if !(1..=INLINE_COLUMNS).contains(&cells.len()) {
+        return None;
+    }
+    let mut records = [[0u8; 2]; MAX_RUNS];
+    let mut count = 0;
+    let mut last = u32::MAX;
+    let mut space = 0;
+    for (column, cell) in cells.iter().enumerate() {
+        if !(matches!(cell.character, ' '..='~')
+            || crate::graphemes::palette_narrow(cell.character))
+            || cell.background != Color::Default
+            || !cell.hyperlink_id.is_none()
+        {
+            return None;
+        }
+        let mut flags = cell.flags;
+        if cell.character == ' ' {
+            let bits = flags.0 & (PRINTED_SPACE_BIT | TAB_PADDING_BIT);
+            if !matches!(bits, PRINTED_SPACE_BIT | TAB_PADDING_BIT) || (space != 0 && space != bits)
+            {
+                return None;
+            }
+            flags.0 ^= bits;
+            space = bits;
+        }
+        if flags.0 & (PRINTED_SPACE_BIT | TAB_PADDING_BIT) != 0 {
+            return None;
+        }
+        let key = (u32::from(flags.0) << 8) | u32::from(cell.foreground.tag());
+        if key != last {
+            if count == MAX_RUNS {
+                return None;
+            }
+            if count > 0 {
+                records[count - 1][0] |= (column - 1) as u8;
+            }
+            records[count] =
+                super::compact_ascii_spans::foreground_record(cell, flags, preserve_blink)?
+                    .to_le_bytes();
+            count += 1;
+            last = key;
+        }
+    }
+    records[count - 1][0] |= (cells.len() - 1) as u8;
+    let (data, mask) = encode_narrow_runs(cells, &records[..count])?;
+    let printed = space & super::PRINTED_SPACE_BIT;
+    Some((
+        data,
+        printed,
+        if collect_drawn_spaces && printed == 0 {
+            mask
+        } else {
+            0
+        },
+    ))
+}
+
+#[inline(never)]
+fn encode_narrow_runs(cells: &[TerminalCell], records: &[[u8; 2]]) -> Option<(Box<[u8]>, u128)> {
+    debug_assert!(!records.is_empty() && records.len() <= MAX_RUNS);
+    let mut data = [0; HEADER_LEN + 2 * MAX_RUNS + 3 * INLINE_COLUMNS];
+    data[..3].copy_from_slice(&NARROW_RUNS);
+    data[3] = cells.len() as u8;
+    data[5] = records.len() as u8;
+    let mut pos = HEADER_LEN + records.len() * 2;
+    data[HEADER_LEN..pos].copy_from_slice(records.as_flattened());
+    let mut previous = '\0';
+    let mut runs = 0;
+    let mut spaces = [0u8; 16];
+    for (index, cell) in cells.iter().enumerate() {
+        let ch = cell.character;
+        runs += usize::from(ch != previous);
+        previous = ch;
+        if ch.is_ascii() {
+            data[pos] = ch as u8;
+            pos += 1;
+            if ch == ' ' {
+                spaces[index / 8] |= 1 << (index % 8);
+            }
+        } else {
+            debug_assert!(crate::graphemes::palette_narrow(ch));
+            pos += ch.encode_utf8(&mut data[pos..]).len();
+        }
+    }
+    if pos >= runs * 9 {
+        return None;
+    }
+    Some((Box::from(&data[..pos]), u128::from_le_bytes(spaces)))
+}
+
+// For at most 128 physical columns with named colors, a 26-bit key holds both
 // color tags and the original flags. Stage the selectors and text together.
 #[inline(never)]
-pub(super) fn encode_narrow_named(
+pub(super) fn encode_packed_named(
     cells: &[TerminalCell],
     preserve_blink: bool,
 ) -> Option<Box<[u8]>> {
     let columns = cells.len();
     if !(1..=INLINE_COLUMNS).contains(&columns) {
         return None;
+    }
+    if crate::graphemes::palette_narrow(cells[0].character) {
+        if let Some((bytes, _, _)) = encode_narrow_drawn(cells, preserve_blink, false) {
+            return Some(bytes);
+        }
     }
     const PALETTE_END: usize = HEADER_LEN + MAX_PENS * 6;
     let mut data = [0; PALETTE_END + INLINE_COLUMNS * 5];
@@ -168,7 +273,7 @@ pub(super) fn encode_narrow_named(
     let mut text_length = 0;
     let mut legacy_runs = 0;
     for (cell, selector) in cells.iter().zip(indices) {
-        if !super::compact_ascii_spans::named_pen(cell) {
+        if !cell.hyperlink_id.is_none() {
             return None;
         }
         let foreground = cell.foreground.tag();
@@ -177,6 +282,9 @@ pub(super) fn encode_narrow_named(
             u32::from(foreground) | (u32::from(background) << 5) | (u32::from(cell.flags.0) << 10);
         let same_pen = previous_key == key;
         if !same_pen {
+            if !super::compact_ascii_spans::named_pen(cell) {
+                return None;
+            }
             index = match palette[..count].iter().position(|&pen| pen == key) {
                 Some(existing) => existing,
                 None => {
@@ -251,6 +359,39 @@ pub(super) fn encode_narrow_named(
         ]);
     }
     Some(Box::from(&data[start..PALETTE_END + columns + text_length]))
+}
+
+// The palette writer has already validated an all-narrow row with a styled
+// non-ASCII head and a default suffix. Use its runs and reconstruct only
+// the space information needed for copy and reflow.
+pub(super) fn encode_certified_narrow(
+    cells: &[TerminalCell],
+    tracked: bool,
+    records: &[[u8; 2]],
+) -> Option<(Box<[u8]>, u16, u128)> {
+    if !records.is_empty() {
+        if let Some((data, mask)) = encode_narrow_runs(cells, records) {
+            let flags = u16::from(tracked && mask != 0) * super::PRINTED_SPACE_BIT;
+            return Some((data, flags, if tracked { 0 } else { mask }));
+        }
+    }
+    // Match the general encoding policy for an ASCII head. If the
+    // short form is too large, only non-ASCII heads try packed selectors.
+    if cells[0].character.is_ascii() {
+        return None;
+    }
+    let bytes = encode_packed_named(cells, false)?;
+    if tracked {
+        let printed = cells.iter().any(|cell| cell.character == ' ');
+        return Some((bytes, u16::from(printed) * super::PRINTED_SPACE_BIT, 0));
+    }
+    let mut words = [0u16; INLINE_COLUMNS / 16];
+    ScrollbackLine::write_archive_space_words(cells, &mut words);
+    let mask = words
+        .iter()
+        .rev()
+        .fold(0u128, |mask, &word| (mask << 16) | u128::from(word));
+    Some((bytes, 0, mask))
 }
 
 fn pack_selectors<const GROUP: usize>(indices: &mut [u8], pack: impl Fn([u8; GROUP]) -> u8) {
@@ -633,7 +774,13 @@ fn rgb_patch_scan_matches_scalar_positions_and_rejects_pen_changes() {
     );
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static CERTIFIED_PATCH_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct WideTemplate {
+    shape: u64,
     explicit_cells: Box<[TemplateCell]>,
     line: ScrollbackLine,
     text_start: usize,
@@ -692,6 +839,7 @@ impl WideTemplate {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
+        certified_shape: bool,
     ) -> Option<ScrollbackLine> {
         if cells.len() != self.line.columns() || is_wrapped != self.line.is_wrapped {
             return None;
@@ -710,20 +858,44 @@ impl WideTemplate {
         // Fixed storage keeps the bounded patch list free of dynamic growth.
         let mut changes = [0u8; MAX_SCALAR_PATCHES];
         #[cfg(target_arch = "x86_64")]
-        let vector_count =
-            if self.rgb && TemplateCell::SAME_LAYOUT && is_x86_feature_detected!("avx2") {
-                // SAFETY: The layout and CPU checks above admit this comparison.
-                match unsafe { rgb_patches(prefix, &self.explicit_cells, &mut changes) } {
-                    RgbPatchScan::Complete(count) => Some(count),
-                    RgbPatchScan::DifferentPen => return None,
-                    RgbPatchScan::TooManyChanges => None,
-                }
-            } else {
-                None
-            };
+        let vector_count = if !certified_shape
+            && self.rgb
+            && TemplateCell::SAME_LAYOUT
+            && is_x86_feature_detected!("avx2")
+        {
+            // SAFETY: The layout and CPU checks above admit this comparison.
+            match unsafe { rgb_patches(prefix, &self.explicit_cells, &mut changes) } {
+                RgbPatchScan::Complete(count) => Some(count),
+                RgbPatchScan::DifferentPen => return None,
+                RgbPatchScan::TooManyChanges => None,
+            }
+        } else {
+            None
+        };
         #[cfg(not(target_arch = "x86_64"))]
         let vector_count: Option<usize> = None;
-        let change_count = if let Some(count) = vector_count {
+        let change_count = if certified_shape {
+            #[cfg(test)]
+            CERTIFIED_PATCH_SCANS.with(|hits| hits.set(hits.get() + 1));
+            let mut count = 0;
+            for (column, (current, old)) in prefix.iter().zip(&self.explicit_cells).enumerate() {
+                debug_assert!(old.matches_pen(current), "stale similar-row certificate");
+                if current.character == old.character {
+                    continue;
+                }
+                if count == MAX_SCALAR_PATCHES {
+                    // A dense wide row can still reuse its selectors. Resume
+                    // full validation at this first unrecorded difference.
+                    return self.rewrite_dense_text(cells, column, archive_end);
+                }
+                if !self.patchable(current.character, old.character) {
+                    return None;
+                }
+                changes[count] = column as u8;
+                count += 1;
+            }
+            count
+        } else if let Some(count) = vector_count {
             for &column in &changes[..count] {
                 let column = usize::from(column);
                 if !self.patchable(
@@ -971,24 +1143,42 @@ impl WideArchiveCache {
         }
     }
 
-    #[inline]
+    #[cfg(test)]
     pub(super) fn reuse(
         &mut self,
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
     ) -> Option<ScrollbackLine> {
-        if let Some(row) = Self::reuse_template(&mut self.template, cells, is_wrapped, archive_end)
+        self.reuse_in_shape(cells, is_wrapped, archive_end, 0)
+    }
+
+    #[inline]
+    pub(super) fn reuse_in_shape(
+        &mut self,
+        cells: &[TerminalCell],
+        is_wrapped: bool,
+        archive_end: usize,
+        shape: u64,
+    ) -> Option<ScrollbackLine> {
+        if let Some(row) =
+            Self::reuse_template(&mut self.template, cells, is_wrapped, archive_end, shape)
         {
             return Some(row);
         }
         for slot in &mut self.alternate_templates {
-            if let Some(row) = Self::reuse_template(slot, cells, is_wrapped, archive_end) {
+            if let Some(row) = Self::reuse_template(slot, cells, is_wrapped, archive_end, shape) {
                 std::mem::swap(&mut self.template, slot);
                 return Some(row);
             }
         }
-        Self::reuse_template(&mut self.ascii_template, cells, is_wrapped, archive_end)
+        Self::reuse_template(
+            &mut self.ascii_template,
+            cells,
+            is_wrapped,
+            archive_end,
+            shape,
+        )
     }
 
     #[inline]
@@ -997,6 +1187,7 @@ impl WideArchiveCache {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
+        shape: u64,
     ) -> Option<ScrollbackLine> {
         let template = slot.as_mut()?;
         // A template ends at its last non-default cell. The current row is
@@ -1012,22 +1203,42 @@ impl WideArchiveCache {
         let row = if template.varied_text {
             template.rewrite_varied_text(cells, is_wrapped, archive_end)
         } else {
-            template.reuse(cells, is_wrapped, archive_end)
+            template.reuse(
+                cells,
+                is_wrapped,
+                archive_end,
+                shape != 0 && shape == template.shape,
+            )
         };
         if row.is_some() {
+            // A normal reuse validated the new group's full cell rendition.
+            // Only further rows carrying that exact group can omit the check.
+            template.shape = shape;
             template.consecutive_misses = 0;
             template.matched = true;
         }
         row
     }
 
-    #[inline(never)]
+    #[cfg(test)]
     pub(super) fn observe(
         &mut self,
         cells: &[TerminalCell],
         line: &ScrollbackLine,
         budget: usize,
         archive_end: usize,
+    ) {
+        self.observe_in_shape(cells, line, budget, archive_end, 0);
+    }
+
+    #[inline(never)]
+    pub(super) fn observe_in_shape(
+        &mut self,
+        cells: &[TerminalCell],
+        line: &ScrollbackLine,
+        budget: usize,
+        archive_end: usize,
+        shape: u64,
     ) {
         self.retain_within(budget);
         if !(32..=INLINE_COLUMNS).contains(&cells.len()) {
@@ -1056,7 +1267,9 @@ impl WideArchiveCache {
         } else {
             bytes.len().saturating_sub(32)
         };
-        let sample = u32::from_le_bytes(bytes[anchor..anchor + 4].try_into().unwrap());
+        // Four bits for the codec id leave 31 for the admission sample.
+        let sample =
+            u32::from_le_bytes(bytes[anchor..anchor + 4].try_into().unwrap()) & 0x7fff_ffff;
         let format_count = if bytes[2] < 3 { 1 } else { bytes[5] };
         let layout = columns
             | ((bytes.len() as u64) << 8)
@@ -1065,7 +1278,7 @@ impl WideArchiveCache {
             | (u64::from(dense) << 26)
             | (u64::from(interleaved) << 27)
             | (u64::from(bytes[2]) << 29)
-            | (u64::from(sample) << 32);
+            | (u64::from(sample) << 33);
         let (slot, last_layout) = if ascii {
             (&mut self.ascii_template, &mut self.last_ascii_layout)
         } else {
@@ -1131,7 +1344,7 @@ impl WideArchiveCache {
                     self.ascii_template = None;
                 }
             }
-            self.record_encoded(cells, line, bytes, varied_text, archive_end);
+            self.record_encoded(cells, line, bytes, varied_text, archive_end, shape);
         }
     }
 
@@ -1144,6 +1357,7 @@ impl WideArchiveCache {
         bytes: &[u8],
         varied_text: bool,
         archive_end: usize,
+        shape: u64,
     ) {
         let ascii = matches!(bytes.get(..3), Some([0, b'S', 1 | 2]))
             || super::compact_ascii_spans::has_tag(bytes);
@@ -1240,6 +1454,7 @@ impl WideArchiveCache {
         };
         *slot = None;
         *slot = Some(Box::new(WideTemplate {
+            shape,
             explicit_cells: cells[..explicit_columns]
                 .iter()
                 .map(TemplateCell::from_cell)
@@ -1394,6 +1609,7 @@ impl CompactWide<'_> {
 
 /// The checked payload and the two copy-related flags available for each pen.
 pub(crate) struct WideSearchText<'a> {
+    all_spaces_printed: bool,
     flags: [super::StyleFlags; MAX_PENS],
     indices: ColumnSelectors<'a>,
     text: &'a str,
@@ -1421,7 +1637,7 @@ impl<'a> WideSearchText<'a> {
                     column,
                     character,
                     flags.wide_continuation(),
-                    flags.printed_space(),
+                    flags.printed_space() || (self.all_spaces_printed && character == ' '),
                 )
             })
     }
@@ -1463,10 +1679,26 @@ pub(super) fn decode_search(
     archive_flags: u8,
 ) -> Option<WideSearchText<'_>> {
     let mut flags = [super::StyleFlags::default(); MAX_PENS];
+    if data.starts_with(&NARROW_RUNS) {
+        // All V10 glyphs occupy one column. No selector needs to be
+        // unpacked to identify a printed space or a continuation.
+        let runs = Runs::parse(data, cols, archive_flags)?;
+        return Some(WideSearchText {
+            all_spaces_printed: runs.printed,
+            flags,
+            indices: ColumnSelectors {
+                bytes: &[],
+                columns: runs.columns,
+                bits: 0,
+            },
+            text: runs.text,
+        });
+    }
     let (indices, text) = decode_payload(data, cols, |index, _, _, [style, extra, _, _]| {
         flags[index] = ScrollbackLine::decode_cell_flags(style, extra, archive_flags);
     })?;
     Some(WideSearchText {
+        all_spaces_printed: false,
         flags,
         indices,
         text,
@@ -1555,6 +1787,65 @@ mod tests {
             panic!("wide row requires encoded storage");
         };
         data
+    }
+
+    #[test]
+    fn packed_wide_columns_retain_distinct_partner_pens_and_search_positions() {
+        for count in 1..=8 {
+            let mut cells: Vec<_> = (0..96)
+                .map(|n| TerminalCell {
+                    character: char::from(b'a' + (n % 26) as u8),
+                    foreground: Color::Green,
+                    ..TerminalCell::DEFAULT
+                })
+                .collect();
+            for i in 0..count {
+                let col = 7 + i * 9;
+                cells[col].character = '界';
+                cells[col].flags.set_wide(true);
+                cells[col].flags.set_blink(true);
+                cells[col + 1].character = ' ';
+                cells[col + 1].foreground = Color::Blue;
+                cells[col + 1].background = Color::Red;
+                cells[col + 1].flags.set_wide_continuation(true);
+                cells[col + 2].character = ' ';
+                cells[col + 2].flags.set_printed_space(true);
+                cells[col + 3].character = ' ';
+                cells[col + 3].flags.mark_untracked_drawn_space();
+            }
+            cells.resize(120, TerminalCell::DEFAULT);
+            for preserve_blink in [false, true] {
+                let make = |compact| {
+                    ScrollbackLine::compress_with_policy(
+                        &cells,
+                        true,
+                        preserve_blink,
+                        None,
+                        compact,
+                    )
+                };
+                let (packed, legacy) = (make(true), make(false));
+                assert_eq!(has_packed_tag(archive_data(&packed)), count < 8);
+                assert_eq!(packed.decompress(), legacy.decompress());
+                assert_eq!(
+                    packed.reflow_wide_continuations(),
+                    legacy.reflow_wide_continuations()
+                );
+                assert_eq!(
+                    packed.decode_search_row(120, 4096),
+                    legacy.decode_search_row(120, 4096)
+                );
+                assert_eq!(packed.drawn_space_end(), legacy.drawn_space_end());
+                if count < 8 {
+                    for end in [0, 8, 9, 10, 80, 96, 120] {
+                        assert_eq!(
+                            packed.paint_cells_in(0..end).unwrap().as_ref(),
+                            &legacy.decompress()[..end]
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -1674,7 +1965,7 @@ mod tests {
                     .collect::<Vec<_>>();
                 for preserve_blink in [false, true] {
                     let plain = encode(&cells, preserve_blink).unwrap();
-                    let packed = encode_narrow_named(&cells, preserve_blink).unwrap();
+                    let packed = encode_packed_named(&cells, preserve_blink).unwrap();
                     assert!(packed.starts_with(&PACKED_SELECTORS_TAG));
                     let selector_bytes =
                         (columns * usize::from(selector_bits(pen_count))).div_ceil(8);
@@ -1717,7 +2008,7 @@ mod tests {
                 ..TerminalCell::default()
             })
             .collect::<Vec<_>>();
-        let bytes = encode_narrow_named(&cells, false).unwrap();
+        let bytes = encode_packed_named(&cells, false).unwrap();
         for truncated in 0..bytes.len() {
             assert!(decode(&bytes[..truncated], cells.len(), 0).is_none());
         }
@@ -2044,8 +2335,10 @@ mod template_tests {
         let cells = wide_row();
         let reference = fresh(&cells, true);
         let mut cache = WideArchiveCache::default();
+        let mut certified = WideArchiveCache::default();
         for _ in 0..3 {
             cache.observe(&cells, &reference, ARCHIVE_SCRATCH_LIMIT, cells.len());
+            certified.observe_in_shape(&cells, &reference, ARCHIVE_SCRATCH_LIMIT, cells.len(), 7);
         }
         let columns: Vec<_> = cells
             .iter()
@@ -2065,6 +2358,13 @@ mod template_tests {
             }
             assert_same(
                 &cache.reuse(&next, true, next.len()).unwrap(),
+                &fresh(&next, true),
+            );
+            CERTIFIED_PATCH_SCANS.with(|hits| hits.set(0));
+            let reused = certified.reuse_in_shape(&next, true, next.len(), 7);
+            assert_eq!(CERTIFIED_PATCH_SCANS.with(|hits| hits.get()), 1);
+            assert_same(
+                &reused.expect("certified rows can also rewrite dense text"),
                 &fresh(&next, true),
             );
         }
@@ -2668,6 +2968,40 @@ mod template_tests {
                     &cache.reuse(&next, wrapped, next.len()).unwrap(),
                     &fresh(&next, wrapped),
                 );
+            }
+        }
+    }
+    #[test]
+    fn narrow_run_space_bitmap_preserves_every_column_and_partial_byte() {
+        if !crate::graphemes::palette_narrow('│') {
+            return;
+        }
+        for width in 16..=INLINE_COLUMNS {
+            let mut cells: Vec<_> = (0..width)
+                .map(|column| TerminalCell {
+                    character: if column == 0 {
+                        '│'
+                    } else {
+                        char::from(b'a' + (column % 26) as u8)
+                    },
+                    foreground: Color::Green,
+                    ..TerminalCell::DEFAULT
+                })
+                .collect();
+            let record = ((3u16 << 7) | (width - 1) as u16).to_le_bytes();
+            for column in 0..width {
+                let saved = cells[column].character;
+                cells[column].character = ' ';
+                let (bytes, bitmap) = encode_narrow_runs(&cells, &[record]).unwrap();
+                assert_eq!(bitmap, 1u128 << column, "width {width}, column {column}");
+                let expected: String = cells.iter().map(|cell| cell.character).collect();
+                assert_eq!(
+                    super::super::foreground_runs::Runs::parse(&bytes, width, 0)
+                        .unwrap()
+                        .text,
+                    expected
+                );
+                cells[column].character = saved;
             }
         }
     }

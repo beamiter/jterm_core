@@ -299,6 +299,14 @@ impl CommandBlocks {
                 .is_none_or(|active| !active.suspended_alternate)
     }
 
+    /// A complete primary-screen text line without shell markers can only
+    /// affect a live output capture or a pending alternate-screen return.
+    pub(crate) fn can_skip_text_line(&self) -> bool {
+        self.active
+            .as_ref()
+            .is_none_or(|active| active.output.is_err() && !active.suspended_alternate)
+    }
+
     /// Return true when the view consumed a lifecycle packet.
     pub(crate) fn observe(
         &mut self,

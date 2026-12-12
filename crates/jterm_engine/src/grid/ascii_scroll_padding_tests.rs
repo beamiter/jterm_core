@@ -32,7 +32,7 @@ impl TerminalGrid {
             && blank == TerminalCell::default()
             && rendition == TerminalCell::default();
         if certify {
-            self.ascii_archive.resize(self.rows, None);
+            self.archive_certificates.resize(self.rows, None);
         }
         let all_rows = lines.iter().copied().chain(std::iter::once(&[][..]));
         for (row, bytes) in (first..self.rows).zip(all_rows) {
@@ -68,12 +68,13 @@ impl TerminalGrid {
                 } else {
                     ARCHIVE_PLAIN_DRAWN_SPACES
                 };
-                self.ascii_archive[row] = Some(AsciiArchiveCertificate {
+                self.archive_certificates[row] = Some(ArchiveCertificate::Prefix(ArchivePrefix {
+                    narrow_utf8: false,
                     text_len: bytes.len() as u16,
                     space_flags,
                     span_count: 0,
-                    span_ends: [0; 8],
-                });
+                    records: [[0; 2]; 8],
+                }));
             }
         }
     }

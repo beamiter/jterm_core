@@ -127,8 +127,9 @@ fn process_cpu_ns() -> std::io::Result<u128> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
-    if args.len() != 4 {
-        return Err("usage: native PAYLOAD REPEATS HISTORY_LIMIT".into());
+    let tracked = args.get(4).is_some_and(|arg| arg == "--tracked");
+    if args.len() != 4 + usize::from(tracked) {
+        return Err("usage: native PAYLOAD REPEATS HISTORY_LIMIT [--tracked]".into());
     }
     let payload = fs::read(&args[1])?;
     let repeats: usize = args[2].parse()?;
@@ -138,6 +139,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut terminal = Terminal::new(40, 120)?;
     terminal.enable_grapheme_clusters();
+    if tracked {
+        terminal.enable_primary_reflow();
+        terminal.enable_underline_colors();
+        terminal.observe_command_blocks();
+        terminal.enable_hyperlinks(|_, _| true);
+        terminal.enable_hosted_device_answers();
+    }
     terminal.set_history_row_limit(history_limit);
     let start = Instant::now();
     let cpu_start = process_cpu_ns()?;

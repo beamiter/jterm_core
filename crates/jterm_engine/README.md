@@ -27,8 +27,8 @@ scroll retains the wide span. Frames and history expose full text at the head
 column.
 Ember and Frost continue to use their compatibility dispatch and host policies.
 
-Dependencies are `std`, `simdutf8`, `smallvec`, `unicode-normalization`,
-`unicode-segmentation`, and `unicode-width`.
+Dependencies are `std`, `miniz_oxide` (Kitty zlib payloads), `simdutf8`,
+`smallvec`, `unicode-normalization`, `unicode-segmentation`, and `unicode-width`.
 The engine is independent of GUI, PTY, Agent, companion, jterm_core, global
 application identity, filesystem and network services. The engine interns
 hyperlink targets under a caller-supplied validation policy. The host owns
@@ -43,6 +43,18 @@ dimensions before grid construction and preserve wide-cell and row-identity
 invariants during structural changes. Bounded search uses the checked
 scrollback decoder.
 
+Hosted can paint up to sixteen spans on a complete palette line and scroll
+up to 32 such lines together, leaving the first line on screen. Complete
+printable ASCII lines and empty CRLFs can stay inside a batch. They inherit
+the previous pen. A checked source offset and three bytes per span keep
+each line plan within 64 bytes. Fixed-width
+Han, box-drawing characters and selected two-byte letters use the same line
+planner. A feed starting at the bottom margin can reuse the first painted
+row of a run of UTF-8 or styled lines. Reuse checks every changed byte.
+Only single-column ASCII graphics and complete fixed-width Han pairs with
+verified source cells can change. Active command capture continues to see
+the original events.
+
 Hosted scrollback can store a printable ASCII row as a text slice and up to
 eight rendition spans when that representation is smaller than the cell-run
 format. Span decoding checks each boundary before exposing cells to search,
@@ -50,11 +62,19 @@ copy, and viewport reflow. Row annotations and drawn-space occupancy remain
 separate from the text and span payload.
 
 Wide Hosted rows can use UTF-8 and one palette index per physical column
-when a small rendition palette saves space. The palette preserves wide lead
-and continuation attributes independently.
+when a small rendition palette saves space. Styled rows with a few wide
+glyphs can pack those indices while retaining independent attributes for
+the lead and continuation. The named ASCII format records whether its
+spaces were explicitly printed. Short rows of single-column text with
+a named foreground, default background and a supported rendition can use
+two bytes per span. The reader validates the entire payload and can borrow
+its text directly for copy and search. Mixed space provenance, tabs and
+additional styles retain their general encodings. See the
+[application, history and GTK latency benchmarks](../../docs/benchmarks/hosted-paint-20261212/README.md).
 
 Annotation erasure checks for occupied columns before taking a writable copy
-of a row shared with a frame or a provisional grapheme print.
+of a row shared with a frame or a provisional grapheme print. Up to four
+entries can be checked together using one bit per annotation.
 
 `TerminalGrid::iter()` returns `GridRows<'_>`, an exact-size, double-ended
 iterator over borrowed row slices in visible order. Explicit read iterator

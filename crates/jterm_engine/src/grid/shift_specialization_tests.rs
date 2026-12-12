@@ -57,16 +57,7 @@ fn exact(a: &TerminalGrid, b: &TerminalGrid) {
     assert_eq!(a.cursor_wrapped, b.cursor_wrapped);
     assert!(a.margin_origin == b.margin_origin);
     assert_eq!(a.archive_content_ends, b.archive_content_ends);
-    assert_eq!(
-        a.ascii_archive
-            .iter()
-            .map(|c| c.as_ref().map(|v| (v.text_len, v.space_flags)))
-            .collect::<Vec<_>>(),
-        b.ascii_archive
-            .iter()
-            .map(|c| c.as_ref().map(|v| (v.text_len, v.space_flags)))
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(a.archive_certificates, b.archive_certificates);
     assert_eq!(a.row_changes, b.row_changes);
     assert_eq!(a.last_row_change, b.last_row_change);
     assert_eq!(a.scroll_origins, b.scroll_origins);

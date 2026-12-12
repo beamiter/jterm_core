@@ -16,7 +16,7 @@ fn seeded(text: &[u8], track_spaces: bool) -> TerminalGrid {
 
 fn assert_archives_match(grid: &TerminalGrid) {
     let mut scanned = grid.clone();
-    scanned.ascii_archive.clear();
+    scanned.archive_certificates.clear();
     scanned.archive_content_ends.clear();
     for row in 0..grid.rows() {
         let fast = grid.archive_row_compact(row, true, &mut Vec::new());
@@ -100,7 +100,7 @@ fn certified_ascii_archive_matches_scanned_space_and_wrap_metadata() {
         }
         for tracked in [false, true] {
             let mut grid = seeded(&text, tracked);
-            assert!(grid.ascii_archive[2].is_some());
+            assert!(grid.archive_certificates[2].is_some());
             assert_archives_match(&grid);
             grid.row_wrapped[2] = true;
             assert_archives_match(&grid);
@@ -186,10 +186,10 @@ fn certified_ascii_archive_invalidates_on_cell_and_attribute_mutations() {
         let mut grid = seeded(b"alpha beta gamma delta archive line", false);
         grid.begin_capture_revision(1);
         grid.begin_capture_revision(2);
-        assert!(grid.ascii_archive[2].is_some());
+        assert!(grid.archive_certificates[2].is_some());
         mutate(&mut grid);
         assert!(grid.row_changed_after(2, 1));
-        assert!(grid.ascii_archive.get(2).is_none_or(Option::is_none));
+        assert!(grid.archive_certificates.get(2).is_none_or(Option::is_none));
         assert_archives_match(&grid);
     }
 }
@@ -217,7 +217,7 @@ fn certified_ascii_archive_follows_row_shifts_and_retires_on_resize() {
     for (rows, cols) in [(2, 80), (4, 160), (6, 200)] {
         let mut grid = seeded(b"alpha beta gamma delta archive line", false);
         grid.resize(rows, cols, TerminalCell::default());
-        assert!(grid.ascii_archive.is_empty());
+        assert!(grid.archive_certificates.is_empty());
         assert_archives_match(&grid);
     }
 }
@@ -226,7 +226,7 @@ fn certified_ascii_archive_follows_row_shifts_and_retires_on_resize() {
 fn ascii_archive_certification_requires_complete_default_paint_admission() {
     for text in [vec![b'x'; 129], b"trailing space ".to_vec()] {
         let grid = seeded(&text, false);
-        assert!(grid.ascii_archive[2].is_none());
+        assert!(grid.archive_certificates[2].is_none());
         assert_archives_match(&grid);
     }
     for (capture, blank, pen) in [
@@ -257,7 +257,7 @@ fn ascii_archive_certification_requires_complete_default_paint_admission() {
             capture,
             RawRowId::allocate_process_unique,
         );
-        assert!(grid.ascii_archive[2].is_none());
+        assert!(grid.archive_certificates[2].is_none());
         assert_archives_match(&grid);
     }
 }
@@ -450,7 +450,7 @@ fn palette_row() -> TerminalGrid {
 
 fn assert_styled_certificate_matches_scan(grid: &TerminalGrid, row: usize) {
     let mut scanned = grid.clone();
-    scanned.ascii_archive.clear();
+    scanned.archive_certificates.clear();
     let fast = grid.archive_row_compact(row, true, &mut Vec::new());
     let slow = scanned.archive_row_compact(row, true, &mut Vec::new());
     let ScrollbackContent::Encoded(fast_data) = fast.content() else {
@@ -474,9 +474,12 @@ fn assert_styled_certificate_matches_scan(grid: &TerminalGrid, row: usize) {
 #[test]
 fn palette_archive_certificate_matches_scan_before_and_after_a_shift() {
     let mut grid = palette_row();
-    let cert = grid.ascii_archive[2].unwrap();
+    let cert = grid.archive_certificates[2].unwrap().prefix().unwrap();
     assert_eq!(cert.span_count, 4);
-    assert_eq!(&cert.span_ends[..4], &[3, 12, 17, 34]);
+    assert_eq!(
+        &cert.records.map(|v| (v[0] & 127) + 1)[..4],
+        &[3, 12, 17, 34]
+    );
     for wrap in [false, true] {
         grid.row_wrapped[2] = wrap;
         assert_styled_certificate_matches_scan(&grid, 2);
@@ -489,7 +492,7 @@ fn palette_archive_certificate_matches_scan_before_and_after_a_shift() {
         RegionWrapPolicy::MoveWithRows,
         RawRowId::allocate_process_unique,
     );
-    assert!(grid.ascii_archive[1].is_some());
+    assert!(grid.archive_certificates[1].is_some());
     assert_styled_certificate_matches_scan(&grid, 1);
 }
 
@@ -529,9 +532,9 @@ fn palette_archive_certificate_retires_on_edits_or_unproven_appends() {
     ] {
         let mut grid = palette_row();
         mutation(&mut grid);
-        assert!(grid.ascii_archive[2].is_none());
+        assert!(grid.archive_certificates[2].is_none());
         grid.overwrite_palette_ascii(2, 42, b"new tail", blank, blank);
-        assert!(grid.ascii_archive[2].is_none());
+        assert!(grid.archive_certificates[2].is_none());
         assert_archives_match(&grid);
     }
 }
@@ -547,9 +550,9 @@ fn palette_certificate_extends_same_pen_after_a_drawn_space() {
     assert_eq!(grid.archive_content_ends[2], grid.cols());
     grid.overwrite_ascii(2, 34, b" ", blank, blank, policy);
     grid.overwrite_ascii(2, 35, b"tail", blank, blank, policy);
-    let cert = grid.ascii_archive[2].unwrap();
+    let cert = grid.archive_certificates[2].unwrap().prefix().unwrap();
     assert_eq!(
-        &cert.span_ends[..usize::from(cert.span_count)],
+        &cert.records.map(|v| (v[0] & 127) + 1)[..usize::from(cert.span_count)],
         &[3, 12, 17, 39]
     );
     assert_styled_certificate_matches_scan(&grid, 2);
@@ -610,6 +613,94 @@ fn replay_extent_guard_matches_scanned_span_after_mutations() {
 }
 
 #[test]
+fn palette_codes_preserve_the_live_cell_and_the_short_archive_record() {
+    let mut seen = [false; 256];
+    for code in 0..=16u8 {
+        let foreground = match code {
+            0 => Color::Default,
+            1..=8 => crate::semantics::ANSI_COLORS[usize::from(code - 1)],
+            _ => crate::semantics::ANSI_BRIGHT_COLORS[usize::from(code - 9)],
+        };
+        for mask in 0..8 {
+            let mut flags = StyleFlags::default();
+            flags.set_bold(mask & 1 != 0);
+            flags.set_dim(mask & 2 != 0);
+            flags.set_protected(mask & 4 != 0);
+            let expected = TerminalCell {
+                foreground,
+                flags,
+                ..TerminalCell::DEFAULT
+            };
+            let mut pen = PalettePen::from_flags(flags);
+            pen.set_color(code);
+            assert!(!std::mem::replace(&mut seen[usize::from(pen.0)], true));
+            assert_eq!(pen.cell(), expected);
+            assert_eq!(pen.colored(), code != 0);
+            assert_eq!(pen.bold(), flags.bold());
+            assert_eq!(
+                Some(pen.record()),
+                compact_ascii_spans::foreground_record(&expected, flags, false)
+            );
+            pen.set_bold();
+            pen.set_dim();
+            assert!(pen.cell().flags.bold() && pen.cell().flags.dim());
+            pen.clear_intensity();
+            flags.set_bold(false);
+            flags.set_dim(false);
+            assert_eq!(pen.cell(), TerminalCell { flags, ..expected });
+        }
+    }
+    assert_eq!(seen.iter().filter(|&&hit| hit).count(), 136);
+}
+
+#[test]
+fn narrow_palette_certificate_preserves_physical_columns_and_retires_on_edits() {
+    if !crate::graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    let mut dim = TerminalCell::DEFAULT;
+    dim.flags.set_dim(true);
+    let prefix = "├──";
+    let tail = "  entries in this directory with a long name";
+    let input = format!("{prefix}{tail}");
+    let width = 3 + tail.len();
+    let spans = [
+        PaletteSpan::new(0, prefix.len(), PalettePen::from_flags(dim.flags)).unwrap(),
+        PaletteSpan::new(
+            prefix.len(),
+            tail.len(),
+            PalettePen::from_flags(StyleFlags::default()),
+        )
+        .unwrap(),
+    ];
+    for tracked in [true, false] {
+        let mut grid = TerminalGrid::new(3, 64);
+        grid.track_printed_spaces = tracked;
+        grid.track_archive_content_ends(true, true);
+        grid.write_certified_palette_line(0, input.as_bytes(), &spans, width, false, true);
+        assert!(
+            grid.archive_certificates[0]
+                .unwrap()
+                .prefix()
+                .unwrap()
+                .narrow_utf8
+        );
+        assert_styled_certificate_matches_scan(&grid, 0);
+        grid.track_printed_spaces = !tracked;
+        assert_archives_match(&grid);
+        grid.overwrite_palette_ascii(0, width, b"!", dim, TerminalCell::DEFAULT);
+        assert!(grid.archive_certificates[0].is_none());
+        assert_archives_match(&grid);
+
+        let mixed = "├界";
+        let span = PaletteSpan::new(0, mixed.len(), PalettePen::from_flags(dim.flags)).unwrap();
+        grid.write_certified_palette_line(1, mixed.as_bytes(), &[span], 3, false, true);
+        assert!(grid.archive_certificates[1].is_none());
+        assert_archives_match(&grid);
+    }
+}
+
+#[test]
 fn short_certified_spans_match_the_general_cell_writer() {
     let mut first = TerminalCell::default();
     first.flags.set_bold(true);
@@ -618,6 +709,8 @@ fn short_certified_spans_match_the_general_cell_writer() {
         ..TerminalCell::default()
     };
     second.flags.set_protected(true);
+    let mut blue = PalettePen::from_flags(second.flags);
+    blue.set_color(5);
     for length in 1..=28 {
         for input in [
             b"  a vector of colored words  ".as_slice(),
@@ -625,12 +718,12 @@ fn short_certified_spans_match_the_general_cell_writer() {
         ] {
             let text = input[..length].repeat(2);
             let spans = [
-                PaletteSpan::new(0, length, first).unwrap(),
-                PaletteSpan::new(length, length, second).unwrap(),
+                PaletteSpan::new(0, length, PalettePen::from_flags(first.flags)).unwrap(),
+                PaletteSpan::new(length, length, blue).unwrap(),
             ];
             let mut grid = TerminalGrid::new(1, 64);
             grid.track_archive_content_ends(true, true);
-            grid.write_certified_palette_line(0, &text, &spans, 2 * length);
+            grid.write_certified_palette_line(0, &text, &spans, 2 * length, false, true);
             let mut expected = [TerminalCell::DEFAULT; 64];
             TerminalGrid::write_ascii_cells::<false>(
                 &mut expected[..length],

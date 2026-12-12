@@ -148,3 +148,193 @@ fn palette_scrolls_match_byte_path_with_clipped_tails_and_transcript_rows() {
         }
     }
 }
+
+#[test]
+fn similar_rows_match_bytewise_history_copy_and_edits() {
+    for variant in 0..8 {
+        let mut data = Vec::new();
+        for n in 0..90 {
+            let line = match variant {
+                0 => format!(
+                    "界 worker loaded e\u{301} and wrote record {n:04} to stdout {n:04}\r\n"
+                ),
+                1 => format!(
+                    "│── worker loaded archives and wrote record {n:04} to stdout {n:04}\r\n"
+                ),
+                2 => {
+                    format!("é worker loaded archives and wrote record {n:04} to stdout {n:04}\r\n")
+                }
+                3 => format!(
+                    "{n:04} \x1b[31mworker \x1b[mloaded archives and wrote record {n:04}*\r\n"
+                ),
+                4 => format!(
+                    "{n:04} \x1b[31mworker\x1b[m loaded archives record 1234 1\u{fe0f}\u{20e3}\r\n"
+                ),
+                5 => format!(
+                    "{n:04} \x1b[31mworker\x1b[m loaded archives e\u{301} 🙂 record {n:04}#\r\n"
+                ),
+                6 => format!(
+                    "\x1b[2m│──\x1b[m worker loaded archives record {n:04} \x1b[1m倉庫\x1b[m\r\n"
+                ),
+                _ => format!(
+                    "\x1b[2m│──\x1b[m worker loaded archives record {n:04} \x1b[32mvalue\x1b[m\r\n"
+                ),
+            };
+            data.extend(line.into_bytes());
+        }
+        data.extend_from_slice(b"\x1b[6n");
+        for rows in [3, 9, 40] {
+            for history in [0, 2, 64] {
+                for tracked in [false, true] {
+                    for observer in [false, true] {
+                        let mut a = make(rows, history, observer);
+                        let mut b = make(rows, history, observer);
+                        if tracked {
+                            a.enable_primary_reflow();
+                            b.enable_primary_reflow();
+                        }
+                        let seed = format!("\x1b[{rows}H");
+                        a.feed(seed.as_bytes()).unwrap();
+                        b.feed(seed.as_bytes()).unwrap();
+                        a.track_transcript_rows();
+                        b.track_transcript_rows();
+                        assert_eq!(
+                            feed(&mut a, &data, 4096),
+                            feed(&mut b, &data, 1),
+                            "variant {variant}"
+                        );
+                        same(&a, &b);
+                        sources(&a, &b, rows);
+                        let (x, y) = (
+                            a.history_page(0, 64).unwrap(),
+                            b.history_page(0, 64).unwrap(),
+                        );
+                        assert_eq!(x.copy_offsets_utf16(), y.copy_offsets_utf16());
+                        for operation in [
+                            "\x1b[2;5H\u{301}\u{fe0f}\x1b[2P\x1b[6n",
+                            "\x1b[3;3H界\x1b[1K\x1b[6n",
+                            "\x1b[4:3;58:2:1:2:3m e\u{301} 👩‍💻 tail\x1b[m\r\n\x1b[6n",
+                        ] {
+                            assert_eq!(
+                                feed(&mut a, operation.as_bytes(), 4096),
+                                feed(&mut b, operation.as_bytes(), 1)
+                            );
+                            same(&a, &b);
+                        }
+                        for width in [11, 80, 120] {
+                            a.resize(5, width).unwrap();
+                            b.resize(5, width).unwrap();
+                            same(&a, &b);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn palette_rows_can_be_archived_after_history_is_reenabled() {
+    for rows in [4, 12, 40] {
+        for tracked in [false, true] {
+            let setup = || {
+                let mut t = make(rows, 64, true);
+                if tracked {
+                    t.enable_primary_reflow();
+                }
+                t.feed(format!("\x1b[{rows}H").as_bytes()).unwrap();
+                t.track_transcript_rows();
+                t
+            };
+            let (mut a, mut b) = (setup(), setup());
+            for (index, limit) in [64, 0, 64, 0, 7, 0, 64].into_iter().enumerate() {
+                a.set_history_row_limit(limit);
+                b.set_history_row_limit(limit);
+                let mut stream = String::new();
+                for n in 0..rows + 3 {
+                    let text = [
+                        "café",
+                        "│── Δοκιμή",
+                        "abc цвет",
+                        " e\u{301}  ",
+                        "漢字",
+                        "Å ä │",
+                    ][n % 6];
+                    stream.push_str(&format!("\x1b[34m{index}:{n:02} \x1b[31m{text}\x1b[m\r\n"));
+                }
+                stream.push_str("\x1b[6n");
+                assert_eq!(
+                    feed(&mut a, stream.as_bytes(), 4096),
+                    feed(&mut b, stream.as_bytes(), 1)
+                );
+                same(&a, &b);
+                sources(&a, &b, rows);
+                let mut text_a = Vec::new();
+                let mut text_b = Vec::new();
+                a.write_retained_text(&mut text_a).unwrap();
+                b.write_retained_text(&mut text_b).unwrap();
+                assert_eq!(text_a, text_b);
+            }
+            for cols in [11, 80, 120] {
+                a.resize(rows, cols).unwrap();
+                b.resize(rows, cols).unwrap();
+                same(&a, &b);
+            }
+        }
+    }
+}
+
+#[test]
+fn narrow_batch_metadata_matches_byte_path_through_recycle_and_resize() {
+    for rows in [3, 9, 40, 128] {
+        for cols in [16, 64, 120, 256] {
+            for history in [0, 2, 64] {
+                for tracked in [false, true] {
+                    let setup = || {
+                        let mut t = Terminal::new(rows, cols).unwrap();
+                        t.enable_grapheme_clusters();
+                        t.enable_underline_colors();
+                        t.set_history_row_limit(history);
+                        if tracked {
+                            t.enable_primary_reflow();
+                        }
+                        t.track_transcript_rows();
+                        t
+                    };
+                    let (mut a, mut b) = (setup(), setup());
+                    let old = format!(
+                        "\x1b[4:3;58:2:19:31:47m界 e\u{301} 👩‍💻 {}\x1b[m\r\n",
+                        "x".repeat(cols)
+                    );
+                    for _ in 0..rows + 2 {
+                        feed(&mut a, old.as_bytes(), 4096);
+                        feed(&mut b, old.as_bytes(), 1);
+                    }
+                    same(&a, &b);
+                    sources(&a, &b, rows);
+                    for stage in 0..3 {
+                        let mut data = Vec::new();
+                        for n in 0..76 {
+                            let length =
+                                (n * 19 + stage * 7) % (cols.saturating_sub(14).min(96) + 1);
+                            let text = format!(
+                                "\x1b[2m│\x1b[m \x1b[32m{n:04}\x1b[m {}\r\n",
+                                "ab ".repeat(length / 3)
+                            );
+                            data.extend(text.into_bytes());
+                        }
+                        data.extend_from_slice(b"\x1b[6n");
+                        assert_eq!(feed(&mut a, &data, 4096), feed(&mut b, &data, 1));
+                        same(&a, &b);
+                        sources(&a, &b, rows);
+                    }
+                    for width in [11, cols] {
+                        a.resize(rows.min(9), width).unwrap();
+                        b.resize(rows.min(9), width).unwrap();
+                        same(&a, &b);
+                    }
+                }
+            }
+        }
+    }
+}

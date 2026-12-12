@@ -180,6 +180,17 @@ impl RowAnnotations {
         Arc::new(self.clone_with_capacity(self.cells.capacity()))
     }
 
+    // A later copy-on-write edit clones an annotation list at its exact
+    // length. Preserve spare capacity (and its archive charge) independently
+    // for those rows. The common inline entry can be shared directly.
+    pub(crate) fn for_repeated_row(self: &Arc<Self>) -> Arc<Self> {
+        if self.cells.spilled() {
+            self.clone_for_replay()
+        } else {
+            Arc::clone(self)
+        }
+    }
+
     pub(crate) fn with_text(column: usize, text: impl Into<ClusterText>) -> Arc<Self> {
         let text = text.into();
         let text_bytes = text.len();
@@ -239,6 +250,10 @@ impl RowAnnotations {
         } else {
             self.cells.insert(write.index, cell);
         }
+    }
+
+    pub(crate) fn reserve_preflighted_texts(&mut self, count: usize) {
+        self.cells.reserve(count);
     }
 
     pub(crate) fn append_preflighted_text(&mut self, column: usize, text: Arc<str>) {
@@ -438,20 +453,43 @@ impl RowAnnotations {
     pub(crate) fn erase_shared(slot: &mut Option<Arc<Self>>, cols: Range<usize>) -> bool {
         let Some(row) = slot else { return false };
         let last = row.end();
-        if cols.start >= last {
+        if cols.start >= last || cols.is_empty() {
             return false;
         }
-        if cols.end >= last && usize::from(row.cells[0].column) >= cols.start {
-            // Released entries can stay with any frame or print checkpoint
-            // that still owns this row. The live grid no longer needs a copy.
+        let cells = row.cells.as_slice();
+        // Compute both ends of a sparse erase in one pass. Sorted columns
+        // guarantee that all hits form a single interval.
+        let hit = |cell: &Annotation| {
+            u8::from(usize::from(cell.column).wrapping_sub(cols.start) < cols.len())
+        };
+        let mask = match cells {
+            [a] => hit(a),
+            [a, b] => hit(a) | hit(b) << 1,
+            [a, b, c] => hit(a) | hit(b) << 1 | hit(c) << 2,
+            [a, b, c, d] => hit(a) | hit(b) << 1 | hit(c) << 2 | hit(d) << 3,
+            _ => {
+                if cols.end >= last && usize::from(cells[0].column) >= cols.start {
+                    *slot = None;
+                    return true;
+                }
+                let start = row.position(cols.start);
+                if usize::from(cells[start].column) >= cols.end {
+                    return false;
+                }
+                let end = row.position(cols.end);
+                Arc::make_mut(row).erase_entries(start..end);
+                return true;
+            }
+        };
+        if mask == 0 {
+            return false;
+        }
+        let start = mask.trailing_zeros() as usize;
+        let end = (u8::BITS - mask.leading_zeros()) as usize;
+        if start == 0 && end == cells.len() {
             *slot = None;
             return true;
         }
-        let start = row.position(cols.start);
-        if usize::from(row.cells[start].column) >= cols.end {
-            return false;
-        }
-        let end = row.position(cols.end);
         Arc::make_mut(row).erase_entries(start..end);
         true
     }
@@ -656,6 +694,64 @@ impl RowAnnotations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sparse_erases_match_sorted_ranges_and_leave_unaffected_frames_shared() {
+        let positions = [0, 1, 3, 7, 8, 13, 63, 127];
+        let edges = [
+            0,
+            1,
+            2,
+            3,
+            6,
+            7,
+            8,
+            9,
+            12,
+            13,
+            14,
+            63,
+            64,
+            127,
+            128,
+            usize::MAX,
+        ];
+        for bits in 0..=u8::MAX {
+            let mut line = RowAnnotations::default();
+            for (i, &column) in positions.iter().enumerate() {
+                if bits & (1 << i) != 0 {
+                    let text = if i % 2 == 0 {
+                        "e\u{301}"
+                    } else {
+                        "👩‍💻"
+                    };
+                    line.set(column, Arc::from(text));
+                }
+            }
+            let held = Arc::new(line);
+            for (i, &start) in edges.iter().enumerate() {
+                for &end in &edges[i..] {
+                    let mut actual = Some(held.clone());
+                    let mut expected = held.clone();
+                    let changed = held.has_columns(start..end);
+                    assert_eq!(
+                        RowAnnotations::erase_shared(&mut actual, start..end),
+                        changed
+                    );
+                    if changed {
+                        Arc::make_mut(&mut expected).erase(start..end);
+                        assert_eq!(actual.is_none(), expected.is_empty());
+                        if let Some(retained) = actual {
+                            assert_eq!(retained, expected);
+                            assert_eq!(retained.retained_bytes(), expected.retained_bytes());
+                        }
+                    } else {
+                        assert!(Arc::ptr_eq(actual.as_ref().unwrap(), &held));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn identical_text_keeps_shared_storage_at_the_expected_capacity() {

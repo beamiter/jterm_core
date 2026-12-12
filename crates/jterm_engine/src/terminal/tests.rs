@@ -1223,7 +1223,7 @@ fn fixed_narrow_glyphs_match_unicode_width_and_boundaries() {
 
     let glyphs: Vec<_> = (0x80..=0x7ff)
         .filter_map(char::from_u32)
-        .filter(|&ch| Terminal::fixed_narrow_glyph(ch))
+        .filter(|&ch| graphemes::is_fixed_narrow(ch))
         .collect();
     let mut bytes = [0u8; 8];
     for &left in &glyphs {
@@ -6314,23 +6314,227 @@ fn complete_palette_lines_match_ordinary_dispatch_at_every_split() {
 }
 
 #[test]
+fn palette_unicode_lines_preserve_wide_partners_metadata_and_split_recovery() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    let tree = "\x1b[2m│\x1b[0m   \x1b[2m├──\x1b[0m cli \x1b[33m\x1b[2m(*)\x1b[39m\x1b[22m\r\n";
+    let json =
+        "  \x1b[0m\x1b[34;1m\"key\"\x1b[m\x1b[1;39m: \x1b[m\x1b[0;32m\"倉庫\"\x1b[m\x1b[1;39m,\r\n";
+    let mut witness = Terminal::new(8, 36).unwrap();
+    witness.enable_grapheme_clusters();
+    witness.feed(b"\x1b[8;1H").unwrap();
+    let multilingual = "\x1b[32mkey café\x1b[34mΔοκιμή│цвет\x1b[m\r\n";
+    let words = "\x1b[35mԱԲԳ שלום سلام\x1b[m\r\n";
+    for line in [
+        tree,
+        "\x1b[1;39m{\r\n",
+        json,
+        "\x1b[31m界│\x1b[m\r\n",
+        multilingual,
+        words,
+    ] {
+        assert_eq!(
+            witness.try_write_palette_line::<true>(line.as_bytes()),
+            Some(line.len())
+        );
+    }
+    let mut stream =
+        format!("{tree}\x1b[1;39m{{\r\n{json}{json}{json}\x1b[31m界│\x1b[m\r\n").into_bytes();
+    stream.extend_from_slice(multilingual.repeat(5).as_bytes());
+    stream.extend_from_slice(words.repeat(3).as_bytes());
+    stream
+        .extend_from_slice("\x1b[3b\x1b[6n\x1b[34mÉ\u{301}Ж\u{483}ψ\u{fe0f}\x1b[m\r\n".as_bytes());
+    stream.extend_from_slice(b"\x1b[34m\xc3\x1b[m\r\n\x1b[34m\xd4\xbf\x1b[m\r\n");
+    stream.extend_from_slice("\x1b[32m│\u{301}界\u{fe0f}\x1b[m\r\n".as_bytes());
+    stream.extend_from_slice(b"\x1b[2m\xe2\x94\x1b[m\r\n\x1b[3b\x1b[6n");
+    let now = Instant::now();
+    for (cols, history, clusters, tracked) in [
+        (36, 0, true, true),
+        (36, 16, true, false),
+        (36, 16, false, true),
+        (12, 16, true, true),
+    ] {
+        let setup = || {
+            let mut t = Terminal::new(4, cols).unwrap();
+            t.set_history_row_limit(history);
+            if clusters {
+                t.enable_grapheme_clusters();
+            }
+            if tracked {
+                t.enable_primary_reflow();
+            }
+            t.enable_underline_colors();
+            t.feed(b"\x1b[4H\x1b[1\"q").unwrap();
+            t
+        };
+        for split in 0..=stream.len() {
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..split], &stream[split..]] {
+                let expected = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), expected.bytes);
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    scalar.frame().unwrap(),
+                    "split {split}"
+                );
+                assert_eq!(fast.history_extent(), scalar.history_extent());
+                assert_eq!(
+                    fast.history_retained_bytes(),
+                    scalar.history_retained_bytes()
+                );
+                assert_eq!(
+                    fast.vt.screen.last_printed_char,
+                    scalar.vt.screen.last_printed_char
+                );
+                assert_eq!(fast.vt.screen.current_flags, scalar.vt.screen.current_flags);
+                assert_eq!(fast.unsupported_events(), scalar.unsupported_events());
+                for (a, b) in fast.history.iter().zip(scalar.history.iter()) {
+                    assert_eq!(a.decompress(), b.decompress());
+                    assert_eq!(a.search_text(), b.search_text());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn palette_erase_batches_preserve_wrap_flags_and_final_erase_pen() {
+    const LINE: &[u8] =
+        b"\x1b[35m\x1b[Kfile\x1b[m\x1b[K:\x1b[01;31m\x1b[Ktwo words\x1b[m\x1b[0K.\r\n";
+    for history in [0, 2, 64] {
+        let mut t = Terminal::new(6, 32).unwrap();
+        t.enable_primary_reflow();
+        t.observe_command_blocks();
+        t.set_history_row_limit(history);
+        t.feed(b"\x1b[6H").unwrap();
+        t.vt.screen.grid.record_hosted_wrap(5, true);
+        assert_eq!(
+            t.try_write_palette_line::<true>(&LINE.repeat(4)),
+            Some(LINE.len() * 4)
+        );
+        let grid = &t.vt.screen.grid;
+        for row in 1..5 {
+            assert!(!grid.row_wrapped[row] && !grid.hosted_cursor_wrapped(row));
+            assert_eq!(grid.get(row, 0).foreground, Color::Magenta);
+            assert_eq!(grid.get(row, 5).foreground, Color::Red);
+            assert!(grid.get(row, 5).flags.bold());
+            assert!(grid.get(row, 8).flags.printed_space());
+            assert!(grid[row][15..]
+                .iter()
+                .all(|cell| *cell == TerminalCell::default()));
+        }
+        assert_eq!(t.history_rows(), history.min(4));
+
+        // A reset after the last colored EL cannot change its erase cells.
+        let red = b"\x1b[31m\x1b[KX\x1b[m\r\n";
+        assert_eq!(t.try_write_palette_line::<true>(red), None);
+        t.feed(red).unwrap();
+        assert_eq!(t.vt.screen.grid.get(4, 31).foreground, Color::Red);
+        assert_eq!(t.vt.screen.current_fg, Color::Default);
+    }
+}
+
+#[test]
+fn palette_erases_match_scalar_at_every_split_including_observed_commands() {
+    let line = b"\x1b[35m\x1b[Kdata \x1b[m\x1b[K\x1b[36m\x1b[K:\x1b[m\x1b[K\x1b[01;31m\x1b[Kfile\x1b[m\x1b[K = 17\r\n";
+    let mut stream = line.repeat(4);
+    stream.extend_from_slice(
+        b"\x1b[3b\x1b[6n\x1b[31m\x1b[KX\x1b[m\r\n\x1b[0m\x1b[32m\x1b[K!\x1b[m\x1b[K\r\n",
+    );
+    stream.extend_from_slice(b"\x1b]133;D;0;id=test\x07\x1b[6n");
+    for (cols, history, tracked, active) in [
+        (32, 0, false, false),
+        (32, 2, true, false),
+        (32, 16, true, true),
+        (12, 16, false, false),
+    ] {
+        let setup = || {
+            let mut t = Terminal::new(3, cols).unwrap();
+            t.set_history_row_limit(history);
+            t.enable_grapheme_clusters();
+            t.enable_underline_colors();
+            t.track_transcript_rows();
+            t.observe_command_blocks();
+            if tracked {
+                t.enable_primary_reflow();
+            }
+            t.feed("\x1b[58;5;4m界 e\u{301} old tail\x1b[m\r\n\r\n\x1b[1\"q".as_bytes())
+                .unwrap();
+            if active {
+                t.feed(b"\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=test;cmdline_url=test\x07")
+                    .unwrap();
+            }
+            t
+        };
+        let now = Instant::now();
+        for split in 0..=stream.len() {
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..split], &stream[split..]] {
+                let expected = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), expected.bytes);
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    scalar.frame().unwrap(),
+                    "{cols} at {split}"
+                );
+                assert_eq!(fast.history_extent(), scalar.history_extent());
+                assert_eq!(
+                    fast.history_retained_bytes(),
+                    scalar.history_retained_bytes()
+                );
+                assert_eq!(fast.transcript_cursor(), scalar.transcript_cursor());
+                assert_eq!(fast.unsupported_events(), scalar.unsupported_events());
+                for (a, b) in fast.history.iter().zip(scalar.history.iter()) {
+                    assert_eq!(a.decompress(), b.decompress());
+                    assert_eq!(a.search_text(), b.search_text());
+                    assert_eq!(a.raw_row_id(), b.raw_row_id());
+                }
+            }
+            if active {
+                let a = fast.completed_command_blocks().unwrap().back().unwrap();
+                let b = scalar.completed_command_blocks().unwrap().back().unwrap();
+                assert_eq!(a.output, b.output);
+                assert_eq!(a.output_source, b.output_source);
+                assert_eq!(a.output_annotations, b.output_annotations);
+            }
+            if tracked {
+                fast.resize(5, 11).unwrap();
+                scalar.resize(5, 11).unwrap();
+                assert_eq!(fast.frame().unwrap(), scalar.frame().unwrap());
+            }
+        }
+    }
+}
+
+#[test]
 fn palette_scroller_consumes_a_bounded_full_screen_batch() {
     const LINE: &[u8] = b"      \x1b[0m\x1b[34;1m\"id\"\x1b[0m\x1b[1;39m: 123,\r\n";
-    let mut terminal = Terminal::new(9, 64).unwrap();
-    terminal.enable_grapheme_clusters();
-    terminal.set_history_row_limit(64);
-    terminal.feed(b"\x1b[9;1H\x1b[1;39m").unwrap();
-    assert_eq!(
-        terminal.try_write_palette_line::<true>(&LINE.repeat(10)),
-        Some(LINE.len() * 8)
-    );
-    assert_eq!(terminal.history_extent().end, 8);
-    assert_eq!(
-        (terminal.vt.screen.cursor_row, terminal.vt.screen.cursor_col),
-        (8, 0)
-    );
-    assert!(terminal.vt.screen.grid.get(7, 0).flags.bold());
-    assert_eq!(*terminal.vt.screen.grid.get(8, 0), TerminalCell::default());
+    for rows in [9, 40, 128] {
+        let mut terminal = Terminal::new(rows, 64).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.set_history_row_limit(64);
+        terminal
+            .feed(format!("\x1b[{rows};1H\x1b[1;39m").as_bytes())
+            .unwrap();
+        let count = (rows - 1).min(TerminalGrid::MAX_PALETTE_SCROLL);
+        assert_eq!(
+            terminal.try_write_palette_line::<true>(&LINE.repeat(count + 2)),
+            Some(LINE.len() * count)
+        );
+        assert_eq!(terminal.history_extent().end, count as u64);
+        assert_eq!(
+            (terminal.vt.screen.cursor_row, terminal.vt.screen.cursor_col),
+            (rows - 1, 0)
+        );
+        assert!(terminal.vt.screen.grid.get(rows - 2, 0).flags.bold());
+        assert_eq!(
+            *terminal.vt.screen.grid.get(rows - 1, 0),
+            TerminalCell::default()
+        );
+    }
 }
 
 #[test]
@@ -6529,6 +6733,500 @@ fn inherited_palette_control_only_line_falls_back_before_paint() {
                     reference.vt.screen.current_flags
                 );
                 assert_eq!(fast.vt.screen.current_fg, reference.vt.screen.current_fg);
+            }
+        }
+    }
+}
+
+#[test]
+fn similar_rows_only_change_literal_graphics_and_preserve_ordered_effects() {
+    const LINE: &str =
+        "\x1b[1;38;2;159;120;121;48;2;16;17;18mitem_001 界 e\u{301} 🙂 part-091.\x1b[m\r\n";
+    let setup = |rows, cols, limit, tracked| {
+        let mut t = Terminal::new(rows, cols).unwrap();
+        t.enable_grapheme_clusters();
+        t.enable_underline_colors();
+        t.enable_hyperlinks(|_, _| true);
+        t.track_transcript_rows();
+        t.observe_command_blocks();
+        if tracked {
+            t.enable_primary_reflow();
+        }
+        t.set_history_row_limit(limit);
+        t.feed(format!("\x1b[{rows}H").as_bytes()).unwrap();
+        t
+    };
+    let lines = (0..5)
+        .map(|n| {
+            LINE.replace("001", &format!("{n:03}"))
+                .replace("091", &format!("{:03}", n * 17))
+        })
+        .collect::<String>();
+    let mut witness = setup(6, 80, 3, true);
+    assert_eq!(
+        witness.try_similar_rows(lines.as_bytes(), 0, None),
+        lines.len()
+    );
+    assert_eq!(witness.vt.screen.grid.get(4, 7).character, '4');
+    assert_eq!(witness.history_rows(), 3);
+
+    let mut stream = lines.into_bytes();
+    // A changed SGR, space, multibyte scalar or control must end the batch
+    // before the first byte of the differing line.
+    for (old, new) in [
+        ("159", "179"),
+        ("item_", "item "),
+        ("界", "艮"),
+        ("091", "0\x071"),
+    ] {
+        stream.extend_from_slice(&LINE.as_bytes().repeat(2));
+        stream.extend_from_slice(LINE.replace(old, new).as_bytes());
+    }
+    stream.extend_from_slice(b"\x1b[6n\x1b[2b\x1b[2;12H\x1b[1P\x1b[2X\x1b[6n");
+    let now = Instant::now();
+    for (rows, cols, limit, tracked) in [(6, 80, 0, false), (6, 80, 4, true), (3, 16, 8, true)] {
+        for split in 0..=LINE.len() * 3 {
+            let (mut fast, mut ordinary) = (
+                setup(rows, cols, limit, tracked),
+                setup(rows, cols, limit, tracked),
+            );
+            ordinary.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..split], &stream[split..]] {
+                let expected = ordinary_feed(&mut ordinary, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), expected.bytes);
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    ordinary.frame().unwrap(),
+                    "split {split}"
+                );
+                assert_eq!(fast.history_extent(), ordinary.history_extent());
+                assert_eq!(
+                    fast.history_retained_bytes(),
+                    ordinary.history_retained_bytes()
+                );
+                assert_eq!(fast.transcript_cursor(), ordinary.transcript_cursor());
+                assert_eq!(fast.unsupported_events(), ordinary.unsupported_events());
+                assert_eq!(
+                    fast.vt.screen.last_printed_char,
+                    ordinary.vt.screen.last_printed_char
+                );
+                for (a, b) in fast.history.iter().zip(ordinary.history.iter()) {
+                    assert_eq!(a.decompress(), b.decompress());
+                    assert_eq!(a.search_text(), b.search_text());
+                    assert_eq!(a.raw_row_id(), b.raw_row_id());
+                }
+            }
+            if tracked {
+                for cols in [11, 52] {
+                    fast.resize(5, cols).unwrap();
+                    ordinary.resize(5, cols).unwrap();
+                    assert_eq!(fast.frame().unwrap(), ordinary.frame().unwrap());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn similar_rows_leave_changed_framing_and_command_capture_to_the_parser() {
+    const LINE: &[u8] =
+        b"\x1b[38;2;111;112;113mone colored line of text with a changing field 00001.\x1b[0m\r\n";
+    let setup = || {
+        let mut t = Terminal::new(40, 80).unwrap();
+        t.enable_grapheme_clusters();
+        t.feed(b"\x1b[40H").unwrap();
+        t
+    };
+    let mut witness = setup();
+    assert_eq!(
+        witness.try_similar_rows(&LINE.repeat(50), 0, None),
+        LINE.len() * TerminalGrid::MAX_SIMILAR_SCROLL
+    );
+    for (idx, byte) in LINE.iter().enumerate() {
+        let mut bytes = LINE.repeat(3);
+        bytes[2 * LINE.len() + idx] = if *byte == 0x1b { b'X' } else { 0x1b };
+        let mut t = setup();
+        assert_eq!(
+            t.try_similar_rows(&bytes, 0, None),
+            2 * LINE.len(),
+            "byte {idx}"
+        );
+    }
+
+    let mut t = setup();
+    t.observe_command_blocks();
+    t.feed(b"\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=x;cmdline_url=test\x07")
+        .unwrap();
+    let lines = LINE.repeat(3);
+    assert_eq!(t.try_similar_rows(&lines, 0, None), 0);
+    t.feed(&lines).unwrap();
+    t.feed(b"\x1b]133;D;0;id=x\x07").unwrap();
+    let block = t.completed_command_blocks().unwrap().back().unwrap();
+    assert_eq!(
+        block.output.as_ref().unwrap(),
+        &"one colored line of text with a changing field 00001.\n".repeat(3)
+    );
+    assert_eq!(
+        block.output_source.as_ref().unwrap().bytes.clone().count(),
+        lines.len()
+    );
+}
+
+#[test]
+fn similar_multilingual_logs_keep_both_counters_and_cluster_boundaries() {
+    fn terminal() -> Terminal {
+        let mut t = Terminal::new(5, 100).unwrap();
+        t.enable_grapheme_clusters();
+        t.enable_underline_colors();
+        t.enable_primary_reflow();
+        t.observe_command_blocks();
+        t.track_transcript_rows();
+        t.feed(b"\x1b[5H").unwrap();
+        t
+    }
+
+    for template in [
+        "Ενημέρωση café e\u{301} — журнал сохранён 🙂, counter 000\r\n",
+        "000 \x1b[1;38;2;91;140;251m状态正常\u{301}\x1b[0m wrote record 000 to the queue 000\r\n",
+    ] {
+        let raw = (0..4)
+            .map(|n| template.replace("000", &format!("{}4{}", n, n + 1)))
+            .collect::<String>();
+        let mut witness = terminal();
+        assert_eq!(witness.try_similar_rows(raw.as_bytes(), 0, None), raw.len());
+        assert_eq!(witness.vt.screen.last_printed_char, Some('4'));
+        let mut stream = raw.into_bytes();
+        stream.extend_from_slice(b"\x1b[3b\x1b[6n");
+        stream.extend_from_slice(template.replace("000", "#\u{fe0f}\u{20e3}").as_bytes());
+        stream.extend_from_slice(b"\x1b[1;1H\x1b[2K\x1b[5H");
+        stream.extend_from_slice(&template.as_bytes().repeat(5));
+        let now = Instant::now();
+        for split in 0..=template.len() * 2 {
+            let (mut fast, mut reference) = (terminal(), terminal());
+            reference.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..split], &stream[split..]] {
+                let expected = ordinary_feed(&mut reference, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), expected.bytes);
+                assert_eq!(
+                    fast.frame().unwrap(),
+                    reference.frame().unwrap(),
+                    "split {split}"
+                );
+                assert_eq!(
+                    fast.vt.screen.last_printed_char,
+                    reference.vt.screen.last_printed_char
+                );
+                assert_eq!(fast.history_extent(), reference.history_extent());
+                assert_eq!(
+                    fast.history_retained_bytes(),
+                    reference.history_retained_bytes()
+                );
+                assert_eq!(
+                    fast.history_page(0, 32).unwrap().text,
+                    reference.history_page(0, 32).unwrap().text
+                );
+                assert_eq!(fast.transcript_cursor(), reference.transcript_cursor());
+            }
+        }
+    }
+}
+
+fn han_batch_line(index: usize, tail: &str) -> Vec<u8> {
+    format!("{index:04} \x1b[1;38;2;51;122;173m终端日志仓库构建数据{tail}\x1b[0m\r\n").into_bytes()
+}
+
+fn assert_batch_state(fast: &Terminal, scalar: &Terminal) {
+    assert_eq!(fast.vt.screen.grid.to_vec(), scalar.vt.screen.grid.to_vec());
+    assert_eq!(
+        fast.vt.screen.grid.row_wrapped,
+        scalar.vt.screen.grid.row_wrapped
+    );
+    for row in 0..fast.vt.screen.grid.rows() {
+        assert_eq!(
+            fast.vt.screen.grid.hosted_cursor_wrapped(row),
+            scalar.vt.screen.grid.hosted_cursor_wrapped(row)
+        );
+    }
+    assert_eq!(fast.frame().unwrap(), scalar.frame().unwrap());
+    assert_eq!(fast.history_extent(), scalar.history_extent());
+    assert_eq!(
+        fast.history_retained_bytes(),
+        scalar.history_retained_bytes()
+    );
+    assert_eq!(
+        fast.vt.screen.last_printed_char,
+        scalar.vt.screen.last_printed_char
+    );
+    assert_eq!(fast.vt.screen.current_fg, scalar.vt.screen.current_fg);
+    assert_eq!(fast.vt.screen.current_bg, scalar.vt.screen.current_bg);
+    assert_eq!(fast.vt.screen.current_flags, scalar.vt.screen.current_flags);
+    assert_eq!(
+        fast.vt.parser.has_repeat_source(),
+        scalar.vt.parser.has_repeat_source()
+    );
+    assert_eq!(fast.unsupported_events(), scalar.unsupported_events());
+    assert_eq!(fast.history.len(), scalar.history.len());
+    for (a, b) in fast.history.iter().zip(scalar.history.iter()) {
+        assert_eq!(a.decompress(), b.decompress());
+        assert_eq!(a.search_text(), b.search_text());
+        assert_eq!(a.retained_bytes(), b.retained_bytes());
+        assert_eq!(a.raw_row_id(), b.raw_row_id());
+    }
+}
+
+fn batch_terminal(rows: usize, cols: usize, tracked: bool, history: usize) -> Terminal {
+    let mut t = Terminal::new(rows, cols).unwrap();
+    t.enable_grapheme_clusters();
+    t.enable_underline_colors();
+    t.set_history_row_limit(history);
+    if tracked {
+        t.enable_primary_reflow();
+    }
+    t.track_transcript_rows();
+    t.feed(format!("\x1b[{rows};1H").as_bytes()).unwrap();
+    t
+}
+
+#[test]
+fn palette_batch_offsets_and_span_limit_survive_long_inputs() {
+    // Sixteen alternating runs, ending with a default-foreground reset.
+    let mut body = String::new();
+    for n in 0..15 {
+        body.push_str(&format!("\x1b[3{}m{n:02}", n % 8));
+    }
+    body.push_str("\x1b[39mX\r\n");
+    let mut witness = batch_terminal(40, 96, true, 64);
+    let over = format!("Y{body}");
+    assert_eq!(
+        witness.try_write_palette_line::<false>(over.as_bytes()),
+        None
+    );
+    assert_eq!(witness.history_extent().end, 0);
+    let mut input = body.clone();
+    for n in 1..32 {
+        input.push_str(if n % 2 == 0 { "\x1b[m" } else { "\x1b[0m" });
+        input.push_str(&body.replace('X', if n % 2 == 0 { "E" } else { "O" }));
+    }
+    assert!(input.len() > 255);
+    assert_eq!(
+        witness.try_write_palette_line::<false>(input.as_bytes()),
+        Some(input.len())
+    );
+    assert_eq!(witness.history_extent().end, 32);
+    for row in 7..39 {
+        assert_eq!(
+            witness.vt.screen.grid[row][30].character,
+            if row == 7 {
+                'X'
+            } else if row % 2 == 1 {
+                'E'
+            } else {
+                'O'
+            }
+        );
+    }
+    let input = format!("\x1b[0m{input}\x1b[m{over}\x1b[b\x1b[6n").repeat(3);
+    let now = Instant::now();
+    for chunk in [1, 7, 127, 255, 511, 4096, input.len()] {
+        let mut fast = batch_terminal(40, 96, true, 64);
+        let mut scalar = batch_terminal(40, 96, true, 64);
+        scalar.vt.parser.set_ascii_batching(false);
+        for part in input.as_bytes().chunks(chunk) {
+            assert_eq!(
+                fast.feed_at(part, now).unwrap(),
+                ordinary_feed(&mut scalar, part, now).bytes
+            );
+        }
+        assert_batch_state(&fast, &scalar);
+    }
+}
+
+#[test]
+fn palette_scroller_inherits_plain_and_empty_lines_after_a_reset() {
+    let first = b"\x1b[35mfile\x1b[m\x1b[1m!\r\n";
+    let gap = b"\r\n--\r\n    \r\n\r\n";
+    let next = b"\x1b[0m\x1b[32mh\x1b[0mello\r\n";
+    let mut data = [first.as_slice(), gap, next].concat();
+    data.extend_from_slice(b"this is much too long for this row\r\n");
+    let mut t = batch_terminal(10, 24, true, 12);
+    assert_eq!(
+        t.try_write_palette_line::<false>(&data),
+        Some(first.len() + gap.len() + next.len())
+    );
+    assert_eq!(t.history_extent().end, 6);
+    let grid = &t.vt.screen.grid;
+    assert_eq!(grid[3][4].character, '!');
+    assert_eq!(grid[5][0].character, '-');
+    assert!(grid[5][0].flags.bold());
+    assert!(grid[6][3].flags.printed_space());
+    assert_eq!(grid[8][0].foreground, Color::Green);
+    assert!(!grid[8][0].flags.bold());
+    for row in [4, 7, 9] {
+        assert!(grid[row]
+            .iter()
+            .all(|cell| *cell == TerminalCell::default()));
+    }
+}
+
+#[test]
+fn palette_gaps_match_unbatched_copy_geometry_and_replies_at_every_split() {
+    let mut input = concat!(
+        "\x1b[0m\x1b[35mname\x1b[39m\x1b[2m<\r\n",
+        "\r\n#\r\n    \r\n\r\n\x1b[3b\x1b[6n",
+        "\r\n\x1b[m\x1b[32mfile\x1b[0m:\r\n\r\n",
+        "abcdefghijklmnopqrstuvw\r\nabcdefghijklmnopqrstuvwx\r\n",
+        "\x1b[0m\x1b[34mA\x1b[m\r\nabc\tX\r\n",
+        "\x1b[0m\x1b[33mB\x1b[m\r\nabc\u{301}界\r\n",
+        "\x1b[0m\x1b[31mC\x1b[m\r\n\r\n\x1b[6n",
+    )
+    .as_bytes()
+    .to_vec();
+    input.extend_from_slice(b"\x1b[0m\x1b[32mX\x1b[m\r\n\r\nbad\xff\r\n\x1b[b");
+    let now = Instant::now();
+    for (rows, cols, tracked, history) in [(3, 9, false, 0), (9, 24, true, 64), (8, 24, false, 3)] {
+        for split in 0..=input.len() {
+            let setup = || {
+                let mut t = batch_terminal(rows, cols, tracked, history);
+                t.observe_command_blocks();
+                t.feed(b"\x1b[1\"q").unwrap();
+                t
+            };
+            let (mut fast, mut reference) = (setup(), setup());
+            reference.vt.parser.set_ascii_batching(false);
+            for part in [&input[..split], &input[split..]] {
+                let replies = ordinary_feed(&mut reference, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    replies.bytes,
+                    "split {split}"
+                );
+                assert_batch_state(&fast, &reference);
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                fast.write_retained_text(&mut a).unwrap();
+                reference.write_retained_text(&mut b).unwrap();
+                assert_eq!(a, b, "split {split}");
+            }
+        }
+    }
+}
+
+#[test]
+fn han_batch_replaces_complete_scalars_and_updates_the_last_graphic() {
+    let mut input = Vec::new();
+    for i in 0..40 {
+        input.extend(han_batch_line(
+            i,
+            ["一丁七万", "丈三上下", "不与丑专", "且世丘丙"][i % 4],
+        ));
+    }
+    let mut witness = batch_terminal(40, 120, false, 64);
+    witness.vt.parser.begin_feed();
+    let one = input.windows(2).position(|x| x == b"\r\n").unwrap() + 2;
+    let consumed = witness.try_similar_rows(&input, 0, None);
+    assert!(
+        consumed > one,
+        "changed Han rows must reach the batch writer"
+    );
+    let mut fast = batch_terminal(40, 120, true, 64);
+    let mut scalar = batch_terminal(40, 120, true, 64);
+    scalar.vt.parser.set_ascii_batching(false);
+    input.extend_from_slice(b"\x1b[2b\x1b[6n");
+    let now = Instant::now();
+    let expected = ordinary_feed(&mut scalar, &input, now);
+    assert_eq!(fast.feed_at(&input, now).unwrap(), expected.bytes);
+    assert_batch_state(&fast, &scalar);
+}
+
+#[test]
+fn han_batch_matches_ordinary_at_every_split_and_cluster_boundary() {
+    let mut input = Vec::new();
+    for i in 0..7 {
+        input.extend(han_batch_line(
+            i,
+            ["一丁七万", "丈三上下", "不与丑专", "且世丘丙"][i % 4],
+        ));
+    }
+    for text in [
+        "0007 \x1b[38;2;51;122;173m终端日志仓库构建数据一丁七万\u{fe0f}\x1b[0m\r\n",
+        "0008 \x1b[38;2;51;122;173m终端日志仓库构建数据一丁七丈\x1b[0m\u{301}\r\n",
+        "0009 \x1b[38;2;51;122;173m终端日志仓库构建数据一丁七丈\x1b[0m\u{fe0e}\r\n",
+        "0010 \x1b[38;2;51;122;173m\u{600}终端日志仓库构建数据一丁七万\x1b[0m\r\n",
+    ] {
+        input.extend_from_slice(text.as_bytes());
+    }
+    input.extend_from_slice(b"0011 \x1b[38;2;51;122;173m\xe4\xb8\x1b[0m\r\n\x1b[3b\x1b[6n");
+    let now = Instant::now();
+    for (rows, cols, tracked) in [
+        (4, 96, false),
+        (4, 96, true),
+        (4, 12, true),
+        (3, 2, false),
+        (1, 1, false),
+    ] {
+        for cut in 0..=input.len() {
+            let mut fast = batch_terminal(rows, cols, tracked, 64);
+            let mut scalar = batch_terminal(rows, cols, tracked, 64);
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in [&input[..cut], &input[cut..]] {
+                let expected = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    expected.bytes,
+                    "reply at {cut}"
+                );
+                assert_batch_state(&fast, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
+fn han_batch_preserves_row_bytes_under_budget_and_fragmented_feeds() {
+    let mut input = Vec::new();
+    for i in 0..96 {
+        input.extend(han_batch_line(
+            i,
+            ["一丁七万", "丈三上下", "不与丑专", "且世丘丙"][i % 4],
+        ));
+    }
+    input.extend_from_slice(b"\x1b[2b\x1b[6n");
+    let now = Instant::now();
+    for (rows, cols, tracked, limit, local, process) in [
+        (40, 120, false, 360, 8 * 1024 * 1024, 16 * 1024 * 1024),
+        (9, 96, true, 64, 2048, 4096),
+        (3, 12, true, 3, 512, 768),
+    ] {
+        for chunk in [1, 2, 3, 7, 31, 127, 511, 4096] {
+            let make = || {
+                let mut t = batch_terminal(rows, cols, tracked, limit);
+                let budget = Arc::new(crate::retained_history::HistoryBudget::new(process));
+                let other_owner = budget.reserve(process / 4).unwrap();
+                t.history = RetainedHistory::with_process_budget(local, Arc::clone(&budget));
+                (t, budget, other_owner)
+            };
+            let ((mut fast, fast_budget, _fast_other), (mut scalar, scalar_budget, _scalar_other)) =
+                (make(), make());
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in input.chunks(chunk) {
+                let expected = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), expected.bytes);
+            }
+            assert_batch_state(&fast, &scalar);
+            assert!(fast.history_retained_bytes() <= local);
+            assert_eq!(
+                fast_budget.usage().retained_bytes,
+                fast.history_retained_bytes() + process / 4
+            );
+            assert_eq!(
+                scalar_budget.usage().retained_bytes,
+                scalar.history_retained_bytes() + process / 4
+            );
+            assert!(fast_budget.usage().peak_retained_bytes <= process);
+            assert!(scalar_budget.usage().peak_retained_bytes <= process);
+            for width in [1, 7, 96] {
+                fast.resize(rows + 1, width).unwrap();
+                scalar.resize(rows + 1, width).unwrap();
+                assert_batch_state(&fast, &scalar);
             }
         }
     }

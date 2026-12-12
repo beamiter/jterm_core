@@ -1,0 +1,42 @@
+{
+  "status": "all_original_snapshots_matched",
+  "scope": "All actual title-corpus snapshots compared directly to immutable original capture, with no DECRARA expected-state adjustment. Production source and formal tests unchanged.",
+  "command": [
+    "EMBER_TEST_BINARY",
+    "terminal::parser::title_oracles::print_title_baseline",
+    "--exact",
+    "--ignored",
+    "--nocapture",
+    "--test-threads=1"
+  ],
+  "binary_sha256": "cbb4de15a1fdb21ec4601d7c798f1082199a73e46cfeda4a31118bad1c5d935e",
+  "expected_transport_sha256": "08d235c774c108c3444d4e0c72f070dfb52577c220e17688cb654592c7af0baa",
+  "expected_original_sha256": "c9f1ea4440fd05d46ac33531309ce7a0ca6d8fd794961beb906a1a0abc4d072b",
+  "fixture_parts": {
+    "part-00.json-fragment": "f06bc79e3a5d8c3d31562c37f2779d1a1b55a80141ce1ddc2dfbd453c8fac9e5",
+    "part-01.json-fragment": "ed4584f0980689ed1299f8c345395481c562f76482ff1b7554df3d770c2aa6a1"
+  },
+  "expected_cases": 36184,
+  "engine_build_input_digest": "4341722a8f0c9f2384b66c835526d7d924c7ad087455efd4053352abf5a5dfaf",
+  "observed_cases": 36184,
+  "compared_lanes": 3256560,
+  "mismatched_cases": 0,
+  "mismatched_lanes": 0,
+  "first_differences": [],
+  "raw_records_sha256": "810c9fb70b41b485608489c9130297ed07ee0ad19689eda9253a1cb6e246cf6c",
+  "raw_records_bytes": 1177136240,
+  "exit_code": 0,
+  "elapsed_seconds": 11.767013549804688,
+  "formal_title_test": "failed, same off-page DECRARA behavior in original and candidate engines",
+  "engine_probe": {
+    "head": [
+      "origin=false off-page=unchanged dirty=0 completed=1 in-page=row4-reversed",
+      "origin=true off-page=unchanged dirty=0 completed=1 in-page=row3-reversed"
+    ],
+    "candidate": [
+      "origin=false off-page=unchanged dirty=0 completed=1 in-page=row4-reversed",
+      "origin=true off-page=unchanged dirty=0 completed=1 in-page=row3-reversed"
+    ]
+  },
+  "frontend_revision": "2aac0156bac800ff8402d96fd6a80cc0abbe6463"
+}

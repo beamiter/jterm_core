@@ -1,0 +1,224 @@
+{
+  "git_base": "9da5aa3d6d798f659c4a6797178dab0ec9ae616c",
+  "baseline_snapshot_patch": {
+    "file": "jterm-core-vte-multilingual-20261212.patch",
+    "sha256": "507764d52c49cc68cf0b4637be6e43603f9fac68a416cc9de818d4f31f432340"
+  },
+  "baseline_engine_manifest": "1ba48515b23d48877144918645799b87d687a994065feebf3c63aa76f8dca58b",
+  "engine_input_manifest_sha256": "8eba2e5ece46a993c9683cfc030647837f6528d0cce989599db37b1e994dd3f1",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "flags": "cargo build --locked --release, rustc --edition=2021 -C opt-level=3",
+  "reference_binaries": {
+    "ghostty": "libghostty-vt 1.1.1-dev+90c6085",
+    "libvte": "GTK3 VTE 0.84.1"
+  },
+  "panel_binaries": {
+    "baseline": "66506d3d9913c2fdce9f7522be9958fed444e27d6a23959b7d56f0dffd9d49c0",
+    "jterm": "ef0ab67f925d86c48da48d144b2ddd3c1e7190856ad22912d6111f0aab6f40ae",
+    "baseline-tracked": "66506d3d9913c2fdce9f7522be9958fed444e27d6a23959b7d56f0dffd9d49c0",
+    "jterm-tracked": "ef0ab67f925d86c48da48d144b2ddd3c1e7190856ad22912d6111f0aab6f40ae",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "adapter_sha256": {
+    "scripts/terminal-performance/styled-captures.py": "79263c049402d8c6ba6326d02b205f69cc1fd12f6f8f0ed50e0ed898d4cc8e11",
+    "scripts/terminal-performance/styled-app-native.rs": "ed7c78eef038f1e1258e0edadd79935fea2424d043d7590084c966d2a533fb35",
+    "scripts/terminal-performance/styled-app-ghostty.c": "25a518a715cf78a8d477e6a91c6d99901cb658be7a57a7065ca589252b8e81c6",
+    "scripts/terminal-performance/libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "scripts/terminal-performance/styled-app-compare.py": "959f0968ced41ffd01718d20f94da16b5dfea60694f8b9479227478266c80e77",
+    "scripts/terminal-performance/libvte-unicode-compare.py": "7740946f67acdcd66a4078c5f715640982199f5f21ed901a2f8550494aa9eea0",
+    "scripts/terminal-performance/styled-history-check.py": "cfad57488485b3e4f264075413a771825eb9aedc53224f5cbaf4800256f18ee9",
+    "docs/benchmarks/vim-bulk-clear-20261212/adapter.rs": "d565c0793c5f2989945e4cfb9b3177e07e6da70575c31c58e64e0bd97b8fb553",
+    "docs/benchmarks/hosted-streaming-20261212/check-controls.py": "406dd733c36ba2471048881bedc80d72b1f66e3e3af0424b6eb4b99443b6c2df",
+    "docs/benchmarks/hosted-streaming-20261212/stress.rs": "3ac0ede6d2b7cd33cf13b5b87d10a8665ceedcc789c215e7198b50bdb308d27a",
+    "scripts/terminal-performance/styled-history-read.rs": "93136b47cff7c1ea8b77ed1d13a82e0c2151d5869e1757c962f0d322694c8c8b",
+    "scripts/terminal-performance/styled-history-read.py": "b417223c11485b0387d515283741311e0a1ca96e5965517ea62fe099ab5d1632",
+    "docs/benchmarks/hosted-multilingual-20261212/long-replay.py": "fe5e0e45d71fb5909e5f445ab71e56bf25f945c08f11295ea6457f1a1e97f5ba",
+    "docs/benchmarks/hosted-multilingual-20261212/localized.py": "44fadae1e345d953eaa98b90a48d663d15e39f0863e13d4da2a3fcd5a92c4dc3",
+    "docs/benchmarks/hosted-archive-20261212/summary.py": "29e47bff6e9b25e4c4189124becfb1899281631f6ef67e53e137ebb5b7e31cf7",
+    "docs/benchmarks/hosted-multilingual-20261212/summary.py": "c2a500fbbdfa67b13cbc8ef2aa363c50044a7448c3889f423fa6ed1946812b30",
+    "docs/benchmarks/hosted-paint-20261212/verify.py": "93a45032deb7922b8026f8d251ba0adbd99de85596c5641fa9bd6fdbf1f2444b",
+    "docs/benchmarks/hosted-paint-20261212/pixel-pairs.py": "0611cd84950d82f4d0658c1e705a8e86d0926aa47b4192ba7a96919a04796edb",
+    "docs/benchmarks/hosted-paint-20261212/han-sweep.py": "893e13522232339e1baff38b36987761d640d36809f8712b7f223b91bf337c14",
+    "docs/benchmarks/hosted-paint-20261212/cache-check.py": "7b497de07b98bd220661aaf4db173fd4c18e826e8cd6610bec65cbc839a49e37",
+    "docs/benchmarks/hosted-paint-20261212/engine_pixel_probe.rs": "dfb9fb956e12b4e1d71c7b7767c00cbff955089e90c03109def1667f40c14f56",
+    "docs/benchmarks/hosted-paint-20261212/grid-oracle.rs": "6fcee4d03304b9caf50cba1a614ad7e7a4ec1adc008d13a5cb820a53fe351449",
+    "docs/benchmarks/hosted-paint-20261212/terminal-oracle.rs": "fb4f1e0ca30ab62388f0244c6cfa1979a941eed3676a5c30b65affa5597a1111"
+  },
+  "panel_windows": {
+    "main-panel-10": {
+      "start": "Sat Dec 12 07:18:31 UTC 2026",
+      "end": "Sat Dec 12 07:20:05 UTC 2026",
+      "load_start": [
+        "8.50",
+        "11.67",
+        "13.96"
+      ],
+      "load_end": [
+        "11.82",
+        "11.89",
+        "13.82"
+      ]
+    },
+    "main-replicate-10": {
+      "start": "Sat Dec 12 07:22:05 UTC 2026",
+      "end": "Sat Dec 12 07:23:36 UTC 2026",
+      "load_start": [
+        "9.11",
+        "11.19",
+        "13.34"
+      ],
+      "load_end": [
+        "7.19",
+        "10.03",
+        "12.73"
+      ]
+    },
+    "main-panel-26": {
+      "start": "Sat Dec 12 07:18:31 UTC 2026",
+      "end": "Sat Dec 12 07:20:47 UTC 2026",
+      "load_start": [
+        "8.50",
+        "11.67",
+        "13.96"
+      ],
+      "load_end": [
+        "12.55",
+        "12.10",
+        "13.80"
+      ]
+    },
+    "main-replicate-26": {
+      "start": "Sat Dec 12 07:22:08 UTC 2026",
+      "end": "Sat Dec 12 07:24:22 UTC 2026",
+      "load_start": [
+        "9.11",
+        "11.19",
+        "13.34"
+      ],
+      "load_end": [
+        "6.40",
+        "9.43",
+        "12.40"
+      ]
+    },
+    "extra-panel-10": {
+      "start": "Sat Dec 12 07:20:05 UTC 2026",
+      "end": "Sat Dec 12 07:20:31 UTC 2026",
+      "load_start": [
+        "11.82",
+        "11.89",
+        "13.82"
+      ],
+      "load_end": [
+        "12.67",
+        "12.10",
+        "13.83"
+      ]
+    },
+    "extra-replicate-10": {
+      "start": "Sat Dec 12 07:23:37 UTC 2026",
+      "end": "Sat Dec 12 07:24:03 UTC 2026",
+      "load_start": [
+        "7.19",
+        "10.03",
+        "12.73"
+      ],
+      "load_end": [
+        "6.66",
+        "9.69",
+        "12.55"
+      ]
+    },
+    "extra-panel-26": {
+      "start": "Sat Dec 12 07:20:47 UTC 2026",
+      "end": "Sat Dec 12 07:21:23 UTC 2026",
+      "load_start": [
+        "12.55",
+        "12.10",
+        "13.80"
+      ],
+      "load_end": [
+        "11.12",
+        "11.82",
+        "13.65"
+      ]
+    },
+    "extra-replicate-26": {
+      "start": "Sat Dec 12 07:24:22 UTC 2026",
+      "end": "Sat Dec 12 07:24:59 UTC 2026",
+      "load_start": [
+        "6.40",
+        "9.43",
+        "12.40"
+      ],
+      "load_end": [
+        "5.49",
+        "8.86",
+        "12.10"
+      ]
+    },
+    "long-10": {
+      "start": "Sat Dec 12 07:24:03 UTC 2026",
+      "end": "Sat Dec 12 07:25:00 UTC 2026",
+      "load_start": [
+        "6.66",
+        "9.69",
+        "12.55"
+      ],
+      "load_end": [
+        "5.77",
+        "8.86",
+        "12.08"
+      ]
+    },
+    "long-26": {
+      "start": "Sat Dec 12 07:24:59 UTC 2026",
+      "end": "Sat Dec 12 07:26:28 UTC 2026",
+      "load_start": [
+        "5.49",
+        "8.86",
+        "12.10"
+      ],
+      "load_end": [
+        "5.67",
+        "8.06",
+        "11.51"
+      ]
+    }
+  },
+  "vim_binaries": {
+    "baseline": "92c5899393b19dca95972238b785df2d1bdb9020bd02de9004bb2163baffbdba",
+    "candidate": "2ee179f94e45e1787fed79b2cfc0cadab3f4ba5ac21b13f06c721532ab9e1b64"
+  },
+  "gtk_binaries": {
+    "before": "c7dfcf6673ac7e599a256b1c0d996f9159563ef5b2d86281acd1d6d0063bf40d",
+    "after": "e9f86fd969b8d98f2b295fa0770b68a435f940f636646e7c94667f31eeb78832"
+  },
+  "gtk_setup": {
+    "gtk": "4.14.5",
+    "renderer": "cairo",
+    "affinity": [
+      4,
+      5,
+      6,
+      7
+    ],
+    "geometry": [
+      120,
+      40
+    ],
+    "display": "Xvfb 1600x1200x24",
+    "font": "DejaVu Sans Mono 10",
+    "compiler_image": "sha256:d9fb44bfa3d9ea93b3de8656ae8322bb8d007a182fd9a80f1a74ca30b3499768",
+    "runtime_image": "sha256:7fd96796181756310063478a9c9601bf62e2e5af6d936a4c55296521f5c6ec3a",
+    "pillow_11_3_0_wheel": "676b2815362456b5b3216b4fd5bd89d362100dc6f4945154ff172e206a22c024",
+    "xprop": "a8821ccf0234803cca8b216b26997db1d67017de0e24d0384b86c9b76a197f9d",
+    "observed_sources": {
+      "terminal-baseline.py": "8112e92e8b1668e847f9328c63d668d8fba4e098f1b204c9bc1410c1f37cd1dd",
+      "terminal-key-to-pixel.py": "5c3dd4b30213c138139164133a8c0cfd465f58586e633b3b65111add2aa84eb7",
+      "observe.py": "0611cd84950d82f4d0658c1e705a8e86d0926aa47b4192ba7a96919a04796edb"
+    }
+  },
+  "measurements_sha256": "24c4406385ffae5b1c92391abace5e130b9126e0849a8447569be802cbfaa99e"
+}

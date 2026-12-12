@@ -1,0 +1,100 @@
+{
+  "git_base": "9da5aa3d6d798f659c4a6797178dab0ec9ae616c",
+  "baseline_snapshot_patch": {
+    "file": "jterm-core-vte-20261212.patch",
+    "sha256": "88093ea9bd2ffbc3e45886ecf3b4112d7086c1f032ed01c7dba5b7de5f123bff"
+  },
+  "baseline_engine_manifest": "4341722a8f0c9f2384b66c835526d7d924c7ad087455efd4053352abf5a5dfaf",
+  "engine_input_manifest_sha256": "dcc4dc4d6324932903c0bd44611b05617954d568a8694ca92e102ccb5d852535",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "flags": "cargo build --locked --release, rustc --edition=2021 -C opt-level=3",
+  "reference_binaries": {
+    "ghostty": "libghostty-vt 1.1.1-dev+90c6085",
+    "libvte": "GTK3 VTE 0.84.1"
+  },
+  "panel_binaries": {
+    "baseline": "60c44dae3869cbe06ab478f8da11f6037f79854fb6f1b0a583b2048afaa6c86a",
+    "jterm": "f13ddf7b0d93f5bcb22a7c4b70922d73e0ea14bf8342b7c482dfaad5a7999891",
+    "baseline-tracked": "60c44dae3869cbe06ab478f8da11f6037f79854fb6f1b0a583b2048afaa6c86a",
+    "jterm-tracked": "f13ddf7b0d93f5bcb22a7c4b70922d73e0ea14bf8342b7c482dfaad5a7999891",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "panel_windows": {
+    "panel-10": {
+      "start": "Sat Dec 12 02:38:04 UTC 2026",
+      "end": "Sat Dec 12 02:39:54 UTC 2026",
+      "load_start": [
+        "15.72",
+        "12.57",
+        "12.63"
+      ],
+      "load_end": [
+        "19.91",
+        "15.03",
+        "13.51"
+      ]
+    },
+    "replicate-10": {
+      "start": "Sat Dec 12 02:40:21 UTC 2026",
+      "end": "Sat Dec 12 02:41:58 UTC 2026",
+      "load_start": [
+        "20.05",
+        "15.53",
+        "13.72"
+      ],
+      "load_end": [
+        "13.55",
+        "14.46",
+        "13.51"
+      ]
+    },
+    "panel-26": {
+      "start": "Sat Dec 12 02:38:04 UTC 2026",
+      "end": "Sat Dec 12 02:40:28 UTC 2026",
+      "load_start": [
+        "15.72",
+        "12.57",
+        "12.63"
+      ],
+      "load_end": [
+        "18.43",
+        "15.33",
+        "13.67"
+      ]
+    },
+    "replicate-26": {
+      "start": "Sat Dec 12 02:40:29 UTC 2026",
+      "end": "Sat Dec 12 02:42:47 UTC 2026",
+      "load_start": [
+        "18.43",
+        "15.33",
+        "13.67"
+      ],
+      "load_end": [
+        "12.44",
+        "13.98",
+        "13.40"
+      ]
+    }
+  },
+  "adapter_sha256": {
+    "scripts/terminal-performance/styled-captures.py": "79263c049402d8c6ba6326d02b205f69cc1fd12f6f8f0ed50e0ed898d4cc8e11",
+    "scripts/terminal-performance/styled-app-native.rs": "ed7c78eef038f1e1258e0edadd79935fea2424d043d7590084c966d2a533fb35",
+    "scripts/terminal-performance/styled-app-ghostty.c": "25a518a715cf78a8d477e6a91c6d99901cb658be7a57a7065ca589252b8e81c6",
+    "scripts/terminal-performance/libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "scripts/terminal-performance/styled-app-compare.py": "959f0968ced41ffd01718d20f94da16b5dfea60694f8b9479227478266c80e77",
+    "scripts/terminal-performance/libvte-unicode-compare.py": "7740946f67acdcd66a4078c5f715640982199f5f21ed901a2f8550494aa9eea0",
+    "scripts/terminal-performance/styled-history-check.py": "cfad57488485b3e4f264075413a771825eb9aedc53224f5cbaf4800256f18ee9",
+    "docs/benchmarks/vim-bulk-clear-20261212/adapter.rs": "d565c0793c5f2989945e4cfb9b3177e07e6da70575c31c58e64e0bd97b8fb553",
+    "docs/benchmarks/hosted-streaming-20261212/check-controls.py": "406dd733c36ba2471048881bedc80d72b1f66e3e3af0424b6eb4b99443b6c2df",
+    "docs/benchmarks/hosted-streaming-20261212/stress.rs": "3ac0ede6d2b7cd33cf13b5b87d10a8665ceedcc789c215e7198b50bdb308d27a",
+    "scripts/terminal-performance/styled-history-read.rs": "93136b47cff7c1ea8b77ed1d13a82e0c2151d5869e1757c962f0d322694c8c8b",
+    "scripts/terminal-performance/styled-history-read.py": "b417223c11485b0387d515283741311e0a1ca96e5965517ea62fe099ab5d1632"
+  },
+  "vim_binaries": {
+    "git_base": "075b6d461e7e08cdbc838fc9ff9a830008a987c348b57933247447fad72f636d",
+    "baseline": "b7c332ddcca4b996eccc8a838c92e9ad533929cb2e8116d870ed1c077846db9a",
+    "candidate": "9b791d5c5539b2b83668f427ddbd8adf1bc71237c66df72b48ff2eefc9c84662"
+  }
+}

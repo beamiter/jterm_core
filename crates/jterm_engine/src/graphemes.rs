@@ -19,6 +19,96 @@ pub(crate) fn is_fixed_wide_ideograph(ch: char) -> bool {
     CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{4e00}'..='\u{9fff}')
 }
 
+// Keep ASCII between two-byte letters in the same single-column span.
+// Three-byte glyphs have a different width policy, so start another span.
+pub(crate) fn palette_run(input: &[u8], limit: usize) -> Option<(usize, usize, char)> {
+    let mut bytes = 0;
+    let mut columns = 0;
+    let mut last = None;
+    if !CORE_HAN_HAS_FIXED_LAYOUT {
+        return None;
+    }
+    if *input.first()? < 0xe0 {
+        while let Some(&lead) = input.get(bytes) {
+            let ch = if matches!(lead, b' '..=b'~') {
+                char::from(lead)
+            } else if let Some(ch) = palette_pair(&input[bytes..]) {
+                ch
+            } else {
+                break;
+            };
+            columns += 1;
+            if columns > limit {
+                return None;
+            }
+            last = Some(ch);
+            bytes += ch.len_utf8();
+        }
+    } else {
+        while let Some((ch, width)) = palette_graphic(&input[bytes..]) {
+            columns += width;
+            if columns > limit {
+                return None;
+            }
+            last = Some(ch);
+            bytes += 3;
+        }
+    }
+    Some((bytes, columns, last?))
+}
+
+// The stream and palette scanners share the same two-byte alphabet.
+// The pinned tables give each member width one and a break from both
+// its neighbors in this set and printable ASCII.
+#[inline]
+fn narrow_pair(ch: char) -> bool {
+    matches!(ch,
+        '\u{c0}'..='\u{2af}' | '\u{370}'..='\u{482}' | '\u{48a}'..='\u{52f}'
+            | '\u{531}'..='\u{556}' | '\u{560}'..='\u{588}'
+            | '\u{5d0}'..='\u{5ea}' | '\u{620}'..='\u{64a}')
+}
+
+#[inline]
+pub(crate) fn is_fixed_narrow(ch: char) -> bool {
+    CORE_HAN_HAS_FIXED_LAYOUT && narrow_pair(ch)
+}
+
+// Archived cell widths are already known. Validate the same V10 alphabet
+// independently of whether the live layout optimization is enabled.
+#[inline]
+pub(crate) fn palette_narrow(ch: char) -> bool {
+    matches!(ch, '\u{2500}'..='\u{257f}') || narrow_pair(ch)
+}
+
+#[inline]
+pub(crate) fn palette_pair(input: &[u8]) -> Option<char> {
+    let &[first @ 0xc3..=0xd9, second @ 0x80..=0xbf, ..] = input else {
+        return None;
+    };
+    let value = (u32::from(first & 31) << 6) | u32::from(second & 63);
+    char::from_u32(value).filter(|&ch| narrow_pair(ch))
+}
+
+// Check complete UTF-8 triples from two fixed-width, non-extending
+// blocks. A following selector or combining mark still rejects the line.
+#[inline]
+pub(crate) fn palette_graphic(input: &[u8]) -> Option<(char, usize)> {
+    if !CORE_HAN_HAS_FIXED_LAYOUT {
+        return None;
+    }
+    let &[first, second @ 0x80..=0xbf, third @ 0x80..=0xbf, ..] = input else {
+        return None;
+    };
+    let width = match (first, second) {
+        (0xe2, 0x94..=0x95) => 1,
+        (0xe4, 0xb8..=0xbf) | (0xe5..=0xe9, _) => 2,
+        _ => return None,
+    };
+    let scalar =
+        (u32::from(first & 15) << 12) | (u32::from(second & 63) << 6) | u32::from(third & 63);
+    Some((char::from_u32(scalar)?, width))
+}
+
 // These pinned emoticons have GCB Other and stable natural width two,
 // including VS15, except U+1F610 which can shrink. They cannot extend a
 // preceding single ASCII grapheme.
@@ -608,6 +698,114 @@ mod tests {
         let mut buf = [0; MAX_CLUSTER_BYTES + 4];
         for start in ["\r", "\n", "\u{2028}", "\u{fff9}", "\u{1343f}"] {
             assert!(extension(start, '\u{301}', &mut buf).is_none());
+        }
+    }
+
+    #[test]
+    fn palette_run_counts_mixed_narrow_letters_and_stops_at_width_or_control_boundaries() {
+        if !CORE_HAN_HAS_FIXED_LAYOUT {
+            return;
+        }
+        for text in [
+            "Étape 42 ",
+            "Ελληνικά label",
+            "Библиотека 42",
+            "Café | Bibliothèque",
+        ] {
+            let columns = text.chars().count();
+            let expected = Some((text.len(), columns, text.chars().last().unwrap()));
+            for tail in [
+                "", "·", "\r\n", "\x1b[m", "界", "│", "\u{301}", "\u{fe0f}", "🙂",
+            ] {
+                let input = format!("{text}{tail}");
+                assert_eq!(palette_run(input.as_bytes(), columns), expected);
+                assert_eq!(palette_run(input.as_bytes(), columns - 1), None);
+            }
+        }
+    }
+
+    #[test]
+    fn palette_pairs_match_pinned_tables() {
+        if !CORE_HAN_HAS_FIXED_LAYOUT {
+            return;
+        }
+        let mut cache = ScalarCache::default();
+        let mut scratch = [0; MAX_CLUSTER_BYTES + 4];
+        let mut accepted = 0;
+        for value in 0x80..=0x7ff {
+            let ch = char::from_u32(value).unwrap();
+            let mut utf8 = [0; 4];
+            let text = ch.encode_utf8(&mut utf8);
+            let expected = is_fixed_narrow(ch);
+            assert_eq!(palette_pair(text.as_bytes()), expected.then_some(ch));
+            if expected {
+                accepted += 1;
+                assert_eq!(cache.natural_layout(ch), (1, false), "U+{value:X}");
+                for adjacent in ['a', ' ', '│', '─', '倉', 'é', 'Δ', 'б', '🙂'] {
+                    assert!(
+                        extension(text, adjacent, &mut scratch).is_none(),
+                        "U+{value:X}"
+                    );
+                    assert!(
+                        extension(adjacent.encode_utf8(&mut [0; 4]), ch, &mut scratch).is_none(),
+                        "U+{value:X}"
+                    );
+                }
+            }
+        }
+        assert!(accepted > 900);
+        for lead in 0xc3..=0xd9 {
+            assert!(palette_pair(&[lead]).is_none());
+            for byte in 0..=255 {
+                if !(0x80..=0xbf).contains(&byte) {
+                    assert!(palette_pair(&[lead, byte]).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn palette_triples_match_pinned_width_and_segmentation() {
+        if !CORE_HAN_HAS_FIXED_LAYOUT {
+            return;
+        }
+        let mut cache = ScalarCache::default();
+        let mut scratch = [0; MAX_CLUSTER_BYTES + 4];
+        for value in 0x800..=0xffff {
+            let Some(ch) = char::from_u32(value) else {
+                continue;
+            };
+            let mut bytes = [0; 4];
+            let text = ch.encode_utf8(&mut bytes);
+            let actual = palette_graphic(text.as_bytes());
+            let width = match value {
+                0x2500..=0x257f => 1,
+                0x4e00..=0x9fff => 2,
+                _ => {
+                    assert_eq!(actual, None);
+                    continue;
+                }
+            };
+            assert_eq!(actual, Some((ch, width)));
+            assert_eq!(cache.natural_layout(ch), (width, false));
+            for adjacent in ['a', ' ', '│', '─', '倉'] {
+                assert!(extension(text, adjacent, &mut scratch).is_none());
+                assert!(extension(adjacent.encode_utf8(&mut [0; 4]), ch, &mut scratch).is_none());
+            }
+        }
+        for valid in ["倉", "│"] {
+            for length in 0..3 {
+                assert_eq!(palette_graphic(&valid.as_bytes()[..length]), None);
+            }
+            for index in 0..3 {
+                for byte in 0..=255 {
+                    let mut bytes = <[u8; 3]>::try_from(valid.as_bytes()).unwrap();
+                    bytes[index] = byte;
+                    if std::str::from_utf8(&bytes).is_err() {
+                        assert_eq!(palette_graphic(&bytes), None);
+                    }
+                }
+            }
         }
     }
 

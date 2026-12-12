@@ -127,6 +127,22 @@ fn zero_byte_high_bits(word: u64) -> u64 {
     !((word & LOW_BITS).wrapping_add(LOW_BITS) | word | LOW_BITS)
 }
 
+/// Find the first hard-line candidate in a bounded lookahead window.
+pub(crate) fn first_carriage_return(input: &[u8]) -> Option<usize> {
+    let mut words = input.chunks_exact(8);
+    for (index, word) in words.by_ref().enumerate() {
+        let bytes = u64::from_le_bytes(word.try_into().unwrap());
+        let mask = zero_byte_high_bits(bytes ^ u64::from_le_bytes([b'\r'; 8]));
+        if mask != 0 {
+            return Some(index * 8 + mask.trailing_zeros() as usize / 8);
+        }
+    }
+    let tail = words.remainder();
+    tail.iter()
+        .position(|&b| b == b'\r')
+        .map(|i| input.len() - tail.len() + i)
+}
+
 fn string_boundary_position(input: &[u8], osc: bool) -> Option<usize> {
     let is_boundary = |byte: u8| matches!(byte, 0x1b | 0x18 | 0x1a) || (osc && byte == 7);
     if input.len() < 32 {
@@ -2092,9 +2108,13 @@ fn parse_hosted_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usi
 // Starting at an SGR, certify a bounded sequence of printable text and short
 // SGRs with a hard line ending. C1 interpretation is already disabled.
 pub(crate) fn hosted_styled_utf8_tail(input: &[u8]) -> Option<usize> {
-    if !input.starts_with(b"\x1b[") {
-        return None;
-    }
+    input.strip_prefix(b"\x1b[")?;
+    hosted_text_line(input)
+}
+
+// Only printable UTF-8 and short rendition changes may precede CRLF.
+// The caller has checked the ground state and disabled C1 interpretation.
+pub(crate) fn hosted_text_line(input: &[u8]) -> Option<usize> {
     let mut rest = input;
     let mut params = [0; 12];
     loop {
@@ -2341,6 +2361,24 @@ mod frozen_f243_framing;
 #[cfg(test)]
 mod hot_path_parity {
     use super::*;
+
+    #[test]
+    fn line_lookahead_matches_the_first_carriage_return() {
+        let mut bytes = [0u8; 512];
+        for (i, byte) in bytes.iter_mut().enumerate() {
+            *byte = if i as u8 == b'\r' { b'\n' } else { i as u8 };
+        }
+        for len in 0..=bytes.len() {
+            assert_eq!(first_carriage_return(&bytes[..len]), None);
+            for pos in 0..len {
+                let old = bytes[pos];
+                bytes[pos] = b'\r';
+                assert_eq!(first_carriage_return(&bytes[..len]), Some(pos));
+                bytes[pos] = old;
+            }
+        }
+        assert_eq!(first_carriage_return(b"\r\r\r\r\r\r\r\r"), Some(0));
+    }
 
     #[test]
     fn csi_storage_reuse_preserves_fields_and_capture_across_feed_partitions() {

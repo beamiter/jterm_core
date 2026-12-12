@@ -1,0 +1,187 @@
+{
+  "git_base": "9da5aa3d6d798f659c4a6797178dab0ec9ae616c",
+  "baseline_snapshot_patch": {
+    "file": "jterm-core-vte-archive-20261212.patch",
+    "sha256": "c06781e6c613752bc35c70d11cfb5069f0284c74c9d1ace8012a4f821c2af761"
+  },
+  "baseline_engine_manifest": "dcc4dc4d6324932903c0bd44611b05617954d568a8694ca92e102ccb5d852535",
+  "engine_input_manifest_sha256": "1ba48515b23d48877144918645799b87d687a994065feebf3c63aa76f8dca58b",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "flags": "cargo build --locked --release, rustc --edition=2021 -C opt-level=3",
+  "reference_binaries": {
+    "ghostty": "libghostty-vt 1.1.1-dev+90c6085",
+    "libvte": "GTK3 VTE 0.84.1"
+  },
+  "panel_binaries": {
+    "baseline": "f13ddf7b0d93f5bcb22a7c4b70922d73e0ea14bf8342b7c482dfaad5a7999891",
+    "jterm": "66506d3d9913c2fdce9f7522be9958fed444e27d6a23959b7d56f0dffd9d49c0",
+    "baseline-tracked": "f13ddf7b0d93f5bcb22a7c4b70922d73e0ea14bf8342b7c482dfaad5a7999891",
+    "jterm-tracked": "66506d3d9913c2fdce9f7522be9958fed444e27d6a23959b7d56f0dffd9d49c0",
+    "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+    "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+  },
+  "adapter_sha256": {
+    "scripts/terminal-performance/styled-captures.py": "79263c049402d8c6ba6326d02b205f69cc1fd12f6f8f0ed50e0ed898d4cc8e11",
+    "scripts/terminal-performance/styled-app-native.rs": "ed7c78eef038f1e1258e0edadd79935fea2424d043d7590084c966d2a533fb35",
+    "scripts/terminal-performance/styled-app-ghostty.c": "25a518a715cf78a8d477e6a91c6d99901cb658be7a57a7065ca589252b8e81c6",
+    "scripts/terminal-performance/libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "scripts/terminal-performance/styled-app-compare.py": "959f0968ced41ffd01718d20f94da16b5dfea60694f8b9479227478266c80e77",
+    "scripts/terminal-performance/libvte-unicode-compare.py": "7740946f67acdcd66a4078c5f715640982199f5f21ed901a2f8550494aa9eea0",
+    "scripts/terminal-performance/styled-history-check.py": "cfad57488485b3e4f264075413a771825eb9aedc53224f5cbaf4800256f18ee9",
+    "docs/benchmarks/vim-bulk-clear-20261212/adapter.rs": "d565c0793c5f2989945e4cfb9b3177e07e6da70575c31c58e64e0bd97b8fb553",
+    "docs/benchmarks/hosted-streaming-20261212/check-controls.py": "406dd733c36ba2471048881bedc80d72b1f66e3e3af0424b6eb4b99443b6c2df",
+    "docs/benchmarks/hosted-streaming-20261212/stress.rs": "3ac0ede6d2b7cd33cf13b5b87d10a8665ceedcc789c215e7198b50bdb308d27a",
+    "scripts/terminal-performance/styled-history-read.rs": "93136b47cff7c1ea8b77ed1d13a82e0c2151d5869e1757c962f0d322694c8c8b",
+    "scripts/terminal-performance/styled-history-read.py": "b417223c11485b0387d515283741311e0a1ca96e5965517ea62fe099ab5d1632",
+    "docs/benchmarks/hosted-multilingual-20261212/long-replay.py": "fe5e0e45d71fb5909e5f445ab71e56bf25f945c08f11295ea6457f1a1e97f5ba",
+    "docs/benchmarks/hosted-multilingual-20261212/localized.py": "44fadae1e345d953eaa98b90a48d663d15e39f0863e13d4da2a3fcd5a92c4dc3",
+    "docs/benchmarks/hosted-archive-20261212/summary.py": "29e47bff6e9b25e4c4189124becfb1899281631f6ef67e53e137ebb5b7e31cf7",
+    "docs/benchmarks/hosted-multilingual-20261212/summary.py": "c2a500fbbdfa67b13cbc8ef2aa363c50044a7448c3889f423fa6ed1946812b30"
+  },
+  "panel_windows": {
+    "main-panel-10": {
+      "start": "Sat Dec 12 03:15:30 UTC 2026",
+      "end": "Sat Dec 12 03:18:07 UTC 2026",
+      "load_start": [
+        "23.97",
+        "20.16",
+        "17.16"
+      ],
+      "load_end": [
+        "23.32",
+        "22.81",
+        "18.75"
+      ]
+    },
+    "main-replicate-10": {
+      "start": "Sat Dec 12 03:18:40 UTC 2026",
+      "end": "Sat Dec 12 03:20:14 UTC 2026",
+      "load_start": [
+        "18.79",
+        "21.80",
+        "18.55"
+      ],
+      "load_end": [
+        "12.36",
+        "19.06",
+        "17.90"
+      ]
+    },
+    "main-panel-26": {
+      "start": "Sat Dec 12 03:15:30 UTC 2026",
+      "end": "Sat Dec 12 03:17:57 UTC 2026",
+      "load_start": [
+        "23.97",
+        "20.16",
+        "17.16"
+      ],
+      "load_end": [
+        "25.03",
+        "23.10",
+        "18.78"
+      ]
+    },
+    "main-replicate-26": {
+      "start": "Sat Dec 12 03:18:43 UTC 2026",
+      "end": "Sat Dec 12 03:20:57 UTC 2026",
+      "load_start": [
+        "18.09",
+        "21.61",
+        "18.50"
+      ],
+      "load_end": [
+        "11.95",
+        "18.08",
+        "17.62"
+      ]
+    },
+    "extra-panel-10": {
+      "start": "Sat Dec 12 03:18:07 UTC 2026",
+      "end": "Sat Dec 12 03:18:40 UTC 2026",
+      "load_start": [
+        "23.32",
+        "22.81",
+        "18.75"
+      ],
+      "load_end": [
+        "18.79",
+        "21.80",
+        "18.55"
+      ]
+    },
+    "extra-replicate-10": {
+      "start": "Sat Dec 12 03:20:14 UTC 2026",
+      "end": "Sat Dec 12 03:20:45 UTC 2026",
+      "load_start": [
+        "12.36",
+        "19.06",
+        "17.90"
+      ],
+      "load_end": [
+        "12.04",
+        "18.30",
+        "17.68"
+      ]
+    },
+    "extra-panel-26": {
+      "start": "Sat Dec 12 03:17:57 UTC 2026",
+      "end": "Sat Dec 12 03:18:43 UTC 2026",
+      "load_start": [
+        "25.03",
+        "23.10",
+        "18.78"
+      ],
+      "load_end": [
+        "18.09",
+        "21.61",
+        "18.50"
+      ]
+    },
+    "extra-replicate-26": {
+      "start": "Sat Dec 12 03:20:57 UTC 2026",
+      "end": "Sat Dec 12 03:21:42 UTC 2026",
+      "load_start": [
+        "11.95",
+        "18.08",
+        "17.62"
+      ],
+      "load_end": [
+        "14.05",
+        "17.56",
+        "17.45"
+      ]
+    },
+    "long-10": {
+      "start": "Sat Dec 12 03:20:46 UTC 2026",
+      "end": "Sat Dec 12 03:21:45 UTC 2026",
+      "load_start": [
+        "12.04",
+        "18.30",
+        "17.68"
+      ],
+      "load_end": [
+        "14.05",
+        "17.56",
+        "17.45"
+      ]
+    },
+    "long-26": {
+      "start": "Sat Dec 12 03:21:44 UTC 2026",
+      "end": "Sat Dec 12 03:23:15 UTC 2026",
+      "load_start": [
+        "14.05",
+        "17.56",
+        "17.45"
+      ],
+      "load_end": [
+        "10.05",
+        "15.36",
+        "16.68"
+      ]
+    }
+  },
+  "vim_binaries": {
+    "baseline": "9b791d5c5539b2b83668f427ddbd8adf1bc71237c66df72b48ff2eefc9c84662",
+    "candidate": "92c5899393b19dca95972238b785df2d1bdb9020bd02de9004bb2163baffbdba"
+  }
+}

@@ -14,7 +14,7 @@ use crate::{
         WrapProvenance,
     },
     graphemes::{self, MAX_CLUSTER_BYTES},
-    grid::{PrintCheckpoint, TerminalGrid, WrapCheckpoint},
+    grid::{PalettePen, PaletteSpan, PrintCheckpoint, TerminalGrid, WrapCheckpoint},
     history_reflow::{
         history_rows_retained_bytes, HistoryCopyRow, HistoryLayout, HistoryLayoutCache,
     },
@@ -58,6 +58,7 @@ pub use inline_image::{
 pub use kitty_graphics::inline::PngDecoder;
 mod primary_reflow;
 mod row_sources;
+mod similar_rows;
 use row_sources::RowSources;
 pub use row_sources::TranscriptAnchor;
 
@@ -1517,14 +1518,58 @@ struct RetainedGrapheme {
     attached: bool,
 }
 
-struct PaletteLine<'a> {
-    input: &'a [u8],
-    spans: [crate::grid::PaletteSpan; 8],
-    count: usize,
-    cells: usize,
-    pen: TerminalCell,
-    last: u8,
-    bytes: usize,
+const PALETTE_SPANS: usize = 16;
+
+// All plans share a single feed slice. Store a checked offset instead of
+// repeating the slice pointer and length in every line of the batch.
+struct PaletteLine {
+    input_start: u16,
+    spans: [PaletteSpan; PALETTE_SPANS],
+    count: u8,
+    cells: u8,
+    pen: PalettePen,
+    last: char,
+    erased: bool,
+    bytes: u16,
+}
+
+const _: () = assert!(size_of::<PaletteLine>() <= 64);
+
+impl PaletteLine {
+    fn plain(input: &[u8], limit: usize, previous: &Self) -> Option<Self> {
+        let len = crate::parser::printable_ascii_prefix(&input[..input.len().min(limit)]);
+        if !input[len..].starts_with(b"\r\n") {
+            return None;
+        }
+        let mut spans = [PaletteSpan::EMPTY; PALETTE_SPANS];
+        let last = if let Some(&byte) = input[..len].last() {
+            spans[0] = PaletteSpan::new(0, len, previous.pen)?;
+            char::from(byte)
+        } else {
+            previous.last
+        };
+        Some(Self {
+            input_start: 0,
+            spans,
+            cells: len as u8,
+            count: u8::from(len > 0),
+            pen: previous.pen,
+            erased: false,
+            last,
+            bytes: (len + 2) as u16,
+        })
+    }
+}
+
+#[inline]
+fn starts_palette_line(input: &[u8], bold: bool) -> bool {
+    (bold && input.starts_with(b"  "))
+        || matches!(
+            input,
+            [0x1b, b'[', b'3' | b'9', b'0'..=b'7', b'm', ..]
+                | [0x1b, b'[', b'2', b'm', ..]
+                | [0x1b, b'[', b'1', b';', b'3', b'9', b'm', ..]
+        )
 }
 
 impl Terminal {
@@ -4545,12 +4590,29 @@ impl Terminal {
             .as_mut()
             .and_then(|blocks| blocks.begin_feed(input.len()));
         let mut replies = FeedReplies::default();
+        let mut try_similar = self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom;
         crate::feed::drive_feed_with(
             self,
             input,
             crate::feed::FeedTail::InputConsumed,
             |terminal| &mut terminal.vt.parser,
             |terminal, remaining, offset| {
+                if try_similar
+                    && terminal.vt.screen.cursor_col == 0
+                    && terminal.vt.screen.cursor_row == terminal.vt.screen.scroll_region_bottom
+                    && similar_rows::candidate(remaining)
+                {
+                    let consumed = terminal.try_similar_rows(remaining, offset, source_base);
+                    if consumed != 0 {
+                        // On equal-length lines with changing geometry the
+                        // first line was painted but its CRLF was not consumed.
+                        // Avoid rebuilding the substitution map on every row.
+                        if remaining[consumed - 1] != b'\n' {
+                            try_similar = false;
+                        }
+                        return consumed;
+                    }
+                }
                 terminal.dispatch_hosted_text(remaining, offset, source_base)
             },
             |terminal, step| terminal.dispatch_feed_step(step, source_base, now, &mut replies),
@@ -4569,11 +4631,8 @@ impl Terminal {
         offset: usize,
         source_base: Option<u64>,
     ) -> usize {
-        if self.history_row_limit != 0
-            && self.vt.screen.cursor_col == 0
-            && self.command_blocks.is_none()
-            && ((self.vt.screen.current_flags.bold() && input.starts_with(b"  "))
-                || input.starts_with(b"\x1b[1;39m"))
+        if self.vt.screen.cursor_col == 0
+            && starts_palette_line(input, self.vt.screen.current_flags.bold())
         {
             if let Some(consumed) = self.try_write_palette_line::<true>(input) {
                 return consumed;
@@ -4587,10 +4646,7 @@ impl Terminal {
                     blocks.can_skip_sgr_observation(self.vt.screen.use_alt_buffer)
                 }) {
                     if let Some(consumed) = self.vt.parser.take_hosted_sgr_reset(body) {
-                        if self.history_row_limit != 0
-                            && self.vt.screen.cursor_col == 0
-                            && self.command_blocks.is_none()
-                        {
+                        if self.vt.screen.cursor_col == 0 {
                             if let Some(line_bytes) =
                                 self.try_write_palette_line::<false>(&input[consumed..])
                             {
@@ -4725,7 +4781,14 @@ impl Terminal {
             || !screen.ascii_graphics()
             || screen.single_shift_pending()
             || !screen.current_hyperlink.is_none()
-            || !self.history_admitted()
+            || screen.use_alt_buffer
+            || screen.scroll_region_top != 0
+            || screen.has_partial_horizontal_margins()
+            || screen.hosted_cir_column.is_some()
+            || self
+                .command_blocks
+                .as_ref()
+                .is_some_and(|blocks| !blocks.can_skip_text_line())
             || !self.vt.parser.admits_hosted_utf8()
             || !screen.grid.admits_certified_palette_line(screen.cursor_row)
         {
@@ -4734,11 +4797,9 @@ impl Terminal {
         // A reset-led row starts after the parser consumed its reset.
         // Keep screen state untouched while checking the first complete line.
         let limit = screen.grid.cols().saturating_sub(1).min(128);
-        let mut default_pen = TerminalCell::default();
-        default_pen
-            .flags
-            .set_protected(screen.current_flags.protected());
-        let mut allowed = default_pen.flags;
+        let mut default_flags = crate::grid::StyleFlags::default();
+        default_flags.set_protected(screen.current_flags.protected());
+        let mut allowed = default_flags;
         allowed.set_bold(screen.current_flags.bold());
         if INHERITED
             && self
@@ -4759,17 +4820,14 @@ impl Terminal {
         {
             return None;
         }
+        let default_pen = PalettePen::from_flags(default_flags);
         let initial_pen = if INHERITED {
-            TerminalCell {
-                flags: allowed,
-                ..default_pen
-            }
+            PalettePen::from_flags(allowed)
         } else {
             default_pen
         };
-
         let line = Self::scan_palette_line::<INHERITED>(input, limit, default_pen, initial_pen)?;
-        if line.pen.foreground == Color::Default && screen.cursor_row + 1 == screen.grid.rows() {
+        if !line.pen.colored() && screen.cursor_row + 1 == screen.grid.rows() {
             if let Some(consumed) =
                 self.try_scroll_palette_lines::<INHERITED>(input, limit, default_pen, &line)
             {
@@ -4777,104 +4835,138 @@ impl Terminal {
             }
         }
         self.finish_grapheme();
-        self.vt
-            .screen
-            .write_hosted_palette_line(line.input, &line.spans[..line.count], line.cells);
-        self.commit_palette_line(&line, line.bytes);
+        self.vt.screen.write_hosted_palette_line(
+            self.history_row_limit != 0,
+            input,
+            &line.spans[..usize::from(line.count)],
+            usize::from(line.cells),
+            line.erased,
+        );
+        self.commit_palette_line(&line, usize::from(line.bytes));
         self.line_feed();
-        Some(line.bytes)
+        Some(usize::from(line.bytes))
     }
 
     #[inline(always)]
     fn scan_palette_line<const INHERITED: bool>(
         input: &[u8],
         limit: usize,
-        default_pen: TerminalCell,
-        mut pen: TerminalCell,
-    ) -> Option<PaletteLine<'_>> {
+        default_pen: PalettePen,
+        mut pen: PalettePen,
+    ) -> Option<PaletteLine> {
         let mut rest = input;
-        let mut spans = [crate::grid::PaletteSpan::EMPTY; 8];
-        let mut last = 0;
+        let mut spans = [PaletteSpan::EMPTY; PALETTE_SPANS];
+        let mut last = '\0';
         let mut count = 0;
         let mut cells = 0;
         let mut controls = 0;
         let mut colored = false;
+        let mut last_erase_default = None;
         loop {
             match rest {
-                [0x1b, b'[', b'm', tail @ ..] | [0x1b, b'[', b'0', b'm', tail @ ..] => {
-                    pen = default_pen;
-                    rest = tail;
-                }
-                [0x1b, b'[', b'0', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
-                    if INHERITED =>
-                {
-                    pen = default_pen;
-                    pen.foreground = if *color == b'9' {
-                        Color::Default
-                    } else {
-                        semantics::ANSI_COLORS[usize::from(color - b'0')]
-                    };
-                    rest = tail;
-                }
-                [0x1b, b'[', b'1', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
-                | [0x1b, b'[', b'3', color @ (b'0'..=b'7' | b'9'), b';', b'1', b'm', tail @ ..]
-                    if INHERITED =>
-                {
-                    pen.foreground = if *color == b'9' {
-                        Color::Default
-                    } else {
-                        semantics::ANSI_COLORS[usize::from(color - b'0')]
-                    };
-                    pen.flags.set_bold(true);
-                    rest = tail;
-                }
-                [0x1b, b'[', b'1', b'm', tail @ ..] => {
-                    pen.flags.set_bold(true);
-                    rest = tail;
-                }
-                [0x1b, b'[', b'3', color @ b'0'..=b'7', b'm', tail @ ..] => {
-                    pen.foreground = semantics::ANSI_COLORS[usize::from(color - b'0')];
-                    rest = tail;
-                }
-                [0x1b, b'[', b'9', color @ b'0'..=b'7', b'm', tail @ ..] => {
-                    pen.foreground = semantics::ANSI_BRIGHT_COLORS[usize::from(color - b'0')];
-                    rest = tail;
-                }
+                [0x1b, b'[', body @ ..] => match body {
+                    [b'3', color @ b'0'..=b'7', b'm', tail @ ..] => {
+                        pen.set_color(color - b'0' + 1);
+                        rest = tail;
+                    }
+                    [b'm', tail @ ..] | [b'0', b'm', tail @ ..] => {
+                        pen = default_pen;
+                        rest = tail;
+                    }
+                    [b'0', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
+                        if INHERITED =>
+                    {
+                        pen = default_pen;
+                        pen.set_color(if *color == b'9' { 0 } else { color - b'0' + 1 });
+                        rest = tail;
+                    }
+                    [b'1', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
+                    | [b'0', b'1', b';', b'3', color @ (b'0'..=b'7' | b'9'), b'm', tail @ ..]
+                    | [b'3', color @ (b'0'..=b'7' | b'9'), b';', b'1', b'm', tail @ ..]
+                        if INHERITED =>
+                    {
+                        pen.set_color(if *color == b'9' { 0 } else { color - b'0' + 1 });
+                        pen.set_bold();
+                        rest = tail;
+                    }
+                    [b'1', b'm', tail @ ..] => {
+                        pen.set_bold();
+                        rest = tail;
+                    }
+                    [b'2', b'm', tail @ ..] => {
+                        pen.set_dim();
+                        rest = tail;
+                    }
+                    [b'2', b'2', b'm', tail @ ..] => {
+                        pen.clear_intensity();
+                        rest = tail;
+                    }
+                    [b'3', b'9', b'm', tail @ ..] => {
+                        pen.set_color(0);
+                        rest = tail;
+                    }
+                    [b'9', color @ b'0'..=b'7', b'm', tail @ ..] => {
+                        pen.set_color(color - b'0' + 9);
+                        rest = tail;
+                    }
+                    _ => return None,
+                },
                 [b'\r', b'\n', ..] => break,
-                _ => {
+                [0xc3..=0xd9 | 0xe2 | 0xe4..=0xe9, ..] => {
+                    if count == spans.len() {
+                        return None;
+                    }
+                    let (length, width, ch) = graphemes::palette_run(rest, limit - cells)?;
+                    cells += width;
+                    last = ch;
+                    spans[count] = PaletteSpan::new(input.len() - rest.len(), length, pen)?;
+                    count += 1;
+                    colored |= pen.colored();
+                    rest = &rest[length..];
+                    continue;
+                }
+                [b' '..=b'~', ..] => {
                     let length = crate::parser::printable_ascii_prefix(
                         &rest[..rest.len().min(limit - cells)],
                     );
                     if length == 0 || count == spans.len() {
                         return None;
                     }
-                    spans[count] =
-                        crate::grid::PaletteSpan::new(input.len() - rest.len(), length, pen)?;
-                    last = rest[length - 1];
+                    spans[count] = PaletteSpan::new(input.len() - rest.len(), length, pen)?;
+                    last = char::from(rest[length - 1]);
                     let tail = &rest[length..];
-                    colored |= pen.foreground != Color::Default;
+                    colored |= pen.colored();
                     count += 1;
                     cells += length;
                     rest = tail;
                     continue;
                 }
+                _ => return None,
             }
             controls += 1;
             if controls > 16 {
                 return None;
             }
+            // Monotone printing on an initially empty row covers everything
+            // between two erases. Only the last EL0 can leave visible blanks.
+            // Its foreground is observable after a later reverse-video edit.
+            if let [0x1b, b'[', b'K', tail @ ..] | [0x1b, b'[', b'0', b'K', tail @ ..] = rest {
+                last_erase_default = Some(!pen.colored());
+                rest = tail;
+            }
         }
-        if count == 0 || (!colored && !INHERITED) {
+        if count == 0 || (!colored && !INHERITED) || last_erase_default == Some(false) {
             return None;
         }
         Some(PaletteLine {
-            input,
+            input_start: 0,
             spans,
-            count,
-            cells,
+            count: count as u8,
+            cells: cells as u8,
             pen,
             last,
-            bytes: input.len() - rest.len() + 2,
+            erased: last_erase_default.is_some(),
+            bytes: u16::try_from(input.len() - rest.len() + 2).ok()?,
         })
     }
 
@@ -4883,8 +4975,8 @@ impl Terminal {
         &mut self,
         input: &[u8],
         limit: usize,
-        default_pen: TerminalCell,
-        first: &PaletteLine<'_>,
+        default_pen: PalettePen,
+        first: &PaletteLine,
     ) -> Option<usize> {
         let screen = &self.vt.screen;
         let rows = screen.grid.rows();
@@ -4892,32 +4984,36 @@ impl Terminal {
             return None;
         }
         const MAX_BATCH: usize = crate::grid::TerminalGrid::MAX_PALETTE_SCROLL;
-        let mut lines = smallvec::SmallVec::<[PaletteLine<'_>; MAX_BATCH - 1]>::new();
-        let mut tail = &input[first.bytes..];
-        let mut pen = first.pen;
+        let mut lines = smallvec::SmallVec::<[PaletteLine; MAX_BATCH - 1]>::new();
+        let mut tail = &input[usize::from(first.bytes)..];
         for _ in 1..(rows - 1).min(MAX_BATCH) {
-            let (head, prefix, start) = if INHERITED {
-                if !(pen.flags.bold() && tail.starts_with(b"  ") || tail.starts_with(b"\x1b[1;39m"))
-                {
-                    break;
-                }
-                (tail, 0, pen)
+            let previous = lines.last().unwrap_or(first);
+            let palette = if INHERITED {
+                starts_palette_line(tail, previous.pen.bold()).then_some((tail, previous.pen))
             } else {
                 match tail {
-                    [0x1b, b'[', b'm', head @ ..] => (head, 3, default_pen),
-                    [0x1b, b'[', b'0', b'm', head @ ..] => (head, 4, default_pen),
-                    _ => break,
+                    [0x1b, b'[', b'm', head @ ..] | [0x1b, b'[', b'0', b'm', head @ ..] => {
+                        Some((head, default_pen))
+                    }
+                    _ => None,
                 }
             };
-            let Some(line) = Self::scan_palette_line::<INHERITED>(head, limit, default_pen, start)
-            else {
-                break;
+            let (head, plan) = if let Some((head, pen)) = palette {
+                (
+                    head,
+                    Self::scan_palette_line::<INHERITED>(head, limit, default_pen, pen),
+                )
+            } else {
+                // A complete plain line or CRLF inherits the previous pen.
+                // An empty line also preserves the last printed character.
+                (tail, PaletteLine::plain(tail, limit, previous))
             };
-            if line.pen.foreground != Color::Default {
+            let Some(mut line) = plan else { break };
+            if line.pen.colored() {
                 break;
             }
-            pen = line.pen;
-            tail = &tail[prefix + line.bytes..];
+            line.input_start = u16::try_from(input.len() - head.len()).ok()?;
+            tail = &head[usize::from(line.bytes)..];
             lines.push(line);
         }
         let last = lines.last()?;
@@ -4925,28 +5021,39 @@ impl Terminal {
         let count = 1 + lines.len();
         self.finish_grapheme();
         self.vt.screen.write_hosted_palette_line(
-            first.input,
-            &first.spans[..first.count],
-            first.cells,
+            self.history_row_limit != 0,
+            input,
+            &first.spans[..usize::from(first.count)],
+            usize::from(first.cells),
+            first.erased,
         );
         // The surviving bottom row was just painted. Each outgoing row is
         // already present before any of the later lines reaches the grid.
-        self.archive_top_rows(count);
+        if self.history_row_limit != 0 {
+            self.archive_top_rows(count);
+        }
         self.vt.screen.grid.scroll_certified_palette_rows(
-            lines
-                .iter()
-                .map(|line| (line.input, &line.spans[..line.count], line.cells)),
+            self.history_row_limit != 0,
+            lines.iter().map(|line| {
+                (
+                    &input[usize::from(line.input_start)..],
+                    &line.spans[..usize::from(line.count)],
+                    usize::from(line.cells),
+                    line.erased,
+                )
+            }),
             || RowSources::allocate(&mut self.row_sources),
         );
         self.commit_palette_line(last, consumed);
         Some(consumed)
     }
 
-    fn commit_palette_line(&mut self, line: &PaletteLine<'_>, consumed: usize) {
+    fn commit_palette_line(&mut self, line: &PaletteLine, consumed: usize) {
         semantics::reset_hosted_sgr(&mut self.vt.screen, self.underline_pen.as_mut());
-        self.vt.screen.current_fg = line.pen.foreground;
-        self.vt.screen.current_flags = line.pen.flags;
-        self.vt.screen.last_printed_char = Some(char::from(line.last));
+        let pen = line.pen.cell();
+        self.vt.screen.current_fg = pen.foreground;
+        self.vt.screen.current_flags = pen.flags;
+        self.vt.screen.last_printed_char = Some(line.last);
         if let Some(input) = &mut self.graphemes {
             input.clear_last_cluster();
         }
@@ -5271,18 +5378,6 @@ impl Terminal {
         (count - 1) * 3
     }
 
-    // These two-byte scalars have width one and break between adjacent
-    // members of the set under the pinned Unicode tables.
-    #[inline]
-    fn fixed_narrow_glyph(ch: char) -> bool {
-        matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
-            && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
-            && matches!(ch,
-                '\u{c0}'..='\u{2af}' | '\u{370}'..='\u{482}' | '\u{48a}'..='\u{52f}'
-                    | '\u{531}'..='\u{556}' | '\u{560}'..='\u{588}'
-                    | '\u{5d0}'..='\u{5ea}' | '\u{620}'..='\u{64a}')
-    }
-
     #[inline(never)]
     fn try_print_following_narrow(
         &mut self,
@@ -5318,7 +5413,7 @@ impl Terminal {
                     // The validated str supplies a full two-byte scalar.
                     let scalar = (u32::from(lead & 0x1f) << 6) | u32::from(tail & 0x3f);
                     let ch = char::from_u32(scalar).expect("two-byte scalar");
-                    if !Self::fixed_narrow_glyph(ch) {
+                    if !graphemes::is_fixed_narrow(ch) {
                         break;
                     }
                     *slot = ch;
@@ -5903,7 +5998,7 @@ impl Terminal {
                     2
                 } else if width == 2
                     && (preceding_fixed_width == 1 || following_narrow())
-                    && Self::fixed_narrow_glyph(ch)
+                    && graphemes::is_fixed_narrow(ch)
                 {
                     1
                 } else {

@@ -87,8 +87,10 @@ def process_tree_rss(pid, identity, proc=Path('/proc'), exclude_pid=None):
                 raise RuntimeError('process census exceeds safety limit')
             try:
                 records[int(path.name)] = proc_record(int(path.name), proc)
-            except FileNotFoundError:
-                continue  # disappearing unselected processes are not members
+            except (FileNotFoundError, ProcessLookupError):
+                # A task can exit before open (ENOENT) or during read (ESRCH).
+                # Identity checks on selected members below must still fail.
+                continue
         if pid not in records or records[pid][1] != identity['start_ticks']:
             raise RuntimeError('host exited or PID was reused')
         children = {}

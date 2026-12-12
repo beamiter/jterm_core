@@ -1,0 +1,34 @@
+{
+  "locale-jq": {
+    "command": [
+      "jq",
+      "--color-output",
+      "--sort-keys",
+      ".",
+      "build.json"
+    ],
+    "executable_sha256": "c136249de9a848e155bb4fcbeb5297991223e365fdc3c34ff45b11479538378a",
+    "input_sha256": "ab67e07a7367a1f8390def3123c82e6c01f4809a4b3bd34299a4f7a705a2146f",
+    "payload_sha256": "9fe3d7996b783d647c3f946fd3807305b2947362a029889098e83103e62f1067",
+    "lines": 3586,
+    "bytes": 195926,
+    "repeats": 45,
+    "version": "jq-1.6"
+  },
+  "locale-grep": {
+    "command": [
+      "grep",
+      "--color=always",
+      "-nH",
+      "status=",
+      "build.log"
+    ],
+    "executable_sha256": "73abb4280520053564fd4917286909ba3b054598b32c9cdfaf1d733e0202cc96",
+    "input_sha256": "97fd9e963476b01087aa8a4e67c0280b19dfe2e070c84f557c6a3a962ddb92e4",
+    "payload_sha256": "154db783e551da95074f7a441d693388e2e022b78ec798648de0cc728490ea65",
+    "lines": 512,
+    "bytes": 72951,
+    "repeats": 116,
+    "version": "grep (GNU grep) 3.7"
+  }
+}

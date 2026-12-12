@@ -1,5 +1,10 @@
 # Same-machine parser framing baseline
 
+The [Hosted application replay](benchmarks/hosted-streaming-20261212/README.md)
+measures the production feed path, including grid mutation, grapheme
+processing and history. It includes results with primary reflow and
+command observation enabled.
+
 This is a diagnostic baseline, not a CI wall-clock gate and not a claim about terminal drawing, PTY latency, memory RSS, or all four consumers. It measures only the shared `jterm_engine::parser` public framing API. Correctness is checked separately by `parser_conformance`; timing output is never expected protocol output.
 
 Run on an otherwise idle machine:
@@ -56,13 +61,58 @@ indentation, punctuation and compound resets.
 [Inherited palette-line measurements](benchmarks/inherited-palette-jq-20261212/README.md)
 
 At the bottom of a full-screen region, fitting palette lines with complete
-CRLF can share a scroll of up to eight rows. The grid captures outgoing
-history in order, writes the recycled row prefixes and clears the part of
+CRLF can share a scroll of up to 32 rows, capped at one less than the
+screen height. The grid captures outgoing history in order, writes
+the recycled row prefixes and clears the part of
 each old occupied prefix that the new line leaves exposed.
 [Palette scroll batch measurements](benchmarks/palette-scroll-batches-20261212/README.md)
 
-Palette spans carry checked byte offsets into the feed buffer, plus their
-foreground and rendition. At the history row limit, appending a row can
+This path now accepts tracked spaces and history-free grids. On a clean
+row, intervening EL0 erases after palette changes can be coalesced if
+the last erased suffix has the default pen. The grid still breaks logical
+and physical wraps and retires virgin-margin evidence. The line scanner
+accepts the pinned box-drawing and core Han blocks. Two-byte letters from
+the existing fixed-width set can share a span with intervening ASCII. A
+selector, combining mark or incomplete scalar returns the line to ordinary
+dispatch. With history disabled, the palette writer skips the archive
+proof and keeps the bounds needed to clear the recycled suffix.
+
+Adjacent UTF-8 or styled lines can reuse one rendered row within a feed
+that started at the bottom margin. The bounded probe checks up to 512
+bytes for a candidate ending in CRLF,
+then admits only short SGR and printable text. It renders the first line
+normally and records which ASCII offsets map to editable columns. Complete
+core Han runs with known boundaries may also vary. Each changed scalar
+must still be a three-byte Han character occupying a wide head and a
+continuation. Text annotations on either cell reject that substitution.
+All remaining bytes, including control sequences, must match. A batch
+covers at most 32 rows, leaves the original on screen and permits up to
+16 substitutions per line. If the first row cannot be reused, the probe
+stops for that feed.
+
+Copied rows with the same pen and column geometry can share a group
+identity in the existing archive certificate. A matching template still
+checks characters, width, wrap state, suffix and the size bound. An edit
+retires the row's proof, and resizing clears the proof vector. Unrelated
+rows take the full template check. The group counter falls back to full
+validation on exhaustion. See the [two-core replay and history
+measurements](benchmarks/hosted-multilingual-20261212/README.md).
+
+Each palette span stores its byte offset, length and pen in three bytes.
+The pen represents the default and sixteen named foregrounds plus bold,
+dim and protected cells. A line plan stores a checked offset into the
+shared input. This leaves space for sixteen spans within 64 bytes.
+Complete intervening ASCII lines preserve the current rendition and
+empty CRLFs preserve the last graphic. Unsupported controls and text
+that reaches the right margin still return to ordinary processing.
+
+After twelve character substitutions, a dense wide archive template can
+rewrite its text and retain its selectors. A proven group of repeated rows
+uses the same transition, validating the remaining cells starting with the
+first unrecorded edit. [Palette, Han and GTK measurements](benchmarks/hosted-paint-20261212/README.md)
+include all replacement counts from zero to 22.
+
+At the history row limit, appending a row can
 reuse the oldest row's charge and transfer the difference through the
 existing process budget. The regular eviction path serves byte-pressure
 cases that need more space.
@@ -179,10 +229,10 @@ each styled span in four bytes. Both span formats share geometry reconstruction
 and the history search decoder.
 [Packed spans on captured ripgrep output](benchmarks/packed-styled-ripgrep-20261212/README.md)
 
-Palette batch writes can record the span ends of a clean append-only ASCII
-row. Later appends extend the proof, and cell edits invalidate it. When the
-proof reaches the retained text end, archive capture uses its span ends and
-reads only the glyphs and span heads.
+Palette batch writes can record the pen and span ends of a clean
+append-only ASCII row. Later appends extend the proof, and cell edits
+invalidate it. When the proof reaches the retained text end, archive
+capture reuses the records and reads the glyphs.
 [Palette write proof and retention measurements](benchmarks/certified-palette-history-20261212/README.md)
 
 An append can identify the current pen using the preceding certified cell.
@@ -190,6 +240,23 @@ This avoids finding the last span's first cell. Packed archive writing
 can copy the complete little-endian record slice at once under the existing
 archive format and geometry rules.
 [Certificate and record-writing measurements](benchmarks/palette-certificate-cost-20261212/README.md)
+
+The short foreground codecs store up to eight runs over 128 columns.
+Each two-byte record holds the last column, one named foreground and
+bold, italic, inverse and dim bits. V8 and V9 distinguish drawn and
+tracked ASCII spaces. V10 stores ASCII, selected two-byte letters and
+box-drawing glyphs after the records, with one UTF-8 scalar per column.
+Other characters, pens,
+hyperlinks and mixed space policies use existing formats. The encoder
+still compares the size with the older cell runs. On 64-bit builds up
+to 30 encoded bytes fit in the existing row entry. Adding annotation
+storage charges the backing allocation to the row.
+
+Copy and search borrow the checked text when its physical suffix is
+implicit padding. They can splice in grapheme text and skip continuation
+columns in a wide palette payload. Synthetic gaps, shortened copy ranges
+and omitted drawn spaces still go through the cell stream.
+[Throughput, retention and history reads](benchmarks/hosted-archive-20261212/README.md)
 
 The pinned core-Han decoder can validate and decode eight UTF-8 triples at
 a time on x86-64 with AVX2. Scalar decoding handles the remainder when a

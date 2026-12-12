@@ -1,0 +1,83 @@
+[
+  {
+    "label": "initial",
+    "offset": 3373,
+    "projection_sha256": "35808a9e6e307a2d6727feb4cae92346f02a74cd2c98eae72d4f8b00b8f412c3",
+    "cursor": [
+      0,
+      4
+    ]
+  },
+  {
+    "label": "edited-line",
+    "offset": 12188,
+    "projection_sha256": "c37805f8fffd3935ecc3031c0728d3c0b0574d66642adfa1e130d84c50d3146f",
+    "cursor": [
+      11,
+      4
+    ]
+  },
+  {
+    "label": "search-scroll",
+    "offset": 15747,
+    "projection_sha256": "bed130d8d82b32e1237d0ff8557c5c1e0c472ecd87c7419e15db681e3ff4fa2a",
+    "cursor": [
+      0,
+      4
+    ]
+  },
+  {
+    "label": "wide-cursor",
+    "offset": 19308,
+    "projection_sha256": "a807875e686a9b5bd72e54467b9112820f05d3780bce6df6324940f495e132e7",
+    "cursor": [
+      15,
+      26
+    ]
+  },
+  {
+    "label": "horizontal-scroll",
+    "offset": 20211,
+    "projection_sha256": "798a2c3056da77d2b5c30d8026948e87109a32d30969f6dd5ebf03487bdeb40c",
+    "cursor": [
+      15,
+      4
+    ]
+  },
+  {
+    "label": "wrapped-long-line",
+    "offset": 24859,
+    "projection_sha256": "050552ec3af8bf29e7520d4915f7147f04916e4925e0dd617b082598bf1b4759",
+    "cursor": [
+      0,
+      4
+    ]
+  },
+  {
+    "label": "highlighted-home",
+    "offset": 28789,
+    "projection_sha256": "948ca03061aee96434fc0cad021609497c7fd8f29e359428bbb0113bbd29dfc1",
+    "cursor": [
+      0,
+      4
+    ]
+  },
+  {
+    "label": "vertical-split",
+    "offset": 37035,
+    "projection_sha256": "1eb740fbb4254b72505974f8758c9a729494392d9f27e9f1367c2d534075d791",
+    "cursor": [
+      0,
+      65
+    ]
+  },
+  {
+    "label": "restored-window",
+    "offset": 40574,
+    "projection_sha256": "354a33297b45cbfa26f82e5870e8d2ab12d21f4b79c31871dd743ac9f5a35f1e",
+    "cursor": [
+      0,
+      4
+    ]
+  }
+]

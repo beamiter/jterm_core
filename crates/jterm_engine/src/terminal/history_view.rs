@@ -126,7 +126,7 @@ fn format_streamed_archive_row<'a>(
 
 fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'a str, usize) {
     let annotations = line.row_annotations().filter(|row| row.has_text());
-    let (end, trailing) = match (line.content(), annotations) {
+    match (line.content(), annotations) {
         (ScrollbackContent::Plain(text, trailing), None)
             if line.synthetic_margin_gap().is_none()
                 && line.synthetic_copy_suffix_start().is_none()
@@ -142,16 +142,17 @@ fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'
             if let Some(copy) = line.compact_copy_text(bytes) {
                 return copy;
             }
-            let continuations = line.reflow_wide_continuations();
-            if !continuations.is_empty() && continuations.len() * 2 == line.reflow_content_len() {
-                if let Some((end, trailing)) = format_wide_archive_row(line, text) {
-                    return (&text[..end], trailing);
-                }
-            }
-            format_streamed_archive_row(line, text, std::iter::empty())
         }
-        (_, Some(row)) => format_streamed_archive_row(line, text, row.texts()),
-        _ => format_streamed_archive_row(line, text, std::iter::empty()),
+        _ => {}
+    }
+    // Copy and search can both splice sparse wide cells and grapheme
+    // replacements into the checked UTF-8 payload without visiting each pen.
+    let (end, trailing) = if let Some(bounds) = format_wide_archive_row(line, text) {
+        bounds
+    } else if let Some(row) = annotations {
+        format_streamed_archive_row(line, text, row.texts())
+    } else {
+        format_streamed_archive_row(line, text, std::iter::empty())
     };
     (&text[..end], trailing)
 }
@@ -478,12 +479,7 @@ impl Terminal {
         text.clear();
         let mut padding = 0;
         for (index, line) in self.history.range(rows).enumerate() {
-            let (row, trailing) =
-                if let Some((end, trailing)) = format_wide_archive_row(line, row_text) {
-                    (&row_text[..end], trailing)
-                } else {
-                    format_archive_row(line, row_text)
-                };
+            let (row, trailing) = format_archive_row(line, row_text);
             if !row.is_empty() {
                 if text.len() + padding + row.len() > max_bytes {
                     return None;
@@ -1341,6 +1337,48 @@ mod underline_projection_tests {
         assert_eq!(prefix, expected.as_bytes()[..prefix.len()]);
     }
 
+    // Keep an independent copy oracle when search and export share the same fast path.
+    fn streamed_copy<'a>(line: &ScrollbackLine, out: &'a mut String) -> (&'a str, usize) {
+        let clusters = line
+            .row_annotations()
+            .into_iter()
+            .flat_map(|row| row.texts());
+        let (end, padding) = format_streamed_archive_row(line, out, clusters);
+        (&out[..end], padding)
+    }
+
+    #[test]
+    fn copied_history_matches_streaming_for_drawn_tails_and_replaced_glyphs() {
+        let lines = [
+            "\x1b[32mcolored text with two drawn spaces  \x1b[m\r\n",
+            "\x1b[2m│──\x1b[m \x1b[32mcolored text with a suffix  \x1b[m\r\n",
+            "\x1b[32mcolored e\u{301} text with 👩‍💻 and a tail  \x1b[m\r\n",
+            "\x1b[2m│──\x1b[m \x1b[32me\u{301} with 界 and 👩‍💻\x1b[m\r\n",
+            "\x1b[31mshort text\x1b[m                 \r\n",
+            "\x1b[32mtext \x1b[m#\x1b[31mnew text\x1b[m          \r\n",
+            "\x1b[4:3;58:2:19:31:47m e\u{301} text\x1b[m \x1b[32mtail\x1b[m\r\n",
+        ];
+        for tracked in [false, true] {
+            let mut terminal = Terminal::new(9, 120).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_underline_colors();
+            if tracked {
+                terminal.enable_primary_reflow();
+            }
+            terminal.set_history_row_limit(64);
+            terminal.feed(lines.concat().repeat(16).as_bytes()).unwrap();
+            assert_eq!(terminal.history_rows(), 64);
+            let mut scratch = String::new();
+            let mut oracle = String::new();
+            for row in terminal.history.iter() {
+                assert_eq!(
+                    format_archive_row(row, &mut scratch),
+                    streamed_copy(row, &mut oracle)
+                );
+            }
+        }
+    }
+
     #[test]
     fn wide_search_formats_exact_text_and_padding_at_common_boundaries() {
         for wrapped in [false, true] {
@@ -1390,7 +1428,7 @@ mod underline_projection_tests {
                         assert!(!search[..end].contains('𐍈'));
                         assert_eq!(
                             (&search[..end], padding),
-                            format_archive_row(&line, &mut copy),
+                            streamed_copy(&line, &mut copy),
                             "wrapped {wrapped}, space {space}",
                         );
                     }
@@ -1467,7 +1505,7 @@ mod underline_projection_tests {
         let (end, trailing) = format_wide_archive_row(&mixed, &mut search).unwrap();
         assert_eq!(
             (&search[..end], trailing),
-            format_archive_row(&mixed, &mut exact)
+            streamed_copy(&mixed, &mut exact)
         );
     }
 
@@ -1497,10 +1535,7 @@ mod underline_projection_tests {
             let mut exact = String::new();
             let mut search = String::new();
             let (end, padding) = format_wide_archive_row(&line, &mut search).unwrap();
-            assert_eq!(
-                (&search[..end], padding),
-                format_archive_row(&line, &mut exact)
-            );
+            assert_eq!((&search[..end], padding), streamed_copy(&line, &mut exact));
         }
     }
 
@@ -1524,10 +1559,7 @@ mod underline_projection_tests {
                 let mut copy = String::new();
                 let (end, padding) = format_wide_archive_row(&line, &mut search).unwrap();
                 assert!(end < search.len());
-                assert_eq!(
-                    (&search[..end], padding),
-                    format_archive_row(&line, &mut copy)
-                );
+                assert_eq!((&search[..end], padding), streamed_copy(&line, &mut copy));
                 let last = if cluster.starts_with(' ') {
                     ' '
                 } else {

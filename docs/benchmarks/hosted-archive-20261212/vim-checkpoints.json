@@ -1,0 +1,92 @@
+[
+  {
+    "label": "initial",
+    "offset": 3373,
+    "cursor": [
+      0,
+      4
+    ],
+    "prefix_sha256": "cad844d2e0d3686e255ebec406add3f0fa77592c36ece3221529c2b0f37af01a",
+    "projection_sha256": "31f2baa8ad44421293431187d723d66eef65060314c3f5756ee5d4904f4e5b10"
+  },
+  {
+    "label": "edited-line",
+    "offset": 12188,
+    "cursor": [
+      11,
+      4
+    ],
+    "prefix_sha256": "2ff5e579748788b23a28e8810a9f2281edcc1a84ef218cb65b113d1f3de101a4",
+    "projection_sha256": "a5d6cda4e2bd8808e272f1dbf5ba3095aef3cec091aea06c63cf236695c9c179"
+  },
+  {
+    "label": "search-scroll",
+    "offset": 15747,
+    "cursor": [
+      0,
+      4
+    ],
+    "prefix_sha256": "80e8746af5b2ad92f384564f707db5aaef02b812e4e54bac8867a3cfbe68f6f8",
+    "projection_sha256": "1ab85fa2d904af9a5741ae238dc4c47f9029694009482cb65dbdb749d6565735"
+  },
+  {
+    "label": "wide-cursor",
+    "offset": 19308,
+    "cursor": [
+      15,
+      26
+    ],
+    "prefix_sha256": "b619471571b0931cec56c1350f14d9cba10310dcd32840641b32c43c8c68c1be",
+    "projection_sha256": "49fd15cdcdd822b9ad991daa2a850b3ffd0d97cce6e841894a4b5864313b44a5"
+  },
+  {
+    "label": "horizontal-scroll",
+    "offset": 20211,
+    "cursor": [
+      15,
+      4
+    ],
+    "prefix_sha256": "55eb054331b9312dcd4bc3c2f1b2d264e9ab26cb2affed8d6588d4cf7488439d",
+    "projection_sha256": "54473fa9622003b8b6124913f90097777668427ef736318dffe54f36fc0700ae"
+  },
+  {
+    "label": "wrapped-long-line",
+    "offset": 24859,
+    "cursor": [
+      0,
+      4
+    ],
+    "prefix_sha256": "3d6893301416fa218fa669223f5f1442ffb75ea60beeab131116d7b1a44935f4",
+    "projection_sha256": "9311094ac59ec140b99aeada9d3a1b674a81cdf85ccb4f1a3533599168b71b63"
+  },
+  {
+    "label": "highlighted-home",
+    "offset": 28789,
+    "cursor": [
+      0,
+      4
+    ],
+    "prefix_sha256": "f3ba74ce8e1f9cd50be31a9ccd695c8fade204797fab3fd192b675111e6ebc6b",
+    "projection_sha256": "3b1939102069b8f4b0166f0d1ad25ba0c303025f5f14a37bb5f4851a0c21c6f4"
+  },
+  {
+    "label": "vertical-split",
+    "offset": 37035,
+    "cursor": [
+      0,
+      65
+    ],
+    "prefix_sha256": "174f497b2541b68995209217ffabb42757d341253bf59ec13b7cbd8362a6fb45",
+    "projection_sha256": "349ce29e6d87337daba9402940d790dd291ce390d425076547a44d79ff1dd0b9"
+  },
+  {
+    "label": "restored-window",
+    "offset": 40574,
+    "cursor": [
+      0,
+      4
+    ],
+    "prefix_sha256": "17f0410d8b929f5f6082d578cffdd5a53a5a3f0f5c848fc68fb2c9be4d6b5296",
+    "projection_sha256": "7d2ddbc4d764063b5706f699cf6cc142955d4622f16723756b358015c12ceced"
+  }
+]

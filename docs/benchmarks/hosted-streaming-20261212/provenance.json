@@ -1,0 +1,64 @@
+{
+  "baseline": "9da5aa3d6d798f659c4a6797178dab0ec9ae616c",
+  "engine_input_manifest_sha256": "4341722a8f0c9f2384b66c835526d7d924c7ad087455efd4053352abf5a5dfaf",
+  "rustc": "1.97.1 (8bab26f4f 2026-07-14)",
+  "flags": "cargo build --locked --release, rustc --edition=2021 -C opt-level=3",
+  "adapter_sha256": {
+    "scripts/terminal-performance/styled-captures.py": "79263c049402d8c6ba6326d02b205f69cc1fd12f6f8f0ed50e0ed898d4cc8e11",
+    "scripts/terminal-performance/styled-app-native.rs": "ed7c78eef038f1e1258e0edadd79935fea2424d043d7590084c966d2a533fb35",
+    "scripts/terminal-performance/styled-app-ghostty.c": "25a518a715cf78a8d477e6a91c6d99901cb658be7a57a7065ca589252b8e81c6",
+    "scripts/terminal-performance/libvte-unicode-peer.c": "1f4a88fac39094fdf5f9b12039704b06753592123f1f67cc3c8935772464e01f",
+    "scripts/terminal-performance/styled-app-compare.py": "959f0968ced41ffd01718d20f94da16b5dfea60694f8b9479227478266c80e77",
+    "scripts/terminal-performance/libvte-unicode-compare.py": "7740946f67acdcd66a4078c5f715640982199f5f21ed901a2f8550494aa9eea0",
+    "scripts/terminal-performance/styled-history-check.py": "cfad57488485b3e4f264075413a771825eb9aedc53224f5cbaf4800256f18ee9",
+    "docs/benchmarks/vim-bulk-clear-20261212/adapter.rs": "d565c0793c5f2989945e4cfb9b3177e07e6da70575c31c58e64e0bd97b8fb553",
+    "docs/benchmarks/hosted-streaming-20261212/check-controls.py": "406dd733c36ba2471048881bedc80d72b1f66e3e3af0424b6eb4b99443b6c2df",
+    "docs/benchmarks/hosted-streaming-20261212/stress.rs": "3ac0ede6d2b7cd33cf13b5b87d10a8665ceedcc789c215e7198b50bdb308d27a"
+  },
+  "reference_binaries": {
+    "ghostty": "libghostty-vt 1.1.1-dev+90c6085",
+    "libvte": "GTK3 VTE 0.84.1",
+    "sha256": {
+      "baseline": "86a567a9ff4492c492498e8637453f7494e3df494c083160e9f81883f753fac5",
+      "jterm": "60c44dae3869cbe06ab478f8da11f6037f79854fb6f1b0a583b2048afaa6c86a",
+      "baseline-tracked": "86a567a9ff4492c492498e8637453f7494e3df494c083160e9f81883f753fac5",
+      "jterm-tracked": "60c44dae3869cbe06ab478f8da11f6037f79854fb6f1b0a583b2048afaa6c86a",
+      "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+      "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    }
+  },
+  "panel_windows": {
+    "10": {
+      "start": "Sat Dec 12 00:29:30 UTC 2026",
+      "end": "Sat Dec 12 00:35:45 UTC 2026",
+      "load_start": [
+        "58.45",
+        "36.65",
+        "27.97"
+      ],
+      "load_end": [
+        "79.63",
+        "66.52",
+        "44.78"
+      ]
+    },
+    "26": {
+      "start": "Sat Dec 12 00:29:36 UTC 2026",
+      "end": "Sat Dec 12 00:35:34 UTC 2026",
+      "load_start": [
+        "60.57",
+        "37.45",
+        "28.28"
+      ],
+      "load_end": [
+        "78.26",
+        "65.83",
+        "44.33"
+      ]
+    }
+  },
+  "vim_adapter_sha256": {
+    "baseline": "075b6d461e7e08cdbc838fc9ff9a830008a987c348b57933247447fad72f636d",
+    "candidate": "b7c332ddcca4b996eccc8a838c92e9ad533929cb2e8116d870ed1c077846db9a"
+  }
+}

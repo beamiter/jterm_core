@@ -2815,14 +2815,16 @@ impl ScreenState {
 
     pub(crate) fn write_hosted_palette_line(
         &mut self,
+        archive: bool,
         input: &[u8],
         spans: &[crate::grid::PaletteSpan],
         end: usize,
+        erased: bool,
     ) {
         debug_assert!(self.is_hosted && self.cursor_col == 0 && !self.pending_wrap);
         self.hosted_cir_column = None;
         self.grid
-            .write_certified_palette_line(self.cursor_row, input, spans, end);
+            .write_certified_palette_line(self.cursor_row, input, spans, end, erased, archive);
     }
 
     #[inline]
