@@ -68,6 +68,26 @@ def scroll_inputs():
             yield "wrap-follow", payload + b"Q"
 
 
+def accent_inputs():
+    """Exercise short, shared and mixed combining sequences on old and new rows."""
+    rng = random.Random(88433)
+
+    def draw(count, marks):
+        letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+        return "".join(
+            rng.choice(letters) +
+            "".join(chr(rng.randrange(0x300, 0x370)) for _ in range(marks or rng.randint(1, 3)))
+            for _ in range(count))
+
+    for marks in (1, 2, 3, 0, 4):
+        for mode in ("redraw", "history"):
+            home = "\x1b[H" if mode == "redraw" else ""
+            data = "".join(home + "\r\n".join(
+                "  " + draw(rng.randint(4, 50), marks) + "\x1b[K" for _ in range(39))
+                + "\r\n" for _ in range(6))
+            yield f"accents-{marks}-{mode}", data.encode(), mode == "history"
+
+
 def cases(suite):
     standard = runpy.run_path(str(HERE / "native-peer-ingest.py"))["workloads"](
         extended_history=True, dense_cjk=True, archive_variability=True,
@@ -78,6 +98,8 @@ def cases(suite):
     if suite in ("scroll", "all"):
         for name, payload in scroll_inputs():
             yield name, payload, True
+    if suite in ("accents", "all"):
+        yield from accent_inputs()
     if suite == "commands":
         inputs = dict(scroll_inputs())
         inputs["sustained-history-ascii"] = standard["sustained-history-ascii"][0]
@@ -246,7 +268,7 @@ def main():
     parser.add_argument("--trials", type=int, default=8)
     parser.add_argument("--mib", type=int, default=8)
     parser.add_argument("--saved-rows", type=int, default=DEFAULT_SAVED)
-    parser.add_argument("--suite", choices=["standard", "scroll", "all", "commands"], default="all")
+    parser.add_argument("--suite", choices=["standard", "scroll", "accents", "all", "commands"], default="all")
     parser.add_argument("--case", action="append", help="run only named cases, repeatable")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tracked", action="store_true", help="enable hosted features in both jterm binaries")

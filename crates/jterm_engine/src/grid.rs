@@ -2665,6 +2665,41 @@ impl TerminalGrid {
         RowAnnotations::replace_emoji_run(slot, plan, col, texts);
     }
 
+    pub(crate) fn can_write_marked_letters(
+        &self,
+        row: usize,
+        cols: Range<usize>,
+        bytes: usize,
+    ) -> bool {
+        self.row_annotations(row)
+            .is_some_and(|line| line.can_insert_marked_run(cols.start, bytes))
+            && self.fresh_copy_rows.get(row) != Some(&true)
+            && self.copy_padding.get(row).is_none_or(Option::is_none)
+            && self
+                .resized_wrap_boundaries
+                .get(row)
+                .is_none_or(Option::is_none)
+            && (self
+                .archive_content_ends
+                .get(row)
+                .is_some_and(|&end| end <= cols.start)
+                || self[row][cols]
+                    .iter()
+                    .all(|cell| !cell.flags.wide() && !cell.flags.wide_continuation()))
+    }
+
+    pub(crate) fn attach_marked_letters(
+        &mut self,
+        row: usize,
+        col: usize,
+        clusters: impl ExactSizeIterator<Item = ClusterText>,
+    ) -> ClusterText {
+        let slot = self.annotations[row]
+            .as_mut()
+            .expect("admitted annotation row");
+        Arc::make_mut(slot).insert_marked_run(col, clusters)
+    }
+
     pub(crate) fn append_painted_clusters(
         &mut self,
         row: usize,

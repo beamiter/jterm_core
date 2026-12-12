@@ -272,6 +272,48 @@ impl RowAnnotations {
         });
     }
 
+    // A previous, untouched annotation anchors the allocation. Each
+    // single-column paint replaces at most one entry, so the final count
+    // also bounds the capacity that individual inserts would require.
+    pub(crate) fn can_insert_marked_run(&self, col: usize, bytes: usize) -> bool {
+        self.fits_without_displacement(bytes)
+            && self
+                .cells
+                .first()
+                .is_some_and(|entry| usize::from(entry.column) < col)
+    }
+
+    pub(crate) fn insert_marked_run(
+        &mut self,
+        col: usize,
+        clusters: impl ExactSizeIterator<Item = ClusterText>,
+    ) -> ClusterText {
+        let count = clusters.len();
+        let index = if col >= self.end() {
+            self.cells.len()
+        } else {
+            self.position(col)
+        };
+        debug_assert_eq!(self.position(col + clusters.len()), index);
+        let mut additional = 0;
+        self.cells.insert_many(
+            index,
+            clusters.enumerate().map(|(i, text)| {
+                additional += text.len();
+                Annotation {
+                    column: (col + i) as u16,
+                    value: Value::Text(text),
+                }
+            }),
+        );
+        self.text_bytes += additional;
+        debug_assert!(self.text_bytes <= MAX_ROW_CLUSTER_BYTES);
+        let Value::Text(last) = &self.cells[index + count - 1].value else {
+            unreachable!("inserted text")
+        };
+        last.clone()
+    }
+
     fn position(&self, column: usize) -> usize {
         self.cells
             .partition_point(|cell| usize::from(cell.column) < column)

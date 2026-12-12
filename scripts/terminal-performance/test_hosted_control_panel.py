@@ -24,6 +24,12 @@ class HostedControlPanel(unittest.TestCase):
         self.assertEqual(len(data["wrap-plain"]) % 120, 0)
         self.assertEqual(data["wrap-plain"] + b"Q", data["wrap-follow"])
         self.assertIn(b"\r\n", data["short-ascii"])
+        accents = list(PANEL["cases"]("accents"))
+        self.assertEqual(len(accents), 10)
+        for name, sequence, saved in accents:
+            self.assertEqual(saved, name.endswith("history"))
+            self.assertEqual(sequence.startswith(b"\x1b[H"), not saved)
+            self.assertEqual(sequence.count(b"\r\n"), 6 * 39)
         for _, data, history in PANEL["cases"]("commands"):
             self.assertTrue(history)
             self.assertIn(b"133;C;", data)

@@ -5426,6 +5426,68 @@ impl Terminal {
         end
     }
 
+    /// The preceding base and its combining marks were already committed.
+    /// Group the following clusters only when each fits this row.
+    #[inline(never)]
+    fn try_print_marked_letters(&mut self, text: &str) -> usize {
+        const MAX_RUN: usize = 32;
+        let screen = &self.vt.screen;
+        let (row, col) = (screen.cursor_row, screen.cursor_col);
+        let limit = screen.write_column_limit();
+        if screen.pending_wrap || screen.insert_mode || screen.has_partial_horizontal_margins() {
+            return 0;
+        }
+        let mut letters = [0u8; MAX_RUN];
+        let mut clusters = smallvec::SmallVec::<[&str; MAX_RUN]>::new();
+        let mut at = 0;
+        for next in letters.iter_mut().take(limit.saturating_sub(col)) {
+            let Some(&base) = text
+                .as_bytes()
+                .get(at)
+                .filter(|ch| ch.is_ascii_alphabetic())
+            else {
+                break;
+            };
+            let mut end = at + 1;
+            while end - at <= MAX_CLUSTER_BYTES
+                && matches!(
+                    &text.as_bytes()[end..],
+                    [0xcc, _, ..] | [0xcd, 0x80..=0xaf, ..]
+                )
+            {
+                end += 2;
+            }
+            if end == at + 1 || end - at > MAX_CLUSTER_BYTES {
+                break;
+            }
+            *next = base;
+            clusters.push(&text[at..end]);
+            at = end;
+        }
+        let count = clusters.len();
+        if count < 2
+            || !screen
+                .grid
+                .can_write_marked_letters(row, col..col + count, at)
+        {
+            return 0;
+        }
+        if !self.try_print_ascii_row::<false>(&letters[..count]) {
+            return 0;
+        }
+        let input = self.graphemes.as_mut().expect("admitted grapheme mode");
+        let texts = clusters.iter().map(|text| {
+            ClusterText::short(text).unwrap_or_else(|| input.cache.share_text(text).into())
+        });
+        let last = self.vt.screen.grid.attach_marked_letters(row, col, texts);
+        input.last_cluster = Some(RetainedGrapheme {
+            text: last,
+            width: 1,
+            attached: true,
+        });
+        at
+    }
+
     #[inline(never)]
     fn try_print_complete_emoji<'a>(
         &mut self,
@@ -5905,6 +5967,14 @@ impl Terminal {
                                 }
                             }
                             at = end;
+                            if mixed_ascii
+                                && matches!(
+                                    &text.as_bytes()[at..],
+                                    [b'a'..=b'z' | b'A'..=b'Z', 0xcc | 0xcd, ..]
+                                )
+                            {
+                                at += self.try_print_marked_letters(&text[at..]);
+                            }
                             preceding_fixed_width = 0;
                             continue;
                         }
