@@ -73,9 +73,9 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/ghostty-grid"
           repository="$PWD"
-          baseline=5f51b6d780cd119d541a088905ae5d4e2ba12053
-          candidate=d86174ba87abea0fb72720ffce0dc8112a924842
-          test "$(git show -s --format=%P HEAD)" = "645f81ea2bb168fa211d18cc7967f19b7ab9bdae $candidate"
+          baseline=a5f97e4b04e61c34b19a3948db325e9b62104e4d
+          candidate=0f6c54cc1d6bbed644e6f8bc8c84369b8156d2d3
+          test "$(git show -s --format=%P HEAD)" = "ea8b9e2490af9becb93cfd4d7b7870f1ed07b701 $candidate"
           test "$(git rev-parse "$candidate^")" = "$baseline"
           test "$(git diff --name-only "$baseline" "$candidate")" = "crates/jterm_engine/src/parser.rs"
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
@@ -94,6 +94,10 @@ jobs:
             grep -q '^test result: ok\.' "$work/receipt/$arm-utf8-tests.txt"
             if [ "$arm" = candidate ]; then
               grep -q 'hosted_utf8_validation_matches_scalar_at_both_cutovers ... ok' "$work/receipt/$arm-utf8-tests.txt"
+              rustup toolchain install 1.86.0 --profile minimal
+              cargo +1.86.0 test --locked --manifest-path "$src/crates/jterm_engine/Cargo.toml" --lib hosted_utf8 \
+                | tee "$work/receipt/$arm-msrv-utf8-tests.txt"
+              grep -q 'hosted_utf8_validation_matches_scalar_at_both_cutovers ... ok' "$work/receipt/$arm-msrv-utf8-tests.txt"
             fi
             dest="$src/tools/ghostty-grid-preflight"
             mkdir -p "$dest"
