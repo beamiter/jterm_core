@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Select the recorded product source
         id: product
@@ -58,7 +58,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          test "$(git rev-parse HEAD^)" = "$CURRENT_CORE"
+          test "$(git rev-parse HEAD~2)" = "$CURRENT_CORE"
           cd product
           test "$(git rev-parse HEAD)" = "${{ steps.product.outputs.revision }}"
           evidence="$RUNNER_TEMP/candidate"
@@ -73,7 +73,10 @@ jobs:
       - name: Exercise the actual Wayland keyboard protocol
         run: |
           set -euo pipefail
-          suite="$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests"
+          suite="$RUNNER_TEMP/keyboard-diagnostic-suite"
+          cp -a "$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests" "$suite"
+          cp "$GITHUB_WORKSPACE/tools/wayland-encoder-isolation/keyboard_protocol.py" "$suite/keyboard_protocol.py"
+          cp "$GITHUB_WORKSPACE/tools/wayland-encoder-isolation/wayland_keyboard.c" "$suite/wayland_keyboard.c"
           /usr/bin/python3 -B "$suite/test_keyboard_protocol.py"
           cd "$RUNNER_TEMP"
           curl --fail --silent --show-error --location --retry 2 --max-time 60 \
@@ -118,6 +121,7 @@ jobs:
           path: |
             ${{ runner.temp }}/wayland/**/*.log
             ${{ runner.temp }}/wayland/**/keyboard-protocol/*.json
+            ${{ runner.temp }}/wayland/**/keyboard-protocol/*keymap.log
             ${{ runner.temp }}/candidate/*.txt
             ${{ runner.temp }}/candidate/*.sha256
             ${{ runner.temp }}/candidate/*.diff
