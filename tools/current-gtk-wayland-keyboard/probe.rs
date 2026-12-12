@@ -51,6 +51,29 @@ fn main() {
             .default_height(550)
             .child(&widget)
             .build();
+        let events = gtk4::EventControllerKey::new();
+        events.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        events.connect_key_pressed(|_, key, code, state| {
+            eprintln!("GDK actual key press {key:?} hardware={code} state={state:?}");
+            gtk4::glib::Propagation::Proceed
+        });
+        events.connect_key_released(|_, key, code, state| {
+            eprintln!("GDK actual key release {key:?} hardware={code} state={state:?}");
+        });
+        window.add_controller(events);
+        let screen = pane.screen();
+        let ready = root.join("gtk-focus.txt");
+        gtk4::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+            if !screen.has_focus() {
+                screen.grab_focus();
+            }
+            if screen.has_focus() {
+                std::fs::write(&ready, "GTK terminal text view owns keyboard focus\n").unwrap();
+                gtk4::glib::ControlFlow::Break
+            } else {
+                gtk4::glib::ControlFlow::Continue
+            }
+        });
         window.connect_close_request(move |_| {
             pane.stop();
             gtk4::glib::Propagation::Proceed

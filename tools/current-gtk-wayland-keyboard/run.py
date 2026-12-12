@@ -27,6 +27,7 @@ def run(binary, client, evidence):
         sway = sp.Popen(["sway", "--unsupported-gpu", "-c", str(config)], env=env,
                         stdout=swaylog, stderr=sp.STDOUT)
         app = None
+        seat = None
         def wait(action, fn):
             until = time.monotonic() + 12
             while time.monotonic() < until:
@@ -41,6 +42,14 @@ def run(binary, client, evidence):
             sock = wait("private Wayland socket", lambda: next((x for x in runtime.glob("wayland-*") if x.is_socket()), None))
             swaysock = wait("private sway IPC", lambda: next((x for x in runtime.glob("sway-ipc*.sock") if x.is_socket()), None))
             env.update(WAYLAND_DISPLAY=sock.name, SWAYSOCK=str(swaysock))
+            with (evidence / "seat.log").open("wb") as seatlog:
+                seat = sp.Popen(["wtype", "-s", "600000", "-k", "F24"], env=env,
+                                stdout=seatlog, stderr=sp.STDOUT)
+            def has_keyboard():
+                assert seat.poll() is None
+                seats = json.loads(sp.check_output(["swaymsg", "-t", "get_seats"], env=env))
+                return any(int(s.get("capabilities", 0)) & 2 for s in seats)
+            wait("keyboard capability advertised before GTK startup", has_keyboard)
             with (evidence / "widget.log").open("wb") as applog:
                 app = sp.Popen([binary, __file__, str(evidence)], env=env, stdout=applog, stderr=sp.STDOUT)
                 def focused():
@@ -52,7 +61,8 @@ def run(binary, client, evidence):
                             return True
                         queue.extend(node.get("nodes", []) + node.get("floating_nodes", []))
                     return False
-                wait("real focused GTK widget", focused)
+                wait("active Sway toplevel", focused)
+                wait("GTK terminal text view has focus", (evidence / "gtk-focus.txt").exists)
                 for n, case in enumerate(CHOSEN):
                     def ready():
                         state = evidence / "state.json"
@@ -84,6 +94,9 @@ def run(binary, client, evidence):
             if app is not None and app.poll() is None:
                 app.terminate()
                 app.wait(timeout=5)
+            if seat is not None and seat.poll() is None:
+                seat.terminate()
+                seat.wait(timeout=5)
             sway.terminate()
             sway.wait(timeout=5)
 
