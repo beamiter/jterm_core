@@ -435,9 +435,29 @@ fn interleaved_wide_row(columns: usize, continuations: usize) -> bool {
     continuations >= 8 && columns + 1 >= continuations * 3
 }
 
+/// Exact complete-row replays share the same scratch allowance as
+/// variable-geometry templates. Allocate the index only on the first hit.
+#[derive(Default)]
+struct ReplayArchives {
+    entries: [Option<Box<ReplayArchive>>; 8],
+    bytes: usize,
+}
+
+struct ReplayArchive {
+    token: u64,
+    line: ScrollbackLine,
+}
+
+impl ReplayArchive {
+    fn cost(line: &ScrollbackLine) -> usize {
+        size_of::<Self>() + line.retained_bytes() - size_of::<ScrollbackLine>()
+    }
+}
+
 /// Bounded examples of repeated Hosted wide and styled ASCII rows.
 #[derive(Default)]
 pub(crate) struct WideArchiveCache {
+    replays: Option<Box<ReplayArchives>>,
     template: Option<Box<WideTemplate>>,
     alternate_templates: [Option<Box<WideTemplate>>; 3],
     last_layout: u64,
@@ -1099,6 +1119,64 @@ impl WideTemplate {
 }
 
 impl WideArchiveCache {
+    pub(super) fn exact_replay(&self, token: u64) -> Option<ScrollbackLine> {
+        self.replays
+            .as_ref()?
+            .entries
+            .iter()
+            .flatten()
+            .find(|entry| entry.token == token)
+            .map(|entry| WideTemplate::copy_archive(&entry.line))
+    }
+
+    #[inline(never)]
+    pub(super) fn bind_replay(&mut self, token: u64, line: &ScrollbackLine, budget: usize) {
+        let cost = ReplayArchive::cost(line);
+        if size_of::<ReplayArchives>() + cost > budget
+            || !matches!(
+                &line.data,
+                CompressedLineData::Encoded(_)
+                    | CompressedLineData::InlineEncoded { .. }
+                    | CompressedLineData::InlinePlain(..)
+            )
+        {
+            return;
+        }
+        let cache = self.replays.get_or_insert_with(Box::default);
+        cache.entries.rotate_right(1);
+        if let Some(old) = cache.entries[0].take() {
+            cache.bytes -= ReplayArchive::cost(&old.line);
+        }
+        cache.entries[0] = Some(Box::new(ReplayArchive {
+            token,
+            line: WideTemplate::copy_archive(line),
+        }));
+        cache.bytes += cost;
+        self.retain_within(budget);
+    }
+
+    #[inline(never)]
+    fn retain_replays(&mut self, budget: usize) -> usize {
+        let Some(cache) = self.replays.as_mut() else {
+            return budget;
+        };
+        if cache.bytes + size_of::<ReplayArchives>() > budget {
+            for entry in cache.entries.iter_mut().rev() {
+                if cache.bytes + size_of::<ReplayArchives>() <= budget {
+                    break;
+                }
+                if let Some(old) = entry.take() {
+                    cache.bytes -= ReplayArchive::cost(&old.line);
+                }
+            }
+            if cache.bytes == 0 {
+                self.replays = None;
+                return budget;
+            }
+        }
+        budget - cache.bytes - size_of::<ReplayArchives>()
+    }
+
     pub(super) fn set_preserve_blink(&mut self, preserve_blink: bool) {
         // Encoded examples carry the rendition chosen by the archive policy.
         if self.preserve_blink != preserve_blink {
@@ -1110,7 +1188,12 @@ impl WideArchiveCache {
     }
 
     #[inline]
-    pub(super) fn retain_within(&mut self, budget: usize) {
+    pub(super) fn retain_within(&mut self, budget: usize) -> usize {
+        let budget = if self.replays.is_some() {
+            self.retain_replays(budget)
+        } else {
+            budget
+        };
         if self.template.as_ref().is_some_and(|template| {
             WideTemplate::bytes_for(&template.explicit_cells, &template.line) > budget
         }) {
@@ -1141,6 +1224,7 @@ impl WideArchiveCache {
         {
             self.ascii_template = None;
         }
+        budget
     }
 
     #[cfg(test)]
@@ -1240,7 +1324,7 @@ impl WideArchiveCache {
         archive_end: usize,
         shape: u64,
     ) {
-        self.retain_within(budget);
+        let budget = self.retain_within(budget);
         if !(32..=INLINE_COLUMNS).contains(&cells.len()) {
             return;
         }
@@ -2833,13 +2917,27 @@ mod template_tests {
     }
 
     fn owned_cache_bytes(cache: &WideArchiveCache) -> usize {
+        let replay_bytes = cache.replays.as_ref().map_or(0, |items| {
+            let actual = items
+                .entries
+                .iter()
+                .flatten()
+                .map(|slot| {
+                    size_of_val(slot.as_ref()) + slot.line.retained_bytes()
+                        - size_of::<ScrollbackLine>()
+                })
+                .sum::<usize>();
+            assert_eq!(items.bytes, actual);
+            size_of_val(items.as_ref()) + actual
+        });
         cache
             .template
             .iter()
             .chain(cache.alternate_templates.iter().flatten())
             .chain(cache.ascii_template.iter())
             .map(|t| WideTemplate::bytes_for(&t.explicit_cells, &t.line))
-            .sum()
+            .sum::<usize>()
+            + replay_bytes
     }
 
     fn warm_multiple_shapes(cache: &mut WideArchiveCache) {
@@ -2854,6 +2952,31 @@ mod template_tests {
                 assert!(owned_cache_bytes(cache) <= ARCHIVE_SCRATCH_LIMIT);
             }
         }
+    }
+
+    #[test]
+    fn exact_replays_share_the_existing_archive_scratch_budget() {
+        let mut cache = WideArchiveCache::default();
+        warm_multiple_shapes(&mut cache);
+        let rows = multi_slot_rows();
+        for (n, cells) in rows.iter().cycle().take(41).enumerate() {
+            let row = fresh(cells, false);
+            let id = n as u64 + 1;
+            cache.bind_replay(id, &row, ARCHIVE_SCRATCH_LIMIT);
+            assert_same(&cache.exact_replay(id).unwrap(), &row);
+            assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
+            if n % 3 == 0 {
+                cache.observe(cells, &row, ARCHIVE_SCRATCH_LIMIT, cells.len());
+                assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
+            }
+        }
+        assert!(cache.exact_replay(1).is_none());
+        for budget in (0..=ARCHIVE_SCRATCH_LIMIT).rev().step_by(113) {
+            cache.retain_within(budget);
+            assert!(owned_cache_bytes(&cache) <= budget);
+        }
+        cache.retain_within(0);
+        assert_eq!(owned_cache_bytes(&cache), 0);
     }
 
     #[test]

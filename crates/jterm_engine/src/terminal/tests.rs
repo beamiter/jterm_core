@@ -1281,11 +1281,8 @@ fn repeated_utf8_replays_complete_hard_line_tails() {
         .as_ref()
         .unwrap()
         .cache
-        .utf8_replay
-        .as_ref()
-        .unwrap()
-        .paint
-        .is_some());
+        .replay
+        .has_current_paint());
     witness.feed(STYLE).unwrap();
     let tail = format!("{BODY}{RESET}");
     assert_eq!(
@@ -7233,9 +7230,8 @@ fn han_batch_preserves_row_bytes_under_budget_and_fragmented_feeds() {
 }
 
 mod emoji_repaint;
-mod plain_scroll;
-
 mod marked_letters;
+mod plain_scroll;
 
 #[test]
 fn sgr_tail_replay_closes_prefix_before_a_leading_combining_mark() {
@@ -7259,9 +7255,8 @@ fn sgr_tail_replay_closes_prefix_before_a_leading_combining_mark() {
             .as_ref()
             .unwrap()
             .cache
-            .utf8_replay
-            .as_ref()
-            .is_some_and(|r| r.paint.is_some()));
+            .replay
+            .has_current_paint());
         witness.feed(LINE.as_bytes()).unwrap();
         assert!(witness.graphemes.as_ref().unwrap().active.is_none());
         for suffix in [
@@ -7286,3 +7281,5 @@ fn sgr_tail_replay_closes_prefix_before_a_leading_combining_mark() {
         }
     }
 }
+
+mod replay_rows;

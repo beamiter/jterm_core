@@ -556,6 +556,7 @@ enum ArchiveCertificate {
     Prefix(ArchivePrefix),
     // A globally unique group whose bytes were certified by similar_rows.
     Similar([u8; 8]),
+    Replay([u8; 8]),
 }
 
 impl ArchiveCertificate {
@@ -563,14 +564,14 @@ impl ArchiveCertificate {
     fn prefix(self) -> Option<ArchivePrefix> {
         match self {
             Self::Prefix(prefix) => Some(prefix),
-            Self::Similar(_) => None,
+            Self::Similar(_) | Self::Replay(_) => None,
         }
     }
     #[inline]
     fn shape(&self) -> u64 {
         match self {
             Self::Similar(bytes) => u64::from_le_bytes(*bytes),
-            Self::Prefix(_) => 0,
+            Self::Prefix(_) | Self::Replay(_) => 0,
         }
     }
 }
@@ -1660,15 +1661,44 @@ impl TerminalGrid {
                     .all(|cell| *cell == TerminalCell::default()))
     }
 
+    /// An exact text replay replaces every cell of the span. Erase colors
+    /// on otherwise untouched blanks cannot survive inside that span.
+    pub(crate) fn can_replay_over_blanks(&self, row: usize, columns: Range<usize>) -> bool {
+        columns.end <= self.cols
+            && self.has_utf8_replay_geometry(row)
+            && (self
+                .archive_content_ends
+                .get(row)
+                .is_some_and(|&end| end <= columns.start)
+                || self[row][columns].iter().all(|cell| {
+                    cell.character == ' ' && cell.flags.0 == 0 && cell.hyperlink_id.is_none()
+                }))
+    }
+
+    pub(crate) fn archive_token() -> Option<[u8; 8]> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        // Exhaustion falls back to full validation.
+        #[allow(deprecated, reason = "try_update is unavailable on the Rust 1.86 MSRV")]
+        let id = NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1));
+        id.ok().map(u64::to_le_bytes)
+    }
+
     pub(crate) fn replay_utf8(
         &mut self,
         row: usize,
         col: usize,
         cells: &[TerminalCell],
         annotations: Option<&RowAnnotations>,
+        identity: Option<[u8; 8]>,
     ) {
         self.row_cells_mut(row, col..col + cells.len())
             .copy_from_slice(cells);
+        if let Some(id) = identity
+            .filter(|_| col == 0 && self.archive_content_ends.get(row) == Some(&cells.len()))
+        {
+            self.archive_certificates.resize(self.rows, None);
+            self.archive_certificates[row] = Some(ArchiveCertificate::Replay(id));
+        }
         if let Some(annotations) = annotations {
             if self.annotations.len() != self.rows {
                 self.annotations.resize_with(self.rows, || None);
@@ -1955,16 +1985,14 @@ impl TerminalGrid {
         if CERTIFY {
             self.archive_certificates.resize(self.rows, None);
         }
-        if CERTIFY && self.archive_certificates[self.rows - 1].is_none() {
-            static NEXT_SHAPE: AtomicU64 = AtomicU64::new(1);
-            // Exhaustion falls back to fully checked archive reuse.
-            #[allow(deprecated, reason = "try_update is unavailable on the Rust 1.86 MSRV")]
-            let shape =
-                NEXT_SHAPE.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1));
-            if let Ok(shape) = shape {
-                self.archive_certificates[self.rows - 1] =
-                    Some(ArchiveCertificate::Similar(shape.to_le_bytes()));
-            }
+        if CERTIFY
+            && !matches!(
+                self.archive_certificates[self.rows - 1],
+                Some(ArchiveCertificate::Similar(_))
+            )
+        {
+            self.archive_certificates[self.rows - 1] =
+                Self::archive_token().map(ArchiveCertificate::Similar);
         }
         self.scroll_printed_rows::<_, { Self::MAX_SIMILAR_SCROLL }>(
             lines,
@@ -2534,10 +2562,11 @@ impl TerminalGrid {
                 return 0;
             }
             let old = &self.cells.storage[offset + col..offset + old_end];
+            let shift = usize::from(plan.shift);
             let wide_or_tail =
                 |cell: &TerminalCell| cell.flags.wide() || cell.flags.wide_continuation();
-            if old[..plan.shift].iter().any(wide_or_tail)
-                || old[plan.shift..].chunks(3).any(|cells| {
+            if old[..shift].iter().any(wide_or_tail)
+                || old[shift..].chunks(3).any(|cells| {
                     !cells[0].flags.wide()
                         || !cells[1].flags.wide_continuation()
                         || cells.get(2).is_some_and(wide_or_tail)
@@ -2944,6 +2973,19 @@ impl TerminalGrid {
                 }
             }
         }
+        let replay = match self.archive_certificates.get(row) {
+            Some(Some(ArchiveCertificate::Replay(token)))
+                if compact && !preserve_blink && !wrapped =>
+            {
+                u64::from_le_bytes(*token)
+            }
+            _ => 0,
+        };
+        if replay != 0 {
+            if let Some(line) = cache.as_deref().and_then(|c| c.exact_replay(replay)) {
+                return self.finish_archive_row(row, allow_margin, line);
+            }
+        }
         let archive_end = self.archive_content_end(row, cells);
         let shape = self
             .archive_certificates
@@ -2964,12 +3006,21 @@ impl TerminalGrid {
                 Some(scratch),
                 compact,
             );
-            if let Some(cache) = cache {
+            if let Some(cache) = cache.as_deref_mut() {
                 let budget = ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity());
                 cache.observe_in_shape(cells, &line, budget, archive_end, shape);
             }
             line
         };
+        if replay != 0 {
+            if let Some(cache) = cache {
+                cache.bind_replay(
+                    replay,
+                    &line,
+                    ARCHIVE_SCRATCH_LIMIT.saturating_sub(scratch.capacity()),
+                );
+            }
+        }
         self.finish_archive_row(row, allow_margin, line)
     }
 

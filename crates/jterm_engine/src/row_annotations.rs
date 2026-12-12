@@ -146,8 +146,8 @@ pub(crate) struct RowAnnotations {
 /// A run with one old text head for every new wide glyph and separator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct EmojiReplacement {
-    start: usize,
-    pub(crate) shift: usize,
+    start: u16,
+    pub(crate) shift: u8,
 }
 
 /// An admitted text mutation tied to its row's unchanged sorted entries.
@@ -501,7 +501,10 @@ impl RowAnnotations {
         }) {
             return None;
         }
-        Some(EmojiReplacement { start, shift })
+        Some(EmojiReplacement {
+            start: u16::try_from(start).ok()?,
+            shift: shift as u8,
+        })
     }
 
     pub(crate) fn replace_emoji_run<'a>(
@@ -511,7 +514,8 @@ impl RowAnnotations {
         texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
     ) {
         debug_assert_eq!(slot.emoji_run(col, texts.len()), Some(plan));
-        let EmojiReplacement { start, shift } = plan;
+        let start = usize::from(plan.start);
+        let shift = plan.shift;
         if shift == 0
             && texts
                 .clone()
