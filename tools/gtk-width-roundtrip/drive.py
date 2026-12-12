@@ -120,6 +120,25 @@ def exercise(binary, evidence):
                     geometry=subprocess.run(["xdotool","getwindowgeometry","--shell",window],
                                             check=True,text=True,capture_output=True,timeout=3).stdout
                     (evidence/f"{name}-x-configure.txt").write_text(geometry)
+                    if name=="rewide":
+                        # GTK deliberately defers painting while selected text is owned by the view.
+                        # First witness the held frame at the new geometry, then dismiss the selection
+                        # by clicking an empty visible row, without writing new terminal output.
+                        snapshot=root/"stage-2.snapshot"
+                        def held():
+                            if not snapshot.is_file():
+                                return None
+                            data=snapshot.read_bytes()
+                            header=data.split(b"\n",1)[0]
+                            if all(key in header for key in
+                                   (b"window=1000x550",b"cols=121 rows=29",
+                                    b"allocation_match=true selection=true",b"physical=Some(2)")):
+                                return data
+                            return None
+                        prior=wait("expanded geometry with selected frame not witnessed",held)
+                        (evidence/"rewide-held-by-selection.snapshot").write_bytes(prior)
+                        subprocess.run(["xdotool","mousemove","--window",window,"80","300","click","1"],
+                                       check=True,timeout=4)
                     actual=frame(f"reflow-{name}.txt")
                     ttyfile=root/f"{name}-tty.json"
                     wait("missing PTY receipt: "+name, ttyfile.is_file)

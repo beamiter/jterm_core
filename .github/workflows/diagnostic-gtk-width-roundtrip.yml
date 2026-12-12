@@ -30,8 +30,8 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "c2a86ee23a33479a27c43b5fac43e56c6a147c93"
-          diff -u <(printf '%s\n' .github/workflows/diagnostic-gtk-hard-tail-copy.yml .github/workflows/diagnostic-gtk-width-roundtrip.yml tools/gtk-width-roundtrip/drive.py tools/gtk-width-roundtrip/probe.rs) <(git diff --name-only HEAD^ HEAD | sort)
+          test "$(git rev-parse HEAD^)" = "de88daeb9d114128d9578cec49d8175417fa7aa1"
+          diff -u <(printf '%s\n' .github/workflows/diagnostic-gtk-width-roundtrip.yml tools/gtk-width-roundtrip/drive.py tools/gtk-width-roundtrip/probe.rs) <(git diff --name-only HEAD^ HEAD | sort)
           git merge-base --is-ancestor "5f51b6d780cd119d541a088905ae5d4e2ba12053" refs/remotes/origin/master
           receipt="$RUNNER_TEMP/gtk-width-roundtrip"
           product="$RUNNER_TEMP/gtk-width-product"

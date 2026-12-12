@@ -142,8 +142,8 @@ fn main() {
                 let physical = head.zip(tail).and_then(|(h,t)| text.get(h..t+":JTERM-REFLOW-END".len()))
                     .map(|candidate| candidate.lines().count());
                 let diagnostic = format!(
-                    "window={width}x{} cols={cols} rows={rows} allocation_match={} marker={marker} narrow={narrow} head={head:?} tail={tail:?} physical={physical:?}\n{}",
-                    window.height(), probe.grid_matches_allocation(), text,
+                    "window={width}x{} cols={cols} rows={rows} allocation_match={} selection={} marker={marker} narrow={narrow} head={head:?} tail={tail:?} physical={physical:?}\n{}",
+                    window.height(), probe.grid_matches_allocation(), probe.has_selection(), text,
                 );
                 let trace = private.join(format!("stage-{stage}.snapshot"));
                 if std::fs::read_to_string(&trace).ok().as_deref() != Some(diagnostic.as_str()) {
