@@ -18,6 +18,8 @@ SCENARIOS = {
     'within-tail': (5, (0, 0), (0, 8)),
     'rewrite-spaces': (8, (0, 0), (1, 1)),
     'wide-continuation': (3, (0, 0), (1, 1)),
+    'short-no-erase': (5, (0, 0), (0, 8)),
+    'literal-tail-no-erase': (5, (0, 0), (0, 8)),
 }
 
 
@@ -160,6 +162,10 @@ def summarize(path):
             result.append(entry)
             if scenario == 'prefix':
                 assert bytes.fromhex(entry['frost_primary']) == b'A  B', entry
+                assert entry['same_bytes'], entry
+            if scenario == 'literal-tail-no-erase':
+                assert bytes.fromhex(entry['xterm_primary']) == b'A  B    ', entry
+                assert not any(r.startswith("projected-one-to-one-tail") for r in entry['routes']), entry
                 assert entry['same_bytes'], entry
     (path / 'comparison.json').write_text(json.dumps(result, indent=2) + '\n')
     print(json.dumps(result), flush=True)

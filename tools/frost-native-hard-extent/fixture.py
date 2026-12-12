@@ -25,6 +25,10 @@ def run(case, fragmentation, ready, release):
         first = b"A  B" + b"X" * (cols - 4)
         column = 5
     erase = csi + b"K"
+    untouched = case in ("short-no-erase", "literal-tail-no-erase")
+    if untouched:
+        first = b"A  B" + (b"    " if case == "literal-tail-no-erase" else b"")
+        erase = b""
     if case == "rewrite-spaces":
         erase += csi + b"1;6H  "
     cpr_column = 8 if case == "rewrite-spaces" else column
@@ -34,9 +38,11 @@ def run(case, fragmentation, ready, release):
         # of the erased region; the resize/geometry assertions are separate.
         prefix = reset + csi+b"2J" + csi+b"H"
         painted = background(231,37,213) + first[:1] + reset + first[1:]
-        tail = background(37,213,87) + b"I" + reset
+        tail = (csi + b"2;1H" if untouched else b"") + background(37,213,87) + b"I" + reset
         move_erase_report = csi+f"1;{column}H".encode() + erase + csi+b"6n"
         wire = prefix + painted + tail + move_erase_report
+        if untouched:
+            assert csi + b"K" not in wire, "no explicit EL0 allowed in the control"
         if fragmentation == "byte":
             for b in wire:
                 assert os.write(1, bytes([b])) == 1
@@ -63,7 +69,7 @@ def run(case, fragmentation, ready, release):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--case",choices=("cross", "prefix", "within-tail", "rewrite-spaces", "wide-continuation"),required=True)
+    p.add_argument("--case",choices=("cross", "prefix", "within-tail", "rewrite-spaces", "wide-continuation", "short-no-erase", "literal-tail-no-erase"),required=True)
     p.add_argument("--fragmentation",choices=("whole","byte"),required=True)
     p.add_argument("--ready",type=Path,required=True)
     p.add_argument("--release",type=Path,required=True)
