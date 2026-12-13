@@ -1,4 +1,4 @@
-name: Compare grapheme annotation cost at equal byte and grid width
+name: Single combining-mark buffer experiment with byte-equivalent output
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "96cfdf8e016ab73566f5778e53a0dbc38da3d4ff"
+          test "$(git rev-parse HEAD^)" = "c85a79c7297eab92c1d6310c60cfb86be47e4820"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends valgrind
@@ -99,26 +99,64 @@ jobs:
           output.write_text(harness+subset)
           PY
           cp "$root/source/$example" "$root/proof/harness.rs"
-          CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --release --locked --manifest-path "$root/source/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target"
-          exe="$root/target/release/examples/exact_hot_profile"
-          sha256sum "$exe" > "$root/proof/binary.sha256"
+          git worktree add --detach "$root/experiment" "$master"
+          cp "$root/source/$example" "$root/experiment/$example"
+          rel=crates/jterm_engine/src/terminal.rs
+          python3 - "$root/experiment/$rel" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1]); s=p.read_text()
+          old="""        let mut buffer = [0; MAX_CLUSTER_BYTES];
+                  buffer[0] = base as u8;
+                  buffer[1..=end].copy_from_slice(&bytes[..end]);
+                  // The caller has validated the bytes and both slice ends are boundaries.
+                  let text = unsafe { std::str::from_utf8_unchecked(&buffer[..=end]) };"""
+          new="""        let short;
+                  let mut buffer;
+                  let cluster = if end == 2 {
+                      short = [base as u8, bytes[0], bytes[1]];
+                      short.as_slice()
+                  } else {
+                      buffer = [0; MAX_CLUSTER_BYTES];
+                      buffer[0] = base as u8;
+                      buffer[1..=end].copy_from_slice(&bytes[..end]);
+                      &buffer[..=end]
+                  };
+                  // The caller has validated the bytes and both slice ends are boundaries.
+                  let text = unsafe { std::str::from_utf8_unchecked(cluster) };"""
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+          git -C "$root/experiment" diff --check
+          test "$(git -C "$root/experiment" diff --name-only)" = "$rel"
+          git -C "$root/experiment" diff > "$root/proof/experiment.diff"
+          for arm in source experiment; do
+            CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target-$arm"
+            sha256sum "$root/target-$arm/release/examples/exact_hot_profile"
+          done > "$root/proof/binaries.sha256"
+          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -eq 2
+          exe="$root/target-source/release/examples/exact_hot_profile"
           for mode in hot scroll; do
             "$exe" "dump-$mode" > "$root/$mode.bin"
             if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
             else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
             printf '%s  %s\n' "$expected" "$root/$mode.bin" | sha256sum -c -
           done
-          for mode in hot scroll plain-hot plain-scroll; do
-            valgrind --tool=callgrind --branch-sim=yes --cache-sim=yes --callgrind-out-file="$root/proof/$mode.callgrind" \
-              "$exe" "$mode" > "$root/proof/$mode.stdout" 2> "$root/proof/$mode.stderr"
-            grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$mode.stdout"
-            callgrind_annotate --auto=no --inclusive=yes --threshold=99 "$root/proof/$mode.callgrind" > "$root/proof/$mode.inclusive.txt"
-            callgrind_annotate --auto=no --inclusive=no --threshold=96 "$root/proof/$mode.callgrind" > "$root/proof/$mode.self.txt"
-            sed -n '1,42p' "$root/proof/$mode.inclusive.txt"
+          for arm in source experiment; do
+            exe="$root/target-$arm/release/examples/exact_hot_profile"
+            for mode in hot scroll plain-hot plain-scroll; do
+              key="$arm-$mode"
+              valgrind --tool=callgrind --branch-sim=yes --cache-sim=yes --callgrind-out-file="$root/proof/$key.callgrind" \
+                "$exe" "$mode" > "$root/proof/$key.stdout" 2> "$root/proof/$key.stderr"
+              grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$key.stdout"
+              callgrind_annotate --auto=no --inclusive=yes --threshold=99 "$root/proof/$key.callgrind" > "$root/proof/$key.inclusive.txt"
+              callgrind_annotate --auto=no --inclusive=no --threshold=96 "$root/proof/$key.callgrind" > "$root/proof/$key.self.txt"
+              printf 'case=%s\n' "$key"
+              grep 'measured_feed' "$root/proof/$key.inclusive.txt" | head -2
+            done
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-grapheme-annotation-attribution
+          name: exact-master-single-mark-buffer-experiment
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
