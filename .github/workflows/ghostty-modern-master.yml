@@ -33,7 +33,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 67ee252dc622f2e4b1838c29633d951a330392fd
+          test "$(git rev-parse HEAD^)" = 472b4e16c5f07e7de3fa4ba6771883fcfe4312d5
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -88,10 +88,10 @@ jobs:
           grep -E ' [Tt] diagnostic_feed_region$' "$base/nm.txt"
           lscpu > "$proof/cpu.txt"
           for limit in 0 360; do
-            "$exe" "$f" "$base/native-$limit.txt" > "$proof/oracle-$limit.txt"
+            "$exe" "$f" "$limit" "$base/native-$limit.txt" > "$proof/oracle-$limit.txt"
             valgrind --tool=callgrind --collect-atstart=no --toggle-collect=diagnostic_feed_region \
               --error-exitcode=90 --callgrind-out-file="$proof/rows-$limit.cg" \
-              "$exe" "$f" "$base/profile-$limit.txt" > "$base/profile-$limit.oracle" 2> "$proof/rows-$limit.stderr"
+              "$exe" "$f" "$limit" "$base/profile-$limit.txt" > "$base/profile-$limit.oracle" 2> "$proof/rows-$limit.stderr"
             cmp "$base/native-$limit.txt" "$base/profile-$limit.txt"
             cmp "$proof/oracle-$limit.txt" "$base/profile-$limit.oracle"
             sha256sum "$base/native-$limit.txt" >> "$proof/payloads.txt"
