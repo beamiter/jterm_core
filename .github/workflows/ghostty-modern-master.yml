@@ -1,4 +1,4 @@
-name: Count allocations on the current hosted mixed-text feed path
+name: Test bounded reuse of erased inline cluster metadata
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "78893ce2e37b4043f82439421e25ab23872135cd"
+          test "$(git rev-parse HEAD^)" = "189e47aca5202c8944559d160965c2253379638b"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-hot-profile"
@@ -111,22 +111,76 @@ jobs:
           output.write_text(prelude+harness+subset)
           PY
           cp "$root/source/$example" "$root/proof/harness.rs"
-          cargo build --release --locked --manifest-path "$root/source/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target"
-          exe="$root/target/release/examples/exact_hot_profile"
-          sha256sum "$exe" > "$root/proof/binary.sha256"
-          for mode in hot scroll; do
-            "$exe" "dump-$mode" > "$root/$mode.bin"
-            if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
-            else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
-            printf '%s  %s\n' "$expected" "$root/$mode.bin" | sha256sum -c -
-          done
-          for mode in hot scroll plain-hot plain-scroll; do
-            "$exe" "$mode" | tee "$root/proof/$mode.csv"
-            grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$mode.csv"
+          git worktree add --detach "$root/experiment" "$master"
+          cp "$root/source/$example" "$root/experiment/$example"
+          python3 - "$root/experiment" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1])/"crates/jterm_engine/src"
+          grid=root/"grid.rs"; ann=root/"row_annotations.rs"
+          g=grid.read_text(); a=ann.read_text()
+          def replace(s,before,after):
+              assert s.count(before)==1, before
+              return s.replace(before,after)
+          g=replace(g,"    recent_inline_annotation: Weak<RowAnnotations>,",
+              "    recent_inline_annotation: Weak<RowAnnotations>,\n"
+              "    retired_inline_annotation: Option<Arc<RowAnnotations>>,")
+          g=replace(g,"            recent_inline_annotation: Weak::new(),",
+              "            recent_inline_annotation: Weak::new(),\n            retired_inline_annotation: None,")
+          g=replace(g,"        self.recent_inline_annotation = Weak::new();",
+              "        self.recent_inline_annotation = Weak::new();\n        self.retired_inline_annotation = None;")
+          g=replace(g,"            let cached = self\n                .recent_inline_annotation\n                .upgrade()\n                .filter(|cached| cached.matches_inline_text(col, &text));",
+              """            let retired = self.retired_inline_annotation.take()
+                          .filter(|cached| cached.matches_inline_text(col, &text));
+                      let cached = retired.or_else(|| self.recent_inline_annotation.upgrade()
+                          .filter(|cached| cached.matches_inline_text(col, &text)));""")
+          g=replace(g,"                self.recent_inline_annotation = Arc::downgrade(&line);\n                line\n            });\n            *slot = Some(line);",
+              "                line\n            });\n            self.recent_inline_annotation = Arc::downgrade(&line);\n            *slot = Some(line);")
+          g=replace(g,"        if RowAnnotations::erase_shared(slot, cols) {\n            self.mark_row_changed(row);\n        }",
+              """        let recycle = slot.as_ref().is_some_and(|line|
+                      Arc::strong_count(line) == 1 && line.can_recycle_single_inline(&cols));
+                  if recycle {
+                      self.retired_inline_annotation = slot.take();
+                      self.recent_inline_annotation = Weak::new();
+                      self.mark_row_changed(row);
+                  } else if RowAnnotations::erase_shared(slot, cols) {
+                      self.mark_row_changed(row);
+                  }""")
+          marker="    /// Make a shared row writable only when the requested cells own annotations."
+          a=replace(a,marker,
+              """    pub(crate) fn can_recycle_single_inline(&self, cols: &Range<usize>) -> bool {
+                  matches!(self.cells.as_slice(), [cell]
+                      if cols.contains(&usize::from(cell.column))
+                          && matches!(&cell.value, Value::Text(ClusterText::Inline(_))))
+              }
+
+          """+marker)
+          grid.write_text(g);ann.write_text(a)
+          PY
+          git -C "$root/experiment" diff --check
+          test "$(git -C "$root/experiment" diff --name-only | wc -l)" -eq 2
+          git -C "$root/experiment" diff > "$root/proof/recycle-experiment.diff"
+          cargo test --locked --manifest-path "$root/experiment/crates/jterm_engine/Cargo.toml" --lib --target-dir "$root/test" | tee "$root/proof/experiment-tests.txt"
+          for arm in source experiment; do
+            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target-$arm"
+            sha256sum "$root/target-$arm/release/examples/exact_hot_profile"
+          done > "$root/proof/binary.sha256"
+          test "$(cut -d ' ' -f 1 "$root/proof/binary.sha256" | sort -u | wc -l)" -eq 2
+          for arm in source experiment; do
+            exe="$root/target-$arm/release/examples/exact_hot_profile"
+            for mode in hot scroll; do
+              "$exe" "dump-$mode" > "$root/$arm-$mode.bin"
+              if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
+              else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
+              printf '%s  %s\n' "$expected" "$root/$arm-$mode.bin" | sha256sum -c -
+            done
+            for mode in hot scroll plain-hot plain-scroll; do
+              echo "arm=$arm mode=$mode"
+              "$exe" "$mode" | tee "$root/proof/$arm-$mode.csv"
+            done
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-hosted-feed-allocations
+          name: exact-master-inline-annotation-recycle
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
