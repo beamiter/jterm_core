@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = cdc2c18c248a8d49f30f5efa96acc1330bd456ba
+          test "$(git rev-parse HEAD^)" = 7ec04eb0ca7d8d19db443cd4bcab8b03443066c9
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -59,12 +59,14 @@ jobs:
            let base=PathBuf::from(args.next().expect("fixture root"));
            let mode=args.next().expect("verify or time");
            let load=|s:&str|fs::read(base.join(s)).expect("fixture");
+           let chunk:usize=env::var("CHUNK_BYTES").unwrap_or_else(|_|"4096".into()).parse().unwrap();
+           assert!(matches!(chunk,4096|65536));
            if mode=="verify" {
-            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"));print_snapshot("sgr",a.snapshot());
-            let mut b=Engine::new();b.feed(&load("primary-seed.vt"));
+            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"),chunk);print_snapshot("sgr",a.snapshot());
+            let mut b=Engine::new();b.feed(&load("primary-seed.vt"),chunk);
             print_snapshot("primary_before",b.snapshot());
-            b.feed(&load("alternate-enter-redraw.vt"));print_snapshot("alternate",b.snapshot());
-            b.feed(&load("alternate-leave.vt"));print_snapshot("primary_after",b.snapshot());
+            b.feed(&load("alternate-enter-redraw.vt"),chunk);print_snapshot("alternate",b.snapshot());
+            b.feed(&load("alternate-leave.vt"),chunk);print_snapshot("primary_after",b.snapshot());
             return;
            }
            assert_eq!(mode,"time");
@@ -76,7 +78,7 @@ jobs:
            for i in 0..count+4 {
             let mut engine=Engine::new();
             let start=Instant::now();
-            engine.feed(black_box(&bytes));
+            engine.feed(black_box(&bytes),chunk);
             let elapsed=start.elapsed();
             black_box(&engine);
             if i>=4 {results.push(elapsed.as_nanos());}
@@ -88,7 +90,7 @@ jobs:
           struct Engine(Terminal);
           impl Engine {
            fn new()->Self {let mut t=Terminal::new(24,80).expect("valid size"); t.set_history_row_limit(0); Self(t) }
-           fn feed(&mut self,b:&[u8]) { self.0.feed(b).expect("valid fixture"); }
+           fn feed(&mut self,b:&[u8],n:usize) { for chunk in b.chunks(n) { self.0.feed(chunk).expect("valid fixture chunk"); } }
            fn snapshot(&self)->Snapshot {
             let frame=self.0.frame().expect("valid frame");
             assert_eq!((frame.cols(),frame.rows().len()),(80,24));
@@ -118,12 +120,14 @@ jobs:
            let base=PathBuf::from(args.next().expect("fixture root"));
            let mode=args.next().expect("verify or time");
            let load=|s:&str|fs::read(base.join(s)).expect("fixture");
+           let chunk:usize=env::var("CHUNK_BYTES").unwrap_or_else(|_|"4096".into()).parse().unwrap();
+           assert!(matches!(chunk,4096|65536));
            if mode=="verify" {
-            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"));print_snapshot("sgr",a.snapshot());
-            let mut b=Engine::new();b.feed(&load("primary-seed.vt"));
+            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"),chunk);print_snapshot("sgr",a.snapshot());
+            let mut b=Engine::new();b.feed(&load("primary-seed.vt"),chunk);
             print_snapshot("primary_before",b.snapshot());
-            b.feed(&load("alternate-enter-redraw.vt"));print_snapshot("alternate",b.snapshot());
-            b.feed(&load("alternate-leave.vt"));print_snapshot("primary_after",b.snapshot());
+            b.feed(&load("alternate-enter-redraw.vt"),chunk);print_snapshot("alternate",b.snapshot());
+            b.feed(&load("alternate-leave.vt"),chunk);print_snapshot("primary_after",b.snapshot());
             return;
            }
            assert_eq!(mode,"time");
@@ -135,7 +139,7 @@ jobs:
            for i in 0..count+4 {
             let mut engine=Engine::new();
             let start=Instant::now();
-            engine.feed(black_box(&bytes));
+            engine.feed(black_box(&bytes),chunk);
             let elapsed=start.elapsed();
             black_box(&engine);
             if i>=4 {results.push(elapsed.as_nanos());}
@@ -147,7 +151,7 @@ jobs:
           struct Engine(Crosswords<VoidListener>, Processor);
           impl Engine {
            fn new()->Self { Self(Crosswords::new(CrosswordsSize::new_with_dimensions(80,24,640,384,8,16),CursorShape::Block,VoidListener,WindowId::from(0),0,0),Processor::default()) }
-           fn feed(&mut self,b:&[u8]) {self.1.advance(&mut self.0,b);}
+           fn feed(&mut self,b:&[u8],n:usize) { for chunk in b.chunks(n) { self.1.advance(&mut self.0,chunk); } }
            fn snapshot(&self)->Snapshot {
             let c=self.0.cursor();
             let grid=&self.0.grid;
@@ -229,12 +233,18 @@ jobs:
           j="$base/jterm/target/release/examples/rio_pinned_verify"
           r="$base/rio/target/release/examples/jterm_pinned_verify"
           sha256sum "$j" "$r" > "$proof/binaries.txt"
-          "$j" "$base/fixtures" verify > "$proof/jterm.tsv"
-          "$r" "$base/fixtures" verify > "$proof/rio.tsv"
-          node "$base/fixtures.mjs" "$base" verify "$proof/jterm.tsv" | tee "$proof/jterm-oracle.log"
-          node "$base/fixtures.mjs" "$base" verify "$proof/rio.tsv" | tee "$proof/rio-oracle.log"
-          cmp "$proof/jterm.tsv" "$proof/rio.tsv"
-          printf 'source-identical fixtures; both engines match four independent logical screens\n' > "$proof/result.txt"
+          result=0
+          for chunk in 4096 65536; do
+            CHUNK_BYTES="$chunk" "$j" "$base/fixtures" verify > "$proof/jterm-$chunk.tsv" || result=1
+            CHUNK_BYTES="$chunk" "$r" "$base/fixtures" verify > "$proof/rio-$chunk.tsv" || result=1
+            node "$base/fixtures.mjs" "$base" verify "$proof/jterm-$chunk.tsv" 2>&1 | tee "$proof/jterm-oracle-$chunk.log" || result=1
+            node "$base/fixtures.mjs" "$base" verify "$proof/rio-$chunk.tsv" 2>&1 | tee "$proof/rio-oracle-$chunk.log" || result=1
+            cmp "$proof/jterm-$chunk.tsv" "$proof/rio-$chunk.tsv" || result=1
+          done
+          cmp "$proof/jterm-4096.tsv" "$proof/jterm-65536.tsv" || result=1
+          cmp "$proof/rio-4096.tsv" "$proof/rio-65536.tsv" || result=1
+          test "$result" = 0
+          printf 'same two chunk sizes; source-identical fixtures; both engines match four logical screens\n' > "$proof/result.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
