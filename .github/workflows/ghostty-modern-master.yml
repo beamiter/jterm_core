@@ -1,4 +1,4 @@
-name: Attribute alternate redraw cost with ED2 controls
+name: Test one-pass grid reset candidate against current master
 on:
   pull_request:
     paths:
@@ -29,23 +29,88 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = d11e762aef93369b09944ab2df6d1e92ceb20787
+          test "$(git rev-parse HEAD^)" = 1e3a4fcbb41234b26179469ba2067a9960cafbff
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
           mkdir -p "$proof"
           git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
           test "$(git -C "$base/jterm" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
-          git init --quiet "$base/rio"
-          git -C "$base/rio" fetch -q --depth=1 https://github.com/raphamorim/rio-vt-benchmark.git a49a7062c964034d5192032fe8e18fb7e262dbec
-          git -C "$base/rio" checkout -q --detach FETCH_HEAD
-          test "$(git -C "$base/rio" rev-parse HEAD)" = a49a7062c964034d5192032fe8e18fb7e262dbec
-          test "$(git -C "$base/rio" hash-object src/lib.rs)" = aa9cca180b538ee7a227da8d7c27169def8db761
-          grep -q 'b0c6aea518ba04c39329890a641d3f94e8f2d875b58c363db60bff68d8458649' "$base/rio/Cargo.lock"
+          git worktree add --detach "$base/candidate" c105a1ceb0ac064f9a217077099e981b34e4c5be
+          test "$(git -C "$base/candidate" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
           printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be a49a7062c964034d5192032fe8e18fb7e262dbec > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
           lscpu > "$proof/cpu.txt"
-          mkdir -p "$base/rio/examples"
+          cat > "$base/replacements.json" <<'JSON'
+          [["    pub fn cells_mut(&mut self) -> &mut [TerminalCell] {\n        self.archive_certificates.clear();\n        self.ascii_repaints.clear();\n        self.archive_content_ends.fill(self.cols);\n        self.row_changes.fill(self.capture_revision);\n        self.last_row_change = self.capture_revision;\n        self.margin_origin.fill(MarginOrigin::Unknown);\n        self.copy_padding.clear();\n        self.fresh_copy_rows.clear();\n        for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {\n            *rewritten = 0;\n        }\n        self.underline_colors = Vec::new();\n        self.annotations = Vec::new();\n        self.recent_inline_annotation = Weak::new();\n        self.cells.make_contiguous()\n    }","    pub fn cells_mut(&mut self) -> &mut [TerminalCell] {\n        self.invalidate_full_cell_edit(self.cols, MarginOrigin::Unknown);\n        for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {\n            *rewritten = 0;\n        }\n        self.cells.make_contiguous()\n    }\n\n    #[inline]\n    fn invalidate_full_cell_edit(&mut self, archive_end: usize, origin: MarginOrigin) {\n        self.archive_certificates.clear();\n        self.ascii_repaints.clear();\n        self.archive_content_ends.fill(archive_end);\n        self.row_changes.fill(self.capture_revision);\n        self.last_row_change = self.capture_revision;\n        self.margin_origin.fill(origin);\n        self.copy_padding.clear();\n        self.fresh_copy_rows.clear();\n        self.underline_colors = Vec::new();\n        self.annotations = Vec::new();\n        self.recent_inline_annotation = Weak::new();\n    }"],["        let cells = self.cells_mut();\n        if cells.len() < 128 {","        let is_default = cell == TerminalCell::DEFAULT;\n        let archive_end = if is_default { 0 } else { self.cols };\n        let origin = if is_default {\n            MarginOrigin::VirginDefault\n        } else {\n            MarginOrigin::Unknown\n        };\n        self.invalidate_full_cell_edit(archive_end, origin);\n        self.resized_wrap_boundaries.clear();\n        let cells = self.cells.make_contiguous();\n        if cells.len() < 128 {"],["\n        if cell == TerminalCell::DEFAULT {\n            self.archive_content_ends.fill(0);\n        }\n        self.margin_origin.fill(Self::new_margin_origin(cell));\n        self.resized_wrap_boundaries.clear();",""]]
+          JSON
+          python3 - "$base/replacements.json" "$base/candidate/crates/jterm_engine/src/grid.rs" <<'PY'
+          import pathlib,json,sys
+          patch,src=map(pathlib.Path,sys.argv[1:])
+          s=src.read_text()
+          for old,new in json.loads(patch.read_text()):
+            assert s.count(old)==1
+            s=s.replace(old,new)
+          src.write_text(s)
+          PY
+          git -C "$base/candidate" diff -- crates/jterm_engine/src/grid.rs > "$proof/product.patch"
+          cat >> "$base/candidate/crates/jterm_engine/src/grid.rs" <<'RUST'
+          
+          #[cfg(test)]
+          mod one_pass_clear_equivalence {
+              use super::*;
+          
+              fn previous_fill(g: &mut TerminalGrid, cell: TerminalCell) {
+                  g.cells_mut().fill(cell);
+                  if cell == TerminalCell::DEFAULT {
+                      g.archive_content_ends.fill(0);
+                  }
+                  g.margin_origin.fill(TerminalGrid::new_margin_origin(cell));
+                  g.resized_wrap_boundaries.clear();
+              }
+          
+              #[test]
+              fn default_and_bce_keep_all_observable_grid_state() {
+                  for (rows, cols) in [(2,7), (3,47), (24,80), (101,103)] {
+                      let mut initial = TerminalGrid::new(rows, cols);
+                      initial.get_mut(0, 0).character = '中';
+                      initial.capture_revision = 91;
+                      initial.last_row_change = 6;
+                      initial.row_wrapped[0] = true;
+                      initial.cursor_wrapped = vec![true; rows];
+                      initial.row_ids[0] = RawRowId::new(40);
+                      initial.resized_wrap_boundaries = vec![Some(4); rows];
+                      initial.margin_origin[0] = MarginOrigin::PendingWideGap;
+                      initial.archive_content_ends = vec![cols - 2; rows];
+                      initial.underline_colors = vec![Some(vec![Color::Indexed(6); cols]); rows];
+                      initial.annotations = vec![None; rows];
+                      initial.seed_erased_copy_anchor(rows - 1);
+                      for cell in [TerminalCell::DEFAULT, TerminalCell {
+                          foreground: Color::Indexed(4), background: Color::Indexed(6),
+                          ..TerminalCell::DEFAULT
+                      }, TerminalCell {character:'E', ..TerminalCell::DEFAULT}] {
+                          let mut actual = initial.clone();
+                          let mut expected = initial.clone();
+                          previous_fill(&mut expected, cell);
+                          actual.fill_cells(cell);
+                          assert!(actual.to_vec() == expected.to_vec());
+                          assert_eq!(actual.archive_content_ends, expected.archive_content_ends);
+                          assert!(actual.margin_origin == expected.margin_origin);
+                          assert_eq!(actual.row_changes, expected.row_changes);
+                          assert_eq!(actual.last_row_change, expected.last_row_change);
+                          assert_eq!(actual.resized_wrap_boundaries, expected.resized_wrap_boundaries);
+                          assert_eq!(actual.row_wrapped, expected.row_wrapped);
+                          assert_eq!(actual.cursor_wrapped, expected.cursor_wrapped);
+                          assert!(actual.row_ids == expected.row_ids);
+                          assert!(actual.copy_padding.is_empty() && actual.fresh_copy_rows.is_empty());
+                          assert!(actual.underline_colors.is_empty() && actual.annotations.is_empty());
+                          assert!(actual.recent_inline_annotation.upgrade().is_none());
+                          assert!(actual.archive_certificates.is_empty() && actual.ascii_repaints.is_empty());
+                      }
+                  }
+              }
+          }
+          RUST
           cat > "$base/jterm/crates/jterm_engine/examples/rio_pinned_verify.rs" <<'RUST'
           use std::{env,fs,hint::black_box,path::PathBuf,time::Instant};
           #[derive(Debug,PartialEq,Eq)]
@@ -107,77 +172,7 @@ jobs:
            }
           }
           RUST
-          cat > "$base/rio/examples/jterm_pinned_verify.rs" <<'RUST'
-          use std::{env,fs,hint::black_box,path::PathBuf,time::Instant};
-          #[derive(Debug,PartialEq,Eq)]
-          struct Cell { ch:char, fg:i16, bold:bool, reverse:bool }
-          struct Snapshot { alt:bool, cursor:(usize,usize), cells:Vec<Cell> }
-          fn print_snapshot(label:&str,s:Snapshot) {
-           assert_eq!(s.cells.len(),1920);
-           println!("screen\t{label}\t{}\t{}\t{}",s.alt,s.cursor.0,s.cursor.1);
-           for (i,c) in s.cells.into_iter().enumerate() {
-            println!("cell\t{i}\t{}\t{}\t{}\t{}",c.ch as u32,c.fg,c.bold,c.reverse);
-           }
-          }
-          fn main() {
-           let mut args=env::args().skip(1);
-           let base=PathBuf::from(args.next().expect("fixture root"));
-           let mode=args.next().expect("verify or time");
-           let load=|s:&str|fs::read(base.join(s)).expect("fixture");
-           let chunk:usize=env::var("CHUNK_BYTES").unwrap_or_else(|_|"4096".into()).parse().unwrap();
-           assert!(matches!(chunk,4096|65536));
-           if mode=="verify" {
-            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"),chunk);print_snapshot("sgr",a.snapshot());
-            let mut b=Engine::new();b.feed(&load("primary-seed.vt"),chunk);
-            print_snapshot("primary_before",b.snapshot());
-            b.feed(&load(&env::var("ALT_VERIFY_FILE").unwrap_or_else(|_|"alternate-enter-redraw.vt".into())),chunk);print_snapshot("alternate",b.snapshot());
-            b.feed(&load("alternate-leave.vt"),chunk);print_snapshot("primary_after",b.snapshot());
-            return;
-           }
-           assert_eq!(mode,"time");
-           let name=args.next().expect("sgr or alternate");
-           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt","no-ed"=>"no-ed-stock.vt","no-ed-pad"=>"no-ed-pad-stock.vt",_=>panic!("invalid workload")});
-           let count:usize=args.next().expect("trial count").parse().unwrap();
-           assert!((1..=1024).contains(&count));
-           let mut results=Vec::with_capacity(count);
-           for i in 0..count+4 {
-            let mut engine=Engine::new();
-            let start=Instant::now();
-            engine.feed(black_box(&bytes),chunk);
-            let elapsed=start.elapsed();
-            black_box(&engine);
-            if i>=4 {results.push(elapsed.as_nanos());}
-           }
-           for ns in results {println!("{ns}");}
-          }
-          
-          use rio_vt::{ansi::CursorShape, config::colors::{AnsiColor,NamedColor}, crosswords::{Crosswords, CrosswordsSize, Mode, pos::{Column, Line, Pos}, style::StyleFlags}, event::{VoidListener, WindowId}, performer::handler::Processor};
-          struct Engine(Crosswords<VoidListener>, Processor);
-          impl Engine {
-           fn new()->Self { Self(Crosswords::new(CrosswordsSize::new_with_dimensions(80,24,640,384,8,16),CursorShape::Block,VoidListener,WindowId::from(0),0,0),Processor::default()) }
-           fn feed(&mut self,b:&[u8],n:usize) { for chunk in b.chunks(n) { self.1.advance(&mut self.0,chunk); } }
-           fn snapshot(&self)->Snapshot {
-            let c=self.0.cursor();
-            let grid=&self.0.grid;
-            let cells=(0..24).flat_map(|y|(0..80).map(move |x|{
-              let square=grid[Pos::new(Line(y),Column(x))];
-              let s=grid.style_of(&square);
-              Cell { ch:square.c(), fg:match s.fg {AnsiColor::Indexed(i)=>i as i16, AnsiColor::Named(NamedColor::Foreground)=>-1, _=>-2}, bold:s.flags.contains(StyleFlags::BOLD), reverse:s.flags.contains(StyleFlags::INVERSE) }
-            })).collect();
-            Snapshot { alt:self.0.mode().contains(Mode::ALT_SCREEN), cursor:(c.pos.row.0 as usize,c.pos.col.0), cells }
-           }
-          }
-          
-          #[allow(dead_code)]
-          fn pin_upstream_fixture_api() { let _ = (rio_vt_benchmark::corpus::sgr_churn, rio_vt_benchmark::corpus::alt_screen_redraw); }
-          RUST
-          cat > "$base/rio/examples/stock_bytes.rs" <<'RUST'
-          fn main() {
-              let dir=std::path::PathBuf::from(std::env::args_os().nth(1).unwrap());
-              assert_eq!(std::fs::read(dir.join("sgr")).unwrap(),rio_vt_benchmark::corpus::sgr_churn());
-              assert_eq!(std::fs::read(dir.join("alternate_stock")).unwrap(),rio_vt_benchmark::corpus::alt_screen_redraw());
-          }
-          RUST
+          cp "$base/jterm/crates/jterm_engine/examples/rio_pinned_verify.rs" "$base/candidate/crates/jterm_engine/examples/rio_pinned_verify.rs"
           cat > "$base/fixtures.mjs" <<'JS'
           import {createHash} from 'node:crypto';
           import {writeFileSync,readFileSync,mkdirSync} from 'node:fs';
@@ -261,10 +256,11 @@ jobs:
           grep -Fx 'sgr 885495 c5b092fa5485833e1cae455b49bdca46d8b33e820631189922833d7549f3f20b' "$proof/fixture-hashes.txt"
           grep -Fx 'alternate_stock 709276 cb4bae5e68e024733788feab7ca6445bd6ad1a5221f426b3d39f0a5b80d8a345' "$proof/fixture-hashes.txt"
           (cd "$base/jterm"; cargo build --locked --release -p jterm_engine --example rio_pinned_verify) 2>&1 | tee "$proof/build-jterm.log"
-          (cd "$base/rio"; cargo build --locked --release --example jterm_pinned_verify --example stock_bytes) 2>&1 | tee "$proof/build-rio.log"
-          "$base/rio/target/release/examples/stock_bytes" "$base/fixtures"
+          (cd "$base/candidate"; cargo test --locked --release -p jterm_engine --lib) 2>&1 | tee "$proof/test-candidate.log"
+          grep -F 'one_pass_clear_equivalence::default_and_bce_keep_all_observable_grid_state ... ok' "$proof/test-candidate.log"
+          (cd "$base/candidate"; cargo build --locked --release -p jterm_engine --example rio_pinned_verify) 2>&1 | tee "$proof/build-candidate.log"
           j="$base/jterm/target/release/examples/rio_pinned_verify"
-          r="$base/rio/target/release/examples/jterm_pinned_verify"
+          r="$base/candidate/target/release/examples/rio_pinned_verify"
           sha256sum "$j" "$r" > "$proof/binaries.txt"
           cat > "$base/canonical.py" <<'PY'
           import hashlib
@@ -297,7 +293,7 @@ jobs:
           stem = f"{engine}-{chunk}"
           raw = (proof/(stem+".raw.tsv")).read_text()
           norm, n = canonical(raw, engine)
-          assert n == (5861 if engine == "rio" else 0)
+          assert n == 0
           assert len(norm.splitlines()) == 7684
           assert hashlib.sha256(norm).hexdigest() == "ff36fb1ad5a8eb27dd229aa86db03ea4d6fcbb2013788e804e258eb42a9fcda5"
           (proof/(stem+".tsv")).write_bytes(norm)
@@ -310,12 +306,12 @@ jobs:
             esac
             mkdir "$proof/$variant"
             ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$j" "$base/fixtures" verify > "$proof/$variant/jterm-4096.raw.tsv"
-            ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$r" "$base/fixtures" verify > "$proof/$variant/rio-4096.raw.tsv"
+            ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$r" "$base/fixtures" verify > "$proof/$variant/candidate-4096.raw.tsv"
             python3 "$base/canonical.py" "$proof/$variant" jterm 4096 | tee "$proof/$variant/jterm-norm.log"
-            python3 "$base/canonical.py" "$proof/$variant" rio 4096 | tee "$proof/$variant/rio-norm.log"
+            python3 "$base/canonical.py" "$proof/$variant" candidate 4096 | tee "$proof/$variant/candidate-norm.log"
             node "$base/fixtures.mjs" "$base" verify "$proof/$variant/jterm-4096.tsv" | tee "$proof/$variant/jterm-oracle.log"
-            node "$base/fixtures.mjs" "$base" verify "$proof/$variant/rio-4096.tsv" | tee "$proof/$variant/rio-oracle.log"
-            cmp "$proof/$variant/jterm-4096.tsv" "$proof/$variant/rio-4096.tsv"
+            node "$base/fixtures.mjs" "$base" verify "$proof/$variant/candidate-4096.tsv" | tee "$proof/$variant/candidate-oracle.log"
+            cmp "$proof/$variant/jterm-4096.tsv" "$proof/$variant/candidate-4096.tsv"
             cmp "$proof/alternate/jterm-4096.tsv" "$proof/$variant/jterm-4096.tsv"
           done
           cat > "$base/timing.py" <<'PY'
@@ -331,7 +327,7 @@ jobs:
           
           base = pathlib.Path(sys.argv[1])
           proof = base / "proof"
-          engines = dict(zip(("jterm","rio"),sys.argv[2:],strict=True))
+          engines = dict(zip(("baseline","candidate"),sys.argv[2:],strict=True))
           cpu = min(os.sched_getaffinity(0))
           os.sched_setaffinity(0,{cpu})
           nblocks, trials = 32, 24
@@ -370,11 +366,11 @@ jobs:
               assert len(b)==nblocks*trials
               return {"n":len(b),"p50_ns":statistics.median(b),"p95_ns":b[math.ceil(.95*len(b))-1]}
           for k, c in pairs:
-              j, r = (saved[k,c,engine] for engine in ("jterm","rio"))
+              j, r = (saved[k,c,engine] for engine in ("baseline","candidate"))
               mj, mr = ([statistics.median(values) for values in t] for t in (j,r))
-              out[f"{k}-{c}"]={"jterm":stat(j),"rio":stat(r),
-                               "paired_blocks_jterm_faster":sum(x<y for x,y in zip(mj,mr)),
-                               "median_block_jterm_over_rio":statistics.median(x/y for x,y in zip(mj,mr))}
+              out[f"{k}-{c}"]={"baseline":stat(j),"candidate":stat(r),
+                               "paired_blocks_candidate_faster":sum(y<x for x,y in zip(mj,mr)),
+                               "median_block_candidate_over_baseline":statistics.median(y/x for x,y in zip(mj,mr))}
           (proof/"timing-summary.json").write_text(json.dumps({"cpu":cpu,"blocks":nblocks,"samples_per_process":trials,"workloads":out},indent=2)+"\n")
           PY
           python3 "$base/timing.py" "$base" "$j" "$r"
@@ -383,7 +379,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rio-jterm-ed2-attribution-${{ matrix.runner }}
+          name: jterm-one-pass-ed2-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
