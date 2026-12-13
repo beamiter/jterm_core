@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 1e3a4fcbb41234b26179469ba2067a9960cafbff
+          test "$(git rev-parse HEAD^)" = 0f37323cfb8f0e3978dd8c62fd7158fcd0dbd4b4
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -75,6 +75,7 @@ jobs:
                       let mut initial = TerminalGrid::new(rows, cols);
                       initial.get_mut(0, 0).character = '中';
                       initial.capture_revision = 91;
+                      initial.row_changes = vec![6; rows];
                       initial.last_row_change = 6;
                       initial.row_wrapped[0] = true;
                       initial.cursor_wrapped = vec![true; rows];
