@@ -1,4 +1,4 @@
-name: Compare the shipped archive change with synthetic PTY replay
+name: Confirm small ARM no-history cost on independent fresh runners
 on:
   pull_request:
     paths:
@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
+        replicate: [arm-a, arm-b]
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -25,11 +25,12 @@ jobs:
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
+          REPLICATE: ${{ matrix.replicate }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "1e5cdde863d7756752f5e186025b62eb0ebd7ea8"
+          test "$(git rev-parse HEAD^)" = "b7fa31f7a6a7d83e5f5c716e0e98f203f5453f0a"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -42,6 +43,7 @@ jobs:
           printf '%s\n' "$old" "$new" "$EXACT" > "$root/proof/source.txt"
           rustc -Vv >> "$root/proof/source.txt"
           lscpu > "$root/proof/cpu.txt"
+          printf '%s\n' "$REPLICATE" >> "$root/proof/cpu.txt"
           git worktree add --detach "$root/old" "$old"
           git worktree add --detach "$root/new" "$new"
           test -z "$(git -C "$root/old" status --porcelain)"
@@ -169,34 +171,39 @@ jobs:
             done
           done
           python3 - "$root" <<'PY'
-          import csv,itertools,json,math,pathlib,random,statistics,subprocess,sys
+          import csv,itertools,json,math,os,pathlib,random,statistics,subprocess,sys
           root=pathlib.Path(sys.argv[1]); out=root/"proof"
           arms=list(itertools.permutations(("old","alias","new")))
-          mode_and_limit=list(itertools.product(("pty","4k"),(0,256,4096)))
-          rng=random.Random(10257)
+          mode_and_limit=list(itertools.product(("pty","4k"),(0,4096)))
+          cpus=sorted(os.sched_getaffinity(0))
+          assert len(cpus)>=2
+          cpu=cpus[1 if os.environ["REPLICATE"]=="arm-a" else 0]
+          (out/"cpu-affinity.txt").write_text(f"{cpu} from {cpus}\n")
+          rng=random.Random(619733 if os.environ["REPLICATE"]=="arm-a" else 405931)
           rows=[]; pairs={}
-          for j in range(30):
+          for j in range(72):
               rng.shuffle(mode_and_limit)
               for i,(mode,keep) in enumerate(mode_and_limit):
                   expected=tuple(map(int,(root/f"new-{mode}-{keep}.txt").open().readline().split(",")))
                   for arm in arms[(i+j)%len(arms)]:
                       exe=root/f"target-{'new' if arm=='new' else 'old'}"/"release/examples/exact_pty_replay"
-                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output([exe,out,mode,str(keep),"time"],text=True,timeout=20).splitlines())]
+                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output(["taskset","-c",str(cpu),exe,out,mode,str(keep),"time"],text=True,timeout=20).splitlines())]
                       assert [i for i,*_ in data]==list(range(4,16))
                       assert all(ns>0 and (n,b)==expected for _,ns,n,b in data)
                       rows.extend((j,mode,keep,arm,*r) for r in data)
                       pairs[j,mode,keep,arm]=[r[1] for r in data]
-          assert len(rows)==6480
+          assert len(rows)==10368
           with (out/"all.csv").open("w",newline="") as fp:
               csv.writer(fp).writerows([("pair","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
           summary={}
           for mode,keep in sorted(mode_and_limit):
-              pooled={a:[n for i in range(30) for n in pairs[i,mode,keep,a]] for a in ("old","alias","new")}
+              pooled={a:[n for i in range(72) for n in pairs[i,mode,keep,a]] for a in ("old","alias","new")}
               metrics={}
               for q in (.50,.95):
                   quant=lambda vals:sorted(vals)[math.ceil(len(vals)*q)-1]
                   metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"median_paired_percent":round(statistics.median(
-                      (quant(pairs[i,mode,keep,a])/quant(pairs[i,mode,keep,"old"])-1)*100 for i in range(30)),4)}
+                      (quant(pairs[i,mode,keep,a])/quant(pairs[i,mode,keep,"old"])-1)*100 for i in range(72)),4),
+                      "faster_pairs":sum(quant(pairs[i,mode,keep,a])<quant(pairs[i,mode,keep,"old"]) for i in range(72))}
                       for a in ("old","alias","new")}
               summary[f"{mode}/{keep}"]=metrics
           (out/"summary.json").write_text(json.dumps(summary,indent=2))
@@ -205,6 +212,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-private-pty-${{ matrix.runner }}
+          name: exact-master-private-pty-${{ matrix.replicate }}
           path: ${{ runner.temp }}/jterm-private-pty/proof
           if-no-files-found: warn
