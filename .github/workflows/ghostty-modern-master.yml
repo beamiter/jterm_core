@@ -1,4 +1,4 @@
-name: Verify the isolated helper on the original codec-heavy corpus
+name: Test ARM-only archive outlining without changing the x86 loop
 on:
   pull_request:
     paths:
@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "819b87eaec6129a90795191e5ea4c59be72ba3dc"
+          test "$(git rev-parse HEAD^)" = "73c89a8af9e54c4b7ecc9efcf8804e7d7b61882b"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -198,7 +198,11 @@ jobs:
           }
           """
           comment=text.rindex("// For at most 128 physical columns",0,func)
-          text=text[:comment]+helper.lstrip("\n")+"\n"+text[comment:anchor]+replacement+text[end:]
+          # Leave the released non-ARM Rust loop byte-for-byte in the source.
+          arm = '        #[cfg(target_arch = "aarch64")]\n' + replacement
+          other = '        #[cfg(not(target_arch = "aarch64"))]\n' + text[anchor:end]
+          helper = '#[cfg(target_arch = "aarch64")]\n' + helper.lstrip("\n")
+          text=text[:comment]+helper+"\n"+text[comment:anchor]+arm+"\n"+other+text[end:]
           path.write_text(text)
           proof=r"""
           #[cfg(test)]
@@ -262,10 +266,19 @@ jobs:
             exe="$root/target-$arm/release/examples/exact_hot_profile"
             sha256sum "$exe" >> "$root/proof/binaries.sha256"
             nm -S -n -C "$exe" > "$root/proof/$arm-symbols.txt"
+            objcopy --dump-section .text="$root/$arm-text.bin" "$exe" "$root/objcopy-$arm.bin"
+            sha256sum "$root/$arm-text.bin" >> "$root/proof/text-section.sha256"
             "$exe" dump-scroll > "$root/$arm-scroll.bin"
             printf '%s  %s\n' 5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586 "$root/$arm-scroll.bin" | sha256sum -c -
           done
-          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -eq 3
+          # Rust may vary metadata and linked placement; verify output/byte
+          # equality on both hosts regardless of the executable hash.
+          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -ge 2
+          if cmp -s "$root/new-text.bin" "$root/candidate-text.bin"; then
+            printf '%s\n' yes > "$root/proof/production-and-candidate-text-equal.txt"
+          else
+            printf '%s\n' no > "$root/proof/production-and-candidate-text-equal.txt"
+          fi
           python3 - "$root" <<'PY'
           import csv,itertools,json,math,pathlib,random,statistics,subprocess,sys
           root=pathlib.Path(sys.argv[1]); out=root/"proof"
@@ -303,6 +316,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: archive-only-helper-targeted-codec-${{ matrix.runner }}
+          name: arm-only-helper-targeted-codec-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-private-pty/proof
           if-no-files-found: warn
