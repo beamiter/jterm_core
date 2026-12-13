@@ -1,4 +1,4 @@
-name: Attribute ARM zero-history replay cost without a code change
+name: Test ARM no-history sensitivity to compiler code placement
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Attribute only the engine feed of the same private replay
+      - name: Capture a private PTY and run identical engine replay
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "2a4a99bf5aa174e545bc9272182f46bc980d3beb"
+          test "$(git rev-parse HEAD^)" = "e37deca3d336f68e04a3ba873da33e46b4877102"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -94,10 +94,6 @@ jobs:
           cat > "$root/proof/exact_pty_replay.rs" <<'RS'
           use jterm_engine::terminal::Terminal;
           use std::{fs, hint::black_box, time::Instant};
-          #[inline(never)]
-          fn measured_feed(term: &mut Terminal, chunks: &[&[u8]]) {
-              for c in chunks { assert!(term.feed(black_box(c)).unwrap().is_empty()); }
-          }
           fn main() {
               let a: Vec<_> = std::env::args().collect();
               assert_eq!(a.len(), 5);
@@ -119,7 +115,7 @@ jobs:
                   term.set_history_row_limit(keep);
                   term.enable_grapheme_clusters();
                   let t=Instant::now();
-                  measured_feed(&mut term,&extents);
+                  for c in &extents { assert!(term.feed(black_box(c)).unwrap().is_empty()); }
                   let ns=t.elapsed().as_nanos();
                   let rows=term.history_rows();
                   let retained=term.history_retained_bytes();
@@ -151,79 +147,81 @@ jobs:
           }
           RS
           example=crates/jterm_engine/examples/exact_pty_replay.rs
+          printf 'fn main() {}\n' > "$root/check-align.rs"
+          rustc -C llvm-args=-align-all-functions=6 "$root/check-align.rs" -o "$root/check-align"
           for arm in old new; do
             test ! -e "$root/$arm/$example"
             cp "$root/proof/exact_pty_replay.rs" "$root/$arm/$example"
             test -z "$(git -C "$root/$arm" diff --name-only)"
-            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_pty_replay --target-dir "$root/target-$arm"
-            exe="$root/target-$arm/release/examples/exact_pty_replay"
-            sha256sum "$exe" >> "$root/proof/binaries.sha256"
-            for mode in pty 4k; do
-              for keep in 0 256 4096; do
-                "$exe" "$root/proof" "$mode" "$keep" proof > "$root/$arm-$mode-$keep.txt"
+            for layout in stock align64; do
+              flag=
+              if test "$layout" = align64; then flag='-C llvm-args=-align-all-functions=6'; fi
+              target="$root/$layout-$arm"
+              RUSTFLAGS="$flag" cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_pty_replay --target-dir "$target"
+              exe="$target/release/examples/exact_pty_replay"
+              sha256sum "$exe" >> "$root/proof/binaries.sha256"
+              nm -S -n -C "$exe" > "$root/proof/$layout-$arm-symbols.txt"
+              for mode in pty 4k; do
+                for keep in 0 4096; do
+                  "$exe" "$root/proof" "$mode" "$keep" proof > "$root/$layout-$arm-$mode-$keep.txt"
+                done
               done
             done
           done
-          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" = 2
-          for mode in pty 4k; do
-            for keep in 0 256 4096; do
-              cmp "$root/old-$mode-$keep.txt" "$root/new-$mode-$keep.txt"
-              cmp "$root/old-$mode-$keep.txt" "$root/new-pty-$keep.txt"
-              sha256sum "$root/new-$mode-$keep.txt" >> "$root/proof/output.sha256"
+          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" = 4
+          for layout in stock align64; do
+            for arm in old new; do
+              for mode in pty 4k; do
+                for keep in 0 4096; do
+                  cmp "$root/stock-old-pty-$keep.txt" "$root/$layout-$arm-$mode-$keep.txt"
+                  sha256sum "$root/$layout-$arm-$mode-$keep.txt" >> "$root/proof/output.sha256"
+                done
+              done
             done
           done
-          command -v nm
-          command -v objdump
-          if ! command -v valgrind >/dev/null; then
-            sudo -n apt-get update -qq && sudo -n apt-get install -y --no-install-recommends valgrind
-          fi
-          valgrind --version > "$root/proof/valgrind.txt"
-          for arm in old new; do
-            exe="$root/target-$arm/release/examples/exact_pty_replay"
-            nm -S -n -C "$exe" > "$root/proof/$arm-symbols.txt"
-            objdump -h "$exe" > "$root/proof/$arm-sections.txt"
-            grep -E 'measured_feed|encode_packed_named|Terminal::feed' "$root/proof/$arm-symbols.txt"
-            for keep in 0 4096; do
-              result="$root/proof/$arm-history-$keep"
-              set +e
-              valgrind --tool=callgrind --cache-sim=yes --branch-sim=yes \
-                --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64 \
-                --collect-atstart=no --toggle-collect='*measured_feed*' \
-                --callgrind-out-file="$result.callgrind" \
-                "$exe" "$root/proof" pty "$keep" time >"$result.out" 2>"$result.log"
-              code=$?
-              set -e
-              printf '%s\n' "$code" > "$result.exit"
-              if test "$code" -eq 0 && test -s "$result.callgrind"; then
-                callgrind_annotate --auto=no --threshold=100 --inclusive=no "$result.callgrind" > "$result.flat.txt"
-                grep -E 'PROGRAM TOTALS|measured_feed|encode_packed_named' "$result.flat.txt" || true
-              else
-                tail -25 "$result.log"
-              fi
-            done
-          done
-          python3 - "$root/proof" <<'PY'
-          from pathlib import Path
-          import json,sys
-          p=Path(sys.argv[1])
-          out={}
-          for a in ("old","new"):
-              for keep in (0,4096):
-                  key=f"{a}-history-{keep}"
-                  if (p/f"{key}.exit").read_text().strip()!="0":
-                      out[key]={"status":"unavailable"}
-                      continue
-                  lines=(p/f"{key}.callgrind").read_text().splitlines()
-                  read=lambda tag: next((l.split(":",1)[1].split() for l in lines if l.startswith(tag+":")),[])
-                  ev,tot=read("events"),read("summary")
-                  assert "Ir" in ev and tot and int(tot[0])>1_000_000, (key,ev,tot)
-                  out[key]={"status":"simulator","events":dict(zip(ev,map(int,tot),strict=False))}
-          (p/"attribution.json").write_text(json.dumps(out,indent=2))
-          print(json.dumps(out))
+          python3 - "$root" <<'PY'
+          import csv,itertools,json,math,os,pathlib,random,statistics,subprocess,sys
+          root=pathlib.Path(sys.argv[1]); out=root/"proof"
+          arms=list(itertools.permutations(("old","alias","new")))
+          cases=list(itertools.product(("stock","align64"),("pty","4k"),(0,4096)))
+          rng=random.Random(53321)
+          cpus=sorted(os.sched_getaffinity(0))
+          assert len(cpus)>=2
+          cpu=cpus[1]
+          (out/"cpu-affinity.txt").write_text(f"{cpu} from {cpus}\n")
+          rows=[]; pairs={}
+          for j in range(48):
+              rng.shuffle(cases)
+              for i,(layout,mode,keep) in enumerate(cases):
+                  expected=tuple(map(int,(root/f"stock-old-pty-{keep}.txt").open().readline().split(",")))
+                  for arm in arms[(i+j)%len(arms)]:
+                      exe=root/f"{layout}-{'new' if arm=='new' else 'old'}"/"release/examples/exact_pty_replay"
+                      stdout=subprocess.check_output(["taskset","-c",str(cpu),exe,out,mode,str(keep),"time"],text=True,timeout=20)
+                      data=[tuple(map(int,r)) for r in csv.reader(stdout.splitlines())]
+                      assert [i for i,*_ in data]==list(range(4,16))
+                      assert all(ns>0 and (n,b)==expected for _,ns,n,b in data)
+                      rows.extend((j,layout,mode,keep,arm,*r) for r in data)
+                      pairs[j,layout,mode,keep,arm]=[r[1] for r in data]
+          assert len(rows)==13824
+          with (out/"all.csv").open("w",newline="") as fp:
+              csv.writer(fp).writerows([("pair","layout","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
+          summary={}
+          for layout,mode,keep in sorted(cases):
+              pooled={a:[n for i in range(48) for n in pairs[i,layout,mode,keep,a]] for a in ("old","alias","new")}
+              metrics={}
+              for q in (.50,.95):
+                  quant=lambda vals:sorted(vals)[math.ceil(len(vals)*q)-1]
+                  metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"faster_pairs":sum(quant(pairs[i,layout,mode,keep,a])<quant(pairs[i,layout,mode,keep,"old"]) for i in range(48)),
+                      "median_paired_percent":round(statistics.median(
+                      (quant(pairs[i,layout,mode,keep,a])/quant(pairs[i,layout,mode,keep,"old"])-1)*100 for i in range(48)),4)}
+                      for a in ("old","alias","new")}
+              summary[f"{layout}/{mode}/{keep}"]=metrics
+          (out/"summary.json").write_text(json.dumps(summary,indent=2))
+          print(json.dumps(summary,sort_keys=True))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: arm-zero-history-attribution-${{ matrix.runner }}
+          name: exact-master-arm-alignment-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-private-pty/proof
           if-no-files-found: warn
