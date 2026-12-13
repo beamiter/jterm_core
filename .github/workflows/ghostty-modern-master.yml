@@ -1,4 +1,4 @@
-name: Confirm small ARM no-history cost on independent fresh runners
+name: Attribute ARM zero-history replay cost without a code change
 on:
   pull_request:
     paths:
@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        replicate: [arm-a, arm-b]
-    runs-on: ubuntu-24.04-arm
+        runner: [ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -21,16 +21,15 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Capture a private PTY and run identical engine replay
+      - name: Attribute only the engine feed of the same private replay
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
-          REPLICATE: ${{ matrix.replicate }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "b7fa31f7a6a7d83e5f5c716e0e98f203f5453f0a"
+          test "$(git rev-parse HEAD^)" = "2a4a99bf5aa174e545bc9272182f46bc980d3beb"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -43,7 +42,6 @@ jobs:
           printf '%s\n' "$old" "$new" "$EXACT" > "$root/proof/source.txt"
           rustc -Vv >> "$root/proof/source.txt"
           lscpu > "$root/proof/cpu.txt"
-          printf '%s\n' "$REPLICATE" >> "$root/proof/cpu.txt"
           git worktree add --detach "$root/old" "$old"
           git worktree add --detach "$root/new" "$new"
           test -z "$(git -C "$root/old" status --porcelain)"
@@ -96,6 +94,10 @@ jobs:
           cat > "$root/proof/exact_pty_replay.rs" <<'RS'
           use jterm_engine::terminal::Terminal;
           use std::{fs, hint::black_box, time::Instant};
+          #[inline(never)]
+          fn measured_feed(term: &mut Terminal, chunks: &[&[u8]]) {
+              for c in chunks { assert!(term.feed(black_box(c)).unwrap().is_empty()); }
+          }
           fn main() {
               let a: Vec<_> = std::env::args().collect();
               assert_eq!(a.len(), 5);
@@ -117,7 +119,7 @@ jobs:
                   term.set_history_row_limit(keep);
                   term.enable_grapheme_clusters();
                   let t=Instant::now();
-                  for c in &extents { assert!(term.feed(black_box(c)).unwrap().is_empty()); }
+                  measured_feed(&mut term,&extents);
                   let ns=t.elapsed().as_nanos();
                   let rows=term.history_rows();
                   let retained=term.history_retained_bytes();
@@ -170,48 +172,58 @@ jobs:
               sha256sum "$root/new-$mode-$keep.txt" >> "$root/proof/output.sha256"
             done
           done
-          python3 - "$root" <<'PY'
-          import csv,itertools,json,math,os,pathlib,random,statistics,subprocess,sys
-          root=pathlib.Path(sys.argv[1]); out=root/"proof"
-          arms=list(itertools.permutations(("old","alias","new")))
-          mode_and_limit=list(itertools.product(("pty","4k"),(0,4096)))
-          cpus=sorted(os.sched_getaffinity(0))
-          assert len(cpus)>=2
-          cpu=cpus[1 if os.environ["REPLICATE"]=="arm-a" else 0]
-          (out/"cpu-affinity.txt").write_text(f"{cpu} from {cpus}\n")
-          rng=random.Random(619733 if os.environ["REPLICATE"]=="arm-a" else 405931)
-          rows=[]; pairs={}
-          for j in range(72):
-              rng.shuffle(mode_and_limit)
-              for i,(mode,keep) in enumerate(mode_and_limit):
-                  expected=tuple(map(int,(root/f"new-{mode}-{keep}.txt").open().readline().split(",")))
-                  for arm in arms[(i+j)%len(arms)]:
-                      exe=root/f"target-{'new' if arm=='new' else 'old'}"/"release/examples/exact_pty_replay"
-                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output(["taskset","-c",str(cpu),exe,out,mode,str(keep),"time"],text=True,timeout=20).splitlines())]
-                      assert [i for i,*_ in data]==list(range(4,16))
-                      assert all(ns>0 and (n,b)==expected for _,ns,n,b in data)
-                      rows.extend((j,mode,keep,arm,*r) for r in data)
-                      pairs[j,mode,keep,arm]=[r[1] for r in data]
-          assert len(rows)==10368
-          with (out/"all.csv").open("w",newline="") as fp:
-              csv.writer(fp).writerows([("pair","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
-          summary={}
-          for mode,keep in sorted(mode_and_limit):
-              pooled={a:[n for i in range(72) for n in pairs[i,mode,keep,a]] for a in ("old","alias","new")}
-              metrics={}
-              for q in (.50,.95):
-                  quant=lambda vals:sorted(vals)[math.ceil(len(vals)*q)-1]
-                  metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"median_paired_percent":round(statistics.median(
-                      (quant(pairs[i,mode,keep,a])/quant(pairs[i,mode,keep,"old"])-1)*100 for i in range(72)),4),
-                      "faster_pairs":sum(quant(pairs[i,mode,keep,a])<quant(pairs[i,mode,keep,"old"]) for i in range(72))}
-                      for a in ("old","alias","new")}
-              summary[f"{mode}/{keep}"]=metrics
-          (out/"summary.json").write_text(json.dumps(summary,indent=2))
-          print(json.dumps(summary,sort_keys=True))
+          command -v nm
+          command -v objdump
+          if ! command -v valgrind >/dev/null; then
+            sudo -n apt-get update -qq && sudo -n apt-get install -y --no-install-recommends valgrind
+          fi
+          valgrind --version > "$root/proof/valgrind.txt"
+          for arm in old new; do
+            exe="$root/target-$arm/release/examples/exact_pty_replay"
+            nm -S -n -C "$exe" > "$root/proof/$arm-symbols.txt"
+            objdump -h "$exe" > "$root/proof/$arm-sections.txt"
+            grep -E 'measured_feed|encode_packed_named|Terminal::feed' "$root/proof/$arm-symbols.txt"
+            for keep in 0 4096; do
+              result="$root/proof/$arm-history-$keep"
+              set +e
+              valgrind --tool=callgrind --cache-sim=yes --branch-sim=yes \
+                --I1=32768,8,64 --D1=32768,8,64 --LL=8388608,16,64 \
+                --collect-atstart=no --toggle-collect='*measured_feed*' \
+                --callgrind-out-file="$result.callgrind" \
+                "$exe" "$root/proof" pty "$keep" time >"$result.out" 2>"$result.log"
+              code=$?
+              set -e
+              printf '%s\n' "$code" > "$result.exit"
+              if test "$code" -eq 0 && test -s "$result.callgrind"; then
+                callgrind_annotate --auto=no --threshold=100 --inclusive=no "$result.callgrind" > "$result.flat.txt"
+                grep -E 'PROGRAM TOTALS|measured_feed|encode_packed_named' "$result.flat.txt" || true
+              else
+                tail -25 "$result.log"
+              fi
+            done
+          done
+          python3 - "$root/proof" <<'PY'
+          from pathlib import Path
+          import json,sys
+          p=Path(sys.argv[1])
+          out={}
+          for a in ("old","new"):
+              for keep in (0,4096):
+                  key=f"{a}-history-{keep}"
+                  if (p/f"{key}.exit").read_text().strip()!="0":
+                      out[key]={"status":"unavailable"}
+                      continue
+                  lines=(p/f"{key}.callgrind").read_text().splitlines()
+                  read=lambda tag: next((l.split(":",1)[1].split() for l in lines if l.startswith(tag+":")),[])
+                  ev,tot=read("events"),read("summary")
+                  assert "Ir" in ev and tot and int(tot[0])>1_000_000, (key,ev,tot)
+                  out[key]={"status":"simulator","events":dict(zip(ev,map(int,tot),strict=False))}
+          (p/"attribution.json").write_text(json.dumps(out,indent=2))
+          print(json.dumps(out))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-private-pty-${{ matrix.replicate }}
+          name: arm-zero-history-attribution-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-private-pty/proof
           if-no-files-found: warn
