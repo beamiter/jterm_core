@@ -1,4 +1,4 @@
-name: Repeated history resize and anchor baseline
+name: History resize scaling with exact anchor and byte invariants
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "7d9b7d30f55d61dab5cf25b07f3412dc46e00f66"
+          test "$(git rev-parse HEAD^)" = "a83e18aa1053e2970c3ca9df9c50bf0b6ba9b8c0"
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-resize-history"
@@ -38,6 +38,17 @@ jobs:
           rustc -Vv > "$root/proof/rustc"
           lscpu > "$root/proof/cpu"
           cd "$root/source"
+          fixture=crates/jterm_engine/examples/history_operation_baseline.rs
+          python3 - "$fixture" <<'PY'
+          import pathlib,sys
+          fixture=pathlib.Path(sys.argv[1]); original=fixture.read_text()
+          line="        &[10_000]"
+          assert original.splitlines().count(line)==1
+          fixture.write_text(original.replace(line+"\n","        &[10_000, 100_000, 250_000]\n"))
+          PY
+          git diff --check
+          test "$(git diff --name-only)" = "$fixture"
+          git diff > "$root/proof/fixture-size-only.diff"
           cargo build --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example history_operation_baseline --target-dir "$root/target"
           exe="$root/target/release/examples/history_operation_baseline"
           sha256sum "$exe" > "$root/proof/binary.sha256"
@@ -48,30 +59,34 @@ jobs:
           cd "$root/proof"
           python3 - <<'PY'
           import csv,json,math,pathlib,statistics
-          groups={"120_to_80":[],"80_to_120":[]}
+          sizes=(10_000,100_000,250_000)
+          groups={(n,d):[] for n in sizes for d in ("120_to_80","80_to_120")}
           for i in range(1,9):
               with open(f"trial-{i}.csv") as handle:
                   data=list(csv.DictReader(handle))
-              assert len(data)==100
-              assert all(int(x["input_lines"])==10000 and x["corpus"]=="mixed_style_public" for x in data)
-              assert len([x for x in data if x["operation"]=="exact_soft_wrap_copy"])==20
-              directions=[x for x in data if x["operation"]=="resize_and_anchor"]
-              assert [int(x["sample"]) for x in directions]==list(range(10))
-              for x in directions:
-                  assert 0<int(x["retained_bytes"])<=int(x["history_budget_bytes"])
-                  groups["120_to_80" if int(x["sample"])%2==0 else "80_to_120"].append(x)
+              assert len(data)==300
+              assert all(x["corpus"]=="mixed_style_public" for x in data)
+              for size in sizes:
+                  block=[x for x in data if int(x["input_lines"])==size]
+                  assert len(block)==100
+                  assert len([x for x in block if x["operation"]=="exact_soft_wrap_copy"])==20
+                  directions=[x for x in block if x["operation"]=="resize_and_anchor"]
+                  assert [int(x["sample"]) for x in directions]==list(range(10))
+                  for x in directions:
+                      assert 0<int(x["retained_bytes"])<=int(x["history_budget_bytes"])
+                      groups[(size,"120_to_80" if int(x["sample"])%2==0 else "80_to_120")].append(x)
           def f(values):
               a=sorted(map(int,values)); assert len(a)==40
               return {"p50":statistics.median(a),"p95":a[math.ceil(.95*len(a))-1],"max":a[-1]}
-          out={k:{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
+          out={f"{k[0]}/{k[1]}":{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
           out["process_peak_rss_kib"]=[int(pathlib.Path(f"rss-{i}.kib").read_text()) for i in range(1,9)]
-          out["scope"]="resize+layout+anchor, 40 rows, mixed style 10000 input lines, 8 new release processes, 40 observations per direction; no redraw, no competitor."
+          out["scope"]="resize+layout+anchor, 40 rows, mixed style 10K/100K/250K input lines, 8 new release processes, 40 observations per direction; no redraw, no competitor."
           print(json.dumps(out,indent=2))
           pathlib.Path("summary.json").write_text(json.dumps(out,indent=2)+"\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-history-resize-baseline
+          name: exact-master-history-resize-scaling
           path: ${{ runner.temp }}/jterm-resize-history/proof
           if-no-files-found: warn
