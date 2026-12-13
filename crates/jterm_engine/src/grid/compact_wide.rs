@@ -362,6 +362,39 @@ fn encode_narrow_runs(cells: &[TerminalCell], records: &[[u8; 2]]) -> Option<(Bo
     Some((Box::from(&data[..pos]), u128::from_le_bytes(spaces)))
 }
 
+#[cfg(target_arch = "aarch64")]
+// Process a bounded default-pen run out of line so the palette
+// writer and the run encoder can be optimized independently.
+#[inline(never)]
+fn append_default_ascii_run(
+    cells: &[TerminalCell],
+    selectors: &mut [u8],
+    text: &mut [u8],
+    index: u8,
+    mut last: char,
+) -> (usize, usize, char) {
+    let default = super::DEFAULT_COLOR_TAG;
+    let mut count = 0;
+    let mut runs = 0;
+    for ((cell, selector), byte) in cells.iter().zip(selectors).zip(text) {
+        let ch = cell.character;
+        if !ch.is_ascii()
+            || cell.flags.0 != 0
+            || cell.foreground.tag() != default
+            || cell.background.tag() != default
+            || !cell.hyperlink_id.is_none()
+        {
+            break;
+        }
+        *selector = index;
+        *byte = ch as u8;
+        count += 1;
+        runs += usize::from(last != ch);
+        last = ch;
+    }
+    (count, runs, last)
+}
+
 // For at most 128 physical columns with named colors, a 26-bit key holds both
 // color tags and the original flags. Stage the selectors and text together.
 #[inline(never)]
@@ -430,6 +463,21 @@ pub(super) fn encode_packed_named(
         // Once the default pen is known, encode its narrow ASCII
         // suffix directly. Recheck the complete attributes before
         // any writes; the generic loop handles the first exception.
+        #[cfg(target_arch = "aarch64")]
+        if key == default_key && columns - column >= 16 {
+            let (advanced, runs, last) = append_default_ascii_run(
+                &cells[column..],
+                &mut indices[column..],
+                &mut text[text_length..],
+                index as u8,
+                previous_character,
+            );
+            column += advanced;
+            text_length += advanced;
+            legacy_runs += runs;
+            previous_character = last;
+        }
+        #[cfg(not(target_arch = "aarch64"))]
         if key == default_key && columns - column >= 16 {
             while column < columns {
                 let cell = &cells[column];
