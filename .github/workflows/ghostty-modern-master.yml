@@ -1,4 +1,4 @@
-name: Test ARM-only archive outlining without changing the x86 loop
+name: Confirm the exact ARM-only candidate on two PTY runners
 on:
   pull_request:
     paths:
@@ -11,8 +11,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
+        replicate: [arm-a, arm-b]
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -27,11 +27,12 @@ jobs:
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
+          REPLICATE: ${{ matrix.replicate }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "73c89a8af9e54c4b7ecc9efcf8804e7d7b61882b"
+          test "$(git rev-parse HEAD^)" = "db994a6582ddbef0d050e183d7ad565b184d6e26"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -48,99 +49,107 @@ jobs:
           git worktree add --detach "$root/new" "$new"
           test -z "$(git -C "$root/old" status --porcelain)"
           test -z "$(git -C "$root/new" status --porcelain)"
-          example=crates/jterm_engine/examples/exact_hot_profile.rs
-          python3 - tools/ghostty-grid-preflight/src/main.rs "$root/proof/exact_hot_profile.rs" "$root/old/crates/jterm_engine/examples/parser_allocation_baseline.rs" <<'PY'
-          import pathlib,sys
-          original,output,allocation=map(pathlib.Path,sys.argv[1:]); s=original.read_text()
-          prelude="use std::{hint::black_box, time::Instant};\n"
-          a=s.index("fn mixed_corpus("); b=s.index("fn ghostty_mixed(", a)
-          subset=s[a:b]
-          call = "    for chunk in input.chunks(CHUNK) {\n        assert!(term.feed(chunk).unwrap().is_empty());\n    }"
-          assert subset.count(call)==1
-          subset=subset.replace(call,"    measured_feed(&mut term, input);")
-          subset=subset.replace("fn jterm_mixed(input: &[u8], hot: bool)",
-                                "fn jterm_mixed(input: &[u8], hot: bool, plain: bool)")
-          expected='    assert_eq!(frame.cluster_text(row, 4), Some("e\\u{301}"));'
-          assert subset.count(expected)==1
-          subset=subset.replace(expected, """    if plain {
-                  assert_eq!(cells[4].character, '€');
-                  assert_eq!(frame.cluster_text(row, 4), None);
-              } else {
-                  assert_eq!(frame.cluster_text(row, 4), Some("e\\u{301}"));
-              }""")
-          harness=r"""
-          use jterm_engine::terminal::Terminal;
-
-          #[inline(never)]
-          fn measured_feed(term: &mut Terminal, input: &[u8], chunk_size: usize) {
-              for chunk in input.chunks(chunk_size) {
-                  assert!(term.feed(black_box(chunk)).unwrap().is_empty());
-              }
-          }
-          fn main() {
-              let arg=std::env::args().nth(1).unwrap();
-              let hot=arg.ends_with("hot");
-              assert!(matches!(arg.as_str(), "hot" | "scroll" | "plain-hot" | "plain-scroll" | "dump-hot" | "dump-scroll"));
-              let plain=arg.starts_with("plain-");
-              let ascii: String = (0..2048).map(|i|
-                 format!("jterm-bench-{i:05} ASCII 0123456789 abcdefghijklmnopqrstuvwxyz\r\n")).collect();
-              let mut packed=mixed_corpus(ascii.as_bytes(),hot);
-              if plain {
-                  let needle="e\u{301}".as_bytes();
-                  let replacement="€".as_bytes();
-                  assert_eq!(needle.len(),replacement.len());
-                  let mut count=0;
-                  for row in packed.chunks_exact_mut(79) {
-                      let start=row.windows(needle.len()).position(|b| b==needle).unwrap();
-                      row[start..start+needle.len()].copy_from_slice(replacement);
-                      count+=1;
-                  }
-                  assert_eq!(count,2048);
-              }
-              if arg.starts_with("dump-") {
-                  use std::io::Write;
-                  std::io::stdout().write_all(&packed).unwrap();
-                  return;
-              }
-              for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot,plain).1,0); }
-          }
-          """
-          subset=subset.replace("hot: bool, plain: bool)","hot: bool, plain: bool, chunk: usize)")
-          subset=subset.replace("    measured_feed(&mut term, input);","    measured_feed(&mut term, input, chunk);")
-          harness=harness.replace("for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot,plain).1,0); }",
-              """let chunk: usize = std::env::args().nth(2).unwrap().parse().unwrap();
-              assert!([79,4096].contains(&chunk));
-              let keep: usize = std::env::args().nth(3).unwrap().parse().unwrap();
-              assert!([0,256,4096].contains(&keep));
-              for i in 0..20 {
-                  let (ns,rows,bytes) = jterm_mixed(&packed,hot,plain,chunk,keep);
-                  if i >= 4 { println!("{i},{ns},{rows},{bytes}"); }
-              }""")
-          assert subset.count("chunk: usize) -> (u128, usize)")==1
-          subset=subset.replace("chunk: usize) -> (u128, usize)","chunk: usize, keep: usize) -> (u128, usize, usize)")
-          assert subset.count("    term.set_history_row_limit(0);")==1
-          subset=subset.replace("    term.set_history_row_limit(0);","    term.set_history_row_limit(keep);")
-          assert subset.count("    assert_eq!(count, 0);")==1
-          subset=subset.replace("    assert_eq!(count, 0);",r"""    let expected = if hot { 0 } else { keep.min(2025) };
-              assert_eq!(count, expected);
-              let retained = term.history_retained_bytes();
-              if expected > 0 {
-                  assert!(retained > 0);
-                  let newest = term.history_page(0, 1).unwrap();
-                  assert_eq!((newest.row_count, newest.total_rows), (1, expected));
-                  assert!(newest.text.contains("jterm-bench-02024"), "{:?}", newest.text);
-                  let oldest = term.history_page(expected - 1, 1).unwrap();
-                  let marker = format!("jterm-bench-{:05}", 2025 - expected);
-                  assert!(oldest.text.contains(&marker), "{:?}", oldest.text);
-                  let glyph = if plain { "界€" } else { "界e\u{301}" };
-                  assert!(newest.text.contains(glyph) && oldest.text.contains(glyph));
-                  let extent = term.history_extent();
-                  assert_eq!(extent.end - extent.start, expected as u64);
-              }
-          """)
-          subset=subset.replace("    (elapsed, count)","    (elapsed, count, retained)")
-          output.write_text(prelude+harness+subset)
+          python3 - "$root/proof" <<'PY'
+          import errno,hashlib,json,os,pathlib,pty,sys,tty
+          root=pathlib.Path(sys.argv[1])
+          templates = [
+              "cargo: compiled workspace artifact target/release/jwm hash=3e86727",
+              "\x1b[1;32mPASS\x1b[0m terminal resized: 提交済み révision e\u0301",
+              "\x1b[33mWARN\x1b[0m worker retry stream/path token=42",
+              "renderer: 界面 Δοκιμή Работа العربية 🌱 settings loaded",
+              "\x1b[38;5;39mINFO\x1b[0m package build: file mode diagnostic round=12",
+              "\x1b[1;31mFAIL\x1b[0m example warning: fallback color landed",
+              "identifier std::collections::VecDeque capacity=512 length=127",
+              "result: latency 1.25ms | I/O 32 KiB | job complete  "
+          ]
+          rows=[f"{i:05d} {templates[(i*5+i//11)%len(templates)]}\r\n".encode() for i in range(4096)]
+          intended=b"".join(rows)
+          master,slave=pty.openpty()
+          tty.setraw(slave)
+          pid=os.fork()
+          if pid==0:
+              os.close(master)
+              for i in range(0,len(rows),13):
+                  pending=memoryview(b"".join(rows[i:i+13]))
+                  while pending:
+                      n=os.write(slave,pending)
+                      pending=pending[n:]
+              os.close(slave)
+              os._exit(0)
+          os.close(slave)
+          chunks=[]
+          try:
+              while True:
+                  try: data=os.read(master,4096)
+                  except OSError as e:
+                      if e.errno==errno.EIO: break
+                      raise
+                  if not data: break
+                  chunks.append(data)
+          finally: os.close(master)
+          assert os.waitpid(pid,0)[1]==0
+          replay=b"".join(chunks)
+          assert replay==intended and len(chunks)>30
+          (root/"pty.bin").write_bytes(replay)
+          (root/"lengths.txt").write_text(" ".join(str(len(x)) for x in chunks))
+          (root/"capture.json").write_text(json.dumps({"sha256":hashlib.sha256(replay).hexdigest(),"bytes":len(replay),"reads":len(chunks),"rows":len(rows),"kind":"synthetic transcript captured from a POSIX PTY; replay clocks only the engine feed"},indent=2))
           PY
+          cat > "$root/proof/exact_pty_replay.rs" <<'RS'
+          use jterm_engine::terminal::Terminal;
+          use std::{fs, hint::black_box, time::Instant};
+          fn main() {
+              let a: Vec<_> = std::env::args().collect();
+              assert_eq!(a.len(), 5);
+              let input = fs::read(format!("{}/pty.bin",&a[1])).unwrap();
+              let recorded: Vec<usize> = fs::read_to_string(format!("{}/lengths.txt",&a[1])).unwrap()
+                  .split_whitespace().map(|l| l.parse().unwrap()).collect();
+              assert_eq!(recorded.iter().sum::<usize>(),input.len());
+              let keep: usize = a[3].parse().unwrap();
+              let proof = a[4] == "proof";
+              let mut offset = 0;
+              let extents: Vec<&[u8]> = if a[2]=="pty" {
+                  recorded.iter().map(|&n| { let chunk=&input[offset..offset+n]; offset+=n; chunk }).collect()
+              } else {
+                  assert_eq!(a[2],"4k");
+                  input.chunks(4096).collect()
+              };
+              for sample in 0..if proof {1} else {16} {
+                  let mut term=Terminal::new(24,112).unwrap();
+                  term.set_history_row_limit(keep);
+                  term.enable_grapheme_clusters();
+                  let t=Instant::now();
+                  for c in &extents { assert!(term.feed(black_box(c)).unwrap().is_empty()); }
+                  let ns=t.elapsed().as_nanos();
+                  let rows=term.history_rows();
+                  let retained=term.history_retained_bytes();
+                  assert_eq!(rows,4073.min(keep));
+                  let frame=term.frame().unwrap();
+                  assert_eq!(frame.cursor().paint_position(),(23,0));
+                  assert!(frame.rows()[22].cells.iter().take(5).map(|c|c.character).eq("04095".chars()));
+                  if rows>0 {
+                      let top=term.history_page(0,1).unwrap();
+                      let bottom=term.history_page(rows-1,1).unwrap();
+                      assert!(top.text.contains("04072"), "{:?}",top.text);
+                      assert!(bottom.text.contains(&format!("{:05}",4073-rows)), "{:?}",bottom.text);
+                  }
+                  if proof {
+                      println!("{rows},{retained}");
+                      for from in (0..rows).step_by(32) {
+                          let page=term.history_page(from,(rows-from).min(32)).unwrap();
+                          assert_eq!(page.row_count,(rows-from).min(32));
+                          print!("{:?}",page.text);
+                      }
+                      for (i,row) in frame.rows().iter().enumerate() {
+                          print!("|frame {i}:");
+                          for cell in row.cells.iter() { print!("{}",cell.character); }
+                      }
+                  } else if sample>=4 {
+                      println!("{sample},{ns},{rows},{retained}");
+                  }
+              }
+          }
+          RS
+          example=crates/jterm_engine/examples/exact_pty_replay.rs
           git worktree add --detach "$root/candidate" "$new"
           python3 - "$root/candidate/crates/jterm_engine/src/grid/compact_wide.rs" <<'PATCHPY'
           from pathlib import Path
@@ -248,6 +257,7 @@ jobs:
           git -C "$root/candidate" diff --check
           git -C "$root/candidate" diff > "$root/proof/source-only.diff"
           cp "$root/candidate/$codec" "$root/proof/formatted-candidate.rs"
+          printf '%s  %s\n' 2583fafec7ab9133598b9c5eb91dfbee86ca6c1b41f58642966ddcd71ef9111a "$root/proof/formatted-candidate.rs" | sha256sum -c -
           proof_src="${codec%.rs}-proof.rs"
           cp "$root/candidate/$proof_src" "$root/candidate/$codec"
           rm "$root/candidate/$proof_src"
@@ -256,66 +266,69 @@ jobs:
           cmp "$root/proof/formatted-candidate.rs" "$root/candidate/$codec"
           for arm in old new candidate; do
             test ! -e "$root/$arm/$example"
-            cp "$root/proof/exact_hot_profile.rs" "$root/$arm/$example"
+            cp "$root/proof/exact_pty_replay.rs" "$root/$arm/$example"
             if test "$arm" = candidate; then
               test "$(git -C "$root/$arm" diff --name-only)" = "$codec"
             else
               test -z "$(git -C "$root/$arm" diff --name-only)"
             fi
-            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target-$arm"
-            exe="$root/target-$arm/release/examples/exact_hot_profile"
+            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_pty_replay --target-dir "$root/target-$arm"
+            exe="$root/target-$arm/release/examples/exact_pty_replay"
             sha256sum "$exe" >> "$root/proof/binaries.sha256"
             nm -S -n -C "$exe" > "$root/proof/$arm-symbols.txt"
-            objcopy --dump-section .text="$root/$arm-text.bin" "$exe" "$root/objcopy-$arm.bin"
-            sha256sum "$root/$arm-text.bin" >> "$root/proof/text-section.sha256"
-            "$exe" dump-scroll > "$root/$arm-scroll.bin"
-            printf '%s  %s\n' 5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586 "$root/$arm-scroll.bin" | sha256sum -c -
+            for mode in pty 4k; do
+              for keep in 0 256 4096; do
+                "$exe" "$root/proof" "$mode" "$keep" proof > "$root/$arm-$mode-$keep.txt"
+                if test -e "$root/old-$mode-$keep.txt"; then
+                  cmp "$root/old-$mode-$keep.txt" "$root/$arm-$mode-$keep.txt"
+                fi
+                cmp "$root/old-pty-$keep.txt" "$root/$arm-$mode-$keep.txt"
+                sha256sum "$root/$arm-$mode-$keep.txt" >> "$root/proof/output.sha256"
+              done
+            done
           done
-          # Rust may vary metadata and linked placement; verify output/byte
-          # equality on both hosts regardless of the executable hash.
-          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -ge 2
-          if cmp -s "$root/new-text.bin" "$root/candidate-text.bin"; then
-            printf '%s\n' yes > "$root/proof/production-and-candidate-text-equal.txt"
-          else
-            printf '%s\n' no > "$root/proof/production-and-candidate-text-equal.txt"
-          fi
+          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -eq 3
           python3 - "$root" <<'PY'
-          import csv,itertools,json,math,pathlib,random,statistics,subprocess,sys
+          import csv,itertools,json,math,os,pathlib,random,statistics,subprocess,sys
           root=pathlib.Path(sys.argv[1]); out=root/"proof"
           arms=list(itertools.permutations(("old","alias","new","candidate")))
-          cases=list(itertools.product(("scroll","plain-scroll"),(0,4096),(79,4096)))
-          rng=random.Random(10257)
+          mode_and_limit=list(itertools.product(("pty","4k"),(0,4096)))
+          cpus=sorted(os.sched_getaffinity(0))
+          assert len(cpus)>=2
+          cpu=cpus[1 if os.environ["REPLICATE"]=="arm-a" else 0]
+          (out/"cpu-affinity.txt").write_text(f"{cpu} from {cpus}\n")
+          rng=random.Random(816712 if os.environ["REPLICATE"]=="arm-a" else 191833)
           rows=[]; pairs={}
-          for j in range(36):
-              rng.shuffle(cases)
-              for i,(mode,keep,chunk) in enumerate(cases):
-                  expected=(2025,439425 if mode=="plain-scroll" else 603450) if keep else (0,0)
+          for j in range(72):
+              rng.shuffle(mode_and_limit)
+              for i,(mode,keep) in enumerate(mode_and_limit):
+                  expected=tuple(map(int,(root/f"new-{mode}-{keep}.txt").open().readline().split(",")))
                   for arm in arms[(i+j)%len(arms)]:
-                      exe=root/f"target-{'old' if arm=='alias' else arm}"/"release/examples/exact_hot_profile"
-                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output([exe,mode,str(chunk),str(keep)],text=True,timeout=20).splitlines())]
-                      assert [i for i,*_ in data]==list(range(4,20))
+                      exe=root/f"target-{'old' if arm=='alias' else arm}"/"release/examples/exact_pty_replay"
+                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output(["taskset","-c",str(cpu),exe,out,mode,str(keep),"time"],text=True,timeout=20).splitlines())]
+                      assert [i for i,*_ in data]==list(range(4,16))
                       assert all(ns>0 and (n,b)==expected for _,ns,n,b in data)
-                      rows.extend((j,mode,keep,chunk,arm,*r) for r in data)
-                      pairs[j,mode,keep,chunk,arm]=[r[1] for r in data]
-          assert len(rows)==18432
+                      rows.extend((j,mode,keep,arm,*r) for r in data)
+                      pairs[j,mode,keep,arm]=[r[1] for r in data]
+          assert len(rows)==13824
           with (out/"all.csv").open("w",newline="") as fp:
-              csv.writer(fp).writerows([("pair","mode","keep","chunk","arm","sample","ns","rows","charged_bytes"),*rows])
+              csv.writer(fp).writerows([("pair","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
           summary={}
-          for mode,keep,chunk in sorted(cases):
-              pooled={a:[n for i in range(36) for n in pairs[i,mode,keep,chunk,a]] for a in ("old","alias","new","candidate")}
+          for mode,keep in sorted(mode_and_limit):
+              pooled={a:[n for i in range(72) for n in pairs[i,mode,keep,a]] for a in ("old","alias","new","candidate")}
               metrics={}
               for q in (.50,.95):
                   quant=lambda vals:sorted(vals)[math.ceil(len(vals)*q)-1]
                   metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"median_paired_percent":round(statistics.median(
-                      (quant(pairs[i,mode,keep,chunk,a])/quant(pairs[i,mode,keep,chunk,"old"])-1)*100 for i in range(36)),4)}
+                      (quant(pairs[i,mode,keep,a])/quant(pairs[i,mode,keep,"old"])-1)*100 for i in range(72)),4)}
                       for a in ("old","alias","new","candidate")}
-              summary[f"{mode}/{keep}/{chunk}"]=metrics
+              summary[f"{mode}/{keep}"]=metrics
           (out/"summary.json").write_text(json.dumps(summary,indent=2))
           print(json.dumps(summary,sort_keys=True))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: arm-only-helper-targeted-codec-${{ matrix.runner }}
+          name: exact-arm-only-candidate-pty-${{ matrix.replicate }}
           path: ${{ runner.temp }}/jterm-private-pty/proof
           if-no-files-found: warn
