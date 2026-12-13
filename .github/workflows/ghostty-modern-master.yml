@@ -1,4 +1,4 @@
-name: Verify independent Rio and JTerm render receipts
+name: Compare independent Rio and JTerm on one CPU
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 7ec04eb0ca7d8d19db443cd4bcab8b03443066c9
+          test "$(git rev-parse HEAD^)" = 9e3b1042579bc7bfc5d5d49c8c9287eb9aefa552
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -233,22 +233,120 @@ jobs:
           j="$base/jterm/target/release/examples/rio_pinned_verify"
           r="$base/rio/target/release/examples/jterm_pinned_verify"
           sha256sum "$j" "$r" > "$proof/binaries.txt"
-          result=0
+          cat > "$base/canonical.py" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sys
+          
+          def canonical(s, engine):
+              out, count = [], 0
+              for line in s.splitlines():
+                  row = line.split(chr(9))
+                  if row[:1] == ["cell"] and len(row) == 6 and row[2] == "0":
+                      if engine != "rio" or row[3:] != ["-1", "false", "false"]:
+                          raise ValueError("unexpected or dressed empty sentinel")
+                      row[2] = "32"
+                      count += 1
+                  out.append(chr(9).join(row))
+              return ("\n".join(out) + "\n").encode(), count
+          
+          for engine, props in [("jterm",("0","false","false")),("rio",("15","false","false")),("rio",("-1","true","false")),("rio",("-1","false","true"))]:
+              try:
+                  canonical(chr(9).join(("cell","0","0",*props)),engine)
+              except ValueError:
+                  continue
+              raise AssertionError("empty-cell negative control accepted")
+          
+          proof = pathlib.Path(sys.argv[1])
+          engine = sys.argv[2]
+          chunk = sys.argv[3]
+          stem = f"{engine}-{chunk}"
+          raw = (proof/(stem+".raw.tsv")).read_text()
+          norm, n = canonical(raw, engine)
+          assert n == (5861 if engine == "rio" else 0)
+          assert len(norm.splitlines()) == 7684
+          assert hashlib.sha256(norm).hexdigest() == "ff36fb1ad5a8eb27dd229aa86db03ea4d6fcbb2013788e804e258eb42a9fcda5"
+          (proof/(stem+".tsv")).write_bytes(norm)
+          print(json.dumps({"engine":engine,"chunk":int(chunk),"only_default_empty_sentinels":n}))
+          PY
           for chunk in 4096 65536; do
-            CHUNK_BYTES="$chunk" "$j" "$base/fixtures" verify > "$proof/jterm-$chunk.tsv" || result=1
-            CHUNK_BYTES="$chunk" "$r" "$base/fixtures" verify > "$proof/rio-$chunk.tsv" || result=1
-            node "$base/fixtures.mjs" "$base" verify "$proof/jterm-$chunk.tsv" 2>&1 | tee "$proof/jterm-oracle-$chunk.log" || result=1
-            node "$base/fixtures.mjs" "$base" verify "$proof/rio-$chunk.tsv" 2>&1 | tee "$proof/rio-oracle-$chunk.log" || result=1
-            cmp "$proof/jterm-$chunk.tsv" "$proof/rio-$chunk.tsv" || result=1
+           CHUNK_BYTES="$chunk" "$j" "$base/fixtures" verify > "$proof/jterm-$chunk.raw.tsv"
+           CHUNK_BYTES="$chunk" "$r" "$base/fixtures" verify > "$proof/rio-$chunk.raw.tsv"
+           python3 "$base/canonical.py" "$proof" jterm "$chunk" | tee "$proof/jterm-norm-$chunk.log"
+           python3 "$base/canonical.py" "$proof" rio "$chunk" | tee "$proof/rio-norm-$chunk.log"
+           node "$base/fixtures.mjs" "$base" verify "$proof/jterm-$chunk.tsv" | tee "$proof/jterm-oracle-$chunk.log"
+           node "$base/fixtures.mjs" "$base" verify "$proof/rio-$chunk.tsv" | tee "$proof/rio-oracle-$chunk.log"
+           cmp "$proof/jterm-$chunk.tsv" "$proof/rio-$chunk.tsv"
           done
-          cmp "$proof/jterm-4096.tsv" "$proof/jterm-65536.tsv" || result=1
-          cmp "$proof/rio-4096.tsv" "$proof/rio-65536.tsv" || result=1
-          test "$result" = 0
-          printf 'same two chunk sizes; source-identical fixtures; both engines match four logical screens\n' > "$proof/result.txt"
+          cmp "$proof/jterm-4096.tsv" "$proof/jterm-65536.tsv"
+          cmp "$proof/rio-4096.tsv" "$proof/rio-65536.tsv"
+          cat > "$base/timing.py" <<'PY'
+          import collections
+          import math
+          import os
+          import pathlib
+          import random
+          import statistics
+          import subprocess
+          import sys
+          import json
+          
+          base = pathlib.Path(sys.argv[1])
+          proof = base / "proof"
+          engines = dict(zip(("jterm","rio"),sys.argv[2:],strict=True))
+          cpu = min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          nblocks, trials = 32, 24
+          rng = random.Random(751403)
+          pairs = [("sgr",4096),("alternate",4096),("sgr",65536),("alternate",65536)]
+          saved = collections.defaultdict(list)
+          
+          def run(engine, kind, chunk, n):
+              env = os.environ.copy()
+              env["CHUNK_BYTES"] = str(chunk)
+              s = subprocess.check_output([engines[engine],str(base/"fixtures"),"time",kind,str(n)],env=env,text=True)
+              vals = [int(x) for x in s.split()]
+              assert len(vals)==n and min(vals)>0
+              return vals
+          
+          for kind, chunk in pairs:
+              for engine in engines: run(engine,kind,chunk,4)
+          
+          orders = [0]*(nblocks//2)+[1]*(nblocks//2)
+          rng.shuffle(orders)
+          with (proof/"timings.jsonl").open("w") as receipt:
+              for i, swap in enumerate(orders):
+                  variants = pairs[:]
+                  rng.shuffle(variants)
+                  for kind, chunk in variants:
+                      order = ("rio","jterm") if swap else ("jterm","rio")
+                      for engine in order:
+                          vals = run(engine,kind,chunk,trials)
+                          saved[kind,chunk,engine].append(vals)
+                          receipt.write(json.dumps({"block":i,"engine":engine,"bytes_per_chunk":chunk,"workload":kind,"ns":vals,"order":order,"cpu":cpu})+"\n")
+                          receipt.flush()
+          
+          out = {}
+          def stat(a):
+              b = sorted(v for values in a for v in values)
+              assert len(b)==nblocks*trials
+              return {"n":len(b),"p50_ns":statistics.median(b),"p95_ns":b[math.ceil(.95*len(b))-1]}
+          for k, c in pairs:
+              j, r = (saved[k,c,engine] for engine in ("jterm","rio"))
+              mj, mr = ([statistics.median(values) for values in t] for t in (j,r))
+              out[f"{k}-{c}"]={"jterm":stat(j),"rio":stat(r),
+                               "paired_blocks_jterm_faster":sum(x<y for x,y in zip(mj,mr)),
+                               "median_block_jterm_over_rio":statistics.median(x/y for x,y in zip(mj,mr))}
+          (proof/"timing-summary.json").write_text(json.dumps({"cpu":cpu,"blocks":nblocks,"samples_per_process":trials,"workloads":out},indent=2)+"\n")
+          PY
+          python3 "$base/timing.py" "$base" "$j" "$r"
+          cat "$proof/timing-summary.json"
+          printf 'four golden screens per engine and chunk; one-host feed-only timings\n' > "$proof/result.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rio-jterm-pinned-parity
+          name: rio-jterm-pinned-single-cpu
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
