@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "68fcf94770ea9b856195a74641809fdd16e816a3"
+          test "$(git rev-parse HEAD^)" = "1e5cdde863d7756752f5e186025b62eb0ebd7ea8"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -138,7 +138,7 @@ jobs:
                       }
                       for (i,row) in frame.rows().iter().enumerate() {
                           print!("|frame {i}:");
-                          for cell in &row.cells { print!("{}",cell.character); }
+                          for cell in row.cells.iter() { print!("{}",cell.character); }
                       }
                   } else if sample>=4 {
                       println!("{sample},{ns},{rows},{retained}");
