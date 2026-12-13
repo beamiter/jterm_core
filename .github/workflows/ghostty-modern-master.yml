@@ -1,4 +1,4 @@
-name: Replicate one-CPU Rio and JTerm on x86 and ARM
+name: Attribute alternate redraw cost with ED2 controls
 on:
   pull_request:
     paths:
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 6ffdc6cfe871f1f9e91b594da6417b1e796eb270
+          test "$(git rev-parse HEAD^)" = d11e762aef93369b09944ab2df6d1e92ceb20787
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -69,13 +69,13 @@ jobs:
             let mut a=Engine::new();a.feed(&load("sgr-churn.vt"),chunk);print_snapshot("sgr",a.snapshot());
             let mut b=Engine::new();b.feed(&load("primary-seed.vt"),chunk);
             print_snapshot("primary_before",b.snapshot());
-            b.feed(&load("alternate-enter-redraw.vt"),chunk);print_snapshot("alternate",b.snapshot());
+            b.feed(&load(&env::var("ALT_VERIFY_FILE").unwrap_or_else(|_|"alternate-enter-redraw.vt".into())),chunk);print_snapshot("alternate",b.snapshot());
             b.feed(&load("alternate-leave.vt"),chunk);print_snapshot("primary_after",b.snapshot());
             return;
            }
            assert_eq!(mode,"time");
            let name=args.next().expect("sgr or alternate");
-           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt",_=>panic!("invalid workload")});
+           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt","no-ed"=>"no-ed-stock.vt","no-ed-pad"=>"no-ed-pad-stock.vt",_=>panic!("invalid workload")});
            let count:usize=args.next().expect("trial count").parse().unwrap();
            assert!((1..=1024).contains(&count));
            let mut results=Vec::with_capacity(count);
@@ -130,13 +130,13 @@ jobs:
             let mut a=Engine::new();a.feed(&load("sgr-churn.vt"),chunk);print_snapshot("sgr",a.snapshot());
             let mut b=Engine::new();b.feed(&load("primary-seed.vt"),chunk);
             print_snapshot("primary_before",b.snapshot());
-            b.feed(&load("alternate-enter-redraw.vt"),chunk);print_snapshot("alternate",b.snapshot());
+            b.feed(&load(&env::var("ALT_VERIFY_FILE").unwrap_or_else(|_|"alternate-enter-redraw.vt".into())),chunk);print_snapshot("alternate",b.snapshot());
             b.feed(&load("alternate-leave.vt"),chunk);print_snapshot("primary_after",b.snapshot());
             return;
            }
            assert_eq!(mode,"time");
            let name=args.next().expect("sgr or alternate");
-           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt",_=>panic!("invalid workload")});
+           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt","no-ed"=>"no-ed-stock.vt","no-ed-pad"=>"no-ed-pad-stock.vt",_=>panic!("invalid workload")});
            let count:usize=args.next().expect("trial count").parse().unwrap();
            assert!((1..=1024).contains(&count));
            let mut results=Vec::with_capacity(count);
@@ -218,6 +218,35 @@ jobs:
           if(mode==='generate'){
            mkdirSync(fixture);
            const files={'sgr-churn.vt':f.churn,'alternate-enter-redraw.vt':f.alt,'alternate-leave.vt':f.leave,'primary-seed.vt':f.seed,'alternate-stock.vt':f.alt+f.leave,'sgr':f.churn,'alternate_stock':f.alt+f.leave};
+           const workloads = ((f)=>{
+             const e=String.fromCharCode(27)+'[', enter=e+'?1049h', leave=f.leave;
+             const clear=e+'2J', home=e+'H', clearHome=clear+home;
+             if(!f.alt.startsWith(enter))throw Error('missing initial alternate enter');
+             const pieces=f.alt.slice(enter.length).split(clearHome);
+             if(pieces.shift()!==''||pieces.length!==450)throw Error('stock frame partition');
+             for(let i=0;i<pieces.length;i++){
+               const rows=pieces[i].split(e);
+               if(rows.length!==73||rows[0]!=='')throw Error('invalid row structure');
+               for(let y=1;y<=24;y++){
+                  const off=(y-1)*3+1;
+                  if(rows[off]!==y+';1H'||rows[off+1]!=='7m row '+i+' content filler filler filler filler filler'||rows[off+2]!=='0m')throw Error('unexpected input grammar');
+               }
+             }
+             const join=(before, after=leave)=>enter+pieces.map(x=>before+x).join('')+after;
+             const models={
+               stock:join(clearHome), no_ed:join(home),
+               no_ed_pad:join(String.fromCharCode(0).repeat(4)+home),
+               clean_ed_only:enter+clearHome.repeat(pieces.length)+leave,
+               sparse_dirty_ed:Array.from(pieces,x=>clearHome+x.split(e).slice(0,4).join(e)).join(''),
+             };
+             models.sparse_dirty_ed=enter+models.sparse_dirty_ed+leave;
+             return {models,pieces,clear,enter,leave};
+           })(f).models;
+           if(workloads.stock!==f.alt+f.leave||workloads.no_ed.length!==707476||workloads.no_ed_pad.length!==709276)throw Error('bad attribution fixture');
+           for(const [key,value] of Object.entries({'no-ed':workloads.no_ed,'no-ed-pad':workloads.no_ed_pad})){
+            files[key+'-stock.vt']=value;
+            files[key+'-verify.vt']=value.slice(0,-f.leave.length);
+           }
            for(const [name,blob] of Object.entries(files)){
             const data=Buffer.from(blob);
             writeFileSync(join(fixture,name),data);
@@ -274,17 +303,21 @@ jobs:
           (proof/(stem+".tsv")).write_bytes(norm)
           print(json.dumps({"engine":engine,"chunk":int(chunk),"only_default_empty_sentinels":n}))
           PY
-          for chunk in 4096 65536; do
-           CHUNK_BYTES="$chunk" "$j" "$base/fixtures" verify > "$proof/jterm-$chunk.raw.tsv"
-           CHUNK_BYTES="$chunk" "$r" "$base/fixtures" verify > "$proof/rio-$chunk.raw.tsv"
-           python3 "$base/canonical.py" "$proof" jterm "$chunk" | tee "$proof/jterm-norm-$chunk.log"
-           python3 "$base/canonical.py" "$proof" rio "$chunk" | tee "$proof/rio-norm-$chunk.log"
-           node "$base/fixtures.mjs" "$base" verify "$proof/jterm-$chunk.tsv" | tee "$proof/jterm-oracle-$chunk.log"
-           node "$base/fixtures.mjs" "$base" verify "$proof/rio-$chunk.tsv" | tee "$proof/rio-oracle-$chunk.log"
-           cmp "$proof/jterm-$chunk.tsv" "$proof/rio-$chunk.tsv"
+          for variant in alternate no-ed no-ed-pad; do
+            case "$variant" in
+              alternate) fixt=alternate-enter-redraw.vt ;;
+              *) fixt="$variant-verify.vt" ;;
+            esac
+            mkdir "$proof/$variant"
+            ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$j" "$base/fixtures" verify > "$proof/$variant/jterm-4096.raw.tsv"
+            ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$r" "$base/fixtures" verify > "$proof/$variant/rio-4096.raw.tsv"
+            python3 "$base/canonical.py" "$proof/$variant" jterm 4096 | tee "$proof/$variant/jterm-norm.log"
+            python3 "$base/canonical.py" "$proof/$variant" rio 4096 | tee "$proof/$variant/rio-norm.log"
+            node "$base/fixtures.mjs" "$base" verify "$proof/$variant/jterm-4096.tsv" | tee "$proof/$variant/jterm-oracle.log"
+            node "$base/fixtures.mjs" "$base" verify "$proof/$variant/rio-4096.tsv" | tee "$proof/$variant/rio-oracle.log"
+            cmp "$proof/$variant/jterm-4096.tsv" "$proof/$variant/rio-4096.tsv"
+            cmp "$proof/alternate/jterm-4096.tsv" "$proof/$variant/jterm-4096.tsv"
           done
-          cmp "$proof/jterm-4096.tsv" "$proof/jterm-65536.tsv"
-          cmp "$proof/rio-4096.tsv" "$proof/rio-65536.tsv"
           cat > "$base/timing.py" <<'PY'
           import collections
           import math
@@ -303,7 +336,7 @@ jobs:
           os.sched_setaffinity(0,{cpu})
           nblocks, trials = 32, 24
           rng = random.Random(751403)
-          pairs = [("sgr",4096),("alternate",4096),("sgr",65536),("alternate",65536)]
+          pairs = [(w,4096) for w in ("sgr","alternate","no-ed","no-ed-pad")]
           saved = collections.defaultdict(list)
           
           def run(engine, kind, chunk, n):
@@ -350,7 +383,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rio-jterm-pinned-single-cpu-${{ matrix.runner }}
+          name: rio-jterm-ed2-attribution-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
