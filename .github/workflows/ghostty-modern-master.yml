@@ -1,4 +1,4 @@
-name: Compare narrow UTF-8 archive space-mask kernels
+name: Profile retained Cargo output on current master with Callgrind
 on:
   pull_request:
     paths:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -21,7 +21,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Measure exact-byte-equivalent space mask kernels
+      - name: Install Callgrind on hosted Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+      - name: Collect instruction counts only within the feed window
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,7 +33,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 98c89deea36b726979214b3137d4e0127f2329e9
+          test "$(git rev-parse HEAD^)" = 67ee252dc622f2e4b1838c29633d951a330392fd
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -39,96 +43,70 @@ jobs:
           cd "$base/jterm"
           printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          cat >> crates/jterm_engine/src/grid/compact_wide.rs <<'RUST'
+          f="$base/jterm/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
+          valgrind --version >> "$proof/pins.txt"
+          mkdir -p crates/jterm_engine/examples
+          test ! -e crates/jterm_engine/examples/diagnostic_history_callgrind.rs
+          cat > crates/jterm_engine/examples/diagnostic_history_callgrind.rs <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{fs,env,hint::black_box};
           
-          #[cfg(test)]
-          mod narrow_bitmap_measurement {
-              use super::*;
-              use std::{hint::black_box,time::Instant};
-          
-              #[inline(never)]
-              fn branchless_space_bitmap(cells: &[TerminalCell], records: &[[u8; 2]]) -> Option<(Box<[u8]>, u128)> {
-                  debug_assert!(!records.is_empty() && records.len() <= MAX_RUNS);
-                  let mut data = [0; HEADER_LEN + 2 * MAX_RUNS + 3 * INLINE_COLUMNS];
-                  data[..3].copy_from_slice(&NARROW_RUNS);
-                  data[3] = cells.len() as u8;
-                  data[5] = records.len() as u8;
-                  let mut pos = HEADER_LEN + records.len() * 2;
-                  data[HEADER_LEN..pos].copy_from_slice(records.as_flattened());
-                  let mut previous = '\0';
-                  let mut runs = 0;
-                  let mut spaces = [0u8; 16];
-                  for (index, cell) in cells.iter().enumerate() {
-                      let ch = cell.character;
-                      runs += usize::from(ch != previous);
-                      previous = ch;
-                      if ch.is_ascii() {
-                          data[pos] = ch as u8;
-                          pos += 1;
-                          spaces[index / 8] |= u8::from(ch == ' ') << (index % 8);
-                      } else {
-                          debug_assert!(crate::graphemes::palette_narrow(ch));
-                          pos += ch.encode_utf8(&mut data[pos..]).len();
-                      }
-                  }
-                  if pos >= runs * 9 {
-                      return None;
-                  }
-                  Some((Box::from(&data[..pos]), u128::from_le_bytes(spaces)))
-              }
-          
-              #[test]
-              fn exact_bytes_and_masks() {
-                      let g = ['a','b',' ', '─','│','└',' ','z'];
-                  let mut seed=0x9134_u32;
-                  for len in 1..=128 {
-                  let records=[[(len-1) as u8,0]];
-                      for variation in 0..48 {
-                          let cells:Vec<_>=(0..len).map(|i|{
-                              seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                              let ch=if variation%7==0 {' '} else if variation%13==0 {'─'} else {g[((seed>>23) as usize+i)%g.len()]};
-                              TerminalCell{character:ch,..Default::default()}
-                          }).collect();
-                          assert_eq!(encode_narrow_runs(&cells,&records),branchless_space_bitmap(&cells,&records));
-                      }
-                  }
-                  let mut per_case=0;
-                  for len in [32,64,120,128] {
-                  let records=[[(len-1) as u8,0]];
-                      for (label,alphabet) in [("ascii",['a','b',' ','z','0','_',' ','q']),("tree",g)] {
-                          let cells:Vec<_>=(0..len).map(|i|TerminalCell{character:alphabet[i%8],..Default::default()}).collect();
-                          let kernel: [fn(&[TerminalCell], &[[u8; 2]]) -> Option<(Box<[u8]>, u128)>; 2] = [encode_narrow_runs,branchless_space_bitmap];
-                          let oracle=kernel[0](&cells,&records).unwrap();
-                          assert_ne!(oracle.1,0);
-                          for block in 0..32 {
-                              let mut totals=[0,0];
-                              let first=(block+per_case)%2;
-                              for k in [first,1-first] {
-                                  let start=Instant::now();
-                                  for _ in 0..256 {
-                                      let value=kernel[k](black_box(&cells),black_box(&records));
-                                      drop(black_box(value));
-                                  }
-                                  totals[k]=start.elapsed().as_nanos();
-                                  assert_eq!(kernel[k](&cells,&records).unwrap(),oracle);
-                              }
-                              println!("BITMAP,{len},{label},{block},{first},{},{}",totals[0],totals[1]);
-                          }
-                          per_case+=1;
-                      }
-                  }
-              }
+          #[unsafe(no_mangle)]
+          #[inline(never)]
+          fn diagnostic_feed_region(t:&mut Terminal, bytes:&[u8]){
+              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
+              black_box(t);
+          }
+          fn main(){
+              let a:Vec<_>=env::args().collect();
+              assert_eq!(a.len(),4);
+              let bytes=fs::read(&a[1]).unwrap();
+              assert_eq!(bytes.len(),9661);
+              let bytes=bytes.repeat(64);
+              let limit=a[2].parse::<usize>().unwrap();
+              assert!(limit==0||limit==360);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_primary_reflow();
+              t.set_history_row_limit(limit);
+              diagnostic_feed_region(&mut t,&bytes);
+              let mut text=Vec::new();
+              t.write_retained_text(&mut text).unwrap();
+              assert_eq!(t.history_rows(),limit);
+              let f=t.frame().unwrap();
+              let c=f.cursor();
+              println!("ORACLE,{},{},{},{},{},{},{}",f.rows().len(),f.cols(),c.row,c.col,t.history_rows(),t.history_extent().end,t.history_retained_bytes());
+              fs::write(&a[3],text).unwrap();
           }
           RUST
-          git diff -- crates/jterm_engine/src/grid/compact_wide.rs > "$proof/diagnostic.patch"
-          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=none cargo build --locked --release -p jterm_engine --example diagnostic_history_callgrind 2>&1 | tee "$proof/build.log"
+          exe=target/release/examples/diagnostic_history_callgrind
+          test -x "$exe"
+          sha256sum "$exe" > "$proof/binary.txt"
+          nm --defined-only "$exe" > "$base/nm.txt"
+          grep -E ' [Tt] diagnostic_feed_region$' "$base/nm.txt"
           lscpu > "$proof/cpu.txt"
-          taskset -c "$cpu" cargo test --locked --release -p jterm_engine --lib narrow_bitmap_measurement -- --nocapture --test-threads=1 2>&1 | tee "$proof/raw.log"
-          grep -F '1 passed; 0 failed' "$proof/raw.log"
+          for limit in 0 360; do
+            "$exe" "$f" "$base/native-$limit.txt" > "$proof/oracle-$limit.txt"
+            valgrind --tool=callgrind --collect-atstart=no --toggle-collect=diagnostic_feed_region \
+              --error-exitcode=90 --callgrind-out-file="$proof/rows-$limit.cg" \
+              "$exe" "$f" "$base/profile-$limit.txt" > "$base/profile-$limit.oracle" 2> "$proof/rows-$limit.stderr"
+            cmp "$base/native-$limit.txt" "$base/profile-$limit.txt"
+            cmp "$proof/oracle-$limit.txt" "$base/profile-$limit.oracle"
+            sha256sum "$base/native-$limit.txt" >> "$proof/payloads.txt"
+            grep -E '^summary: [1-9][0-9]*$' "$proof/rows-$limit.cg"
+            callgrind_annotate --inclusive=yes --tree=none --threshold=99 --auto=no "$proof/rows-$limit.cg" > "$proof/inclusive-$limit.txt"
+            callgrind_annotate --inclusive=no --tree=none --threshold=99 --auto=no "$proof/rows-$limit.cg" > "$proof/self-$limit.txt"
+            grep -E 'PROGRAM TOTALS|diagnostic_feed_region|encode_narrow_runs|retain_latest_line|archive_row_with_policy' "$proof/inclusive-$limit.txt" || true
+            cat "$proof/oracle-$limit.txt"
+          done
+          grep -F encode_narrow_runs "$proof/inclusive-360.txt"
+          if grep -F encode_narrow_runs "$proof/inclusive-0.txt"; then exit 12; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-s10-bitmap-${{ matrix.runner }}
+          name: jterm-callgrind-cargo-history
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
