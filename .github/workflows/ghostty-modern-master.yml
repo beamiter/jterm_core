@@ -1,4 +1,4 @@
-name: Measure typed TerminalCell fill on current master
+name: Measure ED2 on clean and sparse alternate screens
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Measure two typed fill kernels with exact-cell oracle
+      - name: Measure whole ED2 and matched byte parser control
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 959b0c1011fdf0bed6f01f1738678355603b2320
+          test "$(git rev-parse HEAD^)" = e407c135a8bed76f0133e6f0ea0250cb3b33ba7d
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -37,87 +37,97 @@ jobs:
           git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
           test "$(git -C "$base/jterm" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
           cd "$base/jterm"
-          test "$(git hash-object crates/jterm_engine/src/grid.rs)" = 7383a6fef63016eac32686f874fe0bf114dcaf42
           printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
           lscpu > "$proof/cpu.txt"
-          cat >> crates/jterm_engine/src/grid.rs <<'RUST'
-
+          mkdir -p crates/jterm_engine/examples
+          test ! -e crates/jterm_engine/examples/diagnostic_clean_sparse_ed2.rs
+          cat > crates/jterm_engine/examples/diagnostic_clean_sparse_ed2.rs <<'RUST'
+          use jterm_engine::{terminal::Terminal, Color};
+          use std::{hint::black_box, time::Instant};
           
-          #[cfg(test)]
-          mod typed_fill_measurement {
-              use super::*;
-              use std::hint::black_box;
-              use std::time::Instant;
+          const PRIMARY: &[u8] = b"\x1b[2;3H\x1b[1;38;5;42mPRIMARY\x1b[0m";
+          const ENTER: &[u8] = b"\x1b[?1049h";
+          const LEAVE: &[u8] = b"\x1b[?1049l";
+          const DIRTY_ROW: &[u8] = b"\x1b[12;20Hformed-content";
+          const CURSOR: &[u8] = b"\x1b[7;16H";
+          const ED2: &[u8;4] = b"\x1b[2J";
+          const SAME_BYTES: &[u8;4] = b"\0\0\0\0";
           
-              #[inline(never)]
-              fn production(cells: &mut [TerminalCell], cell: TerminalCell) {
-                  if cells.len() < 128 {
-                      cells.fill(cell);
-                  } else {
-                      // Grow the initialized prefix with bulk copies of typed cells.
-                      cells[0] = cell;
-                      let mut initialized = 1;
-                      while initialized < cells.len() {
-                          let count = initialized.min(cells.len() - initialized);
-                          let (prefix, remaining) = cells.split_at_mut(initialized);
-                          remaining[..count].copy_from_slice(&prefix[..count]);
-                          initialized += count;
-                      }
-                  }
+          #[derive(Debug, PartialEq, Eq)]
+          struct Shape {
+              size: (usize,usize),
+              cursor: (usize,usize),
+              cells: Vec<(char, Color, Color, bool, bool)>,
+          }
           
-              }
-              #[inline(never)]
-              fn direct(cells: &mut [TerminalCell], cell: TerminalCell) {
-                  cells.fill(cell);
-              }
+          fn feed(t: &mut Terminal, bytes: &[u8]) { t.feed(bytes).expect("valid synthetic terminal input"); }
           
-              #[test]
-              fn compare_typed_fills() {
-                  println!("TYPE_BYTES,{}", std::mem::size_of::<TerminalCell>());
-                  let styled = TerminalCell { background: Color::Rgb(12, 34, 56),
-                      foreground: Color::Indexed(8), ..TerminalCell::DEFAULT };
-                  let dirty = TerminalCell { character: '中', ..TerminalCell::DEFAULT };
-                  for (rows, cols) in [(1, 127), (1, 128), (24, 80), (80, 240)] {
-                      let len = rows * cols;
-                      for profile in ["clean-default", "sparse-default", "dirty-bce"] {
-                          let fill = if profile == "dirty-bce" { styled } else { TerminalCell::DEFAULT };
-                          let mut initial = vec![TerminalCell::DEFAULT; len];
-                          if profile == "sparse-default" {
-                              let at = (rows / 2) * cols;
-                              initial[at..at+cols.min(16)].fill(dirty);
-                          } else if profile == "dirty-bce" {
-                              initial.fill(dirty);
-                          }
-                          let mut cells = initial.clone();
-                          let mut sample = |block: usize, trial: usize, which: usize, order: usize| {
-                              cells.copy_from_slice(&initial);
-                              let input = black_box(cells.as_mut_slice());
-                              let value = black_box(fill);
-                              let start = Instant::now();
-                              if which == 0 { production(input, value); } else { direct(input, value); }
-                              black_box(&*input);
-                              let ns = start.elapsed().as_nanos();
-                              assert!(input.iter().all(|&got| got == fill));
-                              assert!(ns > 0);
-                              if block < 32 {
-                                  println!("FILL,{rows},{cols},{profile},{block},{trial},{which},{order},{ns}");
-                              }
-                          };
-                          for trial in 0..16 { sample(32, trial, 0, 0); sample(32, trial, 1, 1); }
-                          for block in 0..32 {
-                              for trial in 0..16 {
-                                  let first = (block + trial / 2) % 2;
-                                  sample(block, trial, first, 0);
-                                  sample(block, trial, 1-first, 1);
-                              }
+          fn shape(t: &mut Terminal) -> Shape {
+              let f = t.frame().expect("valid frame");
+              let cursor = f.cursor();
+              Shape { size: (f.rows().len(), f.cols()), cursor:(cursor.row,cursor.col),
+                  cells:f.rows().iter().flat_map(|r|r.cells.iter()
+                      .map(|c|(c.character,c.foreground,c.background,c.flags.bold(),c.flags.inverse()))).collect() }
+          }
+          
+          fn setup(rows: usize, cols: usize, dirty: bool) -> Terminal {
+              let mut t = Terminal::new(rows, cols).expect("valid dimensions");
+              t.set_history_row_limit(0);
+              feed(&mut t,PRIMARY);
+              feed(&mut t,ENTER);
+              assert!(t.alternate_screen_active());
+              if dirty { feed(&mut t, DIRTY_ROW); }
+              feed(&mut t,CURSOR);
+              t
+          }
+          
+          fn main() {
+              for (rows,cols) in [(24,80),(80,240)] {
+                  let mut primary = Terminal::new(rows,cols).unwrap();
+                  primary.set_history_row_limit(0);
+                  feed(&mut primary, PRIMARY);
+                  let primary = shape(&mut primary);
+                  assert_eq!(primary.cells[cols + 2],('P', Color::Indexed(42), Color::Default, true, false));
+                  for (profile,dirty) in [("clean",false),("sparse",true)] {
+                      let blank = vec![(' ',Color::Default,Color::Default,false,false); rows*cols];
+                      let mut seeded = blank.clone();
+                      if dirty {
+                          for (i,ch) in "formed-content".chars().enumerate() {
+                              seeded[(12-1)*cols+20-1+i].0=ch;
                           }
                       }
+                      let baseline_expected = Shape { size:(rows,cols),cursor:(6,15),cells:seeded };
+                      let erase_expected = Shape { size:(rows,cols),cursor:(6,15),cells:blank };
+                      let sample = |block:usize, trial:usize, which:usize, order:usize| {
+                          let mut t=setup(rows,cols,dirty);
+                          let op = black_box(if which==1 { ED2 } else { SAME_BYTES });
+                          let start=Instant::now();
+                          feed(&mut t, op);
+                          black_box(&t);
+                          let ns=start.elapsed().as_nanos();
+                          assert!(ns>0);
+                          assert!(t.alternate_screen_active());
+                          assert_eq!(&shape(&mut t), if which==1 { &erase_expected } else { &baseline_expected });
+                          feed(&mut t,LEAVE);
+                          assert!(!t.alternate_screen_active());
+                          assert_eq!(shape(&mut t),primary);
+                          if block<32 { println!("FILL,{rows},{cols},{profile},{block},{trial},{which},{order},{ns}"); }
+                      };
+                      for t in 0..16 { sample(32,t,0,0); sample(32,t,1,1); }
+                      for b in 0..32 {
+                          for t in 0..16 {
+                              let first=(b+t/2)%2;
+                              sample(b,t,first,0);
+                              sample(b,t,1-first,1);
+                          }
+                      }
                   }
               }
+              println!("FULL_ED2_ORACLE_OK");
           }
           RUST
-          cat > "$base/statistics_fill.py" <<'PY'
+          cat > "$base/statistics_ed2.py" <<'PY'
           import collections, csv, json, math, pathlib, statistics, sys
           root = pathlib.Path(sys.argv[1])
           groups = collections.defaultdict(dict)
@@ -129,7 +139,7 @@ jobs:
               group = groups[(r, c, case)]
               assert key not in group
               group[key] = (int(position), int(ns))
-          assert len(groups) == 12
+          assert len(groups) == 4
           results = {}
           for group, observations in groups.items():
               assert len(observations) == 1024
@@ -149,36 +159,24 @@ jobs:
                   paired_medians.append(statistics.median(block[1]) / statistics.median(block[0]))
               def stats(x):
                   return {"n": len(x), "p50_ns": statistics.median(x), "p95_ns": sorted(x)[math.ceil(len(x)*.95)-1]}
-              results["x".join(group)] = {"doubling":stats(samples[0]), "direct":stats(samples[1]),
-                  "median_block_ratio":statistics.median(paired_medians), "direct_faster_blocks":sum(x < 1 for x in paired_medians)}
+              results["x".join(group)] = {"nul_control":stats(samples[0]), "ed2":stats(samples[1]),
+                  "median_block_ratio":statistics.median(paired_medians), "ed2_faster_blocks":sum(x < 1 for x in paired_medians)}
           (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
           print(json.dumps(results, indent=2))
           PY
-          cargo test --locked --release -p jterm_engine --lib --no-run --message-format=json > "$proof/build.jsonl" 2> >(tee "$proof/build.log" >&2)
-          exe=$(python3 - "$proof/build.jsonl" <<'PY'
-          import json, pathlib, sys
-          matches = []
-          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
-              entry = json.loads(line)
-              if (entry.get("reason") == "compiler-artifact" and entry.get("executable")
-                  and entry["target"]["name"] == "jterm_engine" and entry["profile"]["test"]
-                  and "lib" in entry["target"]["kind"]):
-                  matches.append(entry["executable"])
-          assert len(matches) == 1, matches
-          print(matches[0])
-          PY
-          )
+          cargo build --locked --release -p jterm_engine --example diagnostic_clean_sparse_ed2 2>&1 | tee "$proof/build.log"
+          exe=target/release/examples/diagnostic_clean_sparse_ed2
           test -x "$exe"
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "cpu=$cpu" >> "$proof/pins.txt"
           sha256sum "$exe" > "$proof/binary.txt"
-          taskset -c "$cpu" "$exe" --nocapture --test-threads=1 typed_fill_measurement::compare_typed_fills 2>&1 | tee "$proof/raw.log"
-          grep -F '1 passed; 0 failed' "$proof/raw.log"
-          python3 "$base/statistics_fill.py" "$proof"
+          taskset -c "$cpu" "$exe" | tee "$proof/raw.log"
+          grep -Fx FULL_ED2_ORACLE_OK "$proof/raw.log"
+          python3 "$base/statistics_ed2.py" "$proof"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: typed-cell-fill-${{ matrix.runner }}
+          name: clean-sparse-ed2-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
