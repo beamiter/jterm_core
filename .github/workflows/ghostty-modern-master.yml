@@ -1,4 +1,4 @@
-name: Confirm the exact ARM-only candidate on two PTY runners
+name: Verify independent Rio and JTerm render receipts
 on:
   pull_request:
     paths:
@@ -6,14 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  replay:
+  parity:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    strategy:
-      fail-fast: false
-      matrix:
-        replicate: [arm-a, arm-b]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 24
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,314 +17,228 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-        with:
-          components: rustfmt
-      - name: Capture a private PTY and run identical engine replay
+      - name: Compile isolated engines and verify logical screen parity
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
-          REPLICATE: ${{ matrix.replicate }}
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "db994a6582ddbef0d050e183d7ad565b184d6e26"
+          test "$(git rev-parse HEAD^)" = cdc2c18c248a8d49f30f5efa96acc1330bd456ba
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
-          new=e7b1086e1dca5aadb224744aeedc3a2267782726
-          test "$(git rev-parse "$new^1")" = "$old"
-          test "$(git rev-parse "$new^2")" = "0491a47121d3e2047798573ffa05f0d89e13f1db"
-          test "$(git rev-parse "$new^{tree}")" = "4a87dafd28ff43fd290762ae078e9addfc12311d"
-          test "$(git diff --name-only "$old" "$new")" = crates/jterm_engine/src/grid/compact_wide.rs
-          root="$RUNNER_TEMP/jterm-private-pty"
-          mkdir -p "$root/proof"
-          printf '%s\n' "$old" "$new" "$EXACT" > "$root/proof/source.txt"
-          rustc -Vv >> "$root/proof/source.txt"
-          lscpu > "$root/proof/cpu.txt"
-          git worktree add --detach "$root/old" "$old"
-          git worktree add --detach "$root/new" "$new"
-          test -z "$(git -C "$root/old" status --porcelain)"
-          test -z "$(git -C "$root/new" status --porcelain)"
-          python3 - "$root/proof" <<'PY'
-          import errno,hashlib,json,os,pathlib,pty,sys,tty
-          root=pathlib.Path(sys.argv[1])
-          templates = [
-              "cargo: compiled workspace artifact target/release/jwm hash=3e86727",
-              "\x1b[1;32mPASS\x1b[0m terminal resized: 提交済み révision e\u0301",
-              "\x1b[33mWARN\x1b[0m worker retry stream/path token=42",
-              "renderer: 界面 Δοκιμή Работа العربية 🌱 settings loaded",
-              "\x1b[38;5;39mINFO\x1b[0m package build: file mode diagnostic round=12",
-              "\x1b[1;31mFAIL\x1b[0m example warning: fallback color landed",
-              "identifier std::collections::VecDeque capacity=512 length=127",
-              "result: latency 1.25ms | I/O 32 KiB | job complete  "
-          ]
-          rows=[f"{i:05d} {templates[(i*5+i//11)%len(templates)]}\r\n".encode() for i in range(4096)]
-          intended=b"".join(rows)
-          master,slave=pty.openpty()
-          tty.setraw(slave)
-          pid=os.fork()
-          if pid==0:
-              os.close(master)
-              for i in range(0,len(rows),13):
-                  pending=memoryview(b"".join(rows[i:i+13]))
-                  while pending:
-                      n=os.write(slave,pending)
-                      pending=pending[n:]
-              os.close(slave)
-              os._exit(0)
-          os.close(slave)
-          chunks=[]
-          try:
-              while True:
-                  try: data=os.read(master,4096)
-                  except OSError as e:
-                      if e.errno==errno.EIO: break
-                      raise
-                  if not data: break
-                  chunks.append(data)
-          finally: os.close(master)
-          assert os.waitpid(pid,0)[1]==0
-          replay=b"".join(chunks)
-          assert replay==intended and len(chunks)>30
-          (root/"pty.bin").write_bytes(replay)
-          (root/"lengths.txt").write_text(" ".join(str(len(x)) for x in chunks))
-          (root/"capture.json").write_text(json.dumps({"sha256":hashlib.sha256(replay).hexdigest(),"bytes":len(replay),"reads":len(chunks),"rows":len(rows),"kind":"synthetic transcript captured from a POSIX PTY; replay clocks only the engine feed"},indent=2))
-          PY
-          cat > "$root/proof/exact_pty_replay.rs" <<'RS'
-          use jterm_engine::terminal::Terminal;
-          use std::{fs, hint::black_box, time::Instant};
+          base="$RUNNER_TEMP/jterm-rio"
+          proof="$base/proof"
+          mkdir -p "$proof"
+          git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
+          test "$(git -C "$base/jterm" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
+          git init --quiet "$base/rio"
+          git -C "$base/rio" fetch -q --depth=1 https://github.com/raphamorim/rio-vt-benchmark.git a49a7062c964034d5192032fe8e18fb7e262dbec
+          git -C "$base/rio" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$base/rio" rev-parse HEAD)" = a49a7062c964034d5192032fe8e18fb7e262dbec
+          test "$(git -C "$base/rio" hash-object src/lib.rs)" = aa9cca180b538ee7a227da8d7c27169def8db761
+          grep -q 'b0c6aea518ba04c39329890a641d3f94e8f2d875b58c363db60bff68d8458649' "$base/rio/Cargo.lock"
+          printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be a49a7062c964034d5192032fe8e18fb7e262dbec > "$proof/pins.txt"
+          rustc -Vv >> "$proof/pins.txt"
+          lscpu > "$proof/cpu.txt"
+          mkdir -p "$base/rio/examples"
+          cat > "$base/jterm/crates/jterm_engine/examples/rio_pinned_verify.rs" <<'RUST'
+          use std::{env,fs,hint::black_box,path::PathBuf,time::Instant};
+          #[derive(Debug,PartialEq,Eq)]
+          struct Cell { ch:char, fg:i16, bold:bool, reverse:bool }
+          struct Snapshot { alt:bool, cursor:(usize,usize), cells:Vec<Cell> }
+          fn print_snapshot(label:&str,s:Snapshot) {
+           assert_eq!(s.cells.len(),1920);
+           println!("screen\t{label}\t{}\t{}\t{}",s.alt,s.cursor.0,s.cursor.1);
+           for (i,c) in s.cells.into_iter().enumerate() {
+            println!("cell\t{i}\t{}\t{}\t{}\t{}",c.ch as u32,c.fg,c.bold,c.reverse);
+           }
+          }
           fn main() {
-              let a: Vec<_> = std::env::args().collect();
-              assert_eq!(a.len(), 5);
-              let input = fs::read(format!("{}/pty.bin",&a[1])).unwrap();
-              let recorded: Vec<usize> = fs::read_to_string(format!("{}/lengths.txt",&a[1])).unwrap()
-                  .split_whitespace().map(|l| l.parse().unwrap()).collect();
-              assert_eq!(recorded.iter().sum::<usize>(),input.len());
-              let keep: usize = a[3].parse().unwrap();
-              let proof = a[4] == "proof";
-              let mut offset = 0;
-              let extents: Vec<&[u8]> = if a[2]=="pty" {
-                  recorded.iter().map(|&n| { let chunk=&input[offset..offset+n]; offset+=n; chunk }).collect()
-              } else {
-                  assert_eq!(a[2],"4k");
-                  input.chunks(4096).collect()
-              };
-              for sample in 0..if proof {1} else {16} {
-                  let mut term=Terminal::new(24,112).unwrap();
-                  term.set_history_row_limit(keep);
-                  term.enable_grapheme_clusters();
-                  let t=Instant::now();
-                  for c in &extents { assert!(term.feed(black_box(c)).unwrap().is_empty()); }
-                  let ns=t.elapsed().as_nanos();
-                  let rows=term.history_rows();
-                  let retained=term.history_retained_bytes();
-                  assert_eq!(rows,4073.min(keep));
-                  let frame=term.frame().unwrap();
-                  assert_eq!(frame.cursor().paint_position(),(23,0));
-                  assert!(frame.rows()[22].cells.iter().take(5).map(|c|c.character).eq("04095".chars()));
-                  if rows>0 {
-                      let top=term.history_page(0,1).unwrap();
-                      let bottom=term.history_page(rows-1,1).unwrap();
-                      assert!(top.text.contains("04072"), "{:?}",top.text);
-                      assert!(bottom.text.contains(&format!("{:05}",4073-rows)), "{:?}",bottom.text);
-                  }
-                  if proof {
-                      println!("{rows},{retained}");
-                      for from in (0..rows).step_by(32) {
-                          let page=term.history_page(from,(rows-from).min(32)).unwrap();
-                          assert_eq!(page.row_count,(rows-from).min(32));
-                          print!("{:?}",page.text);
-                      }
-                      for (i,row) in frame.rows().iter().enumerate() {
-                          print!("|frame {i}:");
-                          for cell in row.cells.iter() { print!("{}",cell.character); }
-                      }
-                  } else if sample>=4 {
-                      println!("{sample},{ns},{rows},{retained}");
-                  }
-              }
+           let mut args=env::args().skip(1);
+           let base=PathBuf::from(args.next().expect("fixture root"));
+           let mode=args.next().expect("verify or time");
+           let load=|s:&str|fs::read(base.join(s)).expect("fixture");
+           if mode=="verify" {
+            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"));print_snapshot("sgr",a.snapshot());
+            let mut b=Engine::new();b.feed(&load("primary-seed.vt"));
+            print_snapshot("primary_before",b.snapshot());
+            b.feed(&load("alternate-enter-redraw.vt"));print_snapshot("alternate",b.snapshot());
+            b.feed(&load("alternate-leave.vt"));print_snapshot("primary_after",b.snapshot());
+            return;
+           }
+           assert_eq!(mode,"time");
+           let name=args.next().expect("sgr or alternate");
+           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt",_=>panic!("invalid workload")});
+           let count:usize=args.next().expect("trial count").parse().unwrap();
+           assert!((1..=1024).contains(&count));
+           let mut results=Vec::with_capacity(count);
+           for i in 0..count+4 {
+            let mut engine=Engine::new();
+            let start=Instant::now();
+            engine.feed(black_box(&bytes));
+            let elapsed=start.elapsed();
+            black_box(&engine);
+            if i>=4 {results.push(elapsed.as_nanos());}
+           }
+           for ns in results {println!("{ns}");}
           }
-          RS
-          example=crates/jterm_engine/examples/exact_pty_replay.rs
-          git worktree add --detach "$root/candidate" "$new"
-          python3 - "$root/candidate/crates/jterm_engine/src/grid/compact_wide.rs" <<'PATCHPY'
-          from pathlib import Path
-          import sys
-          path=Path(sys.argv[1])
-          text=path.read_text()
-          func=text.index("#[inline(never)]\npub(super) fn encode_packed_named(")
-          anchor=text.index("        if key == default_key && columns - column >= 16 {",func)
-          end=text.index("\n    }\n    let header_size",anchor)
-          original=text[func:text.index("\n// The palette writer has already validated",end)]
-          replacement="""        if key == default_key && columns - column >= 16 {
-                      let (advanced, runs, last) = append_default_ascii_run(
-                          &cells[column..],
-                          &mut indices[column..],
-                          &mut text[text_length..],
-                          index as u8,
-                          previous_character,
-                      );
-                      column += advanced;
-                      text_length += advanced;
-                      legacy_runs += runs;
-                      previous_character = last;
-                  }"""
-          helper="""
-          // Process a bounded default-pen run out of line so the palette
-          // writer and the run encoder can be optimized independently.
-          #[inline(never)]
-          fn append_default_ascii_run(
-              cells: &[TerminalCell],
-              selectors: &mut [u8],
-              text: &mut [u8],
-              index: u8,
-              mut last: char,
-          ) -> (usize, usize, char) {
-              let default = super::DEFAULT_COLOR_TAG;
-              let mut count = 0;
-              let mut runs = 0;
-              for ((cell, selector), byte) in cells.iter().zip(selectors).zip(text) {
-                  let ch = cell.character;
-                  if !ch.is_ascii()
-                      || cell.flags.0 != 0
-                      || cell.foreground.tag() != default
-                      || cell.background.tag() != default
-                      || !cell.hyperlink_id.is_none()
-                  {
-                      break;
-                  }
-                  *selector = index;
-                  *byte = ch as u8;
-                  count += 1;
-                  runs += usize::from(last != ch);
-                  last = ch;
-              }
-              (count, runs, last)
+          
+          use jterm_engine::{terminal::Terminal,Color};
+          struct Engine(Terminal);
+          impl Engine {
+           fn new()->Self {let mut t=Terminal::new(24,80).expect("valid size"); t.set_history_row_limit(0); Self(t) }
+           fn feed(&mut self,b:&[u8]) { self.0.feed(b).expect("valid fixture"); }
+           fn snapshot(&self)->Snapshot {
+            let frame=self.0.frame().expect("valid frame");
+            assert_eq!((frame.cols(),frame.rows().len()),(80,24));
+            let c=frame.cursor();
+            let cells=frame.rows().iter().flat_map(|r|r.cells.iter().map(|s|Cell {
+              ch:s.character, fg:match s.foreground {Color::Indexed(i)=>i as i16, Color::Default=>-1, _=>-2},
+              bold:s.flags.bold(), reverse:s.flags.inverse()
+            })).collect();
+            Snapshot {alt:self.0.alternate_screen_active(),cursor:(c.row,c.col),cells}
+           }
           }
-          """
-          comment=text.rindex("// For at most 128 physical columns",0,func)
-          # Leave the released non-ARM Rust loop byte-for-byte in the source.
-          arm = '        #[cfg(target_arch = "aarch64")]\n' + replacement
-          other = '        #[cfg(not(target_arch = "aarch64"))]\n' + text[anchor:end]
-          helper = '#[cfg(target_arch = "aarch64")]\n' + helper.lstrip("\n")
-          text=text[:comment]+helper+"\n"+text[comment:anchor]+arm+"\n"+other+text[end:]
-          path.write_text(text)
-          proof=r"""
-          #[cfg(test)]
-          #[test]
-          fn diagnostic_suffix_keeps_exact_archived_bytes() {
-              for columns in 1..=INLINE_COLUMNS {
-                  for seed in 0..12 {
-                      let mut cells = (0..columns).map(|i| TerminalCell {
-                          character: if i%13==3 { ' ' } else { char::from(b'a'+((i+seed)%26) as u8) },
-                          ..TerminalCell::default()
-                      }).collect::<Vec<_>>();
-                      cells[0].foreground = super::Color::Red;
-                      if columns > 4 {
-                          cells[0].character = '界';
-                          cells[0].flags.set_wide(true);
-                          cells[1].character = ' ';
-                          cells[1].flags.set_wide_continuation(true);
-                          let k=(seed*19+11)%columns;
-                          if k>1 {
-                              match seed%4 {
-                                  0 => cells[k].flags.set_blink(true),
-                                  1 => cells[k].foreground = super::Color::Green,
-                                  2 => cells[k].character = 'é',
-                                  _ => { cells[k].character = ' '; cells[k].flags.set_printed_space(true); },
-                              }
-                          }
-                      }
-                      for blink in [false,true] {
-                          assert_eq!(encode_packed_named(&cells,blink),
-                                     diagnostic_prev_encode_packed_named(&cells,blink),
-                                     "width={columns}, seed={seed}, blink={blink}");
-                      }
-                  }
-              }
+          RUST
+          cat > "$base/rio/examples/jterm_pinned_verify.rs" <<'RUST'
+          use std::{env,fs,hint::black_box,path::PathBuf,time::Instant};
+          #[derive(Debug,PartialEq,Eq)]
+          struct Cell { ch:char, fg:i16, bold:bool, reverse:bool }
+          struct Snapshot { alt:bool, cursor:(usize,usize), cells:Vec<Cell> }
+          fn print_snapshot(label:&str,s:Snapshot) {
+           assert_eq!(s.cells.len(),1920);
+           println!("screen\t{label}\t{}\t{}\t{}",s.alt,s.cursor.0,s.cursor.1);
+           for (i,c) in s.cells.into_iter().enumerate() {
+            println!("cell\t{i}\t{}\t{}\t{}\t{}",c.ch as u32,c.fg,c.bold,c.reverse);
+           }
           }
-          """
-          path.with_name("compact_wide-proof.rs").write_text(text+"\n#[cfg(test)]\n"+
-              original.replace("pub(super) fn encode_packed_named(","fn diagnostic_prev_encode_packed_named(",1)+proof)
-          PATCHPY
-          codec=crates/jterm_engine/src/grid/compact_wide.rs
-          rustfmt --edition 2021 --config skip_children=true "$root/candidate/$codec"
-          test "$(git -C "$root/candidate" diff --name-only)" = "$codec"
-          git -C "$root/candidate" diff --check
-          git -C "$root/candidate" diff > "$root/proof/source-only.diff"
-          cp "$root/candidate/$codec" "$root/proof/formatted-candidate.rs"
-          printf '%s  %s\n' 2583fafec7ab9133598b9c5eb91dfbee86ca6c1b41f58642966ddcd71ef9111a "$root/proof/formatted-candidate.rs" | sha256sum -c -
-          proof_src="${codec%.rs}-proof.rs"
-          cp "$root/candidate/$proof_src" "$root/candidate/$codec"
-          rm "$root/candidate/$proof_src"
-          cargo test --locked --manifest-path "$root/candidate/crates/jterm_engine/Cargo.toml" --lib --target-dir "$root/test" | tee "$root/proof/exact-byte-tests.txt"
-          cp "$root/proof/formatted-candidate.rs" "$root/candidate/$codec"
-          cmp "$root/proof/formatted-candidate.rs" "$root/candidate/$codec"
-          for arm in old new candidate; do
-            test ! -e "$root/$arm/$example"
-            cp "$root/proof/exact_pty_replay.rs" "$root/$arm/$example"
-            if test "$arm" = candidate; then
-              test "$(git -C "$root/$arm" diff --name-only)" = "$codec"
-            else
-              test -z "$(git -C "$root/$arm" diff --name-only)"
-            fi
-            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_pty_replay --target-dir "$root/target-$arm"
-            exe="$root/target-$arm/release/examples/exact_pty_replay"
-            sha256sum "$exe" >> "$root/proof/binaries.sha256"
-            nm -S -n -C "$exe" > "$root/proof/$arm-symbols.txt"
-            for mode in pty 4k; do
-              for keep in 0 256 4096; do
-                "$exe" "$root/proof" "$mode" "$keep" proof > "$root/$arm-$mode-$keep.txt"
-                if test -e "$root/old-$mode-$keep.txt"; then
-                  cmp "$root/old-$mode-$keep.txt" "$root/$arm-$mode-$keep.txt"
-                fi
-                cmp "$root/old-pty-$keep.txt" "$root/$arm-$mode-$keep.txt"
-                sha256sum "$root/$arm-$mode-$keep.txt" >> "$root/proof/output.sha256"
-              done
-            done
-          done
-          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -eq 3
-          python3 - "$root" <<'PY'
-          import csv,itertools,json,math,os,pathlib,random,statistics,subprocess,sys
-          root=pathlib.Path(sys.argv[1]); out=root/"proof"
-          arms=list(itertools.permutations(("old","alias","new","candidate")))
-          mode_and_limit=list(itertools.product(("pty","4k"),(0,4096)))
-          cpus=sorted(os.sched_getaffinity(0))
-          assert len(cpus)>=2
-          cpu=cpus[1 if os.environ["REPLICATE"]=="arm-a" else 0]
-          (out/"cpu-affinity.txt").write_text(f"{cpu} from {cpus}\n")
-          rng=random.Random(816712 if os.environ["REPLICATE"]=="arm-a" else 191833)
-          rows=[]; pairs={}
-          for j in range(72):
-              rng.shuffle(mode_and_limit)
-              for i,(mode,keep) in enumerate(mode_and_limit):
-                  expected=tuple(map(int,(root/f"new-{mode}-{keep}.txt").open().readline().split(",")))
-                  for arm in arms[(i+j)%len(arms)]:
-                      exe=root/f"target-{'old' if arm=='alias' else arm}"/"release/examples/exact_pty_replay"
-                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output(["taskset","-c",str(cpu),exe,out,mode,str(keep),"time"],text=True,timeout=20).splitlines())]
-                      assert [i for i,*_ in data]==list(range(4,16))
-                      assert all(ns>0 and (n,b)==expected for _,ns,n,b in data)
-                      rows.extend((j,mode,keep,arm,*r) for r in data)
-                      pairs[j,mode,keep,arm]=[r[1] for r in data]
-          assert len(rows)==13824
-          with (out/"all.csv").open("w",newline="") as fp:
-              csv.writer(fp).writerows([("pair","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
-          summary={}
-          for mode,keep in sorted(mode_and_limit):
-              pooled={a:[n for i in range(72) for n in pairs[i,mode,keep,a]] for a in ("old","alias","new","candidate")}
-              metrics={}
-              for q in (.50,.95):
-                  quant=lambda vals:sorted(vals)[math.ceil(len(vals)*q)-1]
-                  metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"median_paired_percent":round(statistics.median(
-                      (quant(pairs[i,mode,keep,a])/quant(pairs[i,mode,keep,"old"])-1)*100 for i in range(72)),4)}
-                      for a in ("old","alias","new","candidate")}
-              summary[f"{mode}/{keep}"]=metrics
-          (out/"summary.json").write_text(json.dumps(summary,indent=2))
-          print(json.dumps(summary,sort_keys=True))
-          PY
+          fn main() {
+           let mut args=env::args().skip(1);
+           let base=PathBuf::from(args.next().expect("fixture root"));
+           let mode=args.next().expect("verify or time");
+           let load=|s:&str|fs::read(base.join(s)).expect("fixture");
+           if mode=="verify" {
+            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"));print_snapshot("sgr",a.snapshot());
+            let mut b=Engine::new();b.feed(&load("primary-seed.vt"));
+            print_snapshot("primary_before",b.snapshot());
+            b.feed(&load("alternate-enter-redraw.vt"));print_snapshot("alternate",b.snapshot());
+            b.feed(&load("alternate-leave.vt"));print_snapshot("primary_after",b.snapshot());
+            return;
+           }
+           assert_eq!(mode,"time");
+           let name=args.next().expect("sgr or alternate");
+           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt",_=>panic!("invalid workload")});
+           let count:usize=args.next().expect("trial count").parse().unwrap();
+           assert!((1..=1024).contains(&count));
+           let mut results=Vec::with_capacity(count);
+           for i in 0..count+4 {
+            let mut engine=Engine::new();
+            let start=Instant::now();
+            engine.feed(black_box(&bytes));
+            let elapsed=start.elapsed();
+            black_box(&engine);
+            if i>=4 {results.push(elapsed.as_nanos());}
+           }
+           for ns in results {println!("{ns}");}
+          }
+          
+          use rio_vt::{ansi::CursorShape, config::colors::{AnsiColor,NamedColor}, crosswords::{Crosswords, CrosswordsSize, Mode, pos::{Column, Line, Pos}, style::StyleFlags}, event::{VoidListener, WindowId}, performer::handler::Processor};
+          struct Engine(Crosswords<VoidListener>, Processor);
+          impl Engine {
+           fn new()->Self { Self(Crosswords::new(CrosswordsSize::new_with_dimensions(80,24,640,384,8,16),CursorShape::Block,VoidListener,WindowId::from(0),0,0),Processor::default()) }
+           fn feed(&mut self,b:&[u8]) {self.1.advance(&mut self.0,b);}
+           fn snapshot(&self)->Snapshot {
+            let c=self.0.cursor();
+            let grid=&self.0.grid;
+            let cells=(0..24).flat_map(|y|(0..80).map(move |x|{
+              let square=grid[Pos::new(Line(y),Column(x))];
+              let s=grid.style_of(&square);
+              Cell { ch:square.c(), fg:match s.fg {AnsiColor::Indexed(i)=>i as i16, AnsiColor::Named(NamedColor::Foreground)=>-1, _=>-2}, bold:s.flags.contains(StyleFlags::BOLD), reverse:s.flags.contains(StyleFlags::INVERSE) }
+            })).collect();
+            Snapshot { alt:self.0.mode().contains(Mode::ALT_SCREEN), cursor:(c.pos.row.0 as usize,c.pos.col.0), cells }
+           }
+          }
+          
+          #[allow(dead_code)]
+          fn pin_upstream_fixture_api() { let _ = (rio_vt_benchmark::corpus::sgr_churn, rio_vt_benchmark::corpus::alt_screen_redraw); }
+          RUST
+          cat > "$base/rio/examples/stock_bytes.rs" <<'RUST'
+          fn main() {
+              let dir=std::path::PathBuf::from(std::env::args_os().nth(1).unwrap());
+              assert_eq!(std::fs::read(dir.join("sgr")).unwrap(),rio_vt_benchmark::corpus::sgr_churn());
+              assert_eq!(std::fs::read(dir.join("alternate_stock")).unwrap(),rio_vt_benchmark::corpus::alt_screen_redraw());
+          }
+          RUST
+          cat > "$base/fixtures.mjs" <<'JS'
+          import {createHash} from 'node:crypto';
+          import {writeFileSync,readFileSync,mkdirSync} from 'node:fs';
+          import {join} from 'node:path';
+          const [root,mode,receipt]=process.argv.slice(2);
+          const f=(()=>{
+          const esc=String.fromCharCode(27), sgr=esc+"[", rows=24, cols=80, line="the quick brown fox jumps", reverse=" row 449 content filler filler filler filler filler";
+          let churn="", alt=sgr+"?1049h";
+          for(let i=0;i<3000;i++){for(let j=0;j<line.length;j++)churn+=sgr+"38;5;"+((i+j)%256)+"m"+line[j];churn+=sgr+"0m\r\n";}
+          for(let frame=0;frame<450;frame++){alt+=sgr+"2J"+sgr+"H";for(let row=1;row<=rows;row++)alt+=sgr+row+";1H"+sgr+"7m row "+frame+" content filler filler filler filler filler"+sgr+"0m";}
+          const leave=sgr+"?1049l", seed=sgr+"3;9H"+sgr+"1m"+"P0-PRIMARY"+sgr+"0m"+sgr+"6;19H";
+          const expected={sgr:{text:Array.from({length:rows},(_,i)=>i<23?line:""),fg_index:Array.from({length:23},(_,i)=>Array.from({length:line.length},(_,j)=>(2977+i+j)%256)), cursor:[23,0]},alt:{text:Array(rows).fill(reverse),reverse_columns:reverse.length,cursor:[23,reverse.length]},restored:{text_row:2,col:8,text:"P0-PRIMARY",bold:true,cursor:[5,18]}};
+          return {cols,rows,churn,alt,leave,seed,expected};
+          })();
+          const verify=(source, o)=>{
+            const {sgr,alt,restored}=o;
+            const screens = [['sgr',false,sgr.cursor],['primary_before',false,restored.cursor],['alternate',true,alt.cursor],['primary_after',false,restored.cursor]];
+            const lines=source.trimEnd().split('\n');
+            if(lines.length!==7684) throw Error('incomplete receipt: '+lines.length);
+            let n=0;
+            for(const [phase,isAlt,cursor] of screens){
+              const header=['screen',phase,isAlt,...cursor].join('\t');
+              if(lines[n++]!==header) throw Error('screen/cursor '+phase);
+              for(let y=0;y<24;y++)for(let x=0;x<80;x++){
+                const sg=phase==='sgr', al=phase==='alternate';
+                const isMarker=!sg&&!al&&y===restored.text_row&&x>=restored.col&&x<restored.col+restored.text.length;
+                const prefix=sg?sgr.text[y]:al?alt.text[y]:'';
+                const ch=(isMarker?restored.text[x-restored.col]:prefix[x])??' ';
+                const fg=sg&&x<prefix.length?sgr.fg_index[y][x]:-1;
+                const reverse=al&&x<alt.reverse_columns;
+                const expected=['cell',y*80+x,ch.codePointAt(0),fg,isMarker,reverse].join('\t');
+                if(lines[n++]!==expected) throw Error('cell divergence '+phase+' '+y+','+x);
+              }
+            }
+            return true;
+          };
+          const fixture=join(root,'fixtures');
+          if(mode==='generate'){
+           mkdirSync(fixture);
+           const files={'sgr-churn.vt':f.churn,'alternate-enter-redraw.vt':f.alt,'alternate-leave.vt':f.leave,'primary-seed.vt':f.seed,'alternate-stock.vt':f.alt+f.leave,'sgr':f.churn,'alternate_stock':f.alt+f.leave};
+           for(const [name,blob] of Object.entries(files)){
+            const data=Buffer.from(blob);
+            writeFileSync(join(fixture,name),data);
+            console.log(name,data.length,createHash('sha256').update(data).digest('hex'));
+           }
+          } else {
+            verify(readFileSync(receipt,'utf8'),f.expected);
+            console.log('ORACLE_OK '+receipt);
+          }
+          JS
+          node "$base/fixtures.mjs" "$base" generate | tee "$proof/fixture-hashes.txt"
+          grep -Fx 'sgr 885495 c5b092fa5485833e1cae455b49bdca46d8b33e820631189922833d7549f3f20b' "$proof/fixture-hashes.txt"
+          grep -Fx 'alternate_stock 709276 cb4bae5e68e024733788feab7ca6445bd6ad1a5221f426b3d39f0a5b80d8a345' "$proof/fixture-hashes.txt"
+          (cd "$base/jterm"; cargo build --locked --release -p jterm_engine --example rio_pinned_verify) 2>&1 | tee "$proof/build-jterm.log"
+          (cd "$base/rio"; cargo build --locked --release --example jterm_pinned_verify --example stock_bytes) 2>&1 | tee "$proof/build-rio.log"
+          "$base/rio/target/release/examples/stock_bytes" "$base/fixtures"
+          j="$base/jterm/target/release/examples/rio_pinned_verify"
+          r="$base/rio/target/release/examples/jterm_pinned_verify"
+          sha256sum "$j" "$r" > "$proof/binaries.txt"
+          "$j" "$base/fixtures" verify > "$proof/jterm.tsv"
+          "$r" "$base/fixtures" verify > "$proof/rio.tsv"
+          node "$base/fixtures.mjs" "$base" verify "$proof/jterm.tsv" | tee "$proof/jterm-oracle.log"
+          node "$base/fixtures.mjs" "$base" verify "$proof/rio.tsv" | tee "$proof/rio-oracle.log"
+          cmp "$proof/jterm.tsv" "$proof/rio.tsv"
+          printf 'source-identical fixtures; both engines match four independent logical screens\n' > "$proof/result.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-arm-only-candidate-pty-${{ matrix.replicate }}
-          path: ${{ runner.temp }}/jterm-private-pty/proof
-          if-no-files-found: warn
+          name: rio-jterm-pinned-parity
+          path: ${{ runner.temp }}/jterm-rio/proof
+          if-no-files-found: error
+          retention-days: 5
