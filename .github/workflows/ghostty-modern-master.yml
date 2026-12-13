@@ -1,4 +1,4 @@
-name: Test ARM no-history sensitivity to compiler code placement
+name: Try a narrow archive-only helper without global alignment
 on:
   pull_request:
     paths:
@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04-arm]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 24
     steps:
@@ -21,6 +21,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          components: rustfmt
       - name: Capture a private PTY and run identical engine replay
         shell: bash
         env:
@@ -29,7 +31,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "e37deca3d336f68e04a3ba873da33e46b4877102"
+          test "$(git rev-parse HEAD^)" = "d6b62ad68247cb52070b68fa7b58d74016d88cc5"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           old=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           new=e7b1086e1dca5aadb224744aeedc3a2267782726
@@ -147,81 +149,176 @@ jobs:
           }
           RS
           example=crates/jterm_engine/examples/exact_pty_replay.rs
-          printf 'fn main() {}\n' > "$root/check-align.rs"
-          rustc -C llvm-args=-align-all-functions=6 "$root/check-align.rs" -o "$root/check-align"
-          for arm in old new; do
+          git worktree add --detach "$root/candidate" "$new"
+          python3 - "$root/candidate/crates/jterm_engine/src/grid/compact_wide.rs" <<'PATCHPY'
+          from pathlib import Path
+          import sys
+          path=Path(sys.argv[1])
+          text=path.read_text()
+          func=text.index("#[inline(never)]\npub(super) fn encode_packed_named(")
+          anchor=text.index("        if key == default_key && columns - column >= 16 {",func)
+          end=text.index("\n    }\n    let header_size",anchor)
+          original=text[func:text.index("\n// The palette writer has already validated",end)]
+          replacement="""        if key == default_key && columns - column >= 16 {
+                      let (advanced, runs, last) = append_default_ascii_run(
+                          &cells[column..],
+                          &mut indices[column..],
+                          &mut text[text_length..],
+                          index as u8,
+                          previous_character,
+                      );
+                      column += advanced;
+                      text_length += advanced;
+                      legacy_runs += runs;
+                      previous_character = last;
+                  }"""
+          helper="""
+          // Process a bounded default-pen run out of line so the palette
+          // writer and the run encoder can be optimized independently.
+          #[inline(never)]
+          fn append_default_ascii_run(
+              cells: &[TerminalCell],
+              selectors: &mut [u8],
+              text: &mut [u8],
+              index: u8,
+              mut last: char,
+          ) -> (usize, usize, char) {
+              let default = super::DEFAULT_COLOR_TAG;
+              let mut count = 0;
+              let mut runs = 0;
+              for ((cell, selector), byte) in cells.iter().zip(selectors).zip(text) {
+                  let ch = cell.character;
+                  if !ch.is_ascii()
+                      || cell.flags.0 != 0
+                      || cell.foreground.tag() != default
+                      || cell.background.tag() != default
+                      || !cell.hyperlink_id.is_none()
+                  {
+                      break;
+                  }
+                  *selector = index;
+                  *byte = ch as u8;
+                  count += 1;
+                  runs += usize::from(last != ch);
+                  last = ch;
+              }
+              (count, runs, last)
+          }
+          """
+          comment=text.rindex("// For at most 128 physical columns",0,func)
+          text=text[:comment]+helper.lstrip("\n")+"\n"+text[comment:anchor]+replacement+text[end:]
+          path.write_text(text)
+          proof=r"""
+          #[cfg(test)]
+          #[test]
+          fn diagnostic_suffix_keeps_exact_archived_bytes() {
+              for columns in 1..=INLINE_COLUMNS {
+                  for seed in 0..12 {
+                      let mut cells = (0..columns).map(|i| TerminalCell {
+                          character: if i%13==3 { ' ' } else { char::from(b'a'+((i+seed)%26) as u8) },
+                          ..TerminalCell::default()
+                      }).collect::<Vec<_>>();
+                      cells[0].foreground = super::Color::Red;
+                      if columns > 4 {
+                          cells[0].character = '界';
+                          cells[0].flags.set_wide(true);
+                          cells[1].character = ' ';
+                          cells[1].flags.set_wide_continuation(true);
+                          let k=(seed*19+11)%columns;
+                          if k>1 {
+                              match seed%4 {
+                                  0 => cells[k].flags.set_blink(true),
+                                  1 => cells[k].foreground = super::Color::Green,
+                                  2 => cells[k].character = 'é',
+                                  _ => { cells[k].character = ' '; cells[k].flags.set_printed_space(true); },
+                              }
+                          }
+                      }
+                      for blink in [false,true] {
+                          assert_eq!(encode_packed_named(&cells,blink),
+                                     diagnostic_prev_encode_packed_named(&cells,blink),
+                                     "width={columns}, seed={seed}, blink={blink}");
+                      }
+                  }
+              }
+          }
+          """
+          path.with_name("compact_wide-proof.rs").write_text(text+"\n#[cfg(test)]\n"+
+              original.replace("pub(super) fn encode_packed_named(","fn diagnostic_prev_encode_packed_named(",1)+proof)
+          PATCHPY
+          codec=crates/jterm_engine/src/grid/compact_wide.rs
+          rustfmt --edition 2021 --config skip_children=true "$root/candidate/$codec"
+          test "$(git -C "$root/candidate" diff --name-only)" = "$codec"
+          git -C "$root/candidate" diff --check
+          git -C "$root/candidate" diff > "$root/proof/source-only.diff"
+          cp "$root/candidate/$codec" "$root/proof/formatted-candidate.rs"
+          proof_src="${codec%.rs}-proof.rs"
+          cp "$root/candidate/$proof_src" "$root/candidate/$codec"
+          rm "$root/candidate/$proof_src"
+          cargo test --locked --manifest-path "$root/candidate/crates/jterm_engine/Cargo.toml" --lib --target-dir "$root/test" | tee "$root/proof/exact-byte-tests.txt"
+          cp "$root/proof/formatted-candidate.rs" "$root/candidate/$codec"
+          cmp "$root/proof/formatted-candidate.rs" "$root/candidate/$codec"
+          for arm in old new candidate; do
             test ! -e "$root/$arm/$example"
             cp "$root/proof/exact_pty_replay.rs" "$root/$arm/$example"
-            test -z "$(git -C "$root/$arm" diff --name-only)"
-            for layout in stock align64; do
-              flag=
-              if test "$layout" = align64; then flag='-C llvm-args=-align-all-functions=6'; fi
-              target="$root/$layout-$arm"
-              RUSTFLAGS="$flag" cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_pty_replay --target-dir "$target"
-              exe="$target/release/examples/exact_pty_replay"
-              sha256sum "$exe" >> "$root/proof/binaries.sha256"
-              nm -S -n -C "$exe" > "$root/proof/$layout-$arm-symbols.txt"
-              for mode in pty 4k; do
-                for keep in 0 4096; do
-                  "$exe" "$root/proof" "$mode" "$keep" proof > "$root/$layout-$arm-$mode-$keep.txt"
-                done
+            if test "$arm" = candidate; then
+              test "$(git -C "$root/$arm" diff --name-only)" = "$codec"
+            else
+              test -z "$(git -C "$root/$arm" diff --name-only)"
+            fi
+            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_pty_replay --target-dir "$root/target-$arm"
+            exe="$root/target-$arm/release/examples/exact_pty_replay"
+            sha256sum "$exe" >> "$root/proof/binaries.sha256"
+            nm -S -n -C "$exe" > "$root/proof/$arm-symbols.txt"
+            for mode in pty 4k; do
+              for keep in 0 256 4096; do
+                "$exe" "$root/proof" "$mode" "$keep" proof > "$root/$arm-$mode-$keep.txt"
+                if test -e "$root/old-$mode-$keep.txt"; then
+                  cmp "$root/old-$mode-$keep.txt" "$root/$arm-$mode-$keep.txt"
+                fi
+                cmp "$root/old-pty-$keep.txt" "$root/$arm-$mode-$keep.txt"
+                sha256sum "$root/$arm-$mode-$keep.txt" >> "$root/proof/output.sha256"
               done
             done
           done
-          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" = 4
-          for layout in stock align64; do
-            for arm in old new; do
-              for mode in pty 4k; do
-                for keep in 0 4096; do
-                  cmp "$root/stock-old-pty-$keep.txt" "$root/$layout-$arm-$mode-$keep.txt"
-                  sha256sum "$root/$layout-$arm-$mode-$keep.txt" >> "$root/proof/output.sha256"
-                done
-              done
-            done
-          done
+          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -eq 3
           python3 - "$root" <<'PY'
-          import csv,itertools,json,math,os,pathlib,random,statistics,subprocess,sys
+          import csv,itertools,json,math,pathlib,random,statistics,subprocess,sys
           root=pathlib.Path(sys.argv[1]); out=root/"proof"
-          arms=list(itertools.permutations(("old","alias","new")))
-          cases=list(itertools.product(("stock","align64"),("pty","4k"),(0,4096)))
-          rng=random.Random(53321)
-          cpus=sorted(os.sched_getaffinity(0))
-          assert len(cpus)>=2
-          cpu=cpus[1]
-          (out/"cpu-affinity.txt").write_text(f"{cpu} from {cpus}\n")
+          arms=list(itertools.permutations(("old","alias","new","candidate")))
+          mode_and_limit=list(itertools.product(("pty","4k"),(0,256,4096)))
+          rng=random.Random(10257)
           rows=[]; pairs={}
-          for j in range(48):
-              rng.shuffle(cases)
-              for i,(layout,mode,keep) in enumerate(cases):
-                  expected=tuple(map(int,(root/f"stock-old-pty-{keep}.txt").open().readline().split(",")))
+          for j in range(30):
+              rng.shuffle(mode_and_limit)
+              for i,(mode,keep) in enumerate(mode_and_limit):
+                  expected=tuple(map(int,(root/f"new-{mode}-{keep}.txt").open().readline().split(",")))
                   for arm in arms[(i+j)%len(arms)]:
-                      exe=root/f"{layout}-{'new' if arm=='new' else 'old'}"/"release/examples/exact_pty_replay"
-                      stdout=subprocess.check_output(["taskset","-c",str(cpu),exe,out,mode,str(keep),"time"],text=True,timeout=20)
-                      data=[tuple(map(int,r)) for r in csv.reader(stdout.splitlines())]
+                      exe=root/f"target-{'old' if arm=='alias' else arm}"/"release/examples/exact_pty_replay"
+                      data=[tuple(map(int,r)) for r in csv.reader(subprocess.check_output([exe,out,mode,str(keep),"time"],text=True,timeout=20).splitlines())]
                       assert [i for i,*_ in data]==list(range(4,16))
                       assert all(ns>0 and (n,b)==expected for _,ns,n,b in data)
-                      rows.extend((j,layout,mode,keep,arm,*r) for r in data)
-                      pairs[j,layout,mode,keep,arm]=[r[1] for r in data]
-          assert len(rows)==13824
+                      rows.extend((j,mode,keep,arm,*r) for r in data)
+                      pairs[j,mode,keep,arm]=[r[1] for r in data]
+          assert len(rows)==8640
           with (out/"all.csv").open("w",newline="") as fp:
-              csv.writer(fp).writerows([("pair","layout","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
+              csv.writer(fp).writerows([("pair","mode","keep","arm","sample","ns","rows","charged_bytes"),*rows])
           summary={}
-          for layout,mode,keep in sorted(cases):
-              pooled={a:[n for i in range(48) for n in pairs[i,layout,mode,keep,a]] for a in ("old","alias","new")}
+          for mode,keep in sorted(mode_and_limit):
+              pooled={a:[n for i in range(30) for n in pairs[i,mode,keep,a]] for a in ("old","alias","new","candidate")}
               metrics={}
               for q in (.50,.95):
                   quant=lambda vals:sorted(vals)[math.ceil(len(vals)*q)-1]
-                  metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"faster_pairs":sum(quant(pairs[i,layout,mode,keep,a])<quant(pairs[i,layout,mode,keep,"old"]) for i in range(48)),
-                      "median_paired_percent":round(statistics.median(
-                      (quant(pairs[i,layout,mode,keep,a])/quant(pairs[i,layout,mode,keep,"old"])-1)*100 for i in range(48)),4)}
-                      for a in ("old","alias","new")}
-              summary[f"{layout}/{mode}/{keep}"]=metrics
+                  metrics[str(q)]={a:{"pooled_ns":quant(pooled[a]),"median_paired_percent":round(statistics.median(
+                      (quant(pairs[i,mode,keep,a])/quant(pairs[i,mode,keep,"old"])-1)*100 for i in range(30)),4)}
+                      for a in ("old","alias","new","candidate")}
+              summary[f"{mode}/{keep}"]=metrics
           (out/"summary.json").write_text(json.dumps(summary,indent=2))
           print(json.dumps(summary,sort_keys=True))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-arm-alignment-${{ matrix.runner }}
+          name: archive-only-helper-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-private-pty/proof
           if-no-files-found: warn
