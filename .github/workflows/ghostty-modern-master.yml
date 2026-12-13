@@ -1,4 +1,4 @@
-name: History resize scaling with exact anchor and byte invariants
+name: History resize phase attribution with exact byte invariants
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "a83e18aa1053e2970c3ca9df9c50bf0b6ba9b8c0"
+          test "$(git rev-parse HEAD^)" = "8ace0888a871525a4e009603ae8616cc96821111"
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-resize-history"
@@ -44,11 +44,41 @@ jobs:
           fixture=pathlib.Path(sys.argv[1]); original=fixture.read_text()
           line="        &[10_000]"
           assert original.splitlines().count(line)==1
-          fixture.write_text(original.replace(line+"\n","        &[10_000, 100_000, 250_000]\n"))
+          source=original.replace(line+"\n","        &[10_000, 100_000, 250_000]\n")
+          start="                narrow = !narrow;\n"
+          cut="                let layout = fixture.terminal.history_layout().unwrap();\n                let visual = layout.row_at(fixture.copy_start);"
+          verify="                assert!(fixture.terminal.retains_history_anchor(fixture.copy_start));\n                \"resize_and_anchor\""
+          for marker in (start,cut,verify):
+              assert source.count(marker)==1, marker
+          source=source.replace(start,start+"                let resize_phase = OperationClock::start();\n")
+          source=source.replace(cut,
+              "                let resize_cpu = resize_phase.finish().1;\n"
+              "                let layout_phase = OperationClock::start();\n"
+              "                let layout = fixture.terminal.history_layout().unwrap();\n"
+              "                let layout_cpu = layout_phase.finish().1;\n"
+              "                let anchor_phase = OperationClock::start();\n"
+              "                let visual = layout.row_at(fixture.copy_start);")
+          source=source.replace(verify,verify.replace('                "resize_and_anchor"',
+              "                let anchor_cpu = anchor_phase.finish().1;\n"
+              "                phases = (resize_cpu, layout_cpu, anchor_cpu);\n"
+              '                "resize_and_anchor"'))
+          marker="        let clock = OperationClock::start();\n        let operation = match sample % 10 {"
+          assert source.count(marker)==1
+          source=source.replace(marker,
+              "        let mut phases = (0, 0, 0);\n"+marker)
+          assert source.count("setup_wall_ns,setup_cpu_ns,sequence")==1
+          source=source.replace("setup_wall_ns,setup_cpu_ns,sequence",
+              "setup_wall_ns,setup_cpu_ns,sequence,resize_cpu_ns,layout_cpu_ns,anchor_cpu_ns")
+          assert source.count("{setup_cpu},{sample}")==1
+          source=source.replace("{setup_cpu},{sample}", "{setup_cpu},{sample},{},{},{}")
+          cut="usage.peak_retained_bytes, fixture.input_bytes);"
+          assert source.count(cut)==1
+          source=source.replace(cut, "usage.peak_retained_bytes, fixture.input_bytes, phases.0, phases.1, phases.2);")
+          fixture.write_text(source)
           PY
           git diff --check
           test "$(git diff --name-only)" = "$fixture"
-          git diff > "$root/proof/fixture-size-only.diff"
+          git diff > "$root/proof/fixture-instrumentation.diff"
           cargo build --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example history_operation_baseline --target-dir "$root/target"
           exe="$root/target/release/examples/history_operation_baseline"
           sha256sum "$exe" > "$root/proof/binary.sha256"
@@ -78,7 +108,7 @@ jobs:
           def f(values):
               a=sorted(map(int,values)); assert len(a)==40
               return {"p50":statistics.median(a),"p95":a[math.ceil(.95*len(a))-1],"max":a[-1]}
-          out={f"{k[0]}/{k[1]}":{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
+          out={f"{k[0]}/{k[1]}":{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","resize_cpu_ns","layout_cpu_ns","anchor_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
           out["process_peak_rss_kib"]=[int(pathlib.Path(f"rss-{i}.kib").read_text()) for i in range(1,9)]
           out["scope"]="resize+layout+anchor, 40 rows, mixed style 10K/100K/250K input lines, 8 new release processes, 40 observations per direction; no redraw, no competitor."
           print(json.dumps(out,indent=2))
@@ -87,6 +117,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-history-resize-scaling
+          name: exact-master-history-resize-attribution
           path: ${{ runner.temp }}/jterm-resize-history/proof
           if-no-files-found: warn
