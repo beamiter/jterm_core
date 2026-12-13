@@ -389,7 +389,11 @@ pub(super) fn encode_packed_named(
     let mut index = 0;
     let mut text_length = 0;
     let mut legacy_runs = 0;
-    for (cell, selector) in cells.iter().zip(indices) {
+    let default_tag = super::DEFAULT_COLOR_TAG;
+    let default_key = u32::from(default_tag) | (u32::from(default_tag) << 5);
+    let mut column = 0;
+    while column < columns {
+        let cell = &cells[column];
         if !cell.hyperlink_id.is_none() {
             return None;
         }
@@ -412,7 +416,7 @@ pub(super) fn encode_packed_named(
             };
             previous_key = key;
         }
-        *selector = index as u8;
+        indices[column] = index as u8;
         let ch = cell.character;
         legacy_runs += usize::from(!same_pen || previous_character != ch);
         previous_character = ch;
@@ -421,6 +425,30 @@ pub(super) fn encode_packed_named(
             text_length += 1;
         } else {
             text_length += ch.encode_utf8(&mut text[text_length..]).len();
+        }
+        column += 1;
+        // Once the default pen is known, encode its narrow ASCII
+        // suffix directly. Recheck the complete attributes before
+        // any writes; the generic loop handles the first exception.
+        if key == default_key && columns - column >= 16 {
+            while column < columns {
+                let cell = &cells[column];
+                let ch = cell.character;
+                if !ch.is_ascii()
+                    || cell.flags.0 != 0
+                    || cell.foreground.tag() != default_tag
+                    || cell.background.tag() != default_tag
+                    || !cell.hyperlink_id.is_none()
+                {
+                    break;
+                }
+                indices[column] = index as u8;
+                text[text_length] = ch as u8;
+                text_length += 1;
+                legacy_runs += usize::from(previous_character != ch);
+                previous_character = ch;
+                column += 1;
+            }
         }
     }
     let header_size = HEADER_LEN + 6 * count;
@@ -3586,3 +3614,33 @@ mod template_tests {
 #[cfg(test)]
 #[path = "encoded_template_tests.rs"]
 mod encoded_template_tests;
+
+#[cfg(test)]
+#[test]
+fn packed_ascii_tail_keeps_wide_columns_and_pen_transitions() {
+    for columns in [16, 17, 32, 79, 80, 128] {
+        let mut cells = (0..columns)
+            .map(|i| TerminalCell {
+                character: char::from(b'A' + (i % 26) as u8),
+                ..TerminalCell::default()
+            })
+            .collect::<Vec<_>>();
+        cells[0].foreground = super::Color::Red;
+        cells[2].character = '界';
+        cells[2].flags.set_wide(true);
+        cells[3].character = ' ';
+        cells[3].flags.set_wide_continuation(true);
+        cells[columns - 2].character = 'é';
+        cells[columns - 2].flags.set_blink(true);
+        cells[columns - 1].character = ' ';
+        cells[columns - 1].flags.set_printed_space(true);
+        for preserve_blink in [false, true] {
+            let reference = encode(&cells, preserve_blink).unwrap();
+            let candidate = encode_packed_named(&cells, preserve_blink).unwrap();
+            assert!(candidate.starts_with(&PACKED_SELECTORS_TAG));
+            let decoded = decode(&candidate, columns, 0).unwrap();
+            let expected = decode(&reference, columns, 0).unwrap();
+            assert!(decoded.cells().eq(expected.cells()));
+        }
+    }
+}
