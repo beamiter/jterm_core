@@ -1,4 +1,4 @@
-name: Single combining-mark buffer experiment with byte-equivalent output
+name: Count allocations on the current hosted mixed-text feed path
 on:
   pull_request:
     paths:
@@ -25,10 +25,8 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "c85a79c7297eab92c1d6310c60cfb86be47e4820"
+          test "$(git rev-parse HEAD^)" = "78893ce2e37b4043f82439421e25ab23872135cd"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends valgrind
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-hot-profile"
           mkdir -p "$root/proof"
@@ -37,11 +35,12 @@ jobs:
           test -z "$(git -C "$root/source" status --porcelain)"
           printf '%s\n' "$master" "$EXACT" > "$root/proof/source.txt"
           rustc -Vv >> "$root/proof/source.txt"
-          valgrind --version >> "$root/proof/source.txt"
           example=crates/jterm_engine/examples/exact_hot_profile.rs
-          python3 - tools/ghostty-grid-preflight/src/main.rs "$root/source/$example" <<'PY'
+          python3 - tools/ghostty-grid-preflight/src/main.rs "$root/source/$example" "$root/source/crates/jterm_engine/examples/parser_allocation_baseline.rs" <<'PY'
           import pathlib,sys
-          original,output=map(pathlib.Path,sys.argv[1:]); s=original.read_text()
+          original,output,allocation=map(pathlib.Path,sys.argv[1:]); s=original.read_text()
+          alloc=allocation.read_text()
+          prelude=alloc[alloc.index("use std::{"):alloc.index("fn replay(")]
           a=s.index("fn mixed_corpus("); b=s.index("fn ghostty_mixed(", a)
           subset=s[a:b]
           call = "    for chunk in input.chunks(CHUNK) {\n        assert!(term.feed(chunk).unwrap().is_empty());\n    }"
@@ -58,13 +57,12 @@ jobs:
                   assert_eq!(frame.cluster_text(row, 4), Some("e\\u{301}"));
               }""")
           harness=r"""
-          use std::time::Instant;
           use jterm_engine::terminal::Terminal;
-          const CHUNK: usize = 4096;
+
           #[inline(never)]
-          fn measured_feed(term: &mut Terminal, input: &[u8]) {
-              for chunk in input.chunks(CHUNK) {
-                  assert!(term.feed(chunk).unwrap().is_empty());
+          fn measured_feed(term: &mut Terminal, input: &[u8], chunk_size: usize) {
+              for chunk in input.chunks(chunk_size) {
+                  assert!(term.feed(black_box(chunk)).unwrap().is_empty());
               }
           }
           fn main() {
@@ -96,67 +94,39 @@ jobs:
               println!("verified_samples=32 mode={arg}");
           }
           """
-          output.write_text(harness+subset)
+          subset=subset.replace("hot: bool, plain: bool)","hot: bool, plain: bool, chunk: usize)")
+          subset=subset.replace("    measured_feed(&mut term, input);","    measured_feed(&mut term, input, chunk);")
+          subset=subset.replace("    let start = Instant::now();","    COUNTS.with(|slot| slot.set(Some(Counts::default())));")
+          subset=subset.replace("    let elapsed = start.elapsed().as_nanos();",
+              "    let observed = COUNTS.with(|slot| slot.replace(None).unwrap());")
+          subset=subset.replace("    (elapsed, count)","    (observed, count)").replace("-> (u128, usize)","-> (Counts, usize)")
+          harness=harness.replace("for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot,plain).1,0); }",
+              """for chunk in [1, 79, 4096] {
+                  for i in 0..8 {
+                      let (c, rows) = jterm_mixed(&packed, hot, plain, chunk);
+                      assert_eq!(rows, 0);
+                      println!("{arg},{chunk},{i},{},{},{}", packed.len(), c.allocations, c.allocated_bytes);
+                  }
+              }""")
+          output.write_text(prelude+harness+subset)
           PY
           cp "$root/source/$example" "$root/proof/harness.rs"
-          git worktree add --detach "$root/experiment" "$master"
-          cp "$root/source/$example" "$root/experiment/$example"
-          rel=crates/jterm_engine/src/terminal.rs
-          python3 - "$root/experiment/$rel" <<'PY'
-          import pathlib,sys
-          p=pathlib.Path(sys.argv[1]); s=p.read_text()
-          old="""        let mut buffer = [0; MAX_CLUSTER_BYTES];
-                  buffer[0] = base as u8;
-                  buffer[1..=end].copy_from_slice(&bytes[..end]);
-                  // The caller has validated the bytes and both slice ends are boundaries.
-                  let text = unsafe { std::str::from_utf8_unchecked(&buffer[..=end]) };"""
-          new="""        let short;
-                  let mut buffer;
-                  let cluster = if end == 2 {
-                      short = [base as u8, bytes[0], bytes[1]];
-                      short.as_slice()
-                  } else {
-                      buffer = [0; MAX_CLUSTER_BYTES];
-                      buffer[0] = base as u8;
-                      buffer[1..=end].copy_from_slice(&bytes[..end]);
-                      &buffer[..=end]
-                  };
-                  // The caller has validated the bytes and both slice ends are boundaries.
-                  let text = unsafe { std::str::from_utf8_unchecked(cluster) };"""
-          assert s.count(old)==1
-          p.write_text(s.replace(old,new))
-          PY
-          git -C "$root/experiment" diff --check
-          test "$(git -C "$root/experiment" diff --name-only)" = "$rel"
-          git -C "$root/experiment" diff > "$root/proof/experiment.diff"
-          for arm in source experiment; do
-            CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target-$arm"
-            sha256sum "$root/target-$arm/release/examples/exact_hot_profile"
-          done > "$root/proof/binaries.sha256"
-          test "$(cut -d ' ' -f 1 "$root/proof/binaries.sha256" | sort -u | wc -l)" -eq 2
-          exe="$root/target-source/release/examples/exact_hot_profile"
+          cargo build --release --locked --manifest-path "$root/source/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target"
+          exe="$root/target/release/examples/exact_hot_profile"
+          sha256sum "$exe" > "$root/proof/binary.sha256"
           for mode in hot scroll; do
             "$exe" "dump-$mode" > "$root/$mode.bin"
             if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
             else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
             printf '%s  %s\n' "$expected" "$root/$mode.bin" | sha256sum -c -
           done
-          for arm in source experiment; do
-            exe="$root/target-$arm/release/examples/exact_hot_profile"
-            for mode in hot scroll plain-hot plain-scroll; do
-              key="$arm-$mode"
-              valgrind --tool=callgrind --branch-sim=yes --cache-sim=yes --callgrind-out-file="$root/proof/$key.callgrind" \
-                "$exe" "$mode" > "$root/proof/$key.stdout" 2> "$root/proof/$key.stderr"
-              grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$key.stdout"
-              callgrind_annotate --auto=no --inclusive=yes --threshold=99 "$root/proof/$key.callgrind" > "$root/proof/$key.inclusive.txt"
-              callgrind_annotate --auto=no --inclusive=no --threshold=96 "$root/proof/$key.callgrind" > "$root/proof/$key.self.txt"
-              printf 'case=%s\n' "$key"
-              grep 'measured_feed' "$root/proof/$key.inclusive.txt" | head -2
-            done
+          for mode in hot scroll plain-hot plain-scroll; do
+            "$exe" "$mode" | tee "$root/proof/$mode.csv"
+            grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$mode.csv"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-single-mark-buffer-experiment
+          name: exact-master-hosted-feed-allocations
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
