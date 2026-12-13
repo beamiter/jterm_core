@@ -1,4 +1,4 @@
-name: Single-binary resize reserve A/B plus A/A control
+name: Attribute the fixed mixed-text hot-row workload
 on:
   pull_request:
     paths:
@@ -6,10 +6,10 @@ on:
 permissions:
   contents: read
 jobs:
-  resize:
+  profile:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 24
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Measure exact release core with its existing history receipt
+      - name: Compare measured feed call graphs on current master
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,144 +25,78 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "55b4f8e34e4394deb690c817da99d8101e540c99"
-          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
+          test "$(git rev-parse HEAD^)" = "04c73d05ee4b061c1a33e5265e879a11ddce0469"
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
-          root="$RUNNER_TEMP/jterm-resize-history"
+          root="$RUNNER_TEMP/jterm-hot-profile"
           mkdir -p "$root/proof"
           git worktree add --detach "$root/source" "$master"
           test "$(git -C "$root/source" rev-parse HEAD)" = "$master"
           test -z "$(git -C "$root/source" status --porcelain)"
-          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-          printf '%s\n' "$master" "$EXACT" "$cpu" > "$root/proof/identity"
-          rustc -Vv > "$root/proof/rustc"
-          lscpu > "$root/proof/cpu"
-          git worktree add --detach "$root/experiment" "$master"
-          test -z "$(git -C "$root/experiment" status --porcelain)"
-          cd "$root/source"
-          fixture=crates/jterm_engine/examples/history_operation_baseline.rs
-          python3 - "$fixture" <<'PY'
+          printf '%s\n' "$master" "$EXACT" > "$root/proof/source.txt"
+          rustc -Vv >> "$root/proof/source.txt"
+          valgrind --version >> "$root/proof/source.txt"
+          example=crates/jterm_engine/examples/exact_hot_profile.rs
+          python3 - tools/ghostty-grid-preflight/src/main.rs "$root/source/$example" <<'PY'
           import pathlib,sys
-          fixture=pathlib.Path(sys.argv[1]); original=fixture.read_text()
-          line="        &[10_000]"
-          assert original.splitlines().count(line)==1
-          source=original.replace(line+"\n","        &[10_000, 100_000, 250_000]\n")
-          start="                narrow = !narrow;\n"
-          cut="                let layout = fixture.terminal.history_layout().unwrap();\n                let visual = layout.row_at(fixture.copy_start);"
-          verify="                assert!(fixture.terminal.retains_history_anchor(fixture.copy_start));\n                \"resize_and_anchor\""
-          for marker in (start,cut,verify):
-              assert source.count(marker)==1, marker
-          source=source.replace(start,start+"                let resize_phase = OperationClock::start();\n")
-          source=source.replace(cut,
-              "                let resize_cpu = resize_phase.finish().1;\n"
-              "                let layout_phase = OperationClock::start();\n"
-              "                let layout = fixture.terminal.history_layout().unwrap();\n"
-              "                let layout_cpu = layout_phase.finish().1;\n"
-              "                let anchor_phase = OperationClock::start();\n"
-              "                let visual = layout.row_at(fixture.copy_start);")
-          source=source.replace(verify,verify.replace('                "resize_and_anchor"',
-              "                let anchor_cpu = anchor_phase.finish().1;\n"
-              "                phases = (resize_cpu, layout_cpu, anchor_cpu);\n"
-              '                "resize_and_anchor"'))
-          marker="        let clock = OperationClock::start();\n        let operation = match sample % 10 {"
-          assert source.count(marker)==1
-          source=source.replace(marker,
-              "        let mut phases = (0, 0, 0);\n"+marker)
-          assert source.count("setup_wall_ns,setup_cpu_ns,sequence")==1
-          source=source.replace("setup_wall_ns,setup_cpu_ns,sequence",
-              "setup_wall_ns,setup_cpu_ns,sequence,resize_cpu_ns,layout_cpu_ns,anchor_cpu_ns")
-          assert source.count("{setup_cpu},{sample}")==1
-          source=source.replace("{setup_cpu},{sample}", "{setup_cpu},{sample},{},{},{}")
-          cut="usage.peak_retained_bytes, fixture.input_bytes);"
-          assert source.count(cut)==1
-          source=source.replace(cut, "usage.peak_retained_bytes, fixture.input_bytes, phases.0, phases.1, phases.2);")
-          marker="                phases = (resize_cpu, layout_cpu, anchor_cpu);"
-          assert source.count(marker)==1
-          source=source.replace(marker,"                phases = (resize_cpu, layout_cpu, anchor_cpu, layout.len());")
-          source=source.replace("let mut phases = (0, 0, 0);","let mut phases = (0, 0, 0, 0);")
-          source=source.replace("anchor_cpu_ns","anchor_cpu_ns,visual_history_rows")
-          source=source.replace("{sample},{},{},{}","{sample},{},{},{},{}")
-          source=source.replace("phases.0, phases.1, phases.2);","phases.0, phases.1, phases.2, phases.3);")
-          fixture.write_text(source)
+          original,output=map(pathlib.Path,sys.argv[1:]); s=original.read_text()
+          a=s.index("fn mixed_corpus("); b=s.index("fn ghostty_mixed(", a)
+          subset=s[a:b]
+          call = "    for chunk in input.chunks(CHUNK) {\n        assert!(term.feed(chunk).unwrap().is_empty());\n    }"
+          assert subset.count(call)==1
+          subset=subset.replace(call,"    measured_feed(&mut term, input);")
+          harness=r"""
+          use std::time::Instant;
+          use jterm_engine::terminal::Terminal;
+          const CHUNK: usize = 4096;
+          #[inline(never)]
+          fn measured_feed(term: &mut Terminal, input: &[u8]) {
+              for chunk in input.chunks(CHUNK) {
+                  assert!(term.feed(chunk).unwrap().is_empty());
+              }
+          }
+          fn main() {
+              let arg=std::env::args().nth(1).unwrap();
+              let hot=match arg.as_str() {
+                  "hot" | "dump-hot" => true,
+                  "scroll" | "dump-scroll" => false,
+                  _ => panic!("unexpected mode"),
+              };
+              let ascii: String = (0..2048).map(|i|
+                 format!("jterm-bench-{i:05} ASCII 0123456789 abcdefghijklmnopqrstuvwxyz\r\n")).collect();
+              let packed=mixed_corpus(ascii.as_bytes(),hot);
+              if arg.starts_with("dump-") {
+                  use std::io::Write;
+                  std::io::stdout().write_all(&packed).unwrap();
+                  return;
+              }
+              for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot).1,0); }
+              println!("verified_samples=32 mode={arg}");
+          }
+          """
+          output.write_text(harness+subset)
           PY
-          git diff --check
-          test "$(git diff --name-only)" = "$fixture"
-          git diff > "$root/proof/fixture-instrumentation.diff"
-          cp "$fixture" "$root/experiment/$fixture"
-          rel=crates/jterm_engine/src/history_reflow.rs
-          python3 - "$root/experiment/$rel" <<'PY'
-          import pathlib,sys
-          p=pathlib.Path(sys.argv[1]); src=p.read_text()
-          old="        let mut rows = VecDeque::with_capacity(history.len());"
-          assert src.count(old)==1
-          new="""        static USE_RESERVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-                  let reserve = *USE_RESERVE.get_or_init(|| std::env::var_os("JTERM_DIAG_REFLOW_RESERVE").is_some());
-                  let capacity = if reserve && columns <= 80 && history.len() >= 16_384 {
-                      (history.len() + history.len() / 8).min(MAX_PROJECTED_ROWS)
-                  } else {
-                      history.len()
-                  };
-                  let mut rows = VecDeque::with_capacity(capacity);"""
-          p.write_text(src.replace(old,new))
-          PY
-          git -C "$root/experiment" diff --check
-          test "$(git -C "$root/experiment" diff --name-only | sort)" = "$(printf '%s\n' "$fixture" "$rel" | sort)"
-          git -C "$root/experiment" diff -- "$rel" > "$root/proof/capacity-only.diff"
-          cmp "$fixture" "$root/experiment/$fixture"
-          cargo build --release --locked --manifest-path "$root/experiment/crates/jterm_engine/Cargo.toml" --example history_operation_baseline --target-dir "$root/target"
-          exe="$root/target/release/examples/history_operation_baseline"
+          cp "$root/source/$example" "$root/proof/harness.rs"
+          CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --release --locked --manifest-path "$root/source/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target"
+          exe="$root/target/release/examples/exact_hot_profile"
           sha256sum "$exe" > "$root/proof/binary.sha256"
-          orders=("source control experiment" "source experiment control"
-                  "control source experiment" "control experiment source"
-                  "experiment source control" "experiment control source")
-          for i in {1..12}; do
-            for arm in ${orders[$(((i-1)%6))]}; do
-              mode=(env -u JTERM_DIAG_REFLOW_RESERVE)
-              if [[ $arm == experiment ]]; then mode=(env JTERM_DIAG_REFLOW_RESERVE=1); fi
-              LC_ALL=C "${mode[@]}" taskset -c "$cpu" /usr/bin/time -f '%M' -o "$root/proof/rss-$arm-$i.kib" \
-                "$exe" --mixed-style > "$root/proof/trial-$arm-$i.csv"
-            done
+          for mode in hot scroll; do
+            "$exe" "dump-$mode" > "$root/$mode.bin"
+            if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
+            else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
+            printf '%s  %s\n' "$expected" "$root/$mode.bin" | sha256sum -c -
+            valgrind --tool=callgrind --branch-sim=yes --cache-sim=yes --callgrind-out-file="$root/proof/$mode.callgrind" \
+              "$exe" "$mode" > "$root/proof/$mode.stdout" 2> "$root/proof/$mode.stderr"
+            grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$mode.stdout"
+            callgrind_annotate --auto=no --inclusive=yes --threshold=99 "$root/proof/$mode.callgrind" > "$root/proof/$mode.inclusive.txt"
+            callgrind_annotate --auto=no --inclusive=no --threshold=96 "$root/proof/$mode.callgrind" > "$root/proof/$mode.self.txt"
+            sed -n '1,42p' "$root/proof/$mode.inclusive.txt"
           done
-          cd "$root/proof"
-          python3 - <<'PY'
-          import csv,json,math,pathlib,statistics
-          sizes=(10_000,100_000,250_000)
-          arms=("source","control","experiment")
-          groups={(a,n,d):[] for a in arms for n in sizes for d in ("120_to_80","80_to_120")}
-          for arm,i in ((arm,i) for arm in arms for i in range(1,13)):
-              with open(f"trial-{arm}-{i}.csv") as handle:
-                  data=list(csv.DictReader(handle))
-              assert len(data)==300
-              assert all(x["corpus"]=="mixed_style_public" for x in data)
-              for size in sizes:
-                  block=[x for x in data if int(x["input_lines"])==size]
-                  assert len(block)==100
-                  assert len([x for x in block if x["operation"]=="exact_soft_wrap_copy"])==20
-                  directions=[x for x in block if x["operation"]=="resize_and_anchor"]
-                  assert [int(x["sample"]) for x in directions]==list(range(10))
-                  for x in directions:
-                      assert 0<int(x["retained_bytes"])<=int(x["history_budget_bytes"])
-                      assert int(x["visual_history_rows"])>0
-                      groups[(arm,size,"120_to_80" if int(x["sample"])%2==0 else "80_to_120")].append(x)
-          def f(values):
-              a=sorted(map(int,values)); assert len(a)==60
-              return {"p50":statistics.median(a),"p95":a[math.ceil(.95*len(a))-1],"max":a[-1]}
-          out={f"{k[0]}/{k[1]}/{k[2]}":{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","resize_cpu_ns","layout_cpu_ns","anchor_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
-          for k,v in groups.items():
-              row=out[f"{k[0]}/{k[1]}/{k[2]}"]
-              row["visual_history_rows"]=f(x["visual_history_rows"] for x in v)
-              row["samples_exceeding_source_row_capacity"]=sum(int(x["visual_history_rows"])>int(x["retained_rows"]) for x in v)
-          for _,n,d in [k for k in groups if k[0]=="source"]:
-              for field in ("retained_rows","retained_bytes","extent_start","extent_end","visual_history_rows"):
-                  assert all([x[field] for x in groups[("source",n,d)]]==[x[field] for x in groups[(a,n,d)]] for a in ("control","experiment")), (n,d,field)
-          out["process_peak_rss_kib"]={arm:[int(pathlib.Path(f"rss-{arm}-{i}.kib").read_text()) for i in range(1,13)] for arm in arms}
-          out["scope"]="resize+layout+anchor, 40 rows, mixed style 10K/100K/250K input lines, 12 new processes per arm using the same release binary, 60 observations per direction; no redraw, no competitor."
-          print(json.dumps(out,indent=2))
-          pathlib.Path("summary.json").write_text(json.dumps(out,indent=2)+"\n")
-          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-reflow-index-reserve-aa-ab
-          path: ${{ runner.temp }}/jterm-resize-history/proof
+          name: exact-master-mixed-overwrite-attribution
+          path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
