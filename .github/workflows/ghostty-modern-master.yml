@@ -1,4 +1,4 @@
-name: Measure ED2 on clean and sparse alternate screens
+name: Measure archived history and resize on pinned JTerm versions
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Measure whole ED2 and matched byte parser control
+      - name: Replay real Cargo tree output on three immutable versions
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,154 +29,117 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = e407c135a8bed76f0133e6f0ea0250cb3b33ba7d
+          test "$(git rev-parse HEAD^)" = 013336ccff42e335aaaeb0c360c7b40105f72e71
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
           mkdir -p "$proof"
-          git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
-          test "$(git -C "$base/jterm" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
-          cd "$base/jterm"
-          printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
+          printf '%s\n' "$EXACT" 8ab24f7d43fd6d957bcea657d02855bdfd0eeef3 e7b1086e1dca5aadb224744aeedc3a2267782726 c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
           lscpu > "$proof/cpu.txt"
-          mkdir -p crates/jterm_engine/examples
-          test ! -e crates/jterm_engine/examples/diagnostic_clean_sparse_ed2.rs
-          cat > crates/jterm_engine/examples/diagnostic_clean_sparse_ed2.rs <<'RUST'
-          use jterm_engine::{terminal::Terminal, Color};
-          use std::{hint::black_box, time::Instant};
-          
-          const PRIMARY: &[u8] = b"\x1b[2;3H\x1b[1;38;5;42mPRIMARY\x1b[0m";
-          const ENTER: &[u8] = b"\x1b[?1049h";
-          const LEAVE: &[u8] = b"\x1b[?1049l";
-          const DIRTY_ROW: &[u8] = b"\x1b[12;20Hformed-content";
-          const CURSOR: &[u8] = b"\x1b[7;16H";
-          const ED2: &[u8;4] = b"\x1b[2J";
-          const SAME_BYTES: &[u8;4] = b"\0\0\0\0";
-          
-          #[derive(Debug, PartialEq, Eq)]
-          struct Shape {
-              size: (usize,usize),
-              cursor: (usize,usize),
-              cells: Vec<(char, Color, Color, bool, bool)>,
+          cat > "$base/driver.rs" <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{env,fs,hint::black_box,io::{self,Write},time::Instant};
+          fn capture(t:&mut Terminal)->(usize,usize,usize,usize,usize,Vec<u8>){
+              let mut text=Vec::new();
+              t.write_retained_text(&mut text).unwrap();
+              let f=t.frame().unwrap();
+              (f.rows().len(),f.cols(),f.cursor().row,f.cursor().col,t.history_rows(),text)
           }
-          
-          fn feed(t: &mut Terminal, bytes: &[u8]) { t.feed(bytes).expect("valid synthetic terminal input"); }
-          
-          fn shape(t: &mut Terminal) -> Shape {
-              let f = t.frame().expect("valid frame");
-              let cursor = f.cursor();
-              Shape { size: (f.rows().len(), f.cols()), cursor:(cursor.row,cursor.col),
-                  cells:f.rows().iter().flat_map(|r|r.cells.iter()
-                      .map(|c|(c.character,c.foreground,c.background,c.flags.bold(),c.flags.inverse()))).collect() }
+          fn save(out:&mut Vec<u8>, label:&str, t:&mut Terminal){
+              let (r,c,y,x,h,text)=capture(t);
+              writeln!(out,"{label}\t{r}\t{c}\t{y}\t{x}\t{h}\t{}",text.len()).unwrap();
+              out.extend(&text);
           }
-          
-          fn setup(rows: usize, cols: usize, dirty: bool) -> Terminal {
-              let mut t = Terminal::new(rows, cols).expect("valid dimensions");
-              t.set_history_row_limit(0);
-              feed(&mut t,PRIMARY);
-              feed(&mut t,ENTER);
-              assert!(t.alternate_screen_active());
-              if dirty { feed(&mut t, DIRTY_ROW); }
-              feed(&mut t,CURSOR);
-              t
-          }
-          
-          fn main() {
-              for (rows,cols) in [(24,80),(80,240)] {
-                  let mut primary = Terminal::new(rows,cols).unwrap();
-                  primary.set_history_row_limit(0);
-                  feed(&mut primary, PRIMARY);
-                  let primary = shape(&mut primary);
-                  assert_eq!(primary.cells[cols + 2],('P', Color::Indexed(42), Color::Default, true, false));
-                  for (profile,dirty) in [("clean",false),("sparse",true)] {
-                      let blank = vec![(' ',Color::Default,Color::Default,false,false); rows*cols];
-                      let mut seeded = blank.clone();
-                      if dirty {
-                          for (i,ch) in "formed-content".chars().enumerate() {
-                              seeded[(12-1)*cols+20-1+i].0=ch;
-                          }
-                      }
-                      let baseline_expected = Shape { size:(rows,cols),cursor:(6,15),cells:seeded };
-                      let erase_expected = Shape { size:(rows,cols),cursor:(6,15),cells:blank };
-                      let sample = |block:usize, trial:usize, which:usize, order:usize| {
-                          let mut t=setup(rows,cols,dirty);
-                          let op = black_box(if which==1 { ED2 } else { SAME_BYTES });
-                          let start=Instant::now();
-                          feed(&mut t, op);
-                          black_box(&t);
-                          let ns=start.elapsed().as_nanos();
-                          assert!(ns>0);
-                          assert!(t.alternate_screen_active());
-                          assert_eq!(&shape(&mut t), if which==1 { &erase_expected } else { &baseline_expected });
-                          feed(&mut t,LEAVE);
-                          assert!(!t.alternate_screen_active());
-                          assert_eq!(shape(&mut t),primary);
-                          if block<32 { println!("FILL,{rows},{cols},{profile},{block},{trial},{which},{order},{ns}"); }
-                      };
-                      for t in 0..16 { sample(32,t,0,0); sample(32,t,1,1); }
-                      for b in 0..32 {
-                          for t in 0..16 {
-                              let first=(b+t/2)%2;
-                              sample(b,t,first,0);
-                              sample(b,t,1-first,1);
-                          }
-                      }
-                  }
-              }
-              println!("FULL_ED2_ORACLE_OK");
+          fn main(){
+              let args:Vec<_>=env::args().collect();
+              assert_eq!(args.len(),4);
+              let data=fs::read(&args[1]).unwrap();
+              assert_eq!(data.len(),9661);
+              let history:usize=args[2].parse().unwrap();
+              assert!(history==0||history==360);
+              let bytes=data.repeat(64);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_primary_reflow();
+              t.set_history_row_limit(history);
+              let clock=Instant::now();
+              for block in bytes.chunks(4096) { t.feed(black_box(block)).unwrap(); }
+              let feed=clock.elapsed().as_nanos();
+              let mut out=Vec::new();
+              save(&mut out,"before",&mut t);
+              assert_eq!(t.history_rows(),history);
+              let memory=t.history_retained_bytes();
+              let clock=Instant::now();
+              t.resize(40,79).unwrap();
+              let shrink=clock.elapsed().as_nanos();
+              save(&mut out,"shrink",&mut t);
+              let clock=Instant::now();
+              t.resize(40,120).unwrap();
+              let grow=clock.elapsed().as_nanos();
+              save(&mut out,"grow",&mut t);
+              fs::write(&args[3],&out).unwrap();
+              writeln!(io::stdout(),"{feed} {shrink} {grow} {memory}").unwrap();
           }
           RUST
-          cat > "$base/statistics_ed2.py" <<'PY'
-          import collections, csv, json, math, pathlib, statistics, sys
-          root = pathlib.Path(sys.argv[1])
-          groups = collections.defaultdict(dict)
-          for line in (root / "raw.log").read_text().splitlines():
-              if not line.startswith("FILL,"):
-                  continue
-              _, r, c, case, b, t, k, position, ns = next(csv.reader([line]))
-              key = (int(b), int(t), int(k))
-              group = groups[(r, c, case)]
-              assert key not in group
-              group[key] = (int(position), int(ns))
-          assert len(groups) == 4
-          results = {}
-          for group, observations in groups.items():
-              assert len(observations) == 1024
-              samples = [[], []]
-              paired_medians = []
-              for b in range(32):
-                  block = [[], []]
-                  first_counts = [0, 0]
-                  for t in range(16):
-                      (o0, n0), (o1, n1) = (observations[b, t, k] for k in (0, 1))
-                      assert {o0, o1} == {0, 1} and min(n0, n1) > 0
-                      first_counts[o0] += 1
-                      for k, n in enumerate((n0, n1)):
-                          samples[k].append(n)
-                          block[k].append(n)
-                  assert first_counts == [8, 8]
-                  paired_medians.append(statistics.median(block[1]) / statistics.median(block[0]))
-              def stats(x):
-                  return {"n": len(x), "p50_ns": statistics.median(x), "p95_ns": sorted(x)[math.ceil(len(x)*.95)-1]}
-              results["x".join(group)] = {"nul_control":stats(samples[0]), "ed2":stats(samples[1]),
-                  "median_block_ratio":statistics.median(paired_medians), "ed2_faster_blocks":sum(x < 1 for x in paired_medians)}
-          (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
-          print(json.dumps(results, indent=2))
+          cat > "$base/replay.py" <<'PY'
+          import hashlib, json, math, os, pathlib, statistics, subprocess, sys
+          root=pathlib.Path(sys.argv[1]); proof=root/"proof"
+          source=pathlib.Path(sys.argv[2])
+          names=["before-archive","archive","current"]
+          binaries=[root/n/"target/release/examples/diagnostic_history_resize" for n in names]
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          (proof/"cpu-affinity.txt").write_text(str(cpu)+"\n")
+          allrows=[]
+          def go(i, h, b, rank):
+              cells=proof/("oracle-%s.dump"%h if b<0 and i==0 else "scratch.dump")
+              out=subprocess.check_output([binaries[i],source,str(h),cells],text=True)
+              feed,shrink,grow,memory=map(int,out.split())
+              exact=hashlib.sha256(cells.read_bytes()).hexdigest()
+              control=hashlib.sha256((proof/("oracle-%s.dump"%h)).read_bytes()).hexdigest()
+              if exact!=control:
+                  cells.rename(proof/("difference-%s-%s.dump"%(h,names[i])))
+                  raise AssertionError((names[i],h,exact,control))
+              if b>=0:
+                  assert min(feed,shrink,grow)>0
+                  allrows.append(dict(engine=names[i],history=h,block=b,order=rank,feed_ns=feed,shrink_ns=shrink,grow_ns=grow,memory_bytes=memory,oracle=exact))
+          for h in (0,360):
+              for i in range(3): go(i,h,-1,i)
+          orders=[(0,1,2),(0,2,1),(1,2,0),(1,0,2),(2,0,1),(2,1,0)]
+          for b in range(36):
+              for h in ((0,360) if b%2==0 else (360,0)):
+                  for rank,i in enumerate(orders[b%6]): go(i,h,b,rank)
+          (proof/"scratch.dump").unlink()
+          (proof/"timings.jsonl").write_text("".join(json.dumps(x)+"\n" for x in allrows))
+          summary={}
+          for h in (0,360):
+              for n in names:
+                  rows=[r for r in allrows if r["engine"]==n and r["history"]==h]
+                  assert len(rows)==36
+                  summary[f"{n}:{h}"]={key:{"p50":statistics.median(s),"p95":s[math.ceil(.95*len(s))-1]} for key in ["feed_ns","shrink_ns","grow_ns","memory_bytes"] if (s:=sorted(r[key] for r in rows))}
+          (proof/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+          print(json.dumps(summary,indent=2))
           PY
-          cargo build --locked --release -p jterm_engine --example diagnostic_clean_sparse_ed2 2>&1 | tee "$proof/build.log"
-          exe=target/release/examples/diagnostic_clean_sparse_ed2
-          test -x "$exe"
-          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-          echo "cpu=$cpu" >> "$proof/pins.txt"
-          sha256sum "$exe" > "$proof/binary.txt"
-          taskset -c "$cpu" "$exe" | tee "$proof/raw.log"
-          grep -Fx FULL_ED2_ORACLE_OK "$proof/raw.log"
-          python3 "$base/statistics_ed2.py" "$proof"
+          names=(before-archive archive current)
+          revs=(8ab24f7d43fd6d957bcea657d02855bdfd0eeef3 e7b1086e1dca5aadb224744aeedc3a2267782726 c105a1ceb0ac064f9a217077099e981b34e4c5be)
+          for i in 0 1 2; do
+            name=${names[$i]}
+            dir="$base/$name"
+            git worktree add --detach "$dir" "${revs[$i]}"
+            test "$(git -C "$dir" rev-parse HEAD)" = "${revs[$i]}"
+            mkdir -p "$dir/crates/jterm_engine/examples"
+            cp "$base/driver.rs" "$dir/crates/jterm_engine/examples/diagnostic_history_resize.rs"
+            (cd "$dir"; cargo build --locked --release -p jterm_engine --example diagnostic_history_resize) 2>&1 | tee "$proof/build-$name.log"
+            sha256sum "$dir/target/release/examples/diagnostic_history_resize" >> "$proof/binaries.txt"
+          done
+          f="$base/current/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
+          python3 "$base/replay.py" "$base" "$f"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: clean-sparse-ed2-${{ matrix.runner }}
+          name: jterm-retained-resize-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
