@@ -1,4 +1,4 @@
-name: Test bounded reuse of erased inline cluster metadata
+name: Verify inline metadata reuse semantics and paired feed latency
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compare measured feed call graphs on current master
+      - name: Test exact engine source and compare paired feed timings
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "189e47aca5202c8944559d160965c2253379638b"
+          test "$(git rev-parse HEAD^)" = "fe64ae5d04a6ec7652c8de67bfe51a84fca33252"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-hot-profile"
@@ -39,8 +39,7 @@ jobs:
           python3 - tools/ghostty-grid-preflight/src/main.rs "$root/source/$example" "$root/source/crates/jterm_engine/examples/parser_allocation_baseline.rs" <<'PY'
           import pathlib,sys
           original,output,allocation=map(pathlib.Path,sys.argv[1:]); s=original.read_text()
-          alloc=allocation.read_text()
-          prelude=alloc[alloc.index("use std::{"):alloc.index("fn replay(")]
+          prelude="use std::{hint::black_box, time::Instant};\n"
           a=s.index("fn mixed_corpus("); b=s.index("fn ghostty_mixed(", a)
           subset=s[a:b]
           call = "    for chunk in input.chunks(CHUNK) {\n        assert!(term.feed(chunk).unwrap().is_empty());\n    }"
@@ -96,17 +95,13 @@ jobs:
           """
           subset=subset.replace("hot: bool, plain: bool)","hot: bool, plain: bool, chunk: usize)")
           subset=subset.replace("    measured_feed(&mut term, input);","    measured_feed(&mut term, input, chunk);")
-          subset=subset.replace("    let start = Instant::now();","    COUNTS.with(|slot| slot.set(Some(Counts::default())));")
-          subset=subset.replace("    let elapsed = start.elapsed().as_nanos();",
-              "    let observed = COUNTS.with(|slot| slot.replace(None).unwrap());")
-          subset=subset.replace("    (elapsed, count)","    (observed, count)").replace("-> (u128, usize)","-> (Counts, usize)")
           harness=harness.replace("for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot,plain).1,0); }",
-              """for chunk in [1, 79, 4096] {
-                  for i in 0..8 {
-                      let (c, rows) = jterm_mixed(&packed, hot, plain, chunk);
-                      assert_eq!(rows, 0);
-                      println!("{arg},{chunk},{i},{},{},{}", packed.len(), c.allocations, c.allocated_bytes);
-                  }
+              """let chunk: usize = std::env::args().nth(2).unwrap().parse().unwrap();
+              assert!([1,79,4096].contains(&chunk));
+              for i in 0..20 {
+                  let (ns,rows) = jterm_mixed(&packed,hot,plain,chunk);
+                  assert_eq!(rows,0);
+                  if i >= 4 { println!("{i},{ns}"); }
               }""")
           output.write_text(prelude+harness+subset)
           PY
@@ -154,6 +149,49 @@ jobs:
               }
 
           """+marker)
+          g += '\n' + r'''
+          #[cfg(test)]
+          #[test]
+          fn recycled_single_annotation_is_exact_and_not_visible_when_detached() {
+              let mut grid = TerminalGrid::new(3, 8);
+              let old = "e\u{301}";
+              let new = "e\u{302}";
+              grid[0][1].character = 'e';
+              grid.set_cluster_text_with(0, 1, old.len(), || ClusterText::short(old).unwrap()).unwrap();
+              let raw = Arc::as_ptr(grid.row_annotations(0).unwrap());
+              grid.erase_annotations(0, 0..1);
+              assert_eq!(grid.cluster_text(0, 1), Some(old));
+              assert!(grid.retired_inline_annotation.is_none());
+              grid.erase_annotations(0, 1..2);
+              assert_eq!(grid.cluster_text(0, 1), None);
+              assert_eq!(Arc::as_ptr(grid.retired_inline_annotation.as_ref().unwrap()), raw);
+              grid.set_cluster_text_with(0, 1, old.len(), || ClusterText::short(old).unwrap()).unwrap();
+              assert_eq!(Arc::as_ptr(grid.row_annotations(0).unwrap()), raw);
+              assert!(grid.retired_inline_annotation.is_none());
+          
+              grid.erase_annotations(0, 1..2);
+              grid[0][2].character = 'e';
+              grid.set_cluster_text_with(0, 2, new.len(), || ClusterText::short(new).unwrap()).unwrap();
+              assert_eq!(grid.cluster_text(0, 1), None);
+              assert_eq!(grid.cluster_text(0, 2), Some(new));
+              assert!(grid.retired_inline_annotation.is_none());
+          
+              let keep = grid.row_annotations(0).unwrap().clone();
+              grid.erase_annotations(0, 2..3);
+              assert!(grid.retired_inline_annotation.is_none());
+              assert_eq!(grid.cluster_text(0, 2), None);
+              assert_eq!(keep.text(2), Some(new));
+              drop(keep);
+          
+              grid.set_cluster_text_with(0, 2, new.len(), || ClusterText::short(new).unwrap()).unwrap();
+              grid.erase_annotations(0, 2..3);
+              assert!(grid.retired_inline_annotation.is_some());
+              let _ = grid.cells_mut();
+              assert!(grid.retired_inline_annotation.is_none());
+              assert!(grid.recent_inline_annotation.upgrade().is_none());
+              assert_eq!(grid.cluster_text(0, 2), None);
+          }
+          ''' + '\n'
           grid.write_text(g);ann.write_text(a)
           PY
           git -C "$root/experiment" diff --check
@@ -173,14 +211,53 @@ jobs:
               else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
               printf '%s  %s\n' "$expected" "$root/$arm-$mode.bin" | sha256sum -c -
             done
-            for mode in hot scroll plain-hot plain-scroll; do
-              echo "arm=$arm mode=$mode"
-              "$exe" "$mode" | tee "$root/proof/$arm-$mode.csv"
-            done
           done
+          python3 - "$root" <<'PY'
+          import csv,json,pathlib,random,statistics,subprocess,sys
+          root=pathlib.Path(sys.argv[1]); proof=root/"proof"
+          modes=("hot","scroll","plain-hot","plain-scroll")
+          conditions=[(m,n) for m in modes for n in (79,4096)] + [("hot",1),("plain-hot",1)]
+          rng=random.Random(12064)
+          permutations=[("A","alias","B"),("A","B","alias"),("alias","A","B"),("alias","B","A"),("B","A","alias"),("B","alias","A")]
+          rows=[]
+          for ix in range(24):
+              rng.shuffle(conditions)
+              for j,(mode,chunk) in enumerate(conditions):
+                  for arm in permutations[(ix+j)%6]:
+                      binary=root/f"target-{'experiment' if arm=='B' else 'source'}/release/examples/exact_hot_profile"
+                      output=subprocess.check_output([binary,mode,str(chunk)],text=True,timeout=30)
+                      samples=[(int(i),int(ns)) for i,ns in csv.reader(output.splitlines())]
+                      assert [x[0] for x in samples]==list(range(4,20))
+                      assert all(x[1]>0 for x in samples)
+                      rows.extend((ix,mode,chunk,arm,i,ns) for i,ns in samples)
+          assert len(rows)==24*len(conditions)*3*16
+          with (proof/"wall.csv").open("w",newline="") as f:
+              w=csv.writer(f);w.writerow(("pair","mode","chunk","arm","iteration","ns"));w.writerows(rows)
+          out={}
+          for mode,chunk in sorted(conditions):
+              key=f"{mode}/{chunk}"; d={}
+              for quantile in (50,95):
+                  ratios={name:[] for name in ("alias","B")}
+                  times={name:[] for name in ("A","alias","B")}
+                  for ix in range(24):
+                      per={}
+                      for arm in times:
+                          samples=sorted(ns for p,m,c,a,i,ns in rows if (p,m,c,a)==(ix,mode,chunk,arm))
+                          assert len(samples)==16
+                          # P95 on a 16-observation batch uses linear interpolation, not pooled samples.
+                          q=statistics.median(samples) if quantile==50 else samples[14]*.75+samples[15]*.25
+                          times[arm].append(q);per[arm]=q
+                      for arm in ratios: ratios[arm].append((per[arm]/per["A"]-1)*100)
+                  d[str(quantile)]={k:{"paired_median_pct":round(statistics.median(v),3),
+                    "faster":sum(x<0 for x in v),"spread_pct":[round(min(v),3),round(max(v),3)]}
+                    for k,v in ratios.items()}
+                  d[str(quantile)]["median_ns"]={k:round(statistics.median(v)) for k,v in times.items()}
+              out[key]=d
+          print(json.dumps(out,sort_keys=True)); (proof/"wall-summary.json").write_text(json.dumps(out,indent=2))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-inline-annotation-recycle
+          name: exact-master-inline-reuse-semantics-wall
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
