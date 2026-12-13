@@ -1,4 +1,4 @@
-name: Compare independent Rio and JTerm on one CPU
+name: Replicate one-CPU Rio and JTerm on x86 and ARM
 on:
   pull_request:
     paths:
@@ -8,7 +8,11 @@ permissions:
 jobs:
   parity:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -25,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 9e3b1042579bc7bfc5d5d49c8c9287eb9aefa552
+          test "$(git rev-parse HEAD^)" = 6ffdc6cfe871f1f9e91b594da6417b1e796eb270
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -346,7 +350,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: rio-jterm-pinned-single-cpu
+          name: rio-jterm-pinned-single-cpu-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
