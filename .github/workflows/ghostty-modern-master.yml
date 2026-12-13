@@ -1,4 +1,4 @@
-name: UTF-8 short-span cutoff versus exact master and same-binary control
+name: UTF-8 threshold width, language and CPU controls
 on:
   pull_request:
     paths:
@@ -6,10 +6,14 @@ on:
 permissions:
   contents: read
 jobs:
-  preflight:
+  widths:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -17,191 +21,136 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Build and verify the signed libghostty-vt release
+      - name: Compare distinct corpus widths and verify complete visible cells
         shell: bash
+        env:
+          EXACT: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "${{ github.event.pull_request.head.sha }}"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends minisign pkg-config
-          work="$RUNNER_TEMP/ghostty-grid"
-          mkdir -p "$work/receipt" "$work/pkg"
-          cd "$work"
-          printf '%s\n' "$GITHUB_SHA" > receipt/source.txt
-          url=https://release.files.ghostty.org/libghostty-vt/1.0.2
-          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
-            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
-          done
-          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS
-          for name in libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
-            grep -E "^[[:xdigit:]]{64}  ${name//./\\.}$" SHA256SUMS > "$name.sha"
-            sha256sum -c "$name.sha"
-            tar -xzf "$name"
-          done
-          cp SHA256SUMS SHA256SUMS.minisig receipt/
-          curl --fail --silent --show-error --location --retry 2 --max-time 120 https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz -o zig.tar.xz
-          printf '%s  %s\n' 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026 zig.tar.xz | sha256sum -c -
-          tar -xJf zig.tar.xz
-          cd libghostty-vt-1.0.2
-          zig="$work/zig-x86_64-linux-0.17.0/zig"
-          "$zig" version | tee "$work/receipt/zig.txt"
-          ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" "$zig" build --prefix "$work/pkg" \
-            --system "$work/libghostty-vt-1.0.2-deps" -Doptimize=ReleaseFast -Dcpu=baseline
-      - name: Validate exact corpus, scrollback limits, and raw cells
-        shell: bash
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/ghostty-grid"
-          python3 - "$work/corpus.bin" <<'PY'
-          import pathlib, sys
-          pathlib.Path(sys.argv[1]).write_bytes(b"".join(
-              f"jterm-bench-{i:05} ASCII 0123456789 abcdefghijklmnopqrstuvwxyz\r\n".encode("ascii")
-              for i in range(2048)
-          ))
-          PY
-          printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | sha256sum -c -
-          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
-          test "$(pkg-config --modversion libghostty-vt)" = 1.0.2
-          cc -std=c11 -O2 -Wall -Wextra -Werror tools/ghostty-grid-preflight/probe.c \
-            $(pkg-config --cflags --libs libghostty-vt) -o "$work/probe"
-          LD_LIBRARY_PATH="$work/pkg/lib" ldd "$work/probe" | tee "$work/receipt/ldd.txt"
-          grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
-          LD_LIBRARY_PATH="$work/pkg/lib" "$work/probe" "$work/corpus.bin" 2>&1 | tee "$work/receipt/native.txt"
-      - name: Test short-span UTF-8 cutoff at matched feed sizes
-        shell: bash
-        run: |
-          set -euo pipefail
-          work="$RUNNER_TEMP/ghostty-grid"
-          repository="$PWD"
           baseline=a5f97e4b04e61c34b19a3948db325e9b62104e4d
           candidate=0f6c54cc1d6bbed644e6f8bc8c84369b8156d2d3
-          test "$(git show -s --format=%P HEAD)" = "ea8b9e2490af9becb93cfd4d7b7870f1ed07b701 $candidate"
-          test "$(git rev-parse "$candidate^")" = "$baseline"
-          test "$(git diff --name-only "$baseline" "$candidate")" = "crates/jterm_engine/src/parser.rs"
+          test "$(git rev-parse HEAD)" = "$EXACT"
+          test "$(git rev-parse HEAD^)" = "520d866f2ec246513b004bd50be15190bdf8ef2c"
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
-          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig"
-          export JTERM_GHOSTTY_FIXTURE="$work"
-          export JTERM_GHOSTTY_LIB="$work/pkg/lib"
-          export LD_LIBRARY_PATH="$work/pkg/lib"
-          cc -std=c11 -O2 -Wall -Wextra -Werror -DGHOSTTY_PAIR_LIBRARY \
-            $(pkg-config --cflags libghostty-vt) -c tools/ghostty-grid-preflight/probe.c -o "$work/probe.o"
-          ar rcs "$work/libjterm_ghostty_probe.a" "$work/probe.o"
-          { printf 'baseline=%s\ncandidate=%s\ncontrol=baseline-binary-alias\n' "$baseline" "$candidate"; rustc -Vv; uname -a; lscpu; } > "$work/receipt/host.txt"
-          for arm in baseline candidate; do
-            src="$work/$arm-src"
-            git worktree add --detach "$src" "${!arm}"
-            cargo test --locked --manifest-path "$src/crates/jterm_engine/Cargo.toml" --lib hosted_utf8 | tee "$work/receipt/$arm-utf8-tests.txt"
-            grep -q '^test result: ok\.' "$work/receipt/$arm-utf8-tests.txt"
-            if [ "$arm" = candidate ]; then
-              grep -q 'hosted_utf8_validation_matches_scalar_at_both_cutovers ... ok' "$work/receipt/$arm-utf8-tests.txt"
-              rustup toolchain install 1.86.0 --profile minimal
-              cargo +1.86.0 test --locked --manifest-path "$src/crates/jterm_engine/Cargo.toml" --lib hosted_utf8 \
-                | tee "$work/receipt/$arm-msrv-utf8-tests.txt"
-              grep -q 'hosted_utf8_validation_matches_scalar_at_both_cutovers ... ok' "$work/receipt/$arm-msrv-utf8-tests.txt"
-            fi
-            dest="$src/tools/ghostty-grid-preflight"
-            mkdir -p "$dest"
-            for f in Cargo.toml build.rs probe.c; do
-              cp "$repository/tools/ghostty-grid-preflight/$f" "$dest/$f"
-            done
-            mkdir -p "$dest/src"
-            cp "$repository/tools/ghostty-grid-preflight/src/main.rs" "$dest/src/main.rs"
-            # The comparator includes this diagnostic corpus generator by
-            # path; it is not part of master or either runtime library build.
-            example=crates/jterm_engine/examples/grid_feed_pilot.rs
-            mkdir -p "$src/crates/jterm_engine/examples"
-            if [ -f "$src/$example" ]; then
-              cmp "$repository/tools/ghostty-grid-preflight/grid_feed_pilot.rs" "$src/$example"
-            else
-              cp "$repository/tools/ghostty-grid-preflight/grid_feed_pilot.rs" "$src/$example"
-            fi
-            engine_lock="$src/crates/jterm_engine/Cargo.lock"
-            cp "$engine_lock" "$dest/Cargo.lock"
-            cargo metadata --format-version 1 --manifest-path "$dest/Cargo.toml" > "$work/$arm-metadata.json"
-            python3 - "$engine_lock" "$dest/Cargo.lock" <<'PY'
-          import sys, tomllib
-          def read(path):
-              with open(path, "rb") as stream:
-                  return tomllib.load(stream)["package"]
-          expected, actual = map(read, sys.argv[1:])
-          assert all(package in actual for package in expected), (expected, actual)
-          assert len(actual) == len(expected) + 1, actual
-          PY
-            cp "$dest/Cargo.lock" "$work/receipt/$arm-pair.Cargo.lock"
-            cargo build --locked --release --manifest-path "$dest/Cargo.toml" --target-dir "$work/$arm-target"
-            exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
-            ldd "$exe" > "$work/receipt/$arm-ldd.txt"
-            grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/$arm-ldd.txt"
-            sha256sum "$exe" >> "$work/receipt/binary-sha256.txt"
-            for mode in hot scroll; do
-              "$exe" "$work/corpus.bin" "--mixed-corpus-$mode" > "$work/$arm-$mode.bin"
-              test "$(wc -c < "$work/$arm-$mode.bin")" -eq 161792
-            done
-          done
-          sha256sum "$work/pkg/lib/libghostty-vt.so.1" >> "$work/receipt/binary-sha256.txt"
-          ! cmp -s "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/candidate-target/release/jterm-ghostty-grid-pair"
-          for mode in hot scroll; do
-            cmp "$work/baseline-$mode.bin" "$work/candidate-$mode.bin"
-            if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
-            else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
-            printf '%s  %s\n' "$expected" "$work/baseline-$mode.bin" | tee -a "$work/receipt/mixed-corpus.sha256" | sha256sum -c -
-          done
-          index=0
-          mkdir -p "$work/control-target/release"
-          cp "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/control-target/release/jterm-ghostty-grid-pair"
-          cmp "$work/baseline-target/release/jterm-ghostty-grid-pair" "$work/control-target/release/jterm-ghostty-grid-pair"
-          sha256sum "$work/control-target/release/jterm-ghostty-grid-pair" >> "$work/receipt/binary-sha256.txt"
-          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-          printf 'benchmark_cpu=%s\n' "$cpu" >> "$work/receipt/host.txt"
-          for arm in baseline control candidate control candidate baseline candidate baseline control candidate control baseline baseline candidate control control baseline candidate; do
-            exe="$work/$arm-target/release/jterm-ghostty-grid-pair"
-            receipt="$work/receipt/$index-$arm-mixed.csv"
-            taskset -c "$cpu" "$exe" "$work/corpus.bin" --mixed-cost > "$receipt"
-            test "$(wc -l < "$receipt")" -eq 65
-            index=$((index + 1))
-          done
-          python3 - "$work/receipt" <<'PY'
-          import collections, csv, json, math, pathlib, statistics, sys
-          root = pathlib.Path(sys.argv[1])
-          data = collections.defaultdict(list)
-          blocks = []
-          def p95(values):
-              return sorted(values)[math.ceil(len(values) * .95) - 1]
-          for path in sorted(root.glob("*-mixed.csv")):
-              arm = path.name.split("-")[1]
-              grouped = collections.defaultdict(list)
-              with path.open(newline="") as stream:
-                  for row in csv.DictReader(stream):
-                      mode = {"true": "hot", "false": "scroll"}[row["hot_row"]]
-                      assert int(row["input_bytes"]) == 161792 and int(row["retained_rows"]) == 0, row
-                      jterm, ghostty = (int(row[key]) for key in ("jterm_ns", "ghostty_ns"))
-                      assert jterm > 0 and ghostty > 0
-                      grouped[mode].append((jterm, ghostty, row["first"]))
-              for mode, rows in grouped.items():
-                  assert len(rows) == 32 and collections.Counter(row[2] for row in rows) == {"JTerm": 16, "Ghostty": 16}
-                  data[arm, mode].extend(rows)
-                  blocks.append({"file": path.name, "mode": mode,
-                                 "jterm_p50_ns": statistics.median(row[0] for row in rows),
-                                 "ghostty_p50_ns": statistics.median(row[1] for row in rows)})
-          assert len(blocks) == 36 and len(data) == 6
-          report = {"scope": "same-host terminal grid/feed only; no browser, render, physical input, RSS, or overall SOTA",
-                    "groups": {}, "blocks": blocks}
-          for (arm, mode), rows in sorted(data.items()):
-              assert len(rows) == 192
-              j, g = zip(*[(row[0], row[1]) for row in rows])
-              report["groups"][f"{arm}-{mode}"] = {
-                  "pairs": len(rows), "jterm_p50_ns": statistics.median(j), "jterm_p95_ns": p95(j),
-                  "ghostty_p50_ns": statistics.median(g), "ghostty_p95_ns": p95(g),
-                  "p50_paired_jterm_over_ghostty": statistics.median(a / b for a, b in zip(j, g)),
-                  "jterm_faster_pairs": sum(a < b for a, b in zip(j, g)),
+          git merge-base --is-ancestor "$candidate" HEAD
+          test "$(git rev-parse "$candidate^")" = "$baseline"
+          test "$(git diff --name-only "$baseline" "$candidate")" = crates/jterm_engine/src/parser.rs
+          root="$RUNNER_TEMP/utf8-widths"
+          mkdir -p "$root/proof"
+          { printf 'baseline=%s\ncandidate=%s\ndiagnostic=%s\n' "$baseline" "$candidate" "$EXACT"; rustc -Vv; lscpu; } > "$root/proof/host.txt"
+          cat > "$root/observe.rs" <<'RS'
+          use jterm_engine::terminal::Terminal;
+          use std::hash::{DefaultHasher, Hash, Hasher};
+          use std::time::Instant;
+
+          fn main() {
+              for (label, symbol, width) in [
+                  ("short-zh", "界",32), ("edge-latin","e\u{301}",64),
+                  ("middle-cyrillic","Ж",80), ("edge-emoji","👩\u{200d}💻",95),
+                  ("old-cutover-zh","文",96), ("long-zh","文",112),
+              ] {
+                  for hot in [true,false] {
+                      let mut bytes=Vec::new();
+                      for i in 0..2048 {
+                          let mut row=String::from(symbol);
+                          while row.len()+symbol.len()+8<=width { row.push_str(symbol); }
+                          row.push_str(&format!("{i:05}"));
+                          while row.len()<width { row.push('a'); }
+                          assert_eq!(row.len(),width);
+                          bytes.extend_from_slice(b"\x1b[1mA \x1b[0m");
+                          bytes.extend_from_slice(row.as_bytes());
+                          bytes.extend_from_slice(if hot {b"\r\r"} else {b"\r\n"});
+                      }
+                      let mut expected=None;
+                      let mode=if hot {"hot"} else {"scroll"};
+                      for sample in 0..=12 {
+                          let mut term=Terminal::new(24,120).unwrap();
+                          term.set_history_row_limit(0);
+                          term.enable_grapheme_clusters();
+                          let start=Instant::now();
+                          for chunk in bytes.chunks(4096) {
+                              assert!(term.feed(chunk).unwrap().is_empty());
+                          }
+                          let ns=start.elapsed().as_nanos();
+                          assert_eq!(term.history_rows(),0);
+                          let frame=term.frame().unwrap();
+                          assert_eq!((frame.rows().len(),frame.cols()),(24,120));
+                          let (marked,blank,cursor)=if hot {(0,1,0)} else {(22,23,23)};
+                          assert_eq!(frame.cursor().paint_position(),(cursor,0));
+                          assert!(frame.rows()[marked].cells[0].flags.bold());
+                          assert!(frame.rows()[blank].cells.iter().all(|c| c.character==' '));
+                          assert!(term.visible_text().contains("02047"));
+                          let mut h=DefaultHasher::new();
+                          (width,bytes.len(),frame.cursor().paint_position()).hash(&mut h);
+                          for (i,row) in frame.rows().iter().enumerate() {
+                              for (j,c) in row.cells.iter().enumerate() {
+                                  (c.character,c.flags.bold(),c.flags.wide(),c.flags.wide_continuation(),frame.cluster_text(i,j)).hash(&mut h);
+                              }
+                          }
+                          let hash=h.finish();
+                          if sample==0 { expected=Some(hash); }
+                          else {
+                              assert_eq!(expected,Some(hash));
+                              println!("{label},{mode},{width},{sample},{ns},{hash:016x}");
+                          }
+                      }
+                  }
               }
-          encoded = json.dumps(report, indent=2) + "\n"
-          (root / "mixed-summary.json").write_text(encoded)
-          print(encoded)
+          }
+          RS
+          for arm in baseline candidate; do
+            ws="$root/$arm"
+            git worktree add --detach "$ws" "${!arm}"
+            test "$(git -C "$ws" rev-parse HEAD)" = "${!arm}"
+            test -z "$(git -C "$ws" status --porcelain)"
+            file=crates/jterm_engine/examples/diagnostic_utf8_span_width.rs
+            test ! -e "$ws/$file"
+            cp "$root/observe.rs" "$ws/$file"
+            cargo build --locked --release --manifest-path "$ws/crates/jterm_engine/Cargo.toml" \
+              --target-dir "$root/$arm-target" --example diagnostic_utf8_span_width
+            test "$(git -C "$ws" status --porcelain)" = "?? $file"
+          done
+          mkdir -p "$root/control-target/release/examples"
+          cp "$root/baseline-target/release/examples/diagnostic_utf8_span_width" "$root/control-target/release/examples/diagnostic_utf8_span_width"
+          sha256sum "$root"/*-target/release/examples/diagnostic_utf8_span_width > "$root/proof/binaries.txt"
+          cmp "$root/baseline-target/release/examples/diagnostic_utf8_span_width" "$root/control-target/release/examples/diagnostic_utf8_span_width"
+          python3 - "$root" <<'PY'
+          import collections,csv,json,os,pathlib,statistics,subprocess,sys
+          root=pathlib.Path(sys.argv[1])
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          records=[]
+          signatures=collections.defaultdict(set)
+          for n,order in enumerate((("baseline","control","candidate"),("control","candidate","baseline"),
+                                    ("candidate","baseline","control"),("candidate","control","baseline"),
+                                    ("baseline","candidate","control"),("control","baseline","candidate"))):
+              for arm in order:
+                  f=root/"proof"/f"{n}-{arm}.csv"
+                  with f.open("w") as out:
+                      subprocess.run([root/f"{arm}-target/release/examples/diagnostic_utf8_span_width"],
+                                     stdout=out,check=True,timeout=180)
+                  rows=list(csv.reader(f.open()))
+                  assert len(rows)==144 and len({tuple(r[:4]) for r in rows})==144
+                  for kind,mode,width,sample,ns,sig in rows:
+                      signatures[kind,mode,width].add(sig)
+                      records.append((kind,mode,int(width),arm,n,int(sample),int(ns)))
+          assert len(signatures)==12 and all(len(s)==1 for s in signatures.values()),signatures
+          grouped=collections.defaultdict(list)
+          for kind,mode,width,arm,n,sample,ns in records:
+              grouped[kind,mode,width,arm].append(ns)
+          assert len(grouped)==36 and all(len(v)==72 for v in grouped.values())
+          def p95(values):
+              return sorted(values)[(len(values)*95+99)//100-1]
+          report={"cpu":cpu,"scope":"single pinned CPU per host; matching visible character, wide, bold, clusters, cursor and geometry; no frame-paint timing",
+                  "groups":{"/".join(map(str,k)):{"count":len(v),"p50_ns":statistics.median(v),"p95_ns":p95(v)}
+                  for k,v in sorted(grouped.items())}}
+          formatted=json.dumps(report,indent=2)+"\n"
+          (root/"proof"/"summary.json").write_text(formatted)
+          print(formatted)
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-short-utf8-simd-control
-          path: ${{ runner.temp }}/ghostty-grid/receipt
-          if-no-files-found: error
+          name: utf8-width-controls-${{ matrix.runner }}
+          path: ${{ runner.temp }}/utf8-widths/proof
+          if-no-files-found: warn
