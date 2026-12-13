@@ -1,4 +1,4 @@
-name: Attribute retained history work inside Terminal feed
+name: Measure staged sparse wide geometry without changing the archive codec
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Profile retained archive against the no-history control
+      - name: Verify wide-coordinate staging and paired retained-history time
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,14 +25,11 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "6a94e6de2f80a275b3ade91adb941ce08088fd43"
+          test "$(git rev-parse HEAD^)" = "aa4a113912d1f904ac5ffd798dd5b150c45e791c"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-hot-profile"
           mkdir -p "$root/proof"
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends valgrind
-          valgrind --version > "$root/proof/valgrind.txt"
           git worktree add --detach "$root/source" "$master"
           test "$(git -C "$root/source" rev-parse HEAD)" = "$master"
           test -z "$(git -C "$root/source" status --porcelain)"
@@ -132,46 +129,103 @@ jobs:
           output.write_text(prelude+harness+subset)
           PY
           cp "$root/source/$example" "$root/proof/harness.rs"
-          CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --release --locked --manifest-path "$root/source/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target"
-          exe="$root/target/release/examples/exact_hot_profile"
-          sha256sum "$exe" > "$root/proof/binary.sha256"
-          "$exe" dump-scroll > "$root/scroll.bin"
-          printf '%s  %s\n' 5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586 "$root/scroll.bin" | sha256sum -c -
-          for mode in scroll plain-scroll; do
-            for keep in 0 256 4096; do
-              name="$mode-$keep"
-              valgrind --tool=callgrind --collect-atstart=no --toggle-collect='*measured_feed*' \
-                --branch-sim=yes --cache-sim=yes --callgrind-out-file="$root/proof/$name.callgrind" \
-                "$exe" "$mode" 4096 "$keep" > "$root/proof/$name.stdout" 2> "$root/proof/$name.stderr"
-              callgrind_annotate --auto=no --inclusive=yes --threshold=99 "$root/proof/$name.callgrind" > "$root/proof/$name.inclusive.txt"
-              callgrind_annotate --auto=no --inclusive=no --threshold=98 "$root/proof/$name.callgrind" > "$root/proof/$name.self.txt"
-              sed -n '1,40p' "$root/proof/$name.self.txt"
-            done
+          git worktree add --detach "$root/experiment" "$master"
+          cp "$root/source/$example" "$root/experiment/$example"
+          python3 - "$root/experiment" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1])/"crates/jterm_engine/src"
+          grid=root/"grid.rs"
+          g=grid.read_text()
+          def one(s,a,b):
+              assert s.count(a)==1,a
+              return s.replace(a,b)
+          g=one(g,"""        let wide_count = wide_cells
+                      .iter()
+                      .filter(|cell| cell.flags.wide_continuation())
+                      .count();""","""        // Stage sparse coordinates while determining the exact reservation.
+                  // Larger rows keep the original exact count and scan only the
+                  // unstaged suffix again.
+                  let mut staged = [0u16; INLINE_ARCHIVE_GEOMETRY_WORDS];
+                  let mut staged_count = 0;
+                  let mut unstaged_start = wide_cells.len();
+                  for (column, cell) in wide_cells.iter().enumerate() {
+                      if !cell.flags.wide_continuation() {
+                          continue;
+                      }
+                      let Some(slot) = staged.get_mut(staged_count) else {
+                          unstaged_start = column;
+                          break;
+                      };
+                      *slot = column as u16;
+                      staged_count += 1;
+                  }
+                  let unstaged = &wide_cells[unstaged_start..];
+                  let wide_count = staged_count
+                      + unstaged.iter().filter(|cell| cell.flags.wide_continuation()).count();""")
+          g=one(g,"""        if wide_count != 0 {
+                      reflow_wide_continuations.extend(wide_cells.iter().enumerate().filter_map(
+                          |(column, cell)| cell.flags.wide_continuation().then_some(column as u16),
+                      ));
+                  }""","""        reflow_wide_continuations.extend_from_slice(&staged[..staged_count]);
+                  reflow_wide_continuations.extend(unstaged.iter().enumerate().filter_map(
+                      |(index, cell)| cell.flags.wide_continuation().then_some((unstaged_start + index) as u16),
+                  ));""")
+          g=one(g,"        for wide_count in [0usize, 1, 4, 5, 30, 63, 96] {",
+                  "        for wide_count in [0usize, 1, 4, 5, 7, 8, 9, 30, 63, 96] {")
+          grid.write_text(g)
+          PY
+          git -C "$root/experiment" diff --check
+          test "$(git -C "$root/experiment" diff --name-only | wc -l)" -eq 1
+          git -C "$root/experiment" diff > "$root/proof/wide-geometry.diff"
+          cargo test --locked --manifest-path "$root/experiment/crates/jterm_engine/Cargo.toml" --lib --target-dir "$root/tests" | tee "$root/proof/lib-tests.txt"
+          for arm in source experiment; do
+            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target-$arm"
+            exe="$root/target-$arm/release/examples/exact_hot_profile"
+            sha256sum "$exe" >> "$root/proof/binary.sha256"
+            "$exe" dump-scroll > "$root/$arm-scroll.bin"
+            printf '%s  %s\n' 5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586 "$root/$arm-scroll.bin" | sha256sum -c -
           done
-          python3 - "$root/proof" <<'PY'
-          import csv,json,pathlib,sys
-          root=pathlib.Path(sys.argv[1]); out={}
-          for mode in ("scroll","plain-scroll"):
-              for keep in (0,256,4096):
-                  name=f"{mode}-{keep}"
-                  rows=[tuple(map(int,row)) for row in csv.reader((root/f"{name}.stdout").read_text().splitlines())]
-                  assert [x[0] for x in rows]==list(range(4,20))
-                  assert all(x[2]==min(keep,2025) and bool(x[3])==bool(keep) for x in rows)
-                  data=root.joinpath(name+".callgrind").read_text()
-                  events=next(line.split()[1:] for line in data.splitlines() if line.startswith("events:"))
-                  # With collection switched off after the last measured call, Callgrind may
-                  # put zero in summary but preserve the true call totals under 'totals:'.
-                  costs=next((line.split()[1:] for line in data.splitlines() if line.startswith("totals:")),[])
-                  if not costs:
-                      costs=next(line.split()[1:] for line in data.splitlines() if line.startswith("summary:"))
-                  count={event:int(value) for event,value in zip(events,costs)}
-                  assert count["Ir"]>10_000_000 and "measured_feed" in data
-                  out[name]={"events":count,"verified_feeds":20, "retained_rows":rows[-1][2], "retained_bytes":rows[-1][3]}
-          print(json.dumps(out,sort_keys=True)); (root/"feed-attribution.json").write_text(json.dumps(out,indent=2))
+          test "$(cut -d ' ' -f 1 "$root/proof/binary.sha256" | sort -u | wc -l)" -eq 2
+          python3 - "$root" <<'PY'
+          import csv,itertools,json,pathlib,random,statistics,subprocess,sys
+          root=pathlib.Path(sys.argv[1]); proof=root/"proof"
+          cases=list(itertools.product(("scroll","plain-scroll"),(0,4096),(79,4096)))
+          orders=list(itertools.permutations(("A","alias","B")))
+          rng=random.Random(4947); rows=[]
+          for pair in range(24):
+              rng.shuffle(cases)
+              for j,(mode,keep,chunk) in enumerate(cases):
+                  for arm in orders[(pair+j)%6]:
+                      exe=root/f"target-{'experiment' if arm=='B' else 'source'}"/"release/examples/exact_hot_profile"
+                      stdout=subprocess.check_output([exe,mode,str(chunk),str(keep)],text=True,timeout=20)
+                      stamps=[tuple(map(int,row)) for row in csv.reader(stdout.splitlines())]
+                      assert [x[0] for x in stamps]==list(range(4,20))
+                      expected_bytes = (439425 if mode=="plain-scroll" else 603450) if keep else 0
+                      assert all(ns>0 and count==min(2025,keep) and retained==expected_bytes for i,ns,count,retained in stamps)
+                      rows.extend((pair,mode,keep,chunk,arm,i,ns,count,retained) for i,ns,count,retained in stamps)
+          assert len(rows)==24*len(cases)*3*16
+          with (proof/"wide-wall.csv").open("w",newline="") as f:
+              csv.writer(f).writerows([("pair","mode","keep","chunk","arm","i","ns","rows","retained_bytes"),*rows])
+          index={}
+          for pair,mode,keep,chunk,arm,i,ns,count,retained in rows:
+              index.setdefault((pair,mode,keep,chunk,arm),[]).append(ns)
+          out={}
+          for mode,keep,chunk in sorted(cases):
+              summary={}
+              for metric in ("p50","p95"):
+                  def quant(p,arm):
+                      ns=sorted(index[(p,mode,keep,chunk,arm)])
+                      assert len(ns)==16
+                      return statistics.median(ns) if metric=="p50" else .75*ns[14]+.25*ns[15]
+                  summary[metric]={arm:{"paired_median_pct":round(statistics.median(
+                      (quant(p,arm)/quant(p,"A")-1)*100 for p in range(24)),4),
+                      "faster":sum(quant(p,arm)<quant(p,"A") for p in range(24))} for arm in ("alias","B")}
+              out[f"{mode}/{keep}/{chunk}"]=summary
+          print(json.dumps(out,sort_keys=True)); (proof/"wide-wall.json").write_text(json.dumps(out,indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-retained-feed-attribution
+          name: exact-master-sparse-wide-geometry
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
