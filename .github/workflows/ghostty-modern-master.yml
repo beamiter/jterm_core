@@ -1,4 +1,4 @@
-name: Measure archived history and resize on pinned JTerm versions
+name: Attribute retained Cargo tree rows to archive palette outcomes
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Replay real Cargo tree output on three immutable versions
+      - name: Count generic palette admission and rejection without timing
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,117 +29,93 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 013336ccff42e335aaaeb0c360c7b40105f72e71
+          test "$(git rev-parse HEAD^)" = eb18d2a7b5d09d2c7d9a358be4f25c4ab50cf1e7
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
           mkdir -p "$proof"
-          printf '%s\n' "$EXACT" 8ab24f7d43fd6d957bcea657d02855bdfd0eeef3 e7b1086e1dca5aadb224744aeedc3a2267782726 c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
+          git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
+          test "$(git -C "$base/jterm" rev-parse HEAD)" = "c105a1ceb0ac064f9a217077099e981b34e4c5be"
+          cd "$base/jterm"
+          printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          lscpu > "$proof/cpu.txt"
-          cat > "$base/driver.rs" <<'RUST'
-          use jterm_engine::terminal::Terminal;
-          use std::{env,fs,hint::black_box,io::{self,Write},time::Instant};
-          fn capture(t:&mut Terminal)->(usize,usize,usize,usize,usize,Vec<u8>){
-              let mut text=Vec::new();
-              t.write_retained_text(&mut text).unwrap();
-              let f=t.frame().unwrap();
-              (f.rows().len(),f.cols(),f.cursor().row,f.cursor().col,t.history_rows(),text)
+          f="$base/jterm/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("crates/jterm_engine/src/grid/compact_wide.rs")
+          txt=p.read_text()
+          start=txt.index("pub(super) fn encode(cells")
+          end=txt.index("/// A verified single RGB",start)
+          body=txt[start:end]
+          replacements={
+              "if pen_count == MAX_PENS {":"if pen_count == MAX_PENS {\n                codec_route_measurement::count(0, stage_payload, pen_count);",
+              "if size >= legacy_runs * 9 {":"if size >= legacy_runs * 9 {\n        codec_route_measurement::count(1, stage_payload, pen_count);",
+              "Some(data.into_boxed_slice())":"codec_route_measurement::count(2, stage_payload, pen_count);\n    Some(data.into_boxed_slice())",
           }
-          fn save(out:&mut Vec<u8>, label:&str, t:&mut Terminal){
-              let (r,c,y,x,h,text)=capture(t);
-              writeln!(out,"{label}\t{r}\t{c}\t{y}\t{x}\t{h}\t{}",text.len()).unwrap();
-              out.extend(&text);
-          }
-          fn main(){
-              let args:Vec<_>=env::args().collect();
-              assert_eq!(args.len(),4);
-              let data=fs::read(&args[1]).unwrap();
-              assert_eq!(data.len(),9661);
-              let history:usize=args[2].parse().unwrap();
-              assert!(history==0||history==360);
-              let bytes=data.repeat(64);
-              let mut t=Terminal::new(40,120).unwrap();
-              t.enable_grapheme_clusters();
-              t.enable_primary_reflow();
-              t.set_history_row_limit(history);
-              let clock=Instant::now();
-              for block in bytes.chunks(4096) { t.feed(black_box(block)).unwrap(); }
-              let feed=clock.elapsed().as_nanos();
-              let mut out=Vec::new();
-              save(&mut out,"before",&mut t);
-              assert_eq!(t.history_rows(),history);
-              let memory=t.history_retained_bytes();
-              let clock=Instant::now();
-              t.resize(40,79).unwrap();
-              let shrink=clock.elapsed().as_nanos();
-              save(&mut out,"shrink",&mut t);
-              let clock=Instant::now();
-              t.resize(40,120).unwrap();
-              let grow=clock.elapsed().as_nanos();
-              save(&mut out,"grow",&mut t);
-              fs::write(&args[3],&out).unwrap();
-              writeln!(io::stdout(),"{feed} {shrink} {grow} {memory}").unwrap();
+          for old,new in replacements.items():
+              assert body.count(old)==1, old
+              body=body.replace(old,new)
+          p.write_text(txt[:start]+body+txt[end:])
+          PY
+          cat >> crates/jterm_engine/src/grid/compact_wide.rs <<'RUST'
+          
+          #[cfg(test)]
+          mod codec_route_measurement {
+              use super::MAX_PENS;
+              use crate::terminal::Terminal;
+              use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+          
+              static COUNTERS: [[[AtomicUsize; MAX_PENS + 1]; 2]; 3] =
+                  [const { [const { [const { AtomicUsize::new(0) }; MAX_PENS + 1] }; 2] }; 3];
+          
+              pub(super) fn count(outcome: usize, staged: bool, pens: usize) {
+                  COUNTERS[outcome][usize::from(staged)][pens].fetch_add(1,Relaxed);
+              }
+          
+              #[test]
+              fn count_cargo_tree_codec_routes() {
+                  let bytes=std::fs::read(std::env::var_os("MEASURE_CARGO_TREE").expect("fixture")).unwrap();
+                  assert_eq!(bytes.len(),9661);
+                  let bytes=bytes.repeat(64);
+                  for history in [0,360] {
+                      for n in COUNTERS.iter().flatten().flatten() { n.store(0,Relaxed); }
+                      let mut t=Terminal::new(40,120).unwrap();
+                      t.enable_grapheme_clusters();
+                      t.enable_primary_reflow();
+                      t.set_history_row_limit(history);
+                      for block in bytes.chunks(4096) { t.feed(block).unwrap(); }
+                      assert_eq!(t.history_rows(),history);
+                      let mut text=Vec::new();
+                      t.write_retained_text(&mut text).unwrap();
+                      assert!(text.iter().any(|b|*b!=b' ' && *b!=b'\n'));
+                      let mut total=0;
+                      for (o, decisions) in COUNTERS.iter().enumerate() {
+                          for (s,bins) in decisions.iter().enumerate() {
+                              for (p,n) in bins.iter().enumerate() {
+                                  let n=n.load(Relaxed);
+                                  total+=n;
+                                  println!("ROUTE,{history},{o},{s},{p},{n}");
+                              }
+                          }
+                      }
+                      if history==0 { assert_eq!(total,0); }
+                      println!("HISTORY,{history},{total},{},{}",t.history_extent().end,t.history_retained_bytes());
+                  }
+                  let before=COUNTERS[2][1][1].load(Relaxed);
+                  let cells:Vec<_>=(0..16).map(|i|super::TerminalCell {character:if i%2==0 {'A'} else {'B'},..Default::default()}).collect();
+                  assert!(super::encode(&cells,true).is_some());
+                  assert_eq!(COUNTERS[2][1][1].load(Relaxed),before+1);
+              }
           }
           RUST
-          cat > "$base/replay.py" <<'PY'
-          import hashlib, json, math, os, pathlib, statistics, subprocess, sys
-          root=pathlib.Path(sys.argv[1]); proof=root/"proof"
-          source=pathlib.Path(sys.argv[2])
-          names=["before-archive","archive","current"]
-          binaries=[root/n/"target/release/examples/diagnostic_history_resize" for n in names]
-          cpu=min(os.sched_getaffinity(0))
-          os.sched_setaffinity(0,{cpu})
-          (proof/"cpu-affinity.txt").write_text(str(cpu)+"\n")
-          allrows=[]
-          def go(i, h, b, rank):
-              cells=proof/("oracle-%s.dump"%h if b<0 and i==0 else "scratch.dump")
-              out=subprocess.check_output([binaries[i],source,str(h),cells],text=True)
-              feed,shrink,grow,memory=map(int,out.split())
-              exact=hashlib.sha256(cells.read_bytes()).hexdigest()
-              control=hashlib.sha256((proof/("oracle-%s.dump"%h)).read_bytes()).hexdigest()
-              if exact!=control:
-                  cells.rename(proof/("difference-%s-%s.dump"%(h,names[i])))
-                  raise AssertionError((names[i],h,exact,control))
-              if b>=0:
-                  assert min(feed,shrink,grow)>0
-                  allrows.append(dict(engine=names[i],history=h,block=b,order=rank,feed_ns=feed,shrink_ns=shrink,grow_ns=grow,memory_bytes=memory,oracle=exact))
-          for h in (0,360):
-              for i in range(3): go(i,h,-1,i)
-          orders=[(0,1,2),(0,2,1),(1,2,0),(1,0,2),(2,0,1),(2,1,0)]
-          for b in range(36):
-              for h in ((0,360) if b%2==0 else (360,0)):
-                  for rank,i in enumerate(orders[b%6]): go(i,h,b,rank)
-          (proof/"scratch.dump").unlink()
-          (proof/"timings.jsonl").write_text("".join(json.dumps(x)+"\n" for x in allrows))
-          summary={}
-          for h in (0,360):
-              for n in names:
-                  rows=[r for r in allrows if r["engine"]==n and r["history"]==h]
-                  assert len(rows)==36
-                  summary[f"{n}:{h}"]={key:{"p50":statistics.median(s),"p95":s[math.ceil(.95*len(s))-1]} for key in ["feed_ns","shrink_ns","grow_ns","memory_bytes"] if (s:=sorted(r[key] for r in rows))}
-          (proof/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print(json.dumps(summary,indent=2))
-          PY
-          names=(before-archive archive current)
-          revs=(8ab24f7d43fd6d957bcea657d02855bdfd0eeef3 e7b1086e1dca5aadb224744aeedc3a2267782726 c105a1ceb0ac064f9a217077099e981b34e4c5be)
-          for i in 0 1 2; do
-            name=${names[$i]}
-            dir="$base/$name"
-            git worktree add --detach "$dir" "${revs[$i]}"
-            test "$(git -C "$dir" rev-parse HEAD)" = "${revs[$i]}"
-            mkdir -p "$dir/crates/jterm_engine/examples"
-            cp "$base/driver.rs" "$dir/crates/jterm_engine/examples/diagnostic_history_resize.rs"
-            (cd "$dir"; cargo build --locked --release -p jterm_engine --example diagnostic_history_resize) 2>&1 | tee "$proof/build-$name.log"
-            sha256sum "$dir/target/release/examples/diagnostic_history_resize" >> "$proof/binaries.txt"
-          done
-          f="$base/current/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
-          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
-          python3 "$base/replay.py" "$base" "$f"
+          git diff -- crates/jterm_engine/src/grid/compact_wide.rs > "$proof/diagnostic.patch"
+          MEASURE_CARGO_TREE="$f" cargo test --locked --release -p jterm_engine --lib count_cargo_tree_codec_routes -- --nocapture --test-threads=1 2>&1 | tee "$proof/raw.log"
+          grep -F '1 passed; 0 failed' "$proof/raw.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-retained-resize-${{ matrix.runner }}
+          name: jterm-cargo-palette-routes-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
