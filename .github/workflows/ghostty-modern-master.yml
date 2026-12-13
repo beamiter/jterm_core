@@ -1,4 +1,4 @@
-name: Identify retained storage formats in real Cargo replay
+name: Compare narrow UTF-8 archive space-mask kernels
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Count mutually exclusive incoming storage formats without timing
+      - name: Measure exact-byte-equivalent space mask kernels
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 38aa77e7cd7732f3cf4f4de814add7e6cfb4f6d6
+          test "$(git rev-parse HEAD^)" = 98c89deea36b726979214b3137d4e0127f2329e9
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -39,82 +39,96 @@ jobs:
           cd "$base/jterm"
           printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          f="$base/jterm/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
-          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
-          python3 - <<'PY'
-          from pathlib import Path
-          p=Path("crates/jterm_engine/src/retained_history.rs")
-          s=p.read_text()
-          pairs=[
-           ("            self.rows.rotate_left(1);\n            true\n        } else {\n            self.retain_latest_line(plain.into_line(), row_limit)","            self.rows.rotate_left(1);\n            #[cfg(test)]\n            history_formats::reused();\n            true\n        } else {\n            self.retain_latest_line(plain.into_line(), row_limit)"),
-           ("    pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {\n","    pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {\n        #[cfg(test)]\n        history_formats::incoming(&row);\n"),
-          ]
-          for a,b in pairs:
-              assert s.count(a)==1
-              s=s.replace(a,b,1)
-          p.write_text(s)
-          PY
-          cat >> crates/jterm_engine/src/retained_history.rs <<'RUST'
+          cat >> crates/jterm_engine/src/grid/compact_wide.rs <<'RUST'
           
           #[cfg(test)]
-          mod history_formats {
-              use crate::grid::{ScrollbackContent,ScrollbackLine};
-              use crate::terminal::Terminal;
-              use std::{collections::BTreeMap,sync::{Mutex,atomic::{AtomicUsize,Ordering::Relaxed}}};
-              static TABLE: Mutex<BTreeMap<(String,usize),usize>> = Mutex::new(BTreeMap::new());
-              static REUSED: AtomicUsize=AtomicUsize::new(0);
+          mod narrow_bitmap_measurement {
+              use super::*;
+              use std::{hint::black_box,time::Instant};
           
-              pub(super) fn reused() {
-                  REUSED.fetch_add(1,Relaxed);
-              }
-              pub(super) fn incoming(row:&ScrollbackLine) {
-                  let (tag,bytes)=match row.content(){
-                      ScrollbackContent::Plain(s,_)=>("plain".to_owned(),s.len()),
-                      ScrollbackContent::Encoded(x)=>{
-                          let format=match x {
-                              [0,b'S',mark,..]=>format!("S{mark}"),
-                              [0,mark,..]=>format!("prefix0-{mark}"),
-                              []=>"encoded-empty".into(),
-                              _=>"legacy".into(),
-                          };
-                          (format,x.len())
+              #[inline(never)]
+              fn branchless_space_bitmap(cells: &[TerminalCell], records: &[[u8; 2]]) -> Option<(Box<[u8]>, u128)> {
+                  debug_assert!(!records.is_empty() && records.len() <= MAX_RUNS);
+                  let mut data = [0; HEADER_LEN + 2 * MAX_RUNS + 3 * INLINE_COLUMNS];
+                  data[..3].copy_from_slice(&NARROW_RUNS);
+                  data[3] = cells.len() as u8;
+                  data[5] = records.len() as u8;
+                  let mut pos = HEADER_LEN + records.len() * 2;
+                  data[HEADER_LEN..pos].copy_from_slice(records.as_flattened());
+                  let mut previous = '\0';
+                  let mut runs = 0;
+                  let mut spaces = [0u8; 16];
+                  for (index, cell) in cells.iter().enumerate() {
+                      let ch = cell.character;
+                      runs += usize::from(ch != previous);
+                      previous = ch;
+                      if ch.is_ascii() {
+                          data[pos] = ch as u8;
+                          pos += 1;
+                          spaces[index / 8] |= u8::from(ch == ' ') << (index % 8);
+                      } else {
+                          debug_assert!(crate::graphemes::palette_narrow(ch));
+                          pos += ch.encode_utf8(&mut data[pos..]).len();
                       }
-                  };
-                  *TABLE.lock().unwrap().entry((tag,bytes)).or_insert(0)+=1;
+                  }
+                  if pos >= runs * 9 {
+                      return None;
+                  }
+                  Some((Box::from(&data[..pos]), u128::from_le_bytes(spaces)))
               }
           
               #[test]
-              fn count_retained_cargo_row_formats() {
-                  let bytes=std::fs::read(std::env::var_os("MEASURE_CARGO_TREE").expect("fixture")).unwrap().repeat(64);
-                  assert_eq!(bytes.len(),9661*64);
-                  for limit in [0,360] {
-                      REUSED.store(0,Relaxed);
-                      TABLE.lock().unwrap().clear();
-                      let mut t=Terminal::new(40,120).unwrap();
-                      t.enable_grapheme_clusters();
-                      t.enable_primary_reflow();
-                      t.set_history_row_limit(limit);
-                      for b in bytes.chunks(4096) { t.feed(b).unwrap(); }
-                      assert_eq!(t.history_rows(),limit);
-                      let table=TABLE.lock().unwrap();
-                      let reused=REUSED.load(Relaxed);
-                      let counted=table.values().sum::<usize>()+reused;
-                      assert_eq!(counted as u64,t.history_extent().end);
-                      for ((name,bytes),n) in table.iter() {
-                          println!("FORMAT,{limit},{name},{bytes},{n}");
+              fn exact_bytes_and_masks() {
+                      let g = ['a','b',' ', '─','│','└',' ','z'];
+                  let mut seed=0x9134_u32;
+                  for len in 1..=128 {
+                  let records=[[(len-1) as u8,0]];
+                      for variation in 0..48 {
+                          let cells:Vec<_>=(0..len).map(|i|{
+                              seed=seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                              let ch=if variation%7==0 {' '} else if variation%13==0 {'─'} else {g[((seed>>23) as usize+i)%g.len()]};
+                              TerminalCell{character:ch,..Default::default()}
+                          }).collect();
+                          assert_eq!(encode_narrow_runs(&cells,&records),branchless_space_bitmap(&cells,&records));
                       }
-                      println!("ROWS,{limit},{counted},{reused},{}",t.history_retained_bytes());
+                  }
+                  let mut per_case=0;
+                  for len in [32,64,120,128] {
+                  let records=[[(len-1) as u8,0]];
+                      for (label,alphabet) in [("ascii",['a','b',' ','z','0','_',' ','q']),("tree",g)] {
+                          let cells:Vec<_>=(0..len).map(|i|TerminalCell{character:alphabet[i%8],..Default::default()}).collect();
+                          let kernel: [fn(&[TerminalCell], &[[u8; 2]]) -> Option<(Box<[u8]>, u128)>; 2] = [encode_narrow_runs,branchless_space_bitmap];
+                          let oracle=kernel[0](&cells,&records).unwrap();
+                          assert_ne!(oracle.1,0);
+                          for block in 0..32 {
+                              let mut totals=[0,0];
+                              let first=(block+per_case)%2;
+                              for k in [first,1-first] {
+                                  let start=Instant::now();
+                                  for _ in 0..256 {
+                                      let value=kernel[k](black_box(&cells),black_box(&records));
+                                      drop(black_box(value));
+                                  }
+                                  totals[k]=start.elapsed().as_nanos();
+                                  assert_eq!(kernel[k](&cells,&records).unwrap(),oracle);
+                              }
+                              println!("BITMAP,{len},{label},{block},{first},{},{}",totals[0],totals[1]);
+                          }
+                          per_case+=1;
+                      }
                   }
               }
           }
           RUST
-          git diff -- crates/jterm_engine/src/retained_history.rs > "$proof/diagnostic.patch"
-          MEASURE_CARGO_TREE="$f" cargo test --locked --release -p jterm_engine --lib count_retained_cargo_row_formats -- --nocapture --test-threads=1 2>&1 | tee "$proof/raw.log"
+          git diff -- crates/jterm_engine/src/grid/compact_wide.rs > "$proof/diagnostic.patch"
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          lscpu > "$proof/cpu.txt"
+          taskset -c "$cpu" cargo test --locked --release -p jterm_engine --lib narrow_bitmap_measurement -- --nocapture --test-threads=1 2>&1 | tee "$proof/raw.log"
           grep -F '1 passed; 0 failed' "$proof/raw.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-cargo-row-formats-${{ matrix.runner }}
+          name: jterm-s10-bitmap-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
