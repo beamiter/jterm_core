@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "fe64ae5d04a6ec7652c8de67bfe51a84fca33252"
+          test "$(git rev-parse HEAD^)" = "78931a3e1e17d339fb501fd7c5d8b7eecbc2cbdc"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-hot-profile"
@@ -192,7 +192,7 @@ jobs:
               assert_eq!(grid.cluster_text(0, 2), None);
           }
           ''' + '\n'
-          grid.write_text(g);ann.write_text(a)
+          grid.write_text(g.rstrip()+'\n');ann.write_text(a)
           PY
           git -C "$root/experiment" diff --check
           test "$(git -C "$root/experiment" diff --name-only | wc -l)" -eq 2
