@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 0f37323cfb8f0e3978dd8c62fd7158fcd0dbd4b4
+          test "$(git rev-parse HEAD^)" = ee3372b67563642bed592107c7553474173d091c
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -354,7 +354,7 @@ jobs:
                   variants = pairs[:]
                   rng.shuffle(variants)
                   for kind, chunk in variants:
-                      order = ("rio","jterm") if swap else ("jterm","rio")
+                      order = ("candidate","baseline") if swap else ("baseline","candidate")
                       for engine in order:
                           vals = run(engine,kind,chunk,trials)
                           saved[kind,chunk,engine].append(vals)
