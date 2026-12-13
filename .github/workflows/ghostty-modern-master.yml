@@ -1,4 +1,4 @@
-name: History resize phase attribution with exact byte invariants
+name: Measure reflow index growth at narrow and wide widths
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "8ace0888a871525a4e009603ae8616cc96821111"
+          test "$(git rev-parse HEAD^)" = "2f39eba3f65fe18ce850fa51e44d09155acef3bf"
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-resize-history"
@@ -74,6 +74,13 @@ jobs:
           cut="usage.peak_retained_bytes, fixture.input_bytes);"
           assert source.count(cut)==1
           source=source.replace(cut, "usage.peak_retained_bytes, fixture.input_bytes, phases.0, phases.1, phases.2);")
+          marker="                phases = (resize_cpu, layout_cpu, anchor_cpu);"
+          assert source.count(marker)==1
+          source=source.replace(marker,"                phases = (resize_cpu, layout_cpu, anchor_cpu, layout.len());")
+          source=source.replace("let mut phases = (0, 0, 0);","let mut phases = (0, 0, 0, 0);")
+          source=source.replace("anchor_cpu_ns","anchor_cpu_ns,visual_history_rows")
+          source=source.replace("{sample},{},{},{}","{sample},{},{},{},{}")
+          source=source.replace("phases.0, phases.1, phases.2);","phases.0, phases.1, phases.2, phases.3);")
           fixture.write_text(source)
           PY
           git diff --check
@@ -104,11 +111,16 @@ jobs:
                   assert [int(x["sample"]) for x in directions]==list(range(10))
                   for x in directions:
                       assert 0<int(x["retained_bytes"])<=int(x["history_budget_bytes"])
+                      assert int(x["visual_history_rows"])>0
                       groups[(size,"120_to_80" if int(x["sample"])%2==0 else "80_to_120")].append(x)
           def f(values):
               a=sorted(map(int,values)); assert len(a)==40
               return {"p50":statistics.median(a),"p95":a[math.ceil(.95*len(a))-1],"max":a[-1]}
           out={f"{k[0]}/{k[1]}":{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","resize_cpu_ns","layout_cpu_ns","anchor_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
+          for k,v in groups.items():
+              row=out[f"{k[0]}/{k[1]}"]
+              row["visual_history_rows"]=f(x["visual_history_rows"] for x in v)
+              row["samples_exceeding_source_row_capacity"]=sum(int(x["visual_history_rows"])>int(x["retained_rows"]) for x in v)
           out["process_peak_rss_kib"]=[int(pathlib.Path(f"rss-{i}.kib").read_text()) for i in range(1,9)]
           out["scope"]="resize+layout+anchor, 40 rows, mixed style 10K/100K/250K input lines, 8 new release processes, 40 observations per direction; no redraw, no competitor."
           print(json.dumps(out,indent=2))
@@ -117,6 +129,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-history-resize-attribution
+          name: exact-master-reflow-index-growth
           path: ${{ runner.temp }}/jterm-resize-history/proof
           if-no-files-found: warn
