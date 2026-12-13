@@ -1,4 +1,4 @@
-name: Test if avoiding resize-index growth pays off
+name: Single-binary resize reserve A/B plus A/A control
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "1fb774015173f7cff3fbb22e5212ec59b576a411"
+          test "$(git rev-parse HEAD^)" = "55b4f8e34e4394deb690c817da99d8101e540c99"
           test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/ghostty-modern-master.yml"
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-resize-history"
@@ -95,7 +95,9 @@ jobs:
           p=pathlib.Path(sys.argv[1]); src=p.read_text()
           old="        let mut rows = VecDeque::with_capacity(history.len());"
           assert src.count(old)==1
-          new="""        let capacity = if columns <= 80 && history.len() >= 8192 {
+          new="""        static USE_RESERVE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+                  let reserve = *USE_RESERVE.get_or_init(|| std::env::var_os("JTERM_DIAG_REFLOW_RESERVE").is_some());
+                  let capacity = if reserve && columns <= 80 && history.len() >= 16_384 {
                       (history.len() + history.len() / 8).min(MAX_PROJECTED_ROWS)
                   } else {
                       history.len()
@@ -107,25 +109,27 @@ jobs:
           test "$(git -C "$root/experiment" diff --name-only | sort)" = "$(printf '%s\n' "$fixture" "$rel" | sort)"
           git -C "$root/experiment" diff -- "$rel" > "$root/proof/capacity-only.diff"
           cmp "$fixture" "$root/experiment/$fixture"
-          for arm in source experiment; do
-            cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example history_operation_baseline --target-dir "$root/target-$arm"
-            sha256sum "$root/target-$arm/release/examples/history_operation_baseline"
-          done > "$root/proof/binaries.sha256"
-          for i in {1..8}; do
-            order=(source experiment)
-            if (( i % 2 == 0 )); then order=(experiment source); fi
-            for arm in "${order[@]}"; do
-              LC_ALL=C taskset -c "$cpu" /usr/bin/time -f '%M' -o "$root/proof/rss-$arm-$i.kib" \
-                "$root/target-$arm/release/examples/history_operation_baseline" --mixed-style > "$root/proof/trial-$arm-$i.csv"
+          cargo build --release --locked --manifest-path "$root/experiment/crates/jterm_engine/Cargo.toml" --example history_operation_baseline --target-dir "$root/target"
+          exe="$root/target/release/examples/history_operation_baseline"
+          sha256sum "$exe" > "$root/proof/binary.sha256"
+          orders=("source control experiment" "source experiment control"
+                  "control source experiment" "control experiment source"
+                  "experiment source control" "experiment control source")
+          for i in {1..12}; do
+            for arm in ${orders[$(((i-1)%6))]}; do
+              mode=(env -u JTERM_DIAG_REFLOW_RESERVE)
+              if [[ $arm == experiment ]]; then mode=(env JTERM_DIAG_REFLOW_RESERVE=1); fi
+              LC_ALL=C "${mode[@]}" taskset -c "$cpu" /usr/bin/time -f '%M' -o "$root/proof/rss-$arm-$i.kib" \
+                "$exe" --mixed-style > "$root/proof/trial-$arm-$i.csv"
             done
           done
           cd "$root/proof"
           python3 - <<'PY'
           import csv,json,math,pathlib,statistics
           sizes=(10_000,100_000,250_000)
-          arms=("source","experiment")
+          arms=("source","control","experiment")
           groups={(a,n,d):[] for a in arms for n in sizes for d in ("120_to_80","80_to_120")}
-          for arm,i in ((arm,i) for arm in arms for i in range(1,9)):
+          for arm,i in ((arm,i) for arm in arms for i in range(1,13)):
               with open(f"trial-{arm}-{i}.csv") as handle:
                   data=list(csv.DictReader(handle))
               assert len(data)==300
@@ -141,7 +145,7 @@ jobs:
                       assert int(x["visual_history_rows"])>0
                       groups[(arm,size,"120_to_80" if int(x["sample"])%2==0 else "80_to_120")].append(x)
           def f(values):
-              a=sorted(map(int,values)); assert len(a)==40
+              a=sorted(map(int,values)); assert len(a)==60
               return {"p50":statistics.median(a),"p95":a[math.ceil(.95*len(a))-1],"max":a[-1]}
           out={f"{k[0]}/{k[1]}/{k[2]}":{field:f(x[field] for x in v) for field in ("nanoseconds","thread_cpu_ns","resize_cpu_ns","layout_cpu_ns","anchor_cpu_ns","retained_bytes","retained_rows")} for k,v in groups.items()}
           for k,v in groups.items():
@@ -150,15 +154,15 @@ jobs:
               row["samples_exceeding_source_row_capacity"]=sum(int(x["visual_history_rows"])>int(x["retained_rows"]) for x in v)
           for _,n,d in [k for k in groups if k[0]=="source"]:
               for field in ("retained_rows","retained_bytes","extent_start","extent_end","visual_history_rows"):
-                  assert [x[field] for x in groups[("source",n,d)]]==[x[field] for x in groups[("experiment",n,d)]], (n,d,field)
-          out["process_peak_rss_kib"]={arm:[int(pathlib.Path(f"rss-{arm}-{i}.kib").read_text()) for i in range(1,9)] for arm in arms}
-          out["scope"]="resize+layout+anchor, 40 rows, mixed style 10K/100K/250K input lines, 8 new release processes, 40 observations per direction; no redraw, no competitor."
+                  assert all([x[field] for x in groups[("source",n,d)]]==[x[field] for x in groups[(a,n,d)]] for a in ("control","experiment")), (n,d,field)
+          out["process_peak_rss_kib"]={arm:[int(pathlib.Path(f"rss-{arm}-{i}.kib").read_text()) for i in range(1,13)] for arm in arms}
+          out["scope"]="resize+layout+anchor, 40 rows, mixed style 10K/100K/250K input lines, 12 new processes per arm using the same release binary, 60 observations per direction; no redraw, no competitor."
           print(json.dumps(out,indent=2))
           pathlib.Path("summary.json").write_text(json.dumps(out,indent=2)+"\n")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-reflow-index-reserve-ab
+          name: exact-master-reflow-index-reserve-aa-ab
           path: ${{ runner.temp }}/jterm-resize-history/proof
           if-no-files-found: warn
