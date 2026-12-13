@@ -1,4 +1,4 @@
-name: Attribute the fixed mixed-text hot-row workload
+name: Compare grapheme annotation cost at equal byte and grid width
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "04c73d05ee4b061c1a33e5265e879a11ddce0469"
+          test "$(git rev-parse HEAD^)" = "96cfdf8e016ab73566f5778e53a0dbc38da3d4ff"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends valgrind
@@ -47,6 +47,16 @@ jobs:
           call = "    for chunk in input.chunks(CHUNK) {\n        assert!(term.feed(chunk).unwrap().is_empty());\n    }"
           assert subset.count(call)==1
           subset=subset.replace(call,"    measured_feed(&mut term, input);")
+          subset=subset.replace("fn jterm_mixed(input: &[u8], hot: bool)",
+                                "fn jterm_mixed(input: &[u8], hot: bool, plain: bool)")
+          expected='    assert_eq!(frame.cluster_text(row, 4), Some("e\\u{301}"));'
+          assert subset.count(expected)==1
+          subset=subset.replace(expected, """    if plain {
+                  assert_eq!(cells[4].character, '€');
+                  assert_eq!(frame.cluster_text(row, 4), None);
+              } else {
+                  assert_eq!(frame.cluster_text(row, 4), Some("e\\u{301}"));
+              }""")
           harness=r"""
           use std::time::Instant;
           use jterm_engine::terminal::Terminal;
@@ -59,20 +69,30 @@ jobs:
           }
           fn main() {
               let arg=std::env::args().nth(1).unwrap();
-              let hot=match arg.as_str() {
-                  "hot" | "dump-hot" => true,
-                  "scroll" | "dump-scroll" => false,
-                  _ => panic!("unexpected mode"),
-              };
+              let hot=arg.ends_with("hot");
+              assert!(matches!(arg.as_str(), "hot" | "scroll" | "plain-hot" | "plain-scroll" | "dump-hot" | "dump-scroll"));
+              let plain=arg.starts_with("plain-");
               let ascii: String = (0..2048).map(|i|
                  format!("jterm-bench-{i:05} ASCII 0123456789 abcdefghijklmnopqrstuvwxyz\r\n")).collect();
-              let packed=mixed_corpus(ascii.as_bytes(),hot);
+              let mut packed=mixed_corpus(ascii.as_bytes(),hot);
+              if plain {
+                  let needle="e\u{301}".as_bytes();
+                  let replacement="€".as_bytes();
+                  assert_eq!(needle.len(),replacement.len());
+                  let mut count=0;
+                  for row in packed.chunks_exact_mut(79) {
+                      let start=row.windows(needle.len()).position(|b| b==needle).unwrap();
+                      row[start..start+needle.len()].copy_from_slice(replacement);
+                      count+=1;
+                  }
+                  assert_eq!(count,2048);
+              }
               if arg.starts_with("dump-") {
                   use std::io::Write;
                   std::io::stdout().write_all(&packed).unwrap();
                   return;
               }
-              for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot).1,0); }
+              for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot,plain).1,0); }
               println!("verified_samples=32 mode={arg}");
           }
           """
@@ -87,6 +107,8 @@ jobs:
             if [[ "$mode" == hot ]]; then expected=87aff949685fb11edf7809020753cbddc1ad8c9e505991072cc5171e6d7b1607
             else expected=5e1dee2561a2538a7e5153203ead67004014440142340db0ff8f762e2d600586; fi
             printf '%s  %s\n' "$expected" "$root/$mode.bin" | sha256sum -c -
+          done
+          for mode in hot scroll plain-hot plain-scroll; do
             valgrind --tool=callgrind --branch-sim=yes --cache-sim=yes --callgrind-out-file="$root/proof/$mode.callgrind" \
               "$exe" "$mode" > "$root/proof/$mode.stdout" 2> "$root/proof/$mode.stderr"
             grep -Fx "verified_samples=32 mode=$mode" "$root/proof/$mode.stdout"
@@ -97,6 +119,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-mixed-overwrite-attribution
+          name: exact-master-grapheme-annotation-attribution
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
