@@ -1,4 +1,4 @@
-name: Test feed-scoped inline metadata reuse against negative controls
+name: Measure a direct singleton annotation erase without retaining data
 on:
   pull_request:
     paths:
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = "ebba78d5225d737882a7ccbd05b3284bcf759867"
+          test "$(git rev-parse HEAD^)" = "43fd1f800d0368eccb44ff8d5964375fdc3ac62f"
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           master=8ab24f7d43fd6d957bcea657d02855bdfd0eeef3
           root="$RUNNER_TEMP/jterm-hot-profile"
@@ -96,7 +96,7 @@ jobs:
           subset=subset.replace("    measured_feed(&mut term, input);","    measured_feed(&mut term, input, chunk);")
           harness=harness.replace("for _ in 0..32 { assert_eq!(jterm_mixed(&packed,hot,plain).1,0); }",
               """let chunk: usize = std::env::args().nth(2).unwrap().parse().unwrap();
-              assert!([1,79,256,1024,4096].contains(&chunk));
+              assert!([1,79,4096].contains(&chunk));
               for i in 0..20 {
                   let (ns,rows) = jterm_mixed(&packed,hot,plain,chunk);
                   assert_eq!(rows,0);
@@ -110,134 +110,57 @@ jobs:
           python3 - "$root/experiment" <<'PY'
           import pathlib,sys
           root=pathlib.Path(sys.argv[1])/"crates/jterm_engine/src"
-          grid=root/"grid.rs"; ann=root/"row_annotations.rs"
-          g=grid.read_text(); a=ann.read_text()
-          def replace(s,before,after):
-              assert s.count(before)==1, before
-              return s.replace(before,after)
-          g=replace(g,"    recent_inline_annotation: Weak<RowAnnotations>,",
-              "    recent_inline_annotation: Weak<RowAnnotations>,\n"
-              "    retired_inline_annotation: Option<Arc<RowAnnotations>>,\n"
-              "    recycle_inline_during_feed: bool,")
-          g=replace(g,"            recent_inline_annotation: Weak::new(),",
-              "            recent_inline_annotation: Weak::new(),\n            retired_inline_annotation: None,\n            recycle_inline_during_feed: false,")
-          g=replace(g,"        self.recent_inline_annotation = Weak::new();",
-              "        self.recent_inline_annotation = Weak::new();\n        self.retired_inline_annotation = None;")
-          g=replace(g,"            let cached = self\n                .recent_inline_annotation\n                .upgrade()\n                .filter(|cached| cached.matches_inline_text(col, &text));",
-              """            if let Some(line) = self.retired_inline_annotation.take()
-                          .filter(|cached| cached.matches_inline_text(col, &text)) {
-                          self.recent_inline_annotation = Arc::downgrade(&line);
-                          *slot = Some(line);
-                          return;
+          file=root/"row_annotations.rs"
+          code=file.read_text()
+          prev="""        let Some(row) = slot else { return false };
+                  let last = row.end();
+                  if cols.start >= last || cols.is_empty() {
+                      return false;
+                  }
+                  let cells = row.cells.as_slice();"""
+          next="""        let Some(row) = slot else { return false };
+                  let cells = row.cells.as_slice();
+                  if let [cell] = cells {
+                      if !cols.contains(&usize::from(cell.column)) {
+                          return false;
                       }
-                      let cached = self
-                          .recent_inline_annotation
-                          .upgrade()
-                          .filter(|cached| cached.matches_inline_text(col, &text));""")
-          g=replace(g,"        if RowAnnotations::erase_shared(slot, cols) {\n            self.mark_row_changed(row);\n        }",
-              """        let recycle = self.recycle_inline_during_feed && slot.as_ref().is_some_and(|line|
-                      Arc::as_ptr(line) == self.recent_inline_annotation.as_ptr()
-                          && Arc::strong_count(line) == 1 && line.can_recycle_single_inline(&cols));
-                  if recycle {
-                      self.retired_inline_annotation = slot.take();
-                      self.recent_inline_annotation = Weak::new();
-                      self.mark_row_changed(row);
-                  } else if RowAnnotations::erase_shared(slot, cols) {
-                      self.mark_row_changed(row);
-                  }""")
-          grid_at="    pub(crate) fn erase_annotations(&mut self, row: usize, cols: Range<usize>) {"
-          g=replace(g,grid_at,"""    pub(crate) fn set_inline_feed_reuse(&mut self, enabled: bool) {
-                  self.recycle_inline_during_feed = enabled;
-                  self.retired_inline_annotation = None;
-              }
-
-          """+grid_at)
-          marker="    /// Make a shared row writable only when the requested cells own annotations."
-          a=replace(a,marker,
-              """    pub(crate) fn can_recycle_single_inline(&self, cols: &Range<usize>) -> bool {
-                  matches!(self.cells.as_slice(), [cell]
-                      if cols.contains(&usize::from(cell.column))
-                          && matches!(&cell.value, Value::Text(ClusterText::Inline(_))))
-              }
-
-          """+marker)
-          g += '\n' + r'''
+                      *slot = None;
+                      return true;
+                  }
+                  let last = row.end();
+                  if cols.start >= last || cols.is_empty() {
+                      return false;
+                  }"""
+          assert code.count(prev)==1
+          code=code.replace(prev,next)
+          branch="            [a] => hit(a),\n"
+          assert code.count(branch)==1
+          code=code.replace(branch,"")
+          code=code.rstrip() + "\n\n" + r'''
           #[cfg(test)]
           #[test]
-          fn recycled_single_annotation_is_exact_and_not_visible_when_detached() {
-              let mut grid = TerminalGrid::new(3, 8);
-              grid.set_inline_feed_reuse(true);
-              let old = "e\u{301}";
-              let new = "e\u{302}";
-              grid[0][1].character = 'e';
-              grid.set_cluster_text_with(0, 1, old.len(), || ClusterText::short(old).unwrap()).unwrap();
-              let raw = Arc::as_ptr(grid.row_annotations(0).unwrap());
-              grid.erase_annotations(0, 0..1);
-              assert_eq!(grid.cluster_text(0, 1), Some(old));
-              assert!(grid.retired_inline_annotation.is_none());
-              grid.erase_annotations(0, 1..2);
-              assert_eq!(grid.cluster_text(0, 1), None);
-              assert_eq!(Arc::as_ptr(grid.retired_inline_annotation.as_ref().unwrap()), raw);
-              grid.set_cluster_text_with(0, 1, old.len(), || ClusterText::short(old).unwrap()).unwrap();
-              assert_eq!(Arc::as_ptr(grid.row_annotations(0).unwrap()), raw);
-              assert!(grid.retired_inline_annotation.is_none());
-          
-              grid.erase_annotations(0, 1..2);
-              grid[0][2].character = 'e';
-              grid.set_cluster_text_with(0, 2, new.len(), || ClusterText::short(new).unwrap()).unwrap();
-              assert_eq!(grid.cluster_text(0, 1), None);
-              assert_eq!(grid.cluster_text(0, 2), Some(new));
-              assert!(grid.retired_inline_annotation.is_none());
-          
-              let keep = grid.row_annotations(0).unwrap().clone();
-              grid.erase_annotations(0, 2..3);
-              assert!(grid.retired_inline_annotation.is_none());
-              assert_eq!(grid.cluster_text(0, 2), None);
-              assert_eq!(keep.text(2), Some(new));
-              drop(keep);
-          
-              grid.set_cluster_text_with(0, 2, new.len(), || ClusterText::short(new).unwrap()).unwrap();
-              grid.erase_annotations(0, 2..3);
-              assert!(grid.retired_inline_annotation.is_some());
-              grid.set_inline_feed_reuse(false);
-              assert!(grid.retired_inline_annotation.is_none());
-              grid.set_cluster_text_with(0, 2, new.len(), || ClusterText::short(new).unwrap()).unwrap();
-              grid.erase_annotations(0, 2..3);
-              assert!(grid.retired_inline_annotation.is_none());
-              grid.set_inline_feed_reuse(true);
-              grid.set_cluster_text_with(0, 2, new.len(), || ClusterText::short(new).unwrap()).unwrap();
-              grid.erase_annotations(0, 2..3);
-              assert!(grid.retired_inline_annotation.is_some());
-              let _ = grid.cells_mut();
-              assert!(grid.retired_inline_annotation.is_none());
-              assert!(grid.recent_inline_annotation.upgrade().is_none());
-              assert_eq!(grid.cluster_text(0, 2), None);
+          fn singleton_erase_boundaries_keep_held_annotation_immutable() {
+              for (start, end, expect) in [
+                  (0, 4, false), (4, 4, false), (5, 4, false), (5, 8, false),
+                  (3, 5, true), (4, 5, true), (0, 8, true),
+              ] {
+                  let mut slot = Some(RowAnnotations::with_text(4, ClusterText::short("e\u{301}").unwrap()));
+                  let held = slot.as_ref().unwrap().clone();
+                  assert_eq!(RowAnnotations::erase_shared(&mut slot, start..end), expect);
+                  assert_eq!(held.text(4), Some("e\u{301}"));
+                  if expect {
+                      assert!(slot.is_none());
+                  } else {
+                      assert!(Arc::ptr_eq(slot.as_ref().unwrap(), &held));
+                  }
+              }
           }
-          ''' + '\n'
-          grid.write_text(g.rstrip()+'\n');ann.write_text(a)
-          term=root/"terminal.rs"
-          t=term.read_text()
-          t=replace(t,"        let mut try_similar = self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom;\n        crate::feed::drive_feed_with(",
-              """        let mut try_similar = self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom;
-                  let reuse = input.len() >= 256 && self.graphemes.is_some();
-                  if reuse {
-                      self.vt.screen.grid.set_inline_feed_reuse(true);
-                      self.vt.screen.alt_grid.set_inline_feed_reuse(true);
-                  }
-                  let driven = crate::feed::drive_feed_with(""")
-          t=replace(t,"            |terminal, step| terminal.dispatch_feed_step(step, source_base, now, &mut replies),\n        )\n        .map_err(|error| match error {",
-              """            |terminal, step| terminal.dispatch_feed_step(step, source_base, now, &mut replies),
-                  );
-                  if reuse {
-                      self.vt.screen.grid.set_inline_feed_reuse(false);
-                      self.vt.screen.alt_grid.set_inline_feed_reuse(false);
-                  }
-                  driven.map_err(|error| match error {""")
-          term.write_text(t)
+          '''.strip() + "\n"
+          file.write_text(code)
           PY
           git -C "$root/experiment" diff --check
-          test "$(git -C "$root/experiment" diff --name-only | wc -l)" -eq 3
-          git -C "$root/experiment" diff > "$root/proof/recycle-experiment.diff"
+          test "$(git -C "$root/experiment" diff --name-only | wc -l)" -eq 1
+          git -C "$root/experiment" diff > "$root/proof/singleton-erase.diff"
           cargo test --locked --manifest-path "$root/experiment/crates/jterm_engine/Cargo.toml" --lib --target-dir "$root/test" | tee "$root/proof/experiment-tests.txt"
           for arm in source experiment; do
             cargo build --release --locked --manifest-path "$root/$arm/crates/jterm_engine/Cargo.toml" --example exact_hot_profile --target-dir "$root/target-$arm"
@@ -257,7 +180,7 @@ jobs:
           import csv,json,pathlib,random,statistics,subprocess,sys
           root=pathlib.Path(sys.argv[1]); proof=root/"proof"
           modes=("hot","scroll","plain-hot","plain-scroll")
-          conditions=[(m,n) for m in modes for n in (79,4096)] + [("hot",1),("plain-hot",1)] + [(m,n) for m in ("hot","scroll") for n in (256,1024)]
+          conditions=[(m,n) for m in modes for n in (79,4096)] + [("hot",1),("plain-hot",1)]
           rng=random.Random(12064)
           permutations=[("A","alias","B"),("A","B","alias"),("alias","A","B"),("alias","B","A"),("B","A","alias"),("B","alias","A")]
           rows=[]
@@ -299,6 +222,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: exact-master-feed-scoped-inline-reuse
+          name: exact-master-singleton-annotation-erase
           path: ${{ runner.temp }}/jterm-hot-profile/proof
           if-no-files-found: warn
