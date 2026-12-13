@@ -1,4 +1,4 @@
-name: Test one-pass grid reset candidate against current master
+name: Measure typed TerminalCell fill on current master
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compile isolated engines and verify logical screen parity
+      - name: Measure two typed fill kernels with exact-cell oracle
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,358 +29,144 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = ee3372b67563642bed592107c7553474173d091c
+          test "$(git rev-parse HEAD^)" = cd77496522751d3913a8f27a9bfa4410bcb37e59
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
           mkdir -p "$proof"
           git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
           test "$(git -C "$base/jterm" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
-          git worktree add --detach "$base/candidate" c105a1ceb0ac064f9a217077099e981b34e4c5be
-          test "$(git -C "$base/candidate" rev-parse HEAD)" = c105a1ceb0ac064f9a217077099e981b34e4c5be
-          printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be a49a7062c964034d5192032fe8e18fb7e262dbec > "$proof/pins.txt"
+          cd "$base/jterm"
+          test "$(git hash-object crates/jterm_engine/src/grid.rs)" = 7383a6fef63016eac32686f874fe0bf114dcaf42
+          printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
           lscpu > "$proof/cpu.txt"
-          cat > "$base/replacements.json" <<'JSON'
-          [["    pub fn cells_mut(&mut self) -> &mut [TerminalCell] {\n        self.archive_certificates.clear();\n        self.ascii_repaints.clear();\n        self.archive_content_ends.fill(self.cols);\n        self.row_changes.fill(self.capture_revision);\n        self.last_row_change = self.capture_revision;\n        self.margin_origin.fill(MarginOrigin::Unknown);\n        self.copy_padding.clear();\n        self.fresh_copy_rows.clear();\n        for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {\n            *rewritten = 0;\n        }\n        self.underline_colors = Vec::new();\n        self.annotations = Vec::new();\n        self.recent_inline_annotation = Weak::new();\n        self.cells.make_contiguous()\n    }","    pub fn cells_mut(&mut self) -> &mut [TerminalCell] {\n        self.invalidate_full_cell_edit(self.cols, MarginOrigin::Unknown);\n        for rewritten in self.resized_wrap_boundaries.iter_mut().flatten() {\n            *rewritten = 0;\n        }\n        self.cells.make_contiguous()\n    }\n\n    #[inline]\n    fn invalidate_full_cell_edit(&mut self, archive_end: usize, origin: MarginOrigin) {\n        self.archive_certificates.clear();\n        self.ascii_repaints.clear();\n        self.archive_content_ends.fill(archive_end);\n        self.row_changes.fill(self.capture_revision);\n        self.last_row_change = self.capture_revision;\n        self.margin_origin.fill(origin);\n        self.copy_padding.clear();\n        self.fresh_copy_rows.clear();\n        self.underline_colors = Vec::new();\n        self.annotations = Vec::new();\n        self.recent_inline_annotation = Weak::new();\n    }"],["        let cells = self.cells_mut();\n        if cells.len() < 128 {","        let is_default = cell == TerminalCell::DEFAULT;\n        let archive_end = if is_default { 0 } else { self.cols };\n        let origin = if is_default {\n            MarginOrigin::VirginDefault\n        } else {\n            MarginOrigin::Unknown\n        };\n        self.invalidate_full_cell_edit(archive_end, origin);\n        self.resized_wrap_boundaries.clear();\n        let cells = self.cells.make_contiguous();\n        if cells.len() < 128 {"],["\n        if cell == TerminalCell::DEFAULT {\n            self.archive_content_ends.fill(0);\n        }\n        self.margin_origin.fill(Self::new_margin_origin(cell));\n        self.resized_wrap_boundaries.clear();",""]]
-          JSON
-          python3 - "$base/replacements.json" "$base/candidate/crates/jterm_engine/src/grid.rs" <<'PY'
-          import pathlib,json,sys
-          patch,src=map(pathlib.Path,sys.argv[1:])
-          s=src.read_text()
-          for old,new in json.loads(patch.read_text()):
-            assert s.count(old)==1
-            s=s.replace(old,new)
-          src.write_text(s)
-          PY
-          git -C "$base/candidate" diff -- crates/jterm_engine/src/grid.rs > "$proof/product.patch"
-          cat >> "$base/candidate/crates/jterm_engine/src/grid.rs" <<'RUST'
+          cat >> crates/jterm_engine/src/grid.rs <<'RUST'
+
           
           #[cfg(test)]
-          mod one_pass_clear_equivalence {
+          mod typed_fill_measurement {
               use super::*;
+              use std::hint::black_box;
+              use std::time::Instant;
           
-              fn previous_fill(g: &mut TerminalGrid, cell: TerminalCell) {
-                  g.cells_mut().fill(cell);
-                  if cell == TerminalCell::DEFAULT {
-                      g.archive_content_ends.fill(0);
+              #[inline(never)]
+              fn production(cells: &mut [TerminalCell], cell: TerminalCell) {
+                  if cells.len() < 128 {
+                      cells.fill(cell);
+                  } else {
+                      // Grow the initialized prefix with bulk copies of typed cells.
+                      cells[0] = cell;
+                      let mut initialized = 1;
+                      while initialized < cells.len() {
+                          let count = initialized.min(cells.len() - initialized);
+                          let (prefix, remaining) = cells.split_at_mut(initialized);
+                          remaining[..count].copy_from_slice(&prefix[..count]);
+                          initialized += count;
+                      }
                   }
-                  g.margin_origin.fill(TerminalGrid::new_margin_origin(cell));
-                  g.resized_wrap_boundaries.clear();
+          
+              }
+              #[inline(never)]
+              fn direct(cells: &mut [TerminalCell], cell: TerminalCell) {
+                  cells.fill(cell);
               }
           
               #[test]
-              fn default_and_bce_keep_all_observable_grid_state() {
-                  for (rows, cols) in [(2,7), (3,47), (24,80), (101,103)] {
-                      let mut initial = TerminalGrid::new(rows, cols);
-                      initial.get_mut(0, 0).character = '中';
-                      initial.capture_revision = 91;
-                      initial.row_changes = vec![6; rows];
-                      initial.last_row_change = 6;
-                      initial.row_wrapped[0] = true;
-                      initial.cursor_wrapped = vec![true; rows];
-                      initial.row_ids[0] = RawRowId::new(40);
-                      initial.resized_wrap_boundaries = vec![Some(4); rows];
-                      initial.margin_origin[0] = MarginOrigin::PendingWideGap;
-                      initial.archive_content_ends = vec![cols - 2; rows];
-                      initial.underline_colors = vec![Some(vec![Color::Indexed(6); cols]); rows];
-                      initial.annotations = vec![None; rows];
-                      initial.seed_erased_copy_anchor(rows - 1);
-                      for cell in [TerminalCell::DEFAULT, TerminalCell {
-                          foreground: Color::Indexed(4), background: Color::Indexed(6),
-                          ..TerminalCell::DEFAULT
-                      }, TerminalCell {character:'E', ..TerminalCell::DEFAULT}] {
-                          let mut actual = initial.clone();
-                          let mut expected = initial.clone();
-                          previous_fill(&mut expected, cell);
-                          actual.fill_cells(cell);
-                          assert!(actual.to_vec() == expected.to_vec());
-                          assert_eq!(actual.archive_content_ends, expected.archive_content_ends);
-                          assert!(actual.margin_origin == expected.margin_origin);
-                          assert_eq!(actual.row_changes, expected.row_changes);
-                          assert_eq!(actual.last_row_change, expected.last_row_change);
-                          assert_eq!(actual.resized_wrap_boundaries, expected.resized_wrap_boundaries);
-                          assert_eq!(actual.row_wrapped, expected.row_wrapped);
-                          assert_eq!(actual.cursor_wrapped, expected.cursor_wrapped);
-                          assert!(actual.row_ids == expected.row_ids);
-                          assert!(actual.copy_padding.is_empty() && actual.fresh_copy_rows.is_empty());
-                          assert!(actual.underline_colors.is_empty() && actual.annotations.is_empty());
-                          assert!(actual.recent_inline_annotation.upgrade().is_none());
-                          assert!(actual.archive_certificates.is_empty() && actual.ascii_repaints.is_empty());
+              fn compare_typed_fills() {
+                  println!("TYPE_BYTES,{}", std::mem::size_of::<TerminalCell>());
+                  let styled = TerminalCell { background: Color::Rgb(12, 34, 56),
+                      foreground: Color::Indexed(8), ..TerminalCell::DEFAULT };
+                  let dirty = TerminalCell { character: '中', ..TerminalCell::DEFAULT };
+                  for (rows, cols) in [(1, 127), (1, 128), (24, 80), (80, 240)] {
+                      let len = rows * cols;
+                      for profile in ["clean-default", "sparse-default", "dirty-bce"] {
+                          let fill = if profile == "dirty-bce" { styled } else { TerminalCell::DEFAULT };
+                          let mut initial = vec![TerminalCell::DEFAULT; len];
+                          if profile == "sparse-default" {
+                              let at = (rows / 2) * cols;
+                              initial[at..at+cols.min(16)].fill(dirty);
+                          } else if profile == "dirty-bce" {
+                              initial.fill(dirty);
+                          }
+                          let mut cells = initial.clone();
+                          let mut sample = |block: usize, trial: usize, which: usize, order: usize| {
+                              cells.copy_from_slice(&initial);
+                              let input = black_box(cells.as_mut_slice());
+                              let value = black_box(fill);
+                              let start = Instant::now();
+                              if which == 0 { production(input, value); } else { direct(input, value); }
+                              black_box(&*input);
+                              let ns = start.elapsed().as_nanos();
+                              assert!(input.iter().all(|&got| got == fill));
+                              assert!(ns > 0);
+                              if block < 32 {
+                                  println!("FILL,{rows},{cols},{profile},{block},{trial},{which},{order},{ns}");
+                              }
+                          };
+                          for trial in 0..16 { sample(32, trial, 0, 0); sample(32, trial, 1, 1); }
+                          for block in 0..32 {
+                              for trial in 0..16 {
+                                  let first = (block + trial / 2) % 2;
+                                  sample(block, trial, first, 0);
+                                  sample(block, trial, 1-first, 1);
+                              }
+                          }
                       }
                   }
               }
           }
           RUST
-          cat > "$base/jterm/crates/jterm_engine/examples/rio_pinned_verify.rs" <<'RUST'
-          use std::{env,fs,hint::black_box,path::PathBuf,time::Instant};
-          #[derive(Debug,PartialEq,Eq)]
-          struct Cell { ch:char, fg:i16, bold:bool, reverse:bool }
-          struct Snapshot { alt:bool, cursor:(usize,usize), cells:Vec<Cell> }
-          fn print_snapshot(label:&str,s:Snapshot) {
-           assert_eq!(s.cells.len(),1920);
-           println!("screen\t{label}\t{}\t{}\t{}",s.alt,s.cursor.0,s.cursor.1);
-           for (i,c) in s.cells.into_iter().enumerate() {
-            println!("cell\t{i}\t{}\t{}\t{}\t{}",c.ch as u32,c.fg,c.bold,c.reverse);
-           }
-          }
-          fn main() {
-           let mut args=env::args().skip(1);
-           let base=PathBuf::from(args.next().expect("fixture root"));
-           let mode=args.next().expect("verify or time");
-           let load=|s:&str|fs::read(base.join(s)).expect("fixture");
-           let chunk:usize=env::var("CHUNK_BYTES").unwrap_or_else(|_|"4096".into()).parse().unwrap();
-           assert!(matches!(chunk,4096|65536));
-           if mode=="verify" {
-            let mut a=Engine::new();a.feed(&load("sgr-churn.vt"),chunk);print_snapshot("sgr",a.snapshot());
-            let mut b=Engine::new();b.feed(&load("primary-seed.vt"),chunk);
-            print_snapshot("primary_before",b.snapshot());
-            b.feed(&load(&env::var("ALT_VERIFY_FILE").unwrap_or_else(|_|"alternate-enter-redraw.vt".into())),chunk);print_snapshot("alternate",b.snapshot());
-            b.feed(&load("alternate-leave.vt"),chunk);print_snapshot("primary_after",b.snapshot());
-            return;
-           }
-           assert_eq!(mode,"time");
-           let name=args.next().expect("sgr or alternate");
-           let bytes=load(match name.as_str(){"sgr"=>"sgr-churn.vt","alternate"=>"alternate-stock.vt","no-ed"=>"no-ed-stock.vt","no-ed-pad"=>"no-ed-pad-stock.vt",_=>panic!("invalid workload")});
-           let count:usize=args.next().expect("trial count").parse().unwrap();
-           assert!((1..=1024).contains(&count));
-           let mut results=Vec::with_capacity(count);
-           for i in 0..count+4 {
-            let mut engine=Engine::new();
-            let start=Instant::now();
-            engine.feed(black_box(&bytes),chunk);
-            let elapsed=start.elapsed();
-            black_box(&engine);
-            if i>=4 {results.push(elapsed.as_nanos());}
-           }
-           for ns in results {println!("{ns}");}
-          }
-          
-          use jterm_engine::{terminal::Terminal,Color};
-          struct Engine(Terminal);
-          impl Engine {
-           fn new()->Self {let mut t=Terminal::new(24,80).expect("valid size"); t.set_history_row_limit(0); Self(t) }
-           fn feed(&mut self,b:&[u8],n:usize) { for chunk in b.chunks(n) { self.0.feed(chunk).expect("valid fixture chunk"); } }
-           fn snapshot(&self)->Snapshot {
-            let frame=self.0.frame().expect("valid frame");
-            assert_eq!((frame.cols(),frame.rows().len()),(80,24));
-            let c=frame.cursor();
-            let cells=frame.rows().iter().flat_map(|r|r.cells.iter().map(|s|Cell {
-              ch:s.character, fg:match s.foreground {Color::Indexed(i)=>i as i16, Color::Default=>-1, _=>-2},
-              bold:s.flags.bold(), reverse:s.flags.inverse()
-            })).collect();
-            Snapshot {alt:self.0.alternate_screen_active(),cursor:(c.row,c.col),cells}
-           }
-          }
-          RUST
-          cp "$base/jterm/crates/jterm_engine/examples/rio_pinned_verify.rs" "$base/candidate/crates/jterm_engine/examples/rio_pinned_verify.rs"
-          cat > "$base/fixtures.mjs" <<'JS'
-          import {createHash} from 'node:crypto';
-          import {writeFileSync,readFileSync,mkdirSync} from 'node:fs';
-          import {join} from 'node:path';
-          const [root,mode,receipt]=process.argv.slice(2);
-          const f=(()=>{
-          const esc=String.fromCharCode(27), sgr=esc+"[", rows=24, cols=80, line="the quick brown fox jumps", reverse=" row 449 content filler filler filler filler filler";
-          let churn="", alt=sgr+"?1049h";
-          for(let i=0;i<3000;i++){for(let j=0;j<line.length;j++)churn+=sgr+"38;5;"+((i+j)%256)+"m"+line[j];churn+=sgr+"0m\r\n";}
-          for(let frame=0;frame<450;frame++){alt+=sgr+"2J"+sgr+"H";for(let row=1;row<=rows;row++)alt+=sgr+row+";1H"+sgr+"7m row "+frame+" content filler filler filler filler filler"+sgr+"0m";}
-          const leave=sgr+"?1049l", seed=sgr+"3;9H"+sgr+"1m"+"P0-PRIMARY"+sgr+"0m"+sgr+"6;19H";
-          const expected={sgr:{text:Array.from({length:rows},(_,i)=>i<23?line:""),fg_index:Array.from({length:23},(_,i)=>Array.from({length:line.length},(_,j)=>(2977+i+j)%256)), cursor:[23,0]},alt:{text:Array(rows).fill(reverse),reverse_columns:reverse.length,cursor:[23,reverse.length]},restored:{text_row:2,col:8,text:"P0-PRIMARY",bold:true,cursor:[5,18]}};
-          return {cols,rows,churn,alt,leave,seed,expected};
-          })();
-          const verify=(source, o)=>{
-            const {sgr,alt,restored}=o;
-            const screens = [['sgr',false,sgr.cursor],['primary_before',false,restored.cursor],['alternate',true,alt.cursor],['primary_after',false,restored.cursor]];
-            const lines=source.trimEnd().split('\n');
-            if(lines.length!==7684) throw Error('incomplete receipt: '+lines.length);
-            let n=0;
-            for(const [phase,isAlt,cursor] of screens){
-              const header=['screen',phase,isAlt,...cursor].join('\t');
-              if(lines[n++]!==header) throw Error('screen/cursor '+phase);
-              for(let y=0;y<24;y++)for(let x=0;x<80;x++){
-                const sg=phase==='sgr', al=phase==='alternate';
-                const isMarker=!sg&&!al&&y===restored.text_row&&x>=restored.col&&x<restored.col+restored.text.length;
-                const prefix=sg?sgr.text[y]:al?alt.text[y]:'';
-                const ch=(isMarker?restored.text[x-restored.col]:prefix[x])??' ';
-                const fg=sg&&x<prefix.length?sgr.fg_index[y][x]:-1;
-                const reverse=al&&x<alt.reverse_columns;
-                const expected=['cell',y*80+x,ch.codePointAt(0),fg,isMarker,reverse].join('\t');
-                if(lines[n++]!==expected) throw Error('cell divergence '+phase+' '+y+','+x);
-              }
-            }
-            return true;
-          };
-          const fixture=join(root,'fixtures');
-          if(mode==='generate'){
-           mkdirSync(fixture);
-           const files={'sgr-churn.vt':f.churn,'alternate-enter-redraw.vt':f.alt,'alternate-leave.vt':f.leave,'primary-seed.vt':f.seed,'alternate-stock.vt':f.alt+f.leave,'sgr':f.churn,'alternate_stock':f.alt+f.leave};
-           const workloads = ((f)=>{
-             const e=String.fromCharCode(27)+'[', enter=e+'?1049h', leave=f.leave;
-             const clear=e+'2J', home=e+'H', clearHome=clear+home;
-             if(!f.alt.startsWith(enter))throw Error('missing initial alternate enter');
-             const pieces=f.alt.slice(enter.length).split(clearHome);
-             if(pieces.shift()!==''||pieces.length!==450)throw Error('stock frame partition');
-             for(let i=0;i<pieces.length;i++){
-               const rows=pieces[i].split(e);
-               if(rows.length!==73||rows[0]!=='')throw Error('invalid row structure');
-               for(let y=1;y<=24;y++){
-                  const off=(y-1)*3+1;
-                  if(rows[off]!==y+';1H'||rows[off+1]!=='7m row '+i+' content filler filler filler filler filler'||rows[off+2]!=='0m')throw Error('unexpected input grammar');
-               }
-             }
-             const join=(before, after=leave)=>enter+pieces.map(x=>before+x).join('')+after;
-             const models={
-               stock:join(clearHome), no_ed:join(home),
-               no_ed_pad:join(String.fromCharCode(0).repeat(4)+home),
-               clean_ed_only:enter+clearHome.repeat(pieces.length)+leave,
-               sparse_dirty_ed:Array.from(pieces,x=>clearHome+x.split(e).slice(0,4).join(e)).join(''),
-             };
-             models.sparse_dirty_ed=enter+models.sparse_dirty_ed+leave;
-             return {models,pieces,clear,enter,leave};
-           })(f).models;
-           if(workloads.stock!==f.alt+f.leave||workloads.no_ed.length!==707476||workloads.no_ed_pad.length!==709276)throw Error('bad attribution fixture');
-           for(const [key,value] of Object.entries({'no-ed':workloads.no_ed,'no-ed-pad':workloads.no_ed_pad})){
-            files[key+'-stock.vt']=value;
-            files[key+'-verify.vt']=value.slice(0,-f.leave.length);
-           }
-           for(const [name,blob] of Object.entries(files)){
-            const data=Buffer.from(blob);
-            writeFileSync(join(fixture,name),data);
-            console.log(name,data.length,createHash('sha256').update(data).digest('hex'));
-           }
-          } else {
-            verify(readFileSync(receipt,'utf8'),f.expected);
-            console.log('ORACLE_OK '+receipt);
-          }
-          JS
-          node "$base/fixtures.mjs" "$base" generate | tee "$proof/fixture-hashes.txt"
-          grep -Fx 'sgr 885495 c5b092fa5485833e1cae455b49bdca46d8b33e820631189922833d7549f3f20b' "$proof/fixture-hashes.txt"
-          grep -Fx 'alternate_stock 709276 cb4bae5e68e024733788feab7ca6445bd6ad1a5221f426b3d39f0a5b80d8a345' "$proof/fixture-hashes.txt"
-          (cd "$base/jterm"; cargo build --locked --release -p jterm_engine --example rio_pinned_verify) 2>&1 | tee "$proof/build-jterm.log"
-          (cd "$base/candidate"; cargo test --locked --release -p jterm_engine --lib) 2>&1 | tee "$proof/test-candidate.log"
-          grep -F 'one_pass_clear_equivalence::default_and_bce_keep_all_observable_grid_state ... ok' "$proof/test-candidate.log"
-          (cd "$base/candidate"; cargo build --locked --release -p jterm_engine --example rio_pinned_verify) 2>&1 | tee "$proof/build-candidate.log"
-          j="$base/jterm/target/release/examples/rio_pinned_verify"
-          r="$base/candidate/target/release/examples/rio_pinned_verify"
-          sha256sum "$j" "$r" > "$proof/binaries.txt"
-          cat > "$base/canonical.py" <<'PY'
-          import hashlib
-          import json
-          import pathlib
-          import sys
-          
-          def canonical(s, engine):
-              out, count = [], 0
-              for line in s.splitlines():
-                  row = line.split(chr(9))
-                  if row[:1] == ["cell"] and len(row) == 6 and row[2] == "0":
-                      if engine != "rio" or row[3:] != ["-1", "false", "false"]:
-                          raise ValueError("unexpected or dressed empty sentinel")
-                      row[2] = "32"
-                      count += 1
-                  out.append(chr(9).join(row))
-              return ("\n".join(out) + "\n").encode(), count
-          
-          for engine, props in [("jterm",("0","false","false")),("rio",("15","false","false")),("rio",("-1","true","false")),("rio",("-1","false","true"))]:
-              try:
-                  canonical(chr(9).join(("cell","0","0",*props)),engine)
-              except ValueError:
+          cat > "$base/statistics_fill.py" <<'PY'
+          import collections, csv, json, math, pathlib, statistics, sys
+          root = pathlib.Path(sys.argv[1])
+          groups = collections.defaultdict(dict)
+          for line in (root / "raw.log").read_text().splitlines():
+              if not line.startswith("FILL,"):
                   continue
-              raise AssertionError("empty-cell negative control accepted")
-          
-          proof = pathlib.Path(sys.argv[1])
-          engine = sys.argv[2]
-          chunk = sys.argv[3]
-          stem = f"{engine}-{chunk}"
-          raw = (proof/(stem+".raw.tsv")).read_text()
-          norm, n = canonical(raw, engine)
-          assert n == 0
-          assert len(norm.splitlines()) == 7684
-          assert hashlib.sha256(norm).hexdigest() == "ff36fb1ad5a8eb27dd229aa86db03ea4d6fcbb2013788e804e258eb42a9fcda5"
-          (proof/(stem+".tsv")).write_bytes(norm)
-          print(json.dumps({"engine":engine,"chunk":int(chunk),"only_default_empty_sentinels":n}))
+              _, r, c, case, b, t, k, position, ns = next(csv.reader([line]))
+              key = (int(b), int(t), int(k))
+              group = groups[(r, c, case)]
+              assert key not in group
+              group[key] = (int(position), int(ns))
+          assert len(groups) == 12
+          results = {}
+          for group, observations in groups.items():
+              assert len(observations) == 1024
+              samples = [[], []]
+              paired_medians = []
+              for b in range(32):
+                  block = [[], []]
+                  first_counts = [0, 0]
+                  for t in range(16):
+                      (o0, n0), (o1, n1) = (observations[b, t, k] for k in (0, 1))
+                      assert {o0, o1} == {0, 1} and min(n0, n1) > 0
+                      first_counts[o0] += 1
+                      for k, n in enumerate((n0, n1)):
+                          samples[k].append(n)
+                          block[k].append(n)
+                  assert first_counts == [8, 8]
+                  paired_medians.append(statistics.median(block[1]) / statistics.median(block[0]))
+              def stats(x):
+                  return {"n": len(x), "p50_ns": statistics.median(x), "p95_ns": sorted(x)[math.ceil(len(x)*.95)-1]}
+              results["x".join(group)] = {"doubling":stats(samples[0]), "direct":stats(samples[1]),
+                  "median_block_ratio":statistics.median(paired_medians), "direct_faster_blocks":sum(x < 1 for x in paired_medians)}
+          (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
+          print(json.dumps(results, indent=2))
           PY
-          for variant in alternate no-ed no-ed-pad; do
-            case "$variant" in
-              alternate) fixt=alternate-enter-redraw.vt ;;
-              *) fixt="$variant-verify.vt" ;;
-            esac
-            mkdir "$proof/$variant"
-            ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$j" "$base/fixtures" verify > "$proof/$variant/jterm-4096.raw.tsv"
-            ALT_VERIFY_FILE="$fixt" CHUNK_BYTES=4096 "$r" "$base/fixtures" verify > "$proof/$variant/candidate-4096.raw.tsv"
-            python3 "$base/canonical.py" "$proof/$variant" jterm 4096 | tee "$proof/$variant/jterm-norm.log"
-            python3 "$base/canonical.py" "$proof/$variant" candidate 4096 | tee "$proof/$variant/candidate-norm.log"
-            node "$base/fixtures.mjs" "$base" verify "$proof/$variant/jterm-4096.tsv" | tee "$proof/$variant/jterm-oracle.log"
-            node "$base/fixtures.mjs" "$base" verify "$proof/$variant/candidate-4096.tsv" | tee "$proof/$variant/candidate-oracle.log"
-            cmp "$proof/$variant/jterm-4096.tsv" "$proof/$variant/candidate-4096.tsv"
-            cmp "$proof/alternate/jterm-4096.tsv" "$proof/$variant/jterm-4096.tsv"
-          done
-          cat > "$base/timing.py" <<'PY'
-          import collections
-          import math
-          import os
-          import pathlib
-          import random
-          import statistics
-          import subprocess
-          import sys
-          import json
-          
-          base = pathlib.Path(sys.argv[1])
-          proof = base / "proof"
-          engines = dict(zip(("baseline","candidate"),sys.argv[2:],strict=True))
-          cpu = min(os.sched_getaffinity(0))
-          os.sched_setaffinity(0,{cpu})
-          nblocks, trials = 32, 24
-          rng = random.Random(751403)
-          pairs = [(w,4096) for w in ("sgr","alternate","no-ed","no-ed-pad")]
-          saved = collections.defaultdict(list)
-          
-          def run(engine, kind, chunk, n):
-              env = os.environ.copy()
-              env["CHUNK_BYTES"] = str(chunk)
-              s = subprocess.check_output([engines[engine],str(base/"fixtures"),"time",kind,str(n)],env=env,text=True)
-              vals = [int(x) for x in s.split()]
-              assert len(vals)==n and min(vals)>0
-              return vals
-          
-          for kind, chunk in pairs:
-              for engine in engines: run(engine,kind,chunk,4)
-          
-          orders = [0]*(nblocks//2)+[1]*(nblocks//2)
-          rng.shuffle(orders)
-          with (proof/"timings.jsonl").open("w") as receipt:
-              for i, swap in enumerate(orders):
-                  variants = pairs[:]
-                  rng.shuffle(variants)
-                  for kind, chunk in variants:
-                      order = ("candidate","baseline") if swap else ("baseline","candidate")
-                      for engine in order:
-                          vals = run(engine,kind,chunk,trials)
-                          saved[kind,chunk,engine].append(vals)
-                          receipt.write(json.dumps({"block":i,"engine":engine,"bytes_per_chunk":chunk,"workload":kind,"ns":vals,"order":order,"cpu":cpu})+"\n")
-                          receipt.flush()
-          
-          out = {}
-          def stat(a):
-              b = sorted(v for values in a for v in values)
-              assert len(b)==nblocks*trials
-              return {"n":len(b),"p50_ns":statistics.median(b),"p95_ns":b[math.ceil(.95*len(b))-1]}
-          for k, c in pairs:
-              j, r = (saved[k,c,engine] for engine in ("baseline","candidate"))
-              mj, mr = ([statistics.median(values) for values in t] for t in (j,r))
-              out[f"{k}-{c}"]={"baseline":stat(j),"candidate":stat(r),
-                               "paired_blocks_candidate_faster":sum(y<x for x,y in zip(mj,mr)),
-                               "median_block_candidate_over_baseline":statistics.median(y/x for x,y in zip(mj,mr))}
-          (proof/"timing-summary.json").write_text(json.dumps({"cpu":cpu,"blocks":nblocks,"samples_per_process":trials,"workloads":out},indent=2)+"\n")
-          PY
-          python3 "$base/timing.py" "$base" "$j" "$r"
-          cat "$proof/timing-summary.json"
-          printf 'four golden screens per engine and chunk; one-host feed-only timings\n' > "$proof/result.txt"
+          cargo test --locked --release -p jterm_engine --lib --no-run 2>&1 | tee "$proof/build.log"
+          exe=$(find target/release/deps -maxdepth 1 -type f -executable -name 'jterm_engine-*')
+          test -x "$exe"
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          echo "cpu=$cpu" >> "$proof/pins.txt"
+          sha256sum "$exe" > "$proof/binary.txt"
+          taskset -c "$cpu" "$exe" --nocapture --test-threads=1 typed_fill_measurement::compare_typed_fills 2>&1 | tee "$proof/raw.log"
+          grep -F '1 passed; 0 failed' "$proof/raw.log"
+          python3 "$base/statistics_fill.py" "$proof"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-one-pass-ed2-${{ matrix.runner }}
+          name: typed-cell-fill-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
