@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = cd77496522751d3913a8f27a9bfa4410bcb37e59
+          test "$(git rev-parse HEAD^)" = 959b0c1011fdf0bed6f01f1738678355603b2320
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -154,8 +154,20 @@ jobs:
           (root / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
           print(json.dumps(results, indent=2))
           PY
-          cargo test --locked --release -p jterm_engine --lib --no-run 2>&1 | tee "$proof/build.log"
-          exe=$(find target/release/deps -maxdepth 1 -type f -executable -name 'jterm_engine-*')
+          cargo test --locked --release -p jterm_engine --lib --no-run --message-format=json > "$proof/build.jsonl" 2> >(tee "$proof/build.log" >&2)
+          exe=$(python3 - "$proof/build.jsonl" <<'PY'
+          import json, pathlib, sys
+          matches = []
+          for line in pathlib.Path(sys.argv[1]).read_text().splitlines():
+              entry = json.loads(line)
+              if (entry.get("reason") == "compiler-artifact" and entry.get("executable")
+                  and entry["target"]["name"] == "jterm_engine" and entry["profile"]["test"]
+                  and "lib" in entry["target"]["kind"]):
+                  matches.append(entry["executable"])
+          assert len(matches) == 1, matches
+          print(matches[0])
+          PY
+          )
           test -x "$exe"
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
           echo "cpu=$cpu" >> "$proof/pins.txt"
