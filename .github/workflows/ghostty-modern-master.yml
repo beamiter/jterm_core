@@ -1,4 +1,4 @@
-name: Paired Cargo PTY feed timing after styled parity gate
+name: Measure allocation reuse headroom in retained scrollback
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Gate styled parity, then time zero-history feeds and own retention costs
+      - name: Count reusable encoded buffers without modifying retention
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,9 +25,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 4042acf66d908951a0f764b6f2dacc730df3dd40
+          test "$(git rev-parse HEAD^)" = 90da0a4bf4bd6600b319323615760829bd1b6ae2
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-cargo-styled"
+          w="$RUNNER_TEMP/jterm-history-alloc"
           mkdir -p "$w/proof" "$w/pkg"
           proof="$w/proof"
           master=c105a1ceb0ac064f9a217077099e981b34e4c5be
@@ -41,140 +41,109 @@ jobs:
           python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes()*869)' "$fixture" "$w/stream.bin"
           sha256sum "$w/stream.bin" >> "$proof/pins.txt"
           d="$w/native/scripts/terminal-performance"
-          mkdir -p "$w/native/crates/jterm_engine/examples"
-          cp "$d/styled-app-native.rs" "$w/native/crates/jterm_engine/examples/cargo_styled_probe.rs"
-          (cd "$w/native"; cargo build --locked --release -p jterm_engine --example cargo_styled_probe) 2>&1 | tee "$proof/native-build.log"
-          if ! command -v minisign >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y --no-install-recommends minisign
-          fi
-          cd "$w"
-          url=https://release.files.ghostty.org/libghostty-vt/1.1.0
-          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.1.0.tar.gz libghostty-vt-1.1.0-deps.tar.gz; do
-            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
-          done
-          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS | tee "$proof/signature.txt"
-          cp SHA256SUMS SHA256SUMS.minisig "$proof/"
-          for name in libghostty-vt-1.1.0.tar.gz libghostty-vt-1.1.0-deps.tar.gz; do
-            awk -v name="$name" '$2==name {print}' SHA256SUMS > "$name.sha"
-            test "$(wc -l < "$name.sha")" = 1
-            sha256sum -c "$name.sha"
-            tar -xzf "$name"
-          done
-          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
-            https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz -o zig.tar.xz
-          printf '%s  %s\n' 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a zig.tar.xz | sha256sum -c -
-          tar -xJf zig.tar.xz
-          zig="$w/zig-x86_64-linux-0.17.1/zig"
-          test "$("$zig" version)" = 0.17.1
-          (cd "$w/libghostty-vt-1.1.0"; ZIG_GLOBAL_CACHE_DIR="$w/zig-cache" "$zig" build --prefix "$w/pkg" \
-            --system "$w/libghostty-vt-1.1.0-deps" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=native -j2) 2>&1 | tee "$proof/ghostty-build.log"
-          cc -std=c11 -O3 -march=native -DGHOSTTY_STATIC -I "$w/libghostty-vt-1.1.0/include" \
-            "$d/styled-app-ghostty.c" "$w/pkg/lib/libghostty-vt.a" -o "$w/ghostty-styled"
-          sha256sum "$w/ghostty-styled" "$w/native/target/release/examples/cargo_styled_probe" >> "$proof/pins.txt"
-          python3 - "$w" <<'PY'
-          import gzip,hashlib,json,pathlib,runpy,subprocess,sys
-          w=pathlib.Path(sys.argv[1]); p=w/"proof"
-          test=runpy.run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
-          stream=(w/"stream.bin").read_bytes()
-          assert len(stream)==8395409
-          points=(32768,1048576,4194304,len(stream))
-          engines={"jterm":w/"native/target/release/examples/cargo_styled_probe","ghostty":w/"ghostty-styled"}
-          reports=[]
-          readable={}
-          for n in points:
-              prefix=w/"prefix.bin"
-              prefix.write_bytes(stream[:n])
-              for case,limits,k in (("off",{"jterm":0,"ghostty":0},0),("own-history",{"jterm":360,"ghostty":550},64)):
-                  states={};extra={};receipts={}
-                  for name,binary in engines.items():
-                      invocation=[binary,prefix,"1",str(limits[name])]
-                      if name=="ghostty": invocation.append("--grapheme-mode=on")
-                      raw=subprocess.check_output(invocation,text=True,timeout=30)
-                      meta,states[name],extra[name]=test["PROJECTION"]["parse"](raw)
-                      receipts[name]={a:meta[a] for a in ("cursor","history_rows","columns","rows")}
-                      assert len(extra[name]["background_columns"])==(receipts[name]["history_rows"]+40)*120
-                  assert extra["ghostty"]["grapheme_mode"]==1
-                  if case=="off": assert all(x["history_rows"]==0 for x in receipts.values())
-                  cmp=test["compare"](states,extra,k)["jterm"]
-                  live=test["compare"](states,extra,0)["jterm"]["common_suffix"]
-                  ok=(cmp["selected_saved_rows"]==k and cmp["common_suffix"]["styled_projection_equal"] and live["styled_projection_equal"])
-                  receipt=dict(cursor_and_geometry=receipts,comparison=cmp,live=live,verified=ok)
-                  readable[f"{n}:{case}"]=receipt
-                  reports.append(dict(prefix_bytes=n,case=case,prefix_sha256=hashlib.sha256(stream[:n]).hexdigest(),receipt=receipt,states=states,styled_cells=extra))
-          with gzip.open(p/"checkpoints.json.gz","wt") as f: json.dump(reports,f)
-          summary=dict(scope="Raw styled rows, glyph columns, cursor geometry. No GUI, time, equal-retention claim or soft-wrap proof.",
-                       checkpoints=readable,all_verified=all(x["verified"] for x in readable.values()))
-          (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print(json.dumps(summary,indent=2))
-          assert all(readable[f"{n}:off"]["verified"] for n in points),"no-history styled parity gate failed"
-          assert all(readable[f"{n}:own-history"]["verified"] for n in points),"common retained suffix gate failed"
+          example="$w/native/crates/jterm_engine/examples/archive_reuse_probe.rs"
+          mkdir -p "$(dirname "$example")"
+          cp "$d/styled-app-native.rs" "$example"
+          (cd "$w/native"; CARGO_TARGET_DIR="$w/target-stock" cargo build --locked --release -p jterm_engine --example archive_reuse_probe) 2>&1 | tee "$proof/stock-build.log"
+          python3 - "$w/native" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1]); src=root/"crates/jterm_engine/src"
+          def edit(path,old,new):
+              p=root/path
+              text=p.read_text()
+              assert text.count(old)==1,path
+              p.write_text(text.replace(old,new,1))
+          grid=src/"grid.rs"
+          with grid.open("a") as fd:
+              fd.write("""
+          impl ScrollbackLine {
+              pub(crate) fn diag_archive_payload(&self) -> Option<(usize, bool)> {
+                  if let CompressedLineData::Encoded(bytes) = &self.data {
+                      Some((bytes.len(), bytes.starts_with(&compact_wide::DIAG_NARROW_TAG)))
+                  } else { None }
+              }
+          }
+          """)
+          wide=src/"grid/compact_wide.rs"
+          with wide.open("a") as fd:
+              fd.write("\npub(super) const DIAG_NARROW_TAG: [u8; 3] = NARROW_RUNS;\n")
+          edit("crates/jterm_engine/src/retained_history.rs",
+               "pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {",
+               """pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {
+                  let next = row.diag_archive_payload();
+                  let older = self.rows.front().and_then(ScrollbackLine::diag_archive_payload);
+                  let full = self.rows.len() == row_limit;
+                  DIAG_ARCHIVE_VISITS[0].fetch_add(1, Ordering::Relaxed);
+                  if let Some((new_len, new_narrow)) = next {
+                      DIAG_ARCHIVE_VISITS[1].fetch_add(1, Ordering::Relaxed);
+                      if new_narrow { DIAG_ARCHIVE_VISITS[2].fetch_add(1, Ordering::Relaxed); }
+                      if let Some((old_len, old_narrow)) = older.filter(|_| full) {
+                          DIAG_ARCHIVE_VISITS[3].fetch_add(1, Ordering::Relaxed);
+                          if new_len == old_len {
+                              DIAG_ARCHIVE_VISITS[4].fetch_add(1, Ordering::Relaxed);
+                              if new_narrow { DIAG_ARCHIVE_VISITS[5].fetch_add(1, Ordering::Relaxed); }
+                              if new_narrow && old_narrow { DIAG_ARCHIVE_VISITS[6].fetch_add(1, Ordering::Relaxed); }
+                          }
+                      }
+                  }""".replace("Ordering::Relaxed","std::sync::atomic::Ordering::Relaxed"))
+          with (src/"retained_history.rs").open("a") as fd:
+              fd.write("""
+          pub(crate) static DIAG_ARCHIVE_VISITS: [std::sync::atomic::AtomicUsize; 7] =
+              [const { std::sync::atomic::AtomicUsize::new(0) }; 7];
+          """)
+          with (src/"terminal.rs").open("a") as fd:
+              fd.write("""
+          impl Terminal {
+              pub fn diag_archive_reuse_counts(&self) -> [usize; 7] {
+                  std::array::from_fn(|i| crate::retained_history::DIAG_ARCHIVE_VISITS[i]
+                      .load(std::sync::atomic::Ordering::Relaxed))
+              }
+          }
+          """)
+          edit("crates/jterm_engine/examples/archive_reuse_probe.rs",
+               '    println!("P {}", u8::from(cursor.pending_wrap));',
+               '    println!("P {}", u8::from(cursor.pending_wrap));\n    eprintln!("ARCHIVE {:?}", terminal.diag_archive_reuse_counts());')
           PY
-          lscpu > "$proof/host.txt"
+          (cd "$w/native"; CARGO_TARGET_DIR="$w/target-probe" cargo build --locked --release -p jterm_engine --example archive_reuse_probe) 2>&1 | tee "$proof/probe-build.log"
+          git -C "$w/native" diff --check
+          git -C "$w/native" diff > "$proof/probe.patch"
           python3 - "$w" <<'PY'
-          import hashlib,itertools,json,math,os,pathlib,random,runpy,statistics,subprocess,sys
-          w=pathlib.Path(sys.argv[1]); p=w/"proof"; data=w/"stream.bin"
-          test=runpy.run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
-          oracle=json.loads((p/"summary.json").read_text())
-          assert oracle["all_verified"]
-          cpu=min(os.sched_getaffinity(0))
-          os.sched_setaffinity(0,{cpu})
-          cases={"j0":("jterm",0),"jh":("jterm",360),"g0":("ghostty",0),"gh":("ghostty",550)}
-          binaries={"jterm":w/"native/target/release/examples/cargo_styled_probe","ghostty":w/"ghostty-styled"}
-          expected={}
-          def once(case):
-              engine,limit=cases[case]
-              command=[binaries[engine],data,"1",str(limit)]
-              if engine=="ghostty": command.append("--grapheme-mode=on")
-              out=subprocess.check_output(command,text=True,timeout=40)
-              head,sep,body=out.partition("\n")
-              record=head.split()
-              assert sep and len(record)==8 and record[0]=="M"
-              wall,cpu_ns,cursor_y,cursor_x,depth,cols,rows=map(int,record[1:])
-              assert min(wall,cpu_ns)>0 and (cols,rows)==(120,40)
-              reference=oracle["checkpoints"][f"{data.stat().st_size}:{'own-history' if limit else 'off'}"]["cursor_and_geometry"][engine]
-              assert ([cursor_y,cursor_x],depth)==(reference["cursor"],reference["history_rows"])
-              body_sha=hashlib.sha256(body.encode()).hexdigest()
-              first=expected.setdefault(case,body_sha)
-              assert body_sha==first,(case,body_sha,first)
-              return dict(case=case,wall_ns=wall,cpu_ns=cpu_ns,depth=depth,oracle_sha256=body_sha)
-          for _ in range(2):
-              for case in cases: once(case)
-          orders=list(itertools.permutations(cases))*2
-          random.Random(49223131018).shuffle(orders)
-          trials=[]
-          for block,order in enumerate(orders):
-              row={}
-              for rank,case in enumerate(order):
-                  row[case]=dict(once(case),rank=rank)
-              trials.append(dict(block=block,measurements=row))
-          def p95(xs): return sorted(xs)[math.ceil(.95*len(xs))-1]
-          def stats(xs): return dict(median=statistics.median(xs),p95=p95(xs))
-          def paired(a,b,metric):
-              subjects=[row["measurements"] for row in trials]
-              arms={"all":subjects,"first": [r for r in subjects if r[a]["rank"]<r[b]["rank"]],
-                    "second":[r for r in subjects if r[a]["rank"]>r[b]["rank"]]}
-              assert [len(v) for v in arms.values()]==[48,24,24]
-              return {order:dict(n=len(seq),ratio=stats([r[a][metric]/r[b][metric] for r in seq]),
-                                numerator_faster=sum(r[a][metric]<r[b][metric] for r in seq)) for order,seq in arms.items()}
-          pairs={"jterm_vs_ghostty_without_history":("j0","g0"),
-                  "jterm_own_retention_cost":("jh","j0"),"ghostty_own_retention_cost":("gh","g0")}
-          summary=dict(cpu=cpu,bytes=data.stat().st_size,trials=len(trials),
-              arms={case:{"depth":trials[0]["measurements"][case]["depth"],
-                         **{m:stats([t["measurements"][case][m] for t in trials]) for m in ("cpu_ns","wall_ns")}}
-                    for case in cases},
-              comparisons={name:{m:paired(a,b,m) for m in ("cpu_ns","wall_ns")} for name,(a,b) in pairs.items()},
-              scope="x86 GitHub hosted one logical CPU; feed only, no GUI. Retained arms have different pruning/row count and are never cross-ranked.")
-          (p/"timing-trials.jsonl").write_text("".join(json.dumps(t)+"\n" for t in trials))
-          (p/"timing-summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print("BEGIN_TIMING_SUMMARY")
+          import hashlib,json,pathlib,subprocess,sys
+          w=pathlib.Path(sys.argv[1]); p=w/"proof"
+          native=w/"native/docs/benchmarks"
+          fixtures=(("cargo",w/"stream.bin"),("jq",w/"jq.bin"))
+          import gzip
+          fixtures[1][1].write_bytes(gzip.decompress((native/"hosted-multilingual-20261212/locale-jq.bin.gz").read_bytes())*64)
+          counters=["calls","boxed_new","narrow_boxed_new","full_boxed_both","equal_len_boxed","equal_len_new_narrow","equal_len_both_narrow"]
+          results={}
+          for name,data in fixtures:
+              for limit in (0,1,16,32,137,360,1024):
+                  outputs=[]
+                  for target in ("target-stock","target-probe"):
+                      binary=w/target/"release/examples/archive_reuse_probe"
+                      cmd=[binary,data,"1",str(limit)]
+                      out=subprocess.run(cmd,text=True,encoding="utf-8",capture_output=True,check=True,timeout=45)
+                      timing,_,body=out.stdout.partition("\n")
+                      meta=timing.split()
+                      assert meta[0]=="M" and int(meta[5])==limit
+                      outputs.append((body,out.stderr))
+                  assert outputs[0][0]==outputs[1][0],(name,limit)
+                  assert not outputs[0][1] and outputs[1][1].startswith("ARCHIVE ")
+                  counts=dict(zip(counters,json.loads(outputs[1][1].split(" ",1)[1]),strict=True))
+                  assert counts["calls"]>=counts["boxed_new"]>=counts["narrow_boxed_new"]>=counts["equal_len_new_narrow"]>=counts["equal_len_both_narrow"]>=0
+                  assert counts["calls"]>=counts["full_boxed_both"]>=counts["equal_len_boxed"]>=counts["equal_len_new_narrow"]
+                  assert (counts["calls"]>0)==bool(limit)
+                  results[f"{name}:{limit}"]=dict(counts,body_sha256=hashlib.sha256(outputs[0][0].encode()).hexdigest(),bytes=data.stat().st_size)
+          summary=dict(scope="Exact-length boxed allocation reuse opportunities only, not allocator timings or speedup. Synthetic repeat counts depend on corpus and ring limit.",results=results)
+          (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+          print("BEGIN_ARCHIVE_COUNTS")
           print(json.dumps(summary,indent=2))
-          print("END_TIMING_SUMMARY")
+          print("END_ARCHIVE_COUNTS")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-cargo-paired-timing
-          path: ${{ runner.temp }}/jterm-cargo-styled/proof
+          name: jterm-history-allocation-headroom
+          path: ${{ runner.temp }}/jterm-history-alloc/proof
           if-no-files-found: error
           retention-days: 5
