@@ -1,4 +1,4 @@
-name: Test range-index cost while preserving deferred rows and wide cells
+name: Diagnose Anvil next scrollback page in the exact native X11 fixture
 on:
   pull_request:
     paths:
@@ -11,9 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        runner: [ubuntu-24.04]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Gate same-core output and time stages separately
+      - name: Reproduce the native witness with actual row and pixel receipts
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,203 +29,51 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = dd48795e1dbbfcdad1ff6737a6f40448b1c1d874
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-cargo-styled"
-          mkdir -p "$w/proof" "$w/pkg"
-          proof="$w/proof"
-          master=66080996d42cf3ef9ea005e9aa93e4ba47185434
-          printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
-          rustc -Vv >> "$proof/pins.txt"
-          lscpu > "$proof/cpu.txt"
-          export RUSTFLAGS="-C target-cpu=native"
-          git worktree add --detach "$w/native" "$master"
-          test "$(git -C "$w/native" rev-parse HEAD)" = "$master"
-          prior=fa340b281c4f09a49c36a3c3d8b0debb060f4b3b
-          git worktree add --detach "$w/prior" "$prior"
-          test "$(git -C "$w/prior" rev-parse HEAD)" = "$prior"
-          echo "prior=$prior" >> "$proof/pins.txt"
-          git worktree add --detach "$w/ablate" "$master"
-          test "$(git -C "$w/ablate" rev-parse HEAD)" = "$master"
-          python3 - "$w/ablate/crates/jterm_engine/src/grid.rs" <<'PY'
+          test "$(git rev-parse HEAD^)" = 21abdf0b4b9d5dab54cb6b787f2d95c32f87bb04
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/ghostty-modern-master.yml
+          p="$RUNNER_TEMP/anvil-history-witness"
+          mkdir -p "$p/proof" "$p/anvil" "$p/cargo"
+          export CARGO_HOME="$p/cargo" JTERM_HISTORY_WITNESS="$p/proof"
+          sha=9a8811db99292144faf998ae97fc3276567e3b04
+          core=66080996d42cf3ef9ea005e9aa93e4ba47185434
+          git -C "$p/anvil" init -q
+          git -C "$p/anvil" -c protocol.file.allow=never fetch --depth 1 https://github.com/beamiter/anvil.git "$sha"
+          git -C "$p/anvil" checkout --detach FETCH_HEAD
+          test "$(git -C "$p/anvil" rev-parse HEAD)" = "$sha"
+          test -z "$(git -C "$p/anvil" status --porcelain)"
+          grep -F "https://github.com/beamiter/jterm_core.git?rev=$core#$core" "$p/anvil/Cargo.lock" | sort -u > "$p/proof/core-pin.txt"
+          test -s "$p/proof/core-pin.txt"
+          printf '%s\n' "$EXACT" "$sha" "$core" > "$p/proof/pins.txt"
+          rustc -Vv >> "$p/proof/pins.txt"
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            pkg-config libgtk-4-dev libadwaita-1-dev libpcre2-dev \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11 xauth xvfb xdotool xclip x11-xserver-utils \
+            imagemagick tesseract-ocr vim neovim less htop tmux ncurses-term sway wtype wl-clipboard libwayland-dev libwayland-bin \
+            fonts-dejavu-core fonts-noto-color-emoji
+          cd "$p/anvil"
+          cargo build --locked --release --features shared-terminal --bin anvil 2>&1 | tee "$p/proof/build.log"
+          core_dir="$(python3 scripts/shared-core-path.py)"
+          test "$(git -C "$core_dir" rev-parse HEAD)" = "$core"
+          test -z "$(git -C "$core_dir" status --porcelain)"
+          sha256sum target/release/anvil "$core_dir/crates/jterm_gtk_view/tests/native.py" > "$p/proof/binary-source.sha256"
+          cp -R "$core_dir/crates/jterm_gtk_view/tests" "$p/tests"
+          python3 - "$p/tests/native.py" <<'PY'
           import pathlib,sys
-          p=pathlib.Path(sys.argv[1]);s=p.read_text()
-          guard="""        let cells = &self.cells.storage[offset..offset + self.cols];
-                  let left = cols.start > 0 && cells[cols.start - 1].flags.wide();
-                  let right = cols.end < self.cols && cells[cols.end].flags.wide_continuation();"""
-          # The function and exact stock source were already pinned. Return to
-          # the prior indexing form without touching callers or lazy row policy.
-          prior="""        let cells = &self.cells.storage;
-                  let left = cols.start > 0 && cells[offset + cols.start - 1].flags.wide();
-                  let right = cols.end < self.cols && cells[offset + cols.end].flags.wide_continuation();"""
-          # Python here-doc indentation leaves eight extra spaces on the
-          # second and third template lines; normalize to exact Rust source.
-          guard="\n".join("        "+l.lstrip() for l in guard.splitlines())
-          prior="\n".join("        "+l.lstrip() for l in prior.splitlines())
-          assert s.count(guard)==1
-          p.write_text(s.replace(guard,prior))
+          path=pathlib.Path(sys.argv[1]);s=path.read_text()
+          expected="    def history_index(description, matches):\n        def check():\n            row = first_history_row()\n            return row if row is not None and matches(row) else None\n\n        return wait_for(description, check)\n\n"
+          replacement="    def history_index(description, matches):\n        transcript=[]\n        began=time.monotonic()\n        witness=Path(os.environ[\"JTERM_HISTORY_WITNESS\"])\n        def check():\n            values=re.findall(r\"(?m)^scroll-row-(\\d+)\", read_screen())\n            row=int(values[0]) if values else None\n            received=dict(elapsed_ms=round((time.monotonic()-began)*1000),\n                          first=row,visible_markers=values[:8])\n            if not transcript or any(received[k]!=transcript[-1][k] for k in (\"first\",\"visible_markers\")):\n                transcript.append(received)\n            return row if row is not None and matches(row) else None\n\n        stem=description.replace(\" \",\"-\")\n        outcome=None\n        try:\n            outcome=wait_for(description,check)\n            return outcome\n        finally:\n            trace=dict(stage=description,accepted=outcome,transitions=transcript)\n            print(\"SCROLLBACK-WITNESS\",json.dumps(trace),flush=True)\n            (witness/(stem+\".json\")).write_text(json.dumps(trace,indent=2)+\"\\n\")\n            if description in (\"oldest retained page\",\"next scrollback page\"):\n                shot=witness/(stem+\".png\")\n                subprocess.run([\"import\",\"-window\",window,str(shot)],timeout=5,check=False)\n                if shot.is_file():\n                    ocr=subprocess.run([\"tesseract\",str(shot),\"stdout\",\"--psm\",\"11\",\"tsv\"],\n                                       timeout=8,text=True,capture_output=True)\n                    (witness/(stem+\".tsv\")).write_text(ocr.stdout)\n                focus=subprocess.run([\"xdotool\",\"getwindowfocus\"],timeout=5,text=True,capture_output=True)\n                (witness/(stem+\"-focus.txt\")).write_text(f\"target={window} focus={focus.stdout.strip()}\\n\")\n\n"
+          assert s.count(expected)==1
+          path.write_text(s.replace(expected,replacement))
           PY
-          git -C "$w/ablate" diff --check
-          test "$(git -C "$w/ablate" diff --name-only)" = "crates/jterm_engine/src/grid.rs"
-          git -C "$w/ablate" diff > "$proof/ablation.patch"
-          b="$w/native/docs/benchmarks"
-          fixture="$b/cargo-tree-pty-20261212/cargo-tree.bin"
-          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$fixture" | sha256sum -c -
-          cp "$w/native/scripts/terminal-performance/styled-app-native.rs" "$w/driver.rs"
-          python3 - "$w/driver.rs" <<'PY'
-          import pathlib,sys
-          p=pathlib.Path(sys.argv[1]); t=p.read_text()
-          def replace(old,new):
-              global t
-              assert t.count(old)==1,old
-              t=t.replace(old,new)
-          replace('    let mut text = String::new();',
-                  '    println!("W {} {}",number,u8::from(row.wrapped));\n    let mut text = String::new();')
-          replace('    let frame = terminal.frame()?;', '''    let frame_start = process_cpu_ns()?;
-              let frame = terminal.frame()?;
-              std::hint::black_box(frame.rows());
-              let frame_first = process_cpu_ns()? - frame_start;
-              let n = terminal.history_rows().min(40);
-              let mut page_cpu = [0u128;2];
-              if n != 0 {
-                  for slot in &mut page_cpu {
-                      let start = process_cpu_ns()?;
-                      let page = terminal.history_page(0,n)?;
-                      for i in 0..n {
-                          let row = page.row(i).ok_or("missing page row")?;
-                          std::hint::black_box(&row.cells);
-                      }
-                      *slot = process_cpu_ns()? - start;
-                  }
-              }
-              let hot_start = process_cpu_ns()?;
-              std::hint::black_box(terminal.frame()?.rows());
-              let frame_hot = process_cpu_ns()? - hot_start;
-              println!("B {cpu_elapsed} {frame_first} {frame_hot} {} {} {} {}",
-                       page_cpu[0], page_cpu[1], terminal.history_rows(), terminal.history_retained_bytes());''')
-          replace('    println!("P {}", u8::from(cursor.pending_wrap));',
-                  '    if std::env::var_os("JTERM_DIAG_TIMING").is_some() { return Ok(()); }\n    println!("P {}", u8::from(cursor.pending_wrap));')
-          p.write_text(t)
-          PY
-          (cd "$w/ablate"; cargo test --locked --release -p jterm_engine --lib plain_scroll) 2>&1 | tee "$proof/wide-and-deferred-regressions.log"
-          grep -E 'test result: ok\. [1-9][0-9]* passed' "$proof/wide-and-deferred-regressions.log"
-          for label in prior native ablate; do
-            dir="$w/$label"
-            mkdir -p "$dir/crates/jterm_engine/examples"
-            cp "$w/driver.rs" "$dir/crates/jterm_engine/examples/replay_history_stage.rs"
-            (cd "$dir"; cargo build --locked --release -p jterm_engine --example replay_history_stage) 2>&1 | tee "$proof/$label-build.log"
-            sha256sum "$dir/target/release/examples/replay_history_stage" >> "$proof/binaries.txt"
-          done
-          python3 - "$w" "$fixture" <<'PY'
-          import gzip,hashlib,json,math,os,pathlib,random,statistics,subprocess,sys
-          w=pathlib.Path(sys.argv[1]); p=w/"proof"; capture=pathlib.Path(sys.argv[2]).read_bytes()
-          test=__import__("runpy").run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
-          fixture={
-              "cargo-short":capture*2,
-              "cargo-sustained":capture*32,
-              "plain-sustained":b"".join((f"{j:05} ".encode()+b"z"*106+b"\r\n") for j in range(3200)),
-          }
-          files={}
-          for name,data in fixture.items():
-              path=w/(name+".bin");path.write_bytes(data);files[name]=path
-          bins={n:w/n/"target/release/examples/replay_history_stage" for n in ("prior","native","ablate")}
-          expected={}
-          parity={}
-          evidence=[]
-          def full(binary,path,limit):
-              text=subprocess.check_output([binary,path,"1",str(limit)],text=True,timeout=30).splitlines()
-              base="\n".join(l for l in text if not l.startswith(("W ","B ")))+"\n"
-              meta,state,extra=test["PROJECTION"]["parse"](base)
-              wrap=[list(map(int,l.split()[1:])) for l in text if l.startswith("W ")]
-              emitted=[l for l in text if l.startswith("P ")]
-              assert len(emitted)==1
-              assert len(wrap)==meta["history_rows"]+40
-              return meta,state,extra,wrap,emitted
-          for name,data in fixture.items():
-              pts=sorted(set((min(len(data),16384),len(data))))
-              for n in pts:
-                  path=w/"prefix.bin";path.write_bytes(data[:n])
-                  for h in (0,360):
-                      records={label:full(binary,path,h) for label,binary in bins.items()}
-                      states={k:v[1] for k,v in records.items()}
-                      styles={k:v[2] for k,v in records.items()}
-                      counts=[v[0]["history_rows"] for v in records.values()]
-                      cmp=test["PROJECTION"]["comparison"](states["native"],states["prior"])
-                      style_ok=all(styles["native"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
-                      a,b,ablation=records.values()
-                      ablation_cmp=test["PROJECTION"]["comparison"](states["ablate"],states["prior"])
-                      ablation_ok=ablation_cmp["fully_equal"] and ablation[3:]==a[3:] and \
-                          all(styles["ablate"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
-                      ok=ablation_ok and a[3:]==b[3:] and counts[0]==counts[1]==counts[2] and a[0]["cursor"]==b[0]["cursor"] and \
-                           cmp["fully_equal"] and style_ok
-                      key=f"{name}:{n}:{h}"
-                      parity[key]=dict(verified=ok,history_rows=counts,cursor=a[0]["cursor"],wraps=[len([x for x in q[3] if x[1]]) for q in (a,b)],
-                                       sha256=hashlib.sha256(data[:n]).hexdigest())
-                      evidence.append(dict(key=key,records=records))
-                      if n==len(data): expected[(name,h)]=(counts[0],a[0]["cursor"])
-          (p/"parity.json").write_text(json.dumps(parity,indent=2)+"\n")
-          with gzip.open(p/"styled-evidence.json.gz","wt") as f: json.dump(evidence,f,default=str)
-          print(json.dumps(parity,indent=2))
-          assert all(r["verified"] for r in parity.values()),"Do not time differing actual output"
-          assert expected[("cargo-short",360)][0]==247
-          assert all(expected[(n,360)][0]==360 for n in fixture if n.endswith("sustained"))
-          cpu=min(os.sched_getaffinity(0));os.sched_setaffinity(0,{cpu})
-          env={**os.environ,"JTERM_DIAG_TIMING":"1"}
-          rng=random.Random(6608099)
-          fields=("feed","frame_first","frame_hot","page_first","page_hot","rows","charged_bytes")
-          def sample(arm,name,h):
-              binary=bins["prior" if arm=="prior-AA" else arm]
-              output=subprocess.check_output([binary,files[name],"1",str(h)],text=True,env=env,timeout=20).splitlines()
-              assert len(output)==2
-              b=output[0].split();m=output[1].split()
-              assert b[0]=="B" and m[0]=="M" and len(b)==8 and len(m)==8
-              vals=dict(zip(fields,map(int,b[1:])))
-              depth,cursor=expected[(name,h)]
-              assert vals["rows"]==depth==int(m[5]) and list(map(int,m[3:5]))==list(cursor)
-              assert vals["feed"]==int(m[2]) and all(vals[k]>0 for k in fields[:3])
-              assert (vals["page_first"]>0 and vals["page_hot"]>0) if depth else (vals["page_first"]==vals["page_hot"]==0)
-              return vals
-          def stats(values):
-              a=sorted(values);return dict(p50=statistics.median(a),p95=a[math.ceil(len(a)*.95)-1],n=len(a))
-          report={}
-          rng_cases=[(name,h) for name in fixture for h in (0,360)]
-          with (p/"timings.jsonl").open("w") as raw:
-              for name,h in rng_cases:
-                  arms=["prior","prior-AA","native","ablate"]
-                  for a in arms: sample(a,name,h)
-                  blocks=[]
-                  for k in range(64):
-                      rng.shuffle(arms); block={a:[] for a in arms}
-                      for i,a in enumerate(arms+arms[::-1]):
-                          row=sample(a,name,h)
-                          block[a].append(row)
-                          raw.write(json.dumps(dict(name=name,cap=h,block=k,order=i,arm=a,**row))+"\n")
-                      blocks.append(block)
-                  metrics={}
-                  def read(q,arm,key):
-                      def value(s):
-                          return sum(s[x] for x in ("feed","frame_first","page_first")) if key=="feed_plus_first_reads" else s[key]
-                      return statistics.median(value(s) for s in q[arm])
-                  for key in ("feed","frame_first","frame_hot","page_first","page_hot","feed_plus_first_reads","charged_bytes"):
-                      if expected[(name,h)][0]==0 and key.startswith("page"): continue
-                      d={a:[read(b,a,key) for b in blocks] for a in arms}
-                      v={"per_arm":{a:stats(d[a]) for a in arms}}
-                      for a in ["native","prior-AA","ablate"]:
-                          q=[o/b for o,b in zip(d[a],d["prior"]) if b>0]
-                          if q:
-                              v[a+"_to_prior"]=stats(q)
-                      q=[o/b for o,b in zip(d["ablate"],d["native"]) if b>0]
-                      if q: v["ablate_to_native"]=stats(q)
-                      metrics[key]=v
-                  report[f"{name}:{h}"]=metrics
-          result=dict(scope="Same JTerm engine API, software ASCII and captured Cargo; one pinned Linux logical CPU per host; CPU feed, immutable frame, last 40 saved rows. No pixels, end-to-end latency or RSS claim.",cpu=cpu,metrics=report)
-          (p/"timing-summary.json").write_text(json.dumps(result,indent=2)+"\n")
-          print(json.dumps(result,indent=2))
-          PY
+          python3 -m py_compile "$p/tests/native.py"
+          dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp' \
+            /usr/bin/python3 -B "$p/tests/native.py" \
+            anvil target/release/anvil --shared-runtime --underline-colors --osc8-links 2>&1 | tee "$p/proof/native.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-physical-span-${{ matrix.runner }}
-          path: ${{ runner.temp }}/jterm-cargo-styled/proof
+          name: anvil-x11-scrollback-witness
+          path: ${{ runner.temp }}/anvil-history-witness/proof
           if-no-files-found: error
           retention-days: 5
