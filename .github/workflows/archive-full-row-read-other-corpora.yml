@@ -1,0 +1,172 @@
+name: Replicate archive read trial on Git and synthetic scrollback
+on:
+  push:
+    branches: ['diag/archive-full-row-read-other-corpora']
+    paths: ['.github/workflows/archive-full-row-read-other-corpora.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Compare baseline and archive-only trial with A/A controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = "refs/heads/diag/archive-full-row-read-other-corpora"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f9f09607bd2ba6476da2ca14554101d48d25a732
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/archive-full-row-read-other-corpora.yml'
+          proof="$RUNNER_TEMP/archive-full-row-read-other-corpora"
+          mkdir -p "$proof"
+          git worktree add --detach "$RUNNER_TEMP/core" f9f09607bd2ba6476da2ca14554101d48d25a732
+          cd "$RUNNER_TEMP/core"
+          test "$(git rev-parse HEAD)" = f9f09607bd2ba6476da2ca14554101d48d25a732
+          rustc -Vv > "$proof/toolchain.txt"
+          lscpu > "$proof/cpu.txt"
+          f="docs/benchmarks/git-worddiff-20261212/git-output.bin"
+          printf '%s  %s\n' 57e8c6e0c31bce601cccaf8eef4b85ce72ffc61df2cb8c74fb7ce115d774dcd9 "$f" | sha256sum -c
+          mkdir -p crates/jterm_engine/examples
+          test ! -e crates/jterm_engine/examples/diagnostic_grid_paths.rs
+          cat > crates/jterm_engine/examples/diagnostic_grid_paths.rs <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{fs,env,hint::black_box};
+          
+          #[unsafe(no_mangle)]
+          #[inline(never)]
+          fn diagnostic_feed_region(t:&mut Terminal, bytes:&[u8]){
+              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
+              black_box(t);
+          }
+          fn main(){
+              let a:Vec<_>=env::args().collect();
+              assert_eq!(a.len(),5);
+              let bytes=fs::read(&a[1]).unwrap();
+              let repeats = a[4].parse::<usize>().unwrap();
+              assert!(!bytes.is_empty() && bytes.len() <= 131072 && (1..=64).contains(&repeats));
+              let bytes=bytes.repeat(repeats);
+              let limit=a[2].parse::<usize>().unwrap();
+              assert!(limit==0||limit==360);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_primary_reflow();
+              t.set_history_row_limit(limit);
+              let begin=std::time::Instant::now();
+              diagnostic_feed_region(&mut t,&bytes);
+              eprintln!("NANOS,{}",begin.elapsed().as_nanos());
+              let mut text=Vec::new();
+              t.write_retained_text(&mut text).unwrap();
+              assert_eq!(t.history_rows(),limit);
+              let f=t.frame().unwrap();
+              let c=f.cursor();
+              println!("ORACLE,{},{},{},{},{},{},{}",f.rows().len(),f.cols(),c.row,c.col,t.history_rows(),t.history_extent().end,t.history_retained_bytes());
+              println!("LIVE,{:?}", f.rows());
+              fs::write(&a[3],text).unwrap();
+          }
+          RUST
+          build() { cargo build --locked --release -p jterm_engine --example diagnostic_grid_paths; }
+          build 2>&1 | tee "$proof/baseline-build.log"
+          src=target/release/examples/diagnostic_grid_paths
+          cp "$src" "$RUNNER_TEMP/baseline"
+          python3 - <<'PATCH'
+          from pathlib import Path
+          p=Path("crates/jterm_engine/src/grid.rs")
+          source=p.read_text()
+          old="        let wrapped = self.row_wrapped[row];\n        let cells = &self[row];"
+          new="""        let wrapped = self.row_wrapped[row];
+                  // row_wrapped already checked the logical row; ring rotations preserve its contiguity.
+                  let physical = self.cells.physical_offset(row * self.cols);
+                  let cells = &self.cells.storage[physical..physical + self.cols];"""
+          assert source.count(old)==1
+          p.write_text(source.replace(old,new))
+          PATCH
+          git diff --check
+          git diff -- crates/jterm_engine/src/grid.rs | tee "$proof/patch.diff"
+          build 2>&1 | tee "$proof/candidate-build.log"
+          cp "$src" "$RUNNER_TEMP/candidate"
+          (cd "$RUNNER_TEMP"; sha256sum baseline candidate) | tee "$proof/binaries.sha256"
+          python3 - "$RUNNER_TEMP" "$proof" "$f" <<'REPORT'
+          import hashlib,itertools,json,re,statistics,subprocess,sys
+          from pathlib import Path
+          tmp,p,git=map(Path,sys.argv[1:])
+          payloads={
+              "plain":b"".join(f"log {i:04d} test status OK: deterministic line sequence\r\n".encode() for i in range(240)),
+              "unicode_color":b"".join(
+                  (f"\x1b[38;2;{i%200};96;105m{i:04d} e\u0301 漢字 λ café ──\x1b[0m "+("Z"*32)+"\r\n").encode()
+                  for i in range(240))}
+          sources={"git":(git,12)}
+          for k,data in payloads.items():
+              dest=p/(k+".bin")
+              dest.write_bytes(data)
+              sources[k]=(dest,26)
+          scratch=tmp/"raw.txt"
+          originals={}
+          rows=[]
+          for pair in range(-2,32):
+              cases=list(itertools.product(sources,(0,360)))
+              # Counterbalance workload position as well as A/B order.
+              if pair%2: cases.reverse()
+              seq="ABBA" if pair%2==0 else "BAAB"
+              ctl="AaaA" if pair%2==0 else "aAAa"
+              for corpus,h in cases:
+                  src,repeats=sources[corpus]
+                  order=(("ab",seq),("aa",ctl)) if pair%2==0 else (("aa",ctl),("ab",seq))
+                  for mode,group in order:
+                      for i,label in enumerate(group):
+                          binary=tmp/("candidate" if label=="B" else "baseline")
+                          c=subprocess.run([str(binary),str(src),str(h),str(scratch),str(repeats)],check=True,capture_output=True,timeout=12)
+                          n=int(re.fullmatch(rb"NANOS,([1-9][0-9]*)\n",c.stderr)[1])
+                          first,_,rest=c.stdout.partition(b"\n")
+                          assert first.startswith(b"ORACLE,") and rest.startswith(b"LIVE,")
+                          receipt=(first.decode(),hashlib.sha256(rest).hexdigest(),hashlib.sha256(scratch.read_bytes()).hexdigest())
+                          assert originals.setdefault((corpus,h),receipt)==receipt,(corpus,h,label,receipt)
+                          if pair>=0:
+                              rows.append(dict(group=pair,corpus=corpus,history=h,mode=mode,position=i,label=label,nanos=n))
+          (p/"observations.json").write_text(json.dumps(rows,separators=(",",":")))
+          def p95(xs):return sorted(xs)[(95*len(xs)+99)//100-1]
+          def summary(corpus,h,mode,num,den):
+              ys=[r for r in rows if r["history"]==h and r["mode"]==mode and r["corpus"]==corpus]
+              groups=[]
+              for k,g in itertools.groupby(ys,key=lambda r:r["group"]):
+                  seq=list(g)
+                  assert len(seq)==4
+                  groups.append(tuple(statistics.median([r["nanos"] for r in seq if r["label"]==label]) for label in (num,den)))
+              assert len(groups)==32
+              n=[r["nanos"] for r in ys if r["label"]==num]
+              d=[r["nanos"] for r in ys if r["label"]==den]
+              return {"pairs":len(groups),"actual_p95_ratio":p95(n)/p95(d),
+                      "paired_median_ratio":statistics.median(a/b for a,b in groups),
+                      "faster":sum(a<b for a,b in groups)}
+          x={}
+          for corpus,(src,repeats) in sources.items():
+              x[corpus]={"payload_sha":hashlib.sha256(src.read_bytes()).hexdigest(),"repeats":repeats,"history":{}}
+              for h in (0,360):
+                  x[corpus]["history"][h]={"candidate_vs_base":summary(corpus,h,"ab","B","A"),
+                                         "aa":summary(corpus,h,"aa","a","A"),"receipt":originals[corpus,h]}
+          report={"corpora":x,"scope":"feed only; Git PTY plus two generated scrollback controls, no frontend"}
+          (p/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report))
+          REPORT
+          cargo test --locked -p jterm_engine --lib --quiet 2>&1 | tee "$proof/engine-tests.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: archive-full-row-read-other-corpora-${{ matrix.runner }}
+          path: ${{ runner.temp }}/archive-full-row-read-other-corpora
+          if-no-files-found: warn
+          retention-days: 5
