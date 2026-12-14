@@ -1,4 +1,4 @@
-name: Isolate the new above-bottom row-replay probe from measured VT costs
+name: Attribute current vs prior JTerm Cargo feed instruction cost
 on:
   pull_request:
     paths:
@@ -8,8 +8,12 @@ permissions:
 jobs:
   parity:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -17,7 +21,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Gate same-core output and time stages separately
+      - name: Install Callgrind on hosted Ubuntu
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+      - name: Collect instruction counts only within the feed window
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,190 +33,117 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 3d78e794ec93fc5b16e0d2854bb8c3469d8e1fec
+          test "$(git rev-parse HEAD^)" = d43df2455b3dbd4206e71dae784e66e294200650
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-cargo-styled"
-          mkdir -p "$w/proof" "$w/pkg"
-          proof="$w/proof"
-          master=66080996d42cf3ef9ea005e9aa93e4ba47185434
-          printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
-          rustc -Vv >> "$proof/pins.txt"
-          lscpu > "$proof/cpu.txt"
-          export RUSTFLAGS="-C target-cpu=native"
-          git worktree add --detach "$w/native" "$master"
-          test "$(git -C "$w/native" rev-parse HEAD)" = "$master"
+          base="$RUNNER_TEMP/jterm-rio"
+          proof="$base/proof"
+          mkdir -p "$proof"
           prior=fa340b281c4f09a49c36a3c3d8b0debb060f4b3b
-          git worktree add --detach "$w/prior" "$prior"
-          test "$(git -C "$w/prior" rev-parse HEAD)" = "$prior"
-          echo "prior=$prior" >> "$proof/pins.txt"
-          git worktree add --detach "$w/ablate" "$master"
-          test "$(git -C "$w/ablate" rev-parse HEAD)" = "$master"
-          python3 - "$w/ablate/crates/jterm_engine/src/terminal.rs" <<'PY'
-          import pathlib,sys
-          p=pathlib.Path(sys.argv[1]);s=p.read_text()
-          guard="if bottom || remaining.first().is_some_and(u8::is_ascii_digit) {"
-          assert s.count(guard)==1
-          p.write_text(s.replace(guard,"if bottom {"))
-          PY
-          git -C "$w/ablate" diff --check
-          test "$(git -C "$w/ablate" diff --name-only)" = "crates/jterm_engine/src/terminal.rs"
-          git -C "$w/ablate" diff > "$proof/ablation.patch"
-          b="$w/native/docs/benchmarks"
-          fixture="$b/cargo-tree-pty-20261212/cargo-tree.bin"
-          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$fixture" | sha256sum -c -
-          cp "$w/native/scripts/terminal-performance/styled-app-native.rs" "$w/driver.rs"
-          python3 - "$w/driver.rs" <<'PY'
-          import pathlib,sys
-          p=pathlib.Path(sys.argv[1]); t=p.read_text()
-          def replace(old,new):
-              global t
-              assert t.count(old)==1,old
-              t=t.replace(old,new)
-          replace('    let mut text = String::new();',
-                  '    println!("W {} {}",number,u8::from(row.wrapped));\n    let mut text = String::new();')
-          replace('    let frame = terminal.frame()?;', '''    let frame_start = process_cpu_ns()?;
-              let frame = terminal.frame()?;
-              std::hint::black_box(frame.rows());
-              let frame_first = process_cpu_ns()? - frame_start;
-              let n = terminal.history_rows().min(40);
-              let mut page_cpu = [0u128;2];
-              if n != 0 {
-                  for slot in &mut page_cpu {
-                      let start = process_cpu_ns()?;
-                      let page = terminal.history_page(0,n)?;
-                      for i in 0..n {
-                          let row = page.row(i).ok_or("missing page row")?;
-                          std::hint::black_box(&row.cells);
-                      }
-                      *slot = process_cpu_ns()? - start;
-                  }
-              }
-              let hot_start = process_cpu_ns()?;
-              std::hint::black_box(terminal.frame()?.rows());
-              let frame_hot = process_cpu_ns()? - hot_start;
-              println!("B {cpu_elapsed} {frame_first} {frame_hot} {} {} {} {}",
-                       page_cpu[0], page_cpu[1], terminal.history_rows(), terminal.history_retained_bytes());''')
-          replace('    println!("P {}", u8::from(cursor.pending_wrap));',
-                  '    if std::env::var_os("JTERM_DIAG_TIMING").is_some() { return Ok(()); }\n    println!("P {}", u8::from(cursor.pending_wrap));')
-          p.write_text(t)
-          PY
-          for label in prior native ablate; do
-            dir="$w/$label"
-            mkdir -p "$dir/crates/jterm_engine/examples"
-            cp "$w/driver.rs" "$dir/crates/jterm_engine/examples/replay_history_stage.rs"
-            (cd "$dir"; cargo build --locked --release -p jterm_engine --example replay_history_stage) 2>&1 | tee "$proof/$label-build.log"
-            sha256sum "$dir/target/release/examples/replay_history_stage" >> "$proof/binaries.txt"
+          master=66080996d42cf3ef9ea005e9aa93e4ba47185434
+          for arm in prior master; do
+            pin="$prior"; if test "$arm" = master; then pin="$master"; fi
+            git worktree add --detach "$base/$arm" "$pin"
+            test "$(git -C "$base/$arm" rev-parse HEAD)" = "$pin"
           done
-          python3 - "$w" "$fixture" <<'PY'
-          import gzip,hashlib,json,math,os,pathlib,random,statistics,subprocess,sys
-          w=pathlib.Path(sys.argv[1]); p=w/"proof"; capture=pathlib.Path(sys.argv[2]).read_bytes()
-          test=__import__("runpy").run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
-          fixture={
-              "cargo-short":capture*2,
-              "cargo-sustained":capture*32,
-              "plain-sustained":b"".join((f"{j:05} ".encode()+b"z"*106+b"\r\n") for j in range(3200)),
+          printf 'diagnostic=%s\nprior=%s\nmaster=%s\n' "$EXACT" "$prior" "$master" > "$proof/pins.txt"
+          rustc -Vv >> "$proof/pins.txt"
+          valgrind --version >> "$proof/pins.txt"
+          lscpu | tee "$proof/cpu.txt"
+          f="$base/master/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
+          cd "$base"
+          cat > "$base/driver.rs" <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{fs,env,hint::black_box};
+          
+          #[unsafe(no_mangle)]
+          #[inline(never)]
+          fn diagnostic_feed_region(t:&mut Terminal, bytes:&[u8]){
+              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
+              black_box(t);
           }
-          files={}
-          for name,data in fixture.items():
-              path=w/(name+".bin");path.write_bytes(data);files[name]=path
-          bins={n:w/n/"target/release/examples/replay_history_stage" for n in ("prior","native","ablate")}
-          expected={}
-          parity={}
-          evidence=[]
-          def full(binary,path,limit):
-              text=subprocess.check_output([binary,path,"1",str(limit)],text=True,timeout=30).splitlines()
-              base="\n".join(l for l in text if not l.startswith(("W ","B ")))+"\n"
-              meta,state,extra=test["PROJECTION"]["parse"](base)
-              wrap=[list(map(int,l.split()[1:])) for l in text if l.startswith("W ")]
-              emitted=[l for l in text if l.startswith("P ")]
-              assert len(emitted)==1
-              assert len(wrap)==meta["history_rows"]+40
-              return meta,state,extra,wrap,emitted
-          for name,data in fixture.items():
-              pts=sorted(set((min(len(data),16384),len(data))))
-              for n in pts:
-                  path=w/"prefix.bin";path.write_bytes(data[:n])
-                  for h in (0,360):
-                      records={label:full(binary,path,h) for label,binary in bins.items()}
-                      states={k:v[1] for k,v in records.items()}
-                      styles={k:v[2] for k,v in records.items()}
-                      counts=[v[0]["history_rows"] for v in records.values()]
-                      cmp=test["PROJECTION"]["comparison"](states["native"],states["prior"])
-                      style_ok=all(styles["native"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
-                      a,b,ablation=records.values()
-                      ablation_cmp=test["PROJECTION"]["comparison"](states["ablate"],states["prior"])
-                      ablation_ok=ablation_cmp["fully_equal"] and ablation[3:]==a[3:] and \
-                          all(styles["ablate"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
-                      ok=ablation_ok and a[3:]==b[3:] and counts[0]==counts[1]==counts[2] and a[0]["cursor"]==b[0]["cursor"] and \
-                           cmp["fully_equal"] and style_ok
-                      key=f"{name}:{n}:{h}"
-                      parity[key]=dict(verified=ok,history_rows=counts,cursor=a[0]["cursor"],wraps=[len([x for x in q[3] if x[1]]) for q in (a,b)],
-                                       sha256=hashlib.sha256(data[:n]).hexdigest())
-                      evidence.append(dict(key=key,records=records))
-                      if n==len(data): expected[(name,h)]=(counts[0],a[0]["cursor"])
-          (p/"parity.json").write_text(json.dumps(parity,indent=2)+"\n")
-          with gzip.open(p/"styled-evidence.json.gz","wt") as f: json.dump(evidence,f,default=str)
-          print(json.dumps(parity,indent=2))
-          assert all(r["verified"] for r in parity.values()),"Do not time differing actual output"
-          assert expected[("cargo-short",360)][0]==247
-          assert all(expected[(n,360)][0]==360 for n in fixture if n.endswith("sustained"))
-          cpu=min(os.sched_getaffinity(0));os.sched_setaffinity(0,{cpu})
-          env={**os.environ,"JTERM_DIAG_TIMING":"1"}
-          rng=random.Random(6608099)
-          fields=("feed","frame_first","frame_hot","page_first","page_hot","rows","charged_bytes")
-          def sample(arm,name,h):
-              binary=bins["prior" if arm=="prior-AA" else arm]
-              output=subprocess.check_output([binary,files[name],"1",str(h)],text=True,env=env,timeout=20).splitlines()
-              assert len(output)==2
-              b=output[0].split();m=output[1].split()
-              assert b[0]=="B" and m[0]=="M" and len(b)==8 and len(m)==8
-              vals=dict(zip(fields,map(int,b[1:])))
-              depth,cursor=expected[(name,h)]
-              assert vals["rows"]==depth==int(m[5]) and list(map(int,m[3:5]))==list(cursor)
-              assert vals["feed"]==int(m[2]) and all(vals[k]>0 for k in fields[:3])
-              assert (vals["page_first"]>0 and vals["page_hot"]>0) if depth else (vals["page_first"]==vals["page_hot"]==0)
-              return vals
-          def stats(values):
-              a=sorted(values);return dict(p50=statistics.median(a),p95=a[math.ceil(len(a)*.95)-1],n=len(a))
-          report={}
-          rng_cases=[(name,h) for name in fixture for h in (0,360)]
-          with (p/"timings.jsonl").open("w") as raw:
-              for name,h in rng_cases:
-                  arms=["prior","prior-AA","native","ablate"]
-                  for a in arms: sample(a,name,h)
-                  blocks=[]
-                  for k in range(64):
-                      rng.shuffle(arms); block={a:[] for a in arms}
-                      for i,a in enumerate(arms+arms[::-1]):
-                          row=sample(a,name,h)
-                          block[a].append(row)
-                          raw.write(json.dumps(dict(name=name,cap=h,block=k,order=i,arm=a,**row))+"\n")
-                      blocks.append(block)
-                  metrics={}
-                  def read(q,arm,key):
-                      def value(s):
-                          return sum(s[x] for x in ("feed","frame_first","page_first")) if key=="feed_plus_first_reads" else s[key]
-                      return statistics.median(value(s) for s in q[arm])
-                  for key in ("feed","frame_first","frame_hot","page_first","page_hot","feed_plus_first_reads","charged_bytes"):
-                      if expected[(name,h)][0]==0 and key.startswith("page"): continue
-                      d={a:[read(b,a,key) for b in blocks] for a in arms}
-                      v={"per_arm":{a:stats(d[a]) for a in arms}}
-                      for a in ["native","prior-AA","ablate"]:
-                          q=[o/b for o,b in zip(d[a],d["prior"]) if b>0]
-                          if q:
-                              v[a+"_to_prior"]=stats(q)
-                      q=[o/b for o,b in zip(d["ablate"],d["native"]) if b>0]
-                      if q: v["ablate_to_native"]=stats(q)
-                      metrics[key]=v
-                  report[f"{name}:{h}"]=metrics
-          result=dict(scope="Same JTerm engine API, software ASCII and captured Cargo; one pinned Linux x86 CPU; CPU feed, immutable frame, last 40 saved rows. No pixels, end-to-end latency or RSS claim.",cpu=cpu,metrics=report)
-          (p/"timing-summary.json").write_text(json.dumps(result,indent=2)+"\n")
-          print(json.dumps(result,indent=2))
+          fn main(){
+              let a:Vec<_>=env::args().collect();
+              assert_eq!(a.len(),5);
+              let bytes=fs::read(&a[1]).unwrap();
+              assert_eq!(bytes.len(),9661);
+              let repeats=a[4].parse::<usize>().unwrap();
+              assert!(repeats==2||repeats==32);
+              let bytes=bytes.repeat(repeats);
+              let limit=a[2].parse::<usize>().unwrap();
+              assert!(limit==0||limit==360);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.set_history_row_limit(limit);
+              diagnostic_feed_region(&mut t,&bytes);
+              let mut text=Vec::new();
+              t.write_retained_text(&mut text).unwrap();
+              assert_eq!(t.history_rows(),if limit==0 {0} else if repeats==2 {247} else {360});
+              let f=t.frame().unwrap();
+              let c=f.cursor();
+              println!("ORACLE,{},{},{},{},{},{},{}",f.rows().len(),f.cols(),c.row,c.col,t.history_rows(),t.history_extent().start,t.history_extent().end);
+              println!("WRAP {:?}",f.rows().iter().map(|r|r.wrapped).collect::<Vec<_>>());
+              fs::write(&a[3],text).unwrap();
+          }
+          RUST
+          for arm in prior master; do
+            arm_root="$base/$arm"
+            mkdir -p "$arm_root/crates/jterm_engine/examples"
+            cp "$base/driver.rs" "$arm_root/crates/jterm_engine/examples/diagnostic_history_callgrind.rs"
+            (cd "$arm_root"; CARGO_PROFILE_RELEASE_DEBUG=1 CARGO_PROFILE_RELEASE_STRIP=none \
+              cargo build --locked --release -p jterm_engine --example diagnostic_history_callgrind) 2>&1 | tee "$proof/build-$arm.log"
+            exe="$arm_root/target/release/examples/diagnostic_history_callgrind"
+            sha256sum "$exe" >> "$proof/binaries.txt"
+            nm --defined-only "$exe" | grep -E ' [Tt] diagnostic_feed_region$'
+            for n in 2 32; do
+              for limit in 0 360; do
+                tag="$arm-$n-$limit"
+                "$exe" "$f" "$limit" "$base/$tag-native.txt" "$n" > "$proof/$tag.oracle"
+                valgrind --tool=callgrind --collect-atstart=no --toggle-collect=diagnostic_feed_region \
+                  --cache-sim=yes --branch-sim=yes --I1=32768,8,64 --D1=32768,8,64 --LL=33554432,16,64 \
+                  --error-exitcode=90 --callgrind-out-file="$proof/$tag.cg" \
+                  "$exe" "$f" "$limit" "$base/$tag-profile.txt" "$n" > "$base/$tag-profile.oracle" 2> "$proof/$tag.stderr"
+                cmp "$base/$tag-native.txt" "$base/$tag-profile.txt"
+                cmp "$proof/$tag.oracle" "$base/$tag-profile.oracle"
+                sha256sum "$base/$tag-native.txt" >> "$proof/payloads.txt"
+                grep -E '^summary: [1-9][0-9]*' "$proof/$tag.cg"
+                callgrind_annotate --inclusive=yes --tree=none --threshold=99 --auto=no "$proof/$tag.cg" > "$proof/$tag-inclusive.txt"
+                callgrind_annotate --inclusive=no --tree=none --threshold=99 --auto=no "$proof/$tag.cg" > "$proof/$tag-self.txt"
+              done
+            done
+          done
+          for n in 2 32; do
+            for limit in 0 360; do
+              cmp "$base/prior-$n-$limit-native.txt" "$base/master-$n-$limit-native.txt"
+              cmp "$proof/prior-$n-$limit.oracle" "$proof/master-$n-$limit.oracle"
+            done
+          done
+          python3 - "$proof" <<'PY'
+          import pathlib,json,sys
+          p=pathlib.Path(sys.argv[1])
+          events={}
+          for path in sorted(p.glob("*.cg")):
+              cols=values=None
+              for line in path.open():
+                  if line.startswith("events: "): cols=line.split()[1:]
+                  if line.startswith("summary: "): values=list(map(int,line.split()[1:]));break
+              assert cols and values and "Ir" in cols
+              events[path.stem]=dict(zip(cols,values+[0]*(len(cols)-len(values))))
+          assert len(events)==8 and all(v["Ir"]>0 for v in events.values())
+          ratios={}
+          for n in (2,32):
+              for h in (0,360):
+                  a,b=(events[f"{v}-{n}-{h}"] for v in ("prior","master"))
+                  ratios[f"{n}:{h}"]={k:b[k]/v for k,v in a.items() if v}
+          report=dict(scope="Synthetic instruction/cache/branch simulation under Callgrind; no wall time or host hardware counter claim.",
+                      events=events,current_over_prior=ratios)
+          (p/"instruction-summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report,indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-above-bottom-probe-ablation
-          path: ${{ runner.temp }}/jterm-cargo-styled/proof
+          name: jterm-callgrind-cargo-history
+          path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
