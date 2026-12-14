@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 5335fe7497f1c73bdfe5ac0e338fc2e5f8d5675a
+          test "$(git rev-parse HEAD^)" = 03ea015c3dacf8768f9e4aefa0f87b88adf4bdac
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -65,11 +65,19 @@ jobs:
               t.diagnostic_history_archive(&mut out).unwrap();
               t.write_retained_text(&mut out).unwrap();
               if history>0 {
-                  let page=t.history_page(0,history).unwrap();
-                  assert_eq!(page.row_count,history);
-                  let copy=page.selection_text(0,0,page.row_count-1,120).unwrap();
-                  writeln!(out,"COPY {}",copy.len()).unwrap();
-                  out.extend(copy.as_bytes());
+                  let mut decoded_rows=0;
+                  for offset in (0..history).step_by(120).rev() {
+                      let count=(history-offset).min(120);
+                      let page=t.history_page(offset,count).unwrap();
+                      assert_eq!((page.offset,page.row_count,page.total_rows),(offset,count,history));
+                      let copy=page.selection_text(0,0,page.row_count,0).unwrap();
+                      assert!(!copy.is_empty());
+                      writeln!(out,"COPY {offset} {} {}",page.text.len(),copy.len()).unwrap();
+                      out.extend(page.text.as_bytes());
+                      out.extend(copy.as_bytes());
+                      decoded_rows+=count;
+                  }
+                  assert_eq!(decoded_rows,history);
               }
               fs::write(&args[3],out).unwrap();
               writeln!(io::stdout(),"{feed} {mem}").unwrap();
