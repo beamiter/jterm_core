@@ -1,4 +1,4 @@
-name: Count palette paint kinds and scroll batch sizes on pinned captures
+name: Measure eligible palette scroll headroom beyond 32 rows
 on:
   pull_request:
     paths:
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = a927baac3632fae6e01c8ebbed753ed09683da91
+          test "$(git rev-parse HEAD^)" = 8076aed584c52ee7b5c04c7b7625e4e2148d3a77
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -53,6 +53,45 @@ jobs:
               path.write_text(a+b.replace(old,new,1))
           inject(grid,"        let offset = self.cells.physical_offset(row * self.cols);\n        let mut column = 0;\n        let mut span_count = 0;", "        #[cfg(test)]\n        palette_probe::paint(input,spans,end);\n        let offset = self.cells.physical_offset(row * self.cols);\n        let mut column = 0;\n        let mut span_count = 0;")
           inject(term,"        let count = 1 + lines.len();\n        self.finish_grapheme();","        let count = 1 + lines.len();\n        #[cfg(test)]\n        crate::grid::palette_probe::batch(count);\n        self.finish_grapheme();","    fn try_scroll_palette_lines")
+          probe=Path("crates/jterm_engine/src/terminal.rs")
+          t=probe.read_text()
+          needle="        crate::grid::palette_probe::batch(count);"
+          assert t.count(needle)==1
+          replacement=needle+"""
+                  #[cfg(test)]
+                  if count == MAX_BATCH {
+                      let mut more = 0;
+                      let mut rest = tail;
+                      let mut current = last;
+                      let mut staged;
+                      let upper = (rows - 1).min(39);
+                      while count + more < upper {
+                          let palette = if INHERITED {
+                              starts_palette_line(rest, current.pen.bold()).then_some((rest, current.pen))
+                          } else {
+                              match rest {
+                                  [0x1b, b'[', b'm', head @ ..] | [0x1b, b'[', b'0', b'm', head @ ..] => {
+                                      Some((head, default_pen))
+                                  }
+                                  _ => None,
+                              }
+                          };
+                          let (head, plan) = if let Some((head, pen)) = palette {
+                              (head, Self::scan_palette_line::<INHERITED>(head, limit, default_pen, pen))
+                          } else {
+                              (rest, PaletteLine::plain(rest, limit, current))
+                          };
+                          let Some(line) = plan else { break };
+                          if line.pen.colored() { break; }
+                          rest = &head[usize::from(line.bytes)..];
+                          staged = line;
+                          current = &staged;
+                          more += 1;
+                      }
+                      crate::grid::palette_probe::headroom(more);
+                  }
+          """
+          probe.write_text(t.replace(needle,replacement,1))
           PY
           cat >> crates/jterm_engine/src/grid.rs <<'RUST'
           
@@ -62,6 +101,8 @@ jobs:
               use std::{collections::BTreeMap,sync::Mutex};
               static PAINT: Mutex<BTreeMap<&'static str,usize>>=Mutex::new(BTreeMap::new());
               static BATCH: Mutex<BTreeMap<usize,usize>>=Mutex::new(BTreeMap::new());
+              static HEADROOM: Mutex<BTreeMap<usize,usize>>=Mutex::new(BTreeMap::new());
+              pub(crate) fn headroom(n:usize) { *HEADROOM.lock().unwrap().entry(n).or_default()+=1; }
               pub(crate) fn batch(n:usize) { *BATCH.lock().unwrap().entry(n).or_default()+=1; }
               pub(super) fn paint(input:&[u8],spans:&[PaletteSpan],end:usize) {
                   let mut counts=PAINT.lock().unwrap();
@@ -98,6 +139,7 @@ jobs:
                       for history in [0,360] {
                           PAINT.lock().unwrap().clear();
                           BATCH.lock().unwrap().clear();
+                      HEADROOM.lock().unwrap().clear();
                           let mut batched=Terminal::new(40,120).unwrap();
                           let mut bytewise=Terminal::new(40,120).unwrap();
                           for t in [&mut batched,&mut bytewise] {
@@ -110,6 +152,9 @@ jobs:
                           assert_eq!(batched.history_rows(),history);
                           let paints=std::mem::take(&mut *PAINT.lock().unwrap());
                           let batches=std::mem::take(&mut *BATCH.lock().unwrap());
+                      let room=std::mem::take(&mut *HEADROOM.lock().unwrap());
+                      assert_eq!(room.values().sum::<usize>(),batches.get(&32).copied().unwrap_or(0));
+                      for (n,c) in room { println!("HEADROOM,{name},{history},{n},{c}"); }
                           if name=="cargo" {
                               assert!(paints.get("box-scalar").copied().unwrap_or(0)>0);
                               assert!(!batches.is_empty());
@@ -147,7 +192,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-palette-paint-counts-${{ matrix.runner }}
+          name: jterm-palette-headroom-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
