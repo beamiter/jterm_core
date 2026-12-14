@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 31055fe6a5ec0b4ed02be9112a10584505107c39
+          test "$(git rev-parse HEAD^)" = 791e655214a7ba110423d7a00e24b4f2e631da96
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-archive-stages"
           mkdir -p "$w/proof" "$w/pkg"
@@ -59,7 +59,6 @@ jobs:
           old="""                let line = self.vt.screen.capture_archive_row(row, true);
                           self.history
                               .retain_latest_line(line, self.history_row_limit)"""
-          old="\n".join(line[10:] if i else line for i,line in enumerate(old.splitlines()))
           assert section.count(old)==1,repr(old)
           new="""                if let Some(sequence) = archive_stage_diag::select() {
                               let start = std::time::Instant::now();
@@ -73,7 +72,6 @@ jobs:
                               let line = self.vt.screen.capture_archive_row(row, true);
                               self.history.retain_latest_line(line, self.history_row_limit)
                           }"""
-          new="\n".join(line[10:] if i else line for i,line in enumerate(new.splitlines()))
           t=t[:a]+section.replace(old,new,1)+t[b:]
           t+="""
           mod archive_stage_diag {
