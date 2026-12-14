@@ -87,31 +87,18 @@ pub struct Theme {
 impl Theme {
     /// 获取内置的深色主题
     pub fn builtin_dark() -> Self {
+        // Share the default terminal palette with the wire renderer. A
+        // change of presentation must not reinterpret the same ANSI index.
+        let colors = jterm_protocol::engine_projection::WIRE_COLOR_DEFAULTS;
+        let rgb = |(r, g, b)| [r, g, b];
         Theme {
             name: "dark".to_string(),
             terminal: TerminalColors {
-                foreground: [220, 220, 220],
-                background: [29, 29, 29],
-                cursor: [200, 200, 200],
-                selection: [200, 200, 200, 100],
-                ansi_colors: [
-                    [0, 0, 0],       // Black
-                    [205, 49, 49],   // Red
-                    [13, 177, 47],   // Green
-                    [229, 178, 34],  // Yellow
-                    [36, 114, 200],  // Blue
-                    [188, 63, 60],   // Magenta
-                    [17, 168, 205],  // Cyan
-                    [230, 230, 230], // White
-                    [80, 80, 80],    // Bright Black
-                    [241, 76, 76],   // Bright Red
-                    [35, 209, 139],  // Bright Green
-                    [245, 245, 67],  // Bright Yellow
-                    [59, 142, 234],  // Bright Blue
-                    [214, 112, 214], // Bright Magenta
-                    [41, 184, 219],  // Bright Cyan
-                    [255, 255, 255], // Bright White
-                ],
+                foreground: rgb(colors.foreground),
+                background: rgb(colors.background),
+                cursor: rgb(colors.cursor),
+                selection: [154, 198, 255, 85],
+                ansi_colors: colors.ansi.map(rgb),
             },
             ui: UIColors {
                 window_bg: [29, 29, 29],
@@ -1220,6 +1207,16 @@ impl Default for Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_terminal_palette_matches_wire_frames() {
+        let terminal = Theme::get_builtin("dark").unwrap().terminal;
+        let wire = jterm_protocol::engine_projection::WIRE_COLOR_DEFAULTS;
+        assert_eq!(terminal.background, [0x11, 0x18, 0x20]);
+        assert_eq!(terminal.foreground, [0xd9, 0xe5, 0xef]);
+        assert_eq!(terminal.cursor, [0x9a, 0xc6, 0xff]);
+        assert_eq!(terminal.ansi_colors, wire.ansi.map(|(r, g, b)| [r, g, b]));
+    }
 
     struct TestDirectory(PathBuf);
 

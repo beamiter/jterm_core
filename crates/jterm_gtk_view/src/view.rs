@@ -147,6 +147,20 @@ mod imp {
     }
 
     impl TextViewImpl for CursorTextView {
+        fn extend_selection(
+            &self,
+            granularity: gtk4::TextExtendSelection,
+            location: &gtk4::TextIter,
+            start: &mut gtk4::TextIter,
+            end: &mut gtk4::TextIter,
+        ) -> glib::ControlFlow {
+            if crate::selection::extend_word(granularity, location, start, end) {
+                glib::ControlFlow::Continue
+            } else {
+                self.parent_extend_selection(granularity, location, start, end)
+            }
+        }
+
         fn snapshot_layer(&self, layer: gtk4::TextViewLayer, snapshot: gtk4::Snapshot) {
             self.parent_snapshot_layer(layer, snapshot.clone());
             let view = self.obj();

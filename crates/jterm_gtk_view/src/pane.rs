@@ -1,3 +1,5 @@
+mod paste;
+
 #[cfg(target_os = "linux")]
 use futures_util::StreamExt;
 use gtk4::{gdk, glib, graphene, pango, prelude::*};
@@ -896,7 +898,7 @@ pub struct TerminalPane<P: Pty> {
     input_style: InputStyle,
     input_cursor: Cell<Option<gdk::Rectangle>>,
     paste_revision: Cell<u64>,
-    paste_reader: RefCell<Option<glib::JoinHandle<()>>>,
+    paste_queue: RefCell<std::collections::VecDeque<paste::Step<P>>>,
     input_revision: Cell<u64>,
     #[cfg(target_os = "linux")]
     painted_input_revision: Cell<u64>,
@@ -1131,7 +1133,7 @@ impl<P: Pty> TerminalPane<P> {
             input_style,
             input_cursor: Cell::new(None),
             paste_revision: Cell::new(0),
-            paste_reader: RefCell::new(None),
+            paste_queue: RefCell::default(),
             input_revision: Cell::new(0),
             #[cfg(target_os = "linux")]
             painted_input_revision: Cell::new(0),
@@ -1518,8 +1520,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     pub fn write_text(&self, text: &str) -> Result<(), String> {
-        self.submit_input(|terminal| terminal.encode_text(text))
-            .map(|_| ())
+        self.submit_typed_input(|terminal| terminal.encode_text(text))
     }
 
     /// The actual actor epoch/session and the current writable view generation.
@@ -1579,7 +1580,7 @@ impl<P: Pty> TerminalPane<P> {
         pointer.last_point = None;
         self.pointer.set(pointer);
         self.pointer_wheel.set((0.0, 0.0));
-        self.advance_paste_revision();
+        self.cancel_pastes();
         self.view.clear_preedit();
         self.set_composition_active(false);
         self.invalidate();
@@ -1788,84 +1789,6 @@ impl<P: Pty> TerminalPane<P> {
         if let Some(text) = self.selected_text() {
             self.view.widget.clipboard().set_text(&text);
         }
-    }
-
-    pub fn paste(self: &Rc<Self>) {
-        if self.exited.get() || !self.view_attached.get() || !self.input_focused.get() {
-            return;
-        }
-        let revision = self.advance_paste_revision();
-        #[cfg(target_os = "linux")]
-        let attachment = self.view_attachment().ok();
-        let session = Rc::downgrade(self);
-        let clipboard = self.view.widget.clipboard();
-        let bounded = self.pty().is_none();
-        let task = glib::MainContext::default().spawn_local(async move {
-            let result = if bounded {
-                read_native_clipboard(&clipboard).await
-            } else {
-                clipboard
-                    .read_text_future()
-                    .await
-                    .map(|text| text.map(String::from))
-                    .map_err(|error| error.to_string())
-            };
-            let Some(session) = session.upgrade() else {
-                return;
-            };
-            #[cfg(target_os = "linux")]
-            if session.view_attachment().ok() != attachment {
-                return;
-            }
-            if session.exited.get()
-                || !session.view_attached.get()
-                || !session.input_focused.get()
-                || !session.view.widget.is_mapped()
-                || session.paste_revision.get() != revision
-            {
-                return;
-            }
-            session.paste_reader.borrow_mut().take();
-            match result {
-                Ok(Some(text)) => {
-                    #[cfg(target_os = "linux")]
-                    if let Some(owner) = session.runtime() {
-                        match owner.paste(&text) {
-                            Ok(true) => session.input_admitted(),
-                            Ok(false) => (),
-                            Err(error) => {
-                                session.report(&format!("Terminal paste rejected: {error}"))
-                            }
-                        }
-                        return;
-                    }
-                    session.send_input(|terminal| {
-                        terminal.encode_paste(&text).map(|mut bytes| {
-                            if !bytes.starts_with(b"\x1b[200~") {
-                                // Copying a trailing line break is common. Preserve the
-                                // explicit Enter required by unbracketed shell input.
-                                if let Some(end) = bytes.iter().position(|byte| *byte == b'\r') {
-                                    bytes.truncate(end);
-                                }
-                            }
-                            bytes
-                        })
-                    });
-                }
-                Ok(None) => {}
-                Err(error) => session.report(&format!("Cannot read clipboard: {error}")),
-            }
-        });
-        self.paste_reader.replace(Some(task));
-    }
-
-    fn advance_paste_revision(&self) -> u64 {
-        if let Some(task) = self.paste_reader.borrow_mut().take() {
-            task.abort();
-        }
-        let revision = self.paste_revision.get().wrapping_add(1);
-        self.paste_revision.set(revision);
-        revision
     }
 
     fn allocated_grid(&self, width: i32, height: i32) -> ((usize, usize), Option<(u16, u16)>) {
@@ -2409,8 +2332,35 @@ impl<P: Pty> TerminalPane<P> {
         }
     }
 
+    fn submit_typed_input(
+        &self,
+        encode: impl FnOnce(&Terminal) -> Result<Vec<u8>, String>,
+    ) -> Result<(), String> {
+        if self.paste_queue.borrow().is_empty() {
+            return self.submit_input(encode).map(|_| ());
+        }
+        // GTK's IME and keypad callbacks borrow the current event. Keep
+        // only bounded, encoded bytes and their keyboard generation.
+        let (state, bytes) = self.inspect(|terminal| {
+            encode(terminal).map(|bytes| (terminal.keyboard_report_state(), bytes))
+        })??;
+        if matches!(bytes.as_slice(), [3] | [4] | [0x1d]) {
+            self.reject_paste("Pending clipboard input cancelled.");
+            return self.submit_input(|_| Ok(bytes)).map(|_| ());
+        }
+        self.keyboard_input(false, move |pane| {
+            pane.submit_input(|terminal| {
+                if terminal.keyboard_report_state() != state {
+                    return Err("keyboard mode changed during paste".into());
+                }
+                Ok(bytes)
+            })
+            .map(|_| ())
+        })
+    }
+
     fn send_input(&self, encode: impl FnOnce(&Terminal) -> Result<Vec<u8>, String>) {
-        if let Err(error) = self.submit_input(encode) {
+        if let Err(error) = self.submit_typed_input(encode) {
             self.report(&format!("Terminal input rejected: {error}"));
         }
     }
@@ -2887,7 +2837,7 @@ impl<P: Pty> TerminalPane<P> {
         }
         self.report_focus(focused);
         if !focused {
-            self.advance_paste_revision();
+            self.cancel_pastes();
         }
         self.set_composition_active(focused && !self.input_method_delegated.get());
     }
@@ -2942,7 +2892,7 @@ impl<P: Pty> TerminalPane<P> {
         modifiers: Modifiers,
         locks: KeyboardLocks,
         text: Option<char>,
-    ) -> bool {
+    ) -> Result<bool, String> {
         let mut encoded = false;
         let result = self.submit_input(|terminal| {
             let text_storage = &mut [0; 4];
@@ -2962,13 +2912,7 @@ impl<P: Pty> TerminalPane<P> {
             encoded = bytes.is_some();
             Ok(bytes.unwrap_or_default())
         });
-        match result {
-            Ok(accepted) => accepted && encoded,
-            Err(error) => {
-                self.report(&format!("Terminal input rejected: {error}"));
-                false
-            }
-        }
+        result.map(|accepted| accepted && encoded)
     }
 
     fn key_pressed(
@@ -3014,6 +2958,18 @@ impl<P: Pty> TerminalPane<P> {
             self.send_input(|_| Ok(vec![0x1d]));
             return glib::Propagation::Stop;
         }
+        // Interrupt and EOF must also bypass stalled reads when Kitty
+        // encodes these chords as reports instead of single control bytes.
+        if flags != 0
+            && modifiers.ctrl
+            && !modifiers.shift
+            && !modifiers.alt
+            && !modifiers.super_key
+            && matches!(key, gdk::Key::c | gdk::Key::C | gdk::Key::d | gdk::Key::D)
+            && !self.paste_queue.borrow().is_empty()
+        {
+            self.reject_paste("Pending clipboard input cancelled.");
+        }
         let display = self.view.widget.display();
         if self.accepts_ime()
             && flags != 0
@@ -3022,48 +2978,63 @@ impl<P: Pty> TerminalPane<P> {
             if let Some(event) = event.as_ref() {
                 let locks = keyboard::locks(event, &display, flags);
                 if let Some(key) = keyboard::report(event, &display, key, modifiers, locks, flags) {
-                    let held = self.native_keyboard.borrow().tracks(keycode);
-                    let (report, phase) = held.map_or((key, KittyEventType::Press), |held| {
-                        (held.with_repeat_alternate(key), KittyEventType::Repeat)
+                    // Track presses only after the writer accepts them. A
+                    // rejected clipboard read cannot leave orphan releases.
+                    self.dispatch_key(false, move |pane| {
+                        let held = pane.native_keyboard.borrow().tracks(keycode);
+                        let (report, phase) = held.map_or((key, KittyEventType::Press), |held| {
+                            (held.with_repeat_alternate(key), KittyEventType::Repeat)
+                        });
+                        let sent = pane.send_keyboard_report(
+                            context,
+                            report,
+                            phase,
+                            modifiers,
+                            locks,
+                            commit.or(direct_text),
+                        )?;
+                        if sent
+                            && phase == KittyEventType::Press
+                            && flags & KITTY_REPORT_EVENT_TYPES != 0
+                            && pane.input_focused.get()
+                        {
+                            pane.native_keyboard
+                                .borrow_mut()
+                                .admit(context, keycode, key);
+                        }
+                        Ok(())
                     });
-                    let text = commit.or(direct_text);
-                    let sent =
-                        self.send_keyboard_report(context, report, phase, modifiers, locks, text);
-                    if sent
-                        && phase == KittyEventType::Press
-                        && flags & KITTY_REPORT_EVENT_TYPES != 0
-                        && self.input_focused.get()
-                    {
-                        self.native_keyboard
-                            .borrow_mut()
-                            .admit(context, keycode, key);
-                    }
                     return glib::Propagation::Stop;
                 }
             }
         }
         if let Some(ch) = commit {
-            let accepted = self.submit_input(|terminal| {
-                if shift_space && ch == ' ' {
-                    terminal.encode_key(" ", true, false, false)
+            let release =
+                if flags & KITTY_REPORT_EVENT_TYPES != 0 && flags & KITTY_REPORT_ALL_KEYS == 0 {
+                    event.as_ref().and_then(|event| {
+                        keyboard::text_release_report(event, &display, key, modifiers, flags)
+                    })
                 } else {
-                    terminal.encode_text(ch.encode_utf8(&mut [0; 4]))
-                }
-            }).map_err(|error| self.report(&format!("Terminal input rejected: {error}")))
-                .unwrap_or(false);
-            if accepted && flags & KITTY_REPORT_EVENT_TYPES != 0
-                && flags & KITTY_REPORT_ALL_KEYS == 0
-                && self.accepts_ime() && self.input_focused.get()
-            {
-                if let Some(report) = event.as_ref().and_then(|event| {
-                    keyboard::text_release_report(event, &display, key, modifiers, flags)
-                }) {
-                    let mut keyboard = self.native_keyboard.borrow_mut();
+                    None
+                };
+            self.dispatch_key(false, move |pane| {
+                let accepted = pane.submit_input(|terminal| {
+                    if shift_space && ch == ' ' {
+                        terminal.encode_key(" ", true, false, false)
+                    } else {
+                        terminal.encode_text(ch.encode_utf8(&mut [0; 4]))
+                    }
+                })?;
+                if let Some(report) =
+                    release.filter(|_| accepted && pane.accepts_ime() && pane.input_focused.get())
+                {
+                    let mut keyboard = pane.native_keyboard.borrow_mut();
                     if keyboard.tracks(keycode).is_none() {
                         keyboard.admit(context, keycode, report);
                     }
                 }
-            }
+                Ok(())
+            });
             return glib::Propagation::Stop;
         }
         if state.intersects(
@@ -3124,23 +3095,27 @@ impl<P: Pty> TerminalPane<P> {
         let context = self
             .inspect(Terminal::keyboard_report_state)
             .unwrap_or_default();
-        let (modifiers, report) = {
+        let modifiers = {
             let mut keyboard = self.native_keyboard.borrow_mut();
             keyboard.sync(context);
-            (
-                keyboard.modifiers(key, state, false),
-                keyboard.release(keycode),
-            )
+            keyboard.modifiers(key, state, false)
         };
-        if let Some(report) = report.filter(|_| self.accepts_ime()) {
-            self.send_keyboard_report(
-                context,
-                report,
-                KittyEventType::Release,
-                modifiers,
-                keyboard::locks(&event, &self.view.widget.display(), context.0),
-                None,
-            );
+        if context.0 & KITTY_REPORT_EVENT_TYPES != 0 && self.accepts_ime() {
+            let locks = keyboard::locks(&event, &self.view.widget.display(), context.0);
+            self.dispatch_key(true, move |pane| {
+                let report = pane.native_keyboard.borrow_mut().release(keycode);
+                if let Some(report) = report {
+                    pane.send_keyboard_report(
+                        context,
+                        report,
+                        KittyEventType::Release,
+                        modifiers,
+                        locks,
+                        None,
+                    )?;
+                }
+                Ok(())
+            });
         }
     }
 
@@ -3305,9 +3280,7 @@ impl<P: Pty> Drop for TerminalPane<P> {
         if let Some(search) = self.history_search.get() {
             search.hide();
         }
-        if let Some(task) = self.paste_reader.get_mut().take() {
-            task.abort();
-        }
+        self.cancel_pastes();
     }
 }
 
@@ -3448,6 +3421,68 @@ mod transcript_tests {
         let (widget, terminal) =
             EmbeddedTerminal::attach(output.handle(), theme, |s, _| s.to_owned(), links).unwrap();
         (widget, terminal, output)
+    }
+
+    #[test]
+    #[ignore = "requires a private GTK display and clipboard"]
+    fn paste_orders_ime_and_cancels_pending_input_on_focus_loss() {
+        gtk4::init().unwrap();
+        let (widget, terminal, output) = attach_test(
+            16,
+            5,
+            Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: crate::default_ansi_palette(),
+                cursor: None,
+            },
+            LinkActions {
+                admit: |_, _| false,
+                find_plain: None,
+                attach_opener: |_| Box::new(|_| {}),
+            },
+        );
+        let pane = terminal.pane();
+        let window = gtk4::Window::builder().child(&widget).build();
+        window.present();
+        pane.focus();
+        let wait = |ready: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+            while !ready() {
+                assert!(std::time::Instant::now() < deadline);
+                glib::MainContext::default().iteration(false);
+            }
+        };
+        wait(&|| pane.input_focused.get());
+        let revision = pane.input_revision();
+        pane.screen().clipboard().set_text("first");
+        pane.paste();
+        pane.write_text("中文").unwrap();
+        pane.paste();
+        assert_eq!(pane.input_revision(), revision);
+        wait(&|| pane.paste_queue.borrow().is_empty());
+        assert_eq!(pane.input_revision(), revision + 3);
+
+        pane.paste();
+        pane.write_text("retired").unwrap();
+        pane.set_input_focus(false);
+        assert!(pane.paste_queue.borrow().is_empty());
+        pane.set_input_focus(true);
+        pane.paste();
+        pane.send_input(|_| Ok(vec![3]));
+        assert!(pane.paste_queue.borrow().is_empty());
+        assert_eq!(pane.input_revision(), revision + 4);
+
+        output.apply(b"\x1b[?2004h").unwrap();
+        for rejected in ["", "\x01"] {
+            pane.screen().clipboard().set_text(rejected);
+            pane.paste();
+            pane.send_input(|_| Ok(vec![b'\r']));
+            wait(&|| pane.paste_queue.borrow().is_empty());
+            assert_eq!(pane.input_revision(), revision + 4);
+        }
+        window.close();
     }
 
     #[test]

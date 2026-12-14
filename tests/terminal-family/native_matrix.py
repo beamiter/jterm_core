@@ -12,6 +12,7 @@ import native_keyboard as driver
 
 APPS = ('anvil', 'forge', 'ember', 'frost')
 MODES = ('block', 'chat')
+PRESENTATIONS = driver.PRESENTATIONS
 GROUPS = {
     'x11': ('x11', None),
     'wayland': ('wayland', None),
@@ -109,15 +110,18 @@ def verify_group(root, app, mode, backend, suite, hashes):
     return len(cases)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action', choices=('run', 'verify'))
     parser.add_argument('output', type=Path)
     parser.add_argument('--bin', type=Path, help='directory containing the frontend executables')
     parser.add_argument('--clients', type=Path, help='directory containing the Wayland fixture clients')
     parser.add_argument('--app', choices=APPS, action='append')
-    args = parser.parse_args()
+    parser.add_argument('--mode', choices=PRESENTATIONS, action='append',
+                        help='presentation to run or verify; repeat for multiple (default: block and chat)')
+    args = parser.parse_args(argv)
     apps = tuple(dict.fromkeys(args.app or APPS))
+    modes = tuple(dict.fromkeys(args.mode or MODES))
     if args.action == 'run' and not (args.bin and args.clients):
         parser.error('run requires --bin and --clients')
     hashes = {}
@@ -130,7 +134,7 @@ def main():
         args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     count = 0
     for app in apps:
-        for mode in MODES:
+        for mode in modes:
             for label, (backend, suite) in GROUPS.items():
                 root = args.output / f'{app}-{mode}-{label}-checked'
                 if args.action == 'run':

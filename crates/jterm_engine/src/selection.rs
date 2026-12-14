@@ -251,106 +251,195 @@ fn is_extended_token_separator(c: char) -> bool {
 /// Character admission for native URL/path token selection, including the
 /// adapters that gather a logical token across soft-wrapped rows.
 fn is_extended_token_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || is_extended_token_separator(c)
+    is_selection_word_char(c) || is_extended_token_separator(c)
 }
 
-fn is_token_prefix_wrapper(c: char) -> bool {
-    matches!(c, '"' | '\'' | '`' | '(' | '[' | '{' | '<')
+/// Resolve either physical half of a wide glyph to its head. A detached
+/// continuation has no selectable source character.
+fn selection_head(line: &[TerminalCell], column: usize) -> Option<usize> {
+    let cell = line.get(column)?;
+    if cell.flags.wide_continuation() {
+        let head = column.checked_sub(1)?;
+        line[head].flags.wide().then_some(head)
+    } else {
+        Some(column)
+    }
 }
 
-fn is_token_suffix_wrapper(c: char) -> bool {
-    matches!(
-        c,
-        '"' | '\'' | '`' | ')' | ']' | '}' | '>' | ',' | ';' | '!'
-    )
+fn selection_tail(line: &[TerminalCell], head: usize) -> usize {
+    if line[head].flags.wide()
+        && line
+            .get(head + 1)
+            .is_some_and(|cell| cell.flags.wide_continuation())
+    {
+        head + 1
+    } else {
+        head
+    }
 }
 
-/// Inclusive physical-cell span for a URL/path-like token. The caller keeps
-/// its own row gathering and selection assignment. Wide continuations remain
-/// part of the returned span but contribute no token characters.
-pub fn extended_token_span(line: &[TerminalCell], start_col: usize) -> Option<(usize, usize)> {
-    let cols = line.len();
-    if start_col >= cols {
-        return None;
-    }
+trait WordRow {
+    fn len(&self) -> usize;
+    fn character(&self, column: usize) -> char;
+    fn head(&self, column: usize) -> Option<usize>;
+    fn tail(&self, head: usize) -> usize;
+    fn continuation(&self, column: usize) -> bool;
+}
 
-    let start_char = line[start_col].character;
-    if !is_extended_token_char(start_char) {
-        return None;
+impl WordRow for [TerminalCell] {
+    fn len(&self) -> usize {
+        self.len()
     }
+    fn character(&self, column: usize) -> char {
+        self[column].character
+    }
+    fn head(&self, column: usize) -> Option<usize> {
+        selection_head(self, column)
+    }
+    fn tail(&self, head: usize) -> usize {
+        selection_tail(self, head)
+    }
+    fn continuation(&self, column: usize) -> bool {
+        self[column].flags.wide_continuation()
+    }
+}
 
-    let mut left = start_col;
-    while left > 0 {
-        let prev = left - 1;
-        if line[prev].flags.wide_continuation() {
-            left = prev;
-            continue;
-        }
-        if !is_extended_token_char(line[prev].character) {
+impl WordRow for [char] {
+    fn len(&self) -> usize {
+        self.len()
+    }
+    fn character(&self, column: usize) -> char {
+        self[column]
+    }
+    fn head(&self, column: usize) -> Option<usize> {
+        (column < self.len()).then_some(column)
+    }
+    fn tail(&self, head: usize) -> usize {
+        head
+    }
+    fn continuation(&self, _column: usize) -> bool {
+        false
+    }
+}
+
+fn is_selection_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || unicode_normalization::char::is_combining_mark(c)
+}
+
+fn matching_span<R: WordRow + ?Sized>(
+    line: &R,
+    head: usize,
+    matches: impl Fn(char) -> bool,
+) -> (usize, usize) {
+    let mut left = head;
+    while let Some(previous) = left.checked_sub(1).and_then(|col| line.head(col)) {
+        if !matches(line.character(previous)) {
             break;
         }
-        left = prev;
+        left = previous;
     }
-
-    let mut right = start_col;
-    loop {
-        let next = if line[right].flags.wide() {
-            right + 2
-        } else {
-            right + 1
-        };
-        if next >= cols {
-            break;
-        }
-        if line[next].flags.wide_continuation() {
-            if next + 1 < cols && is_extended_token_char(line[next + 1].character) {
-                right = next + 1;
-                continue;
-            }
-            break;
-        }
-        if !is_extended_token_char(line[next].character) {
+    let mut right = head;
+    while let Some(next) = line
+        .tail(right)
+        .checked_add(1)
+        .filter(|col| *col < line.len())
+    {
+        // Do not traverse malformed orphan continuation cells.
+        if line.continuation(next) || !matches(line.character(next)) {
             break;
         }
         right = next;
     }
+    (left, line.tail(right))
+}
 
-    while left < start_col && is_token_prefix_wrapper(line[left].character) {
-        left += 1;
-    }
+/// Inclusive physical-cell span for a URL/path-like token. Both halves of a
+/// wide glyph select the same span. Wrapping punctuation and sentence suffixes
+/// stay outside, while query strings, dotfiles, flags and path locations retain
+/// their internal punctuation. Hosts supply the logical row across soft wraps.
+pub fn extended_token_span(line: &[TerminalCell], start_col: usize) -> Option<(usize, usize)> {
+    extended_token_span_in(line, start_col)
+}
 
-    while right > start_col && is_token_suffix_wrapper(line[right].character) {
-        right -= if line[right].flags.wide_continuation() && right > 0 {
-            2
-        } else {
-            1
-        };
-    }
-
-    if left > right || start_col < left || start_col > right {
+fn extended_token_span_in<R: WordRow + ?Sized>(
+    line: &R,
+    start_col: usize,
+) -> Option<(usize, usize)> {
+    let head = line.head(start_col)?;
+    if !is_extended_token_char(line.character(head)) {
         return None;
     }
-
+    let (left, mut right) = matching_span(line, head, is_extended_token_char);
+    // A bare Windows drive remains useful. Other trailing sentence marks do
+    // not become part of a token merely because they are valid internally.
+    let drive = right == left + 1
+        && line.character(left).is_ascii_alphabetic()
+        && line.character(right) == ':';
+    if !drive {
+        while right >= left && matches!(line.character(right), '.' | ':' | '?') {
+            right = right.checked_sub(1)?;
+        }
+    }
+    if start_col > right {
+        return None;
+    }
     let mut has_alnum = false;
     let mut has_separator = false;
-    for cell in &line[left..=right] {
-        if cell.flags.wide_continuation() {
-            continue;
+    for column in left..=right {
+        if !line.continuation(column) {
+            has_alnum |= line.character(column).is_alphanumeric();
+            has_separator |= is_extended_token_separator(line.character(column));
         }
-        let ch = cell.character;
-        has_alnum |= ch.is_alphanumeric();
-        has_separator |= is_extended_token_separator(ch);
     }
+    (has_alnum && has_separator).then_some((left, right))
+}
 
-    if !has_alnum || !has_separator {
-        return None;
+/// Inclusive physical-cell span for a double-click. Tokens get their complete
+/// path/URL shape. Other text selects an alphanumeric/underscore run, Unicode
+/// whitespace, or repeated copies of the clicked symbol. A neighboring wide
+/// glyph is admitted only when its head belongs to the selected character class.
+pub fn word_span(line: &[TerminalCell], column: usize) -> Option<(usize, usize)> {
+    word_span_in(line, column)
+}
+
+/// The same double-click rules in Unicode scalar offsets for native text
+/// widgets. Expand the final bounds to complete graphemes, preserving combining
+/// accents, emoji modifiers, flags and zero-width-joiner sequences.
+pub fn word_span_chars(line: &[char], column: usize) -> Option<(usize, usize)> {
+    use unicode_segmentation::UnicodeSegmentation;
+    let (mut left, mut right) = word_span_in(line, column)?;
+    let text: String = line.iter().collect();
+    let mut offset = 0;
+    for grapheme in text.graphemes(true) {
+        let end = offset + grapheme.chars().count();
+        if offset <= left && left < end {
+            left = offset;
+        }
+        if offset <= right && right < end {
+            right = end - 1;
+        }
+        offset = end;
     }
-
-    if line[right].flags.wide() && right + 1 < cols {
-        right += 1;
-    }
-
     Some((left, right))
+}
+
+fn word_span_in<R: WordRow + ?Sized>(line: &R, column: usize) -> Option<(usize, usize)> {
+    let head = line.head(column)?;
+    if let Some(span) = extended_token_span_in(line, column) {
+        return Some(span);
+    }
+    let clicked = line.character(head);
+    let word = is_selection_word_char;
+    let whitespace = |c: char| c.is_whitespace() || c == '\0';
+    Some(matching_span(line, head, |c| {
+        if word(clicked) {
+            word(c)
+        } else if whitespace(clicked) {
+            whitespace(c)
+        } else {
+            c == clicked
+        }
+    }))
 }
 
 #[cfg(test)]
@@ -567,8 +656,145 @@ mod token_tests {
         row[0].flags.set_wide(true);
         row[1].flags.set_wide_continuation(true);
         assert_eq!(extended_token_span(&row, 0), Some((0, 3)));
-        assert_eq!(extended_token_span(&row, 1), None);
+        assert_eq!(extended_token_span(&row, 1), Some((0, 3)));
         assert_eq!(extended_token_span(&row, row.len()), None);
         assert_eq!(extended_token_span(&row, usize::MAX), None);
+    }
+
+    fn physical_cells(text: &str) -> Vec<TerminalCell> {
+        use unicode_width::UnicodeWidthChar;
+        let mut row = Vec::new();
+        for character in text.chars() {
+            let mut cell = TerminalCell {
+                character,
+                ..TerminalCell::default()
+            };
+            if character.width() == Some(2) {
+                cell.flags.set_wide(true);
+                row.push(cell);
+                let mut tail = TerminalCell::default();
+                tail.flags.set_wide_continuation(true);
+                row.push(tail);
+            } else {
+                row.push(cell);
+            }
+        }
+        row
+    }
+
+    #[test]
+    fn double_click_tokens_exclude_sentence_marks_and_keep_shell_punctuation() {
+        for (source, token) in [
+            (
+                "(https://example.test/a?q=one&lang=zh#part).",
+                "https://example.test/a?q=one&lang=zh#part",
+            ),
+            ("src/main.rs:42:7:", "src/main.rs:42:7"),
+            ("/tmp/report.txt.", "/tmp/report.txt"),
+            ("--color=auto", "--color=auto"),
+            ("--output=", "--output="),
+            (".gitignore", ".gitignore"),
+            ("../src/", "../src/"),
+            ("C:", "C:"),
+            ("name@example.test,", "name@example.test"),
+        ] {
+            let row = physical_cells(source);
+            let start = source.find(token).unwrap();
+            let left = source[..start].chars().count();
+            let right = left + token.chars().count() - 1;
+            for column in left..=right {
+                assert_eq!(
+                    extended_token_span(&row, column),
+                    Some((left, right)),
+                    "{source:?} at {column}"
+                );
+                assert_eq!(
+                    word_span(&row, column),
+                    Some((left, right)),
+                    "{source:?} at {column}"
+                );
+            }
+        }
+        let row = physical_cells("(src/main.rs:42),");
+        assert_eq!(word_span(&row, 0), Some((0, 0)));
+        assert_eq!(word_span(&row, 15), Some((15, 15)));
+        assert_eq!(word_span(&row, 16), Some((16, 16)));
+    }
+
+    #[test]
+    fn double_click_never_selects_half_of_a_neighboring_wide_glyph() {
+        for (source, left, right) in [("😀abc/path🧪", 2, 9), ("😀abc🧪", 2, 4)] {
+            let row = physical_cells(source);
+            for column in left..=right {
+                assert_eq!(
+                    word_span(&row, column),
+                    Some((left, right)),
+                    "{source:?} at {column}"
+                );
+            }
+            assert_eq!(word_span(&row, 0), Some((0, 1)));
+            assert_eq!(word_span(&row, 1), Some((0, 1)));
+            assert_eq!(word_span(&row, right + 1), Some((right + 1, right + 2)));
+            assert_eq!(word_span(&row, right + 2), Some((right + 1, right + 2)));
+        }
+        let row = physical_cells("目录/文件.rs");
+        for column in 0..row.len() {
+            assert_eq!(word_span(&row, column), Some((0, row.len() - 1)));
+        }
+        let row = physical_cells("中文");
+        for column in 0..row.len() {
+            assert_eq!(word_span(&row, column), Some((0, row.len() - 1)));
+        }
+    }
+
+    #[test]
+    fn double_click_fallback_keeps_words_whitespace_and_punctuation_separate() {
+        for (source, column, expected) in [
+            ("plain_word", 4, (0, 9)),
+            ("a \t\u{2003}b", 2, (1, 3)),
+            ("foo),bar", 3, (3, 3)),
+            ("foo),bar", 4, (4, 4)),
+            ("..", 1, (0, 1)),
+            ("/", 0, (0, 0)),
+            ("--", 1, (0, 1)),
+            ("foo...", 4, (3, 5)),
+        ] {
+            assert_eq!(
+                word_span(&cells(source), column),
+                Some(expected),
+                "{source:?}"
+            );
+        }
+        let mut orphan = cells(" ab");
+        orphan[0].flags.set_wide_continuation(true);
+        assert_eq!(word_span(&orphan, 0), None);
+        assert_eq!(word_span(&orphan, 1), Some((1, 2)));
+        assert_eq!(word_span(&[], 0), None);
+        assert_eq!(word_span(&cells("a"), usize::MAX), None);
+    }
+
+    #[test]
+    fn character_offsets_keep_the_same_tokens_and_complete_unicode_graphemes() {
+        for (source, token) in [
+            ("(src/main.rs:42),", "src/main.rs:42"),
+            ("目录/文件.rs", "目录/文件.rs"),
+            ("😀cafe\u{301}🧪", "cafe\u{301}"),
+            ("x 👩\u{200d}💻 y", "👩\u{200d}💻"),
+            ("x 👍🏽 y", "👍🏽"),
+            ("x 🇨🇳 y", "🇨🇳"),
+        ] {
+            let row: Vec<char> = source.chars().collect();
+            let left = source[..source.find(token).unwrap()].chars().count();
+            let right = left + token.chars().count() - 1;
+            for column in left..=right {
+                assert_eq!(
+                    word_span_chars(&row, column),
+                    Some((left, right)),
+                    "{source:?} at {column}"
+                );
+            }
+        }
+        assert_eq!(word_span_chars(&[], 0), None);
+        assert_eq!(word_span_chars(&['x'], usize::MAX), None);
     }
 }

@@ -245,6 +245,10 @@ jobs:
           xvfb-run -a python3 "$suite/vte_clipboard.py" "$output/libvte-copy.json"
           xvfb-run -a cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib selection_joins_wide_wraps_in_live_and_archived_rows -- --ignored --test-threads=1 | tee "$output/gtk-selection.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-selection.log"
+          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib paste_orders_ime_and_cancels_pending_input_on_focus_loss -- --ignored --test-threads=1 | tee "$output/gtk-paste-order.log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-paste-order.log"
+          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib native_word_selection_uses_terminal_tokens_and_preserves_lines -- --ignored --test-threads=1 | tee "$output/gtk-word-selection.log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-word-selection.log"
           xvfb-run -a env GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes -- --ignored --test-threads=1 | tee "$output/gtk-glyph-admission.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-glyph-admission.log"
           for renderer in cairo ngl; do

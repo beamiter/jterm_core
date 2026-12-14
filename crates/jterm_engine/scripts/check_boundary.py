@@ -321,21 +321,52 @@ class BoundaryTests(unittest.TestCase):
         self.assertRegex(shared, r'screen\s*\.erase_frost_legacy_display\(')
 
     def test_native_token_selection_has_shared_span_and_classifier_owner(self):
-        for path in ('ember/src/terminal/state.rs', 'frost/src/terminal.rs'):
-            host = self.frontend_path(*path.split('/', 1)).read_text()
-            adapter = host.split('fn select_extended_token_span(', 1)[1].split('fn copy_projected_selection(', 1)[0]
-            self.assertIn('jterm_engine::selection::extended_token_span(line, start_col)', adapter)
-            self.assertNotRegex(adapter, r'\b(?:for|while)\b')
-        for path in ('ember/src/terminal/mod.rs', 'frost/src/terminal.rs'):
-            host = self.frontend_path(*path.split('/', 1)).read_text()
-            for helper in ('is_extended_token_char', 'is_extended_token_separator',
-                           'is_token_prefix_wrapper', 'is_token_suffix_wrapper'):
-                self.assertNotIn(f'fn {helper}(', host)
-        shared = (ENGINE / 'src/selection.rs').read_text()
-        token = shared.split('pub fn extended_token_span(', 1)[1].split('#[cfg(test)]', 1)[0]
-        self.assertIn('.wide_continuation()', token)
+        def body(source, name):
+            start = source.index('{', source.index(f'fn {name}('))
+            depth = 0
+            for end in range(start, len(source)):
+                depth += (source[end] == '{') - (source[end] == '}')
+                if depth == 0:
+                    return source[start:end + 1]
+            self.fail(f'unclosed function {name}')
+
+        for app, source_path, helper_path, live_span in (
+            ('ember', 'src/terminal/state.rs', 'src/terminal/mod.rs', 'word_span_in_view'),
+            ('frost', 'src/terminal.rs', 'src/terminal.rs', 'word_span_in_projection'),
+        ):
+            host = self.frontend_path(app, source_path).read_text()
+            helper_source = self.frontend_path(app, helper_path).read_text()
+            helper = body(helper_source, 'word_cell_span')
+            shared_call = 'jterm_engine::selection::extended_token_span(line, start)'
+            self.assertEqual(helper.count(shared_call), 1)
+            self.assertLess(helper.index(shared_call), helper.index('let clicked'))
+            self.assertIn('word_cell_span(', body(host, live_span))
+            # Check the actual GUI entry, rather than a compatibility wrapper
+            # retained only for historical tests.
+            entry = ('select_word_at_projected' if app == 'ember' else
+                     'select_word_in_projection')
+            self.assertIn(f'self.{entry}_inner(', body(host, entry))
+            if app == 'ember':
+                projected = 'word_span_in_projected_view'
+                self.assertIn(f'self.{projected}(', body(host, entry + '_inner'))
+                self.assertIn(f'Self::{live_span}(', body(host, projected))
+            else:
+                self.assertIn(f'Self::{live_span}(', body(host, entry + '_inner'))
+            for source in (host, helper_source):
+                for classifier in ('is_extended_token_char', 'is_extended_token_separator',
+                                   'is_token_prefix_wrapper', 'is_token_suffix_wrapper'):
+                    self.assertNotIn(f'fn {classifier}(', source)
+        shared = (ENGINE / 'src/selection.rs').read_text().split('#[cfg(test)]', 1)[0]
+        physical = shared.split('fn selection_head(', 1)[1].split('trait WordRow', 1)[0]
+        self.assertIn('.wide_continuation()', physical)
+        self.assertIn('.flags.wide()', physical)
+        token = shared.split('fn extended_token_span_in<', 1)[1]
         self.assertIn('is_extended_token_char(', token)
         self.assertIn('is_extended_token_separator(', token)
+        self.assertIn('line.head(start_col)?', token)
+        self.assertIn('matching_span(line, head, is_extended_token_char)', token)
+        self.assertIn('pub fn word_span_chars(', shared)
+        self.assertIn('text.graphemes(true)', shared)
 
     def test_native_raw_copy_uses_shared_inclusive_selection_rules(self):
         sources = (

@@ -25,6 +25,60 @@ does not execute frontend PTYs, product services, GUI/IME, host transport or
 performance. Add separate cases and platform-specific evidence before assigning
 those lanes acceptance; a passing engine row must not promote them.
 
+## Open a tab in a specific mode
+
+In a normal desktop session, press **Ctrl+Shift+P** and choose one of the
+following actions. Each opens a fresh local terminal, even if the selected
+tab already has that mode. The old shell stays alive. The saved default
+still controls **Ctrl+Shift+T**. No extra shortcuts are assigned by default.
+
+| Palette title | Anvil and Forge config key | Aether, Ember and Frost action ID |
+| --- | --- | --- |
+| New Shell tab | `new_shell_tab` | `session:new_shell` |
+| New Block tab | `new_block_tab` | `session:new_block` |
+| New Unified tab | `new_unified_tab` | `session:new_unified` |
+| New Chat tab | `new_chat_tab` | `session:new_chat` |
+
+Anvil and Forge keep explicit mode choices out of safe mode. Aether
+disables explicit integrated launches in safe mode or without jsh. Header
+buttons have product-specific behavior. Aether, Ember and Frost can change
+the active presentation in place. The GTK frontends open a separate tab
+when selecting a different backend.
+
+The five checkouts each include a `new_tab_mode_palette_contract` test for
+the action mapping. To exercise the desktop path on Linux, use Python 3.11+,
+Xvfb, Openbox, xprop, xdotool, ImageMagick's `import` and a working jsh.
+Point the commands at the builds under test. Aether needs its matching
+`aether-terminal-host` beside the desktop executable.
+
+```sh
+output=$(mktemp -d)
+for app in anvil forge ember frost aether; do
+    binary="../$app/target/debug/$app"
+    if [ "$app" = aether ]; then
+        binary=../aether/src-tauri/target/debug/tauri-terminal-lab
+    fi
+    python3 -B tests/terminal-family/new_tab_modes.py "$app" "$binary" \
+        "$output/$app" --jsh "$(command -v jsh)" || exit 1
+done
+```
+
+Each invocation starts a private display, profile and workspace host. It
+opens a Block session, runs the four palette actions, then presses
+Ctrl+Shift+T. Six distinct shell PIDs and PTYs must remain live. Five
+Ctrl+PageUp steps must deliver new input to the original shells in reverse
+order. Each `report.json` includes executable hashes, shell start times and
+PTY names. Inspect the PNGs for the selected mode and the return to Block in
+`default.png`. PTY identity alone cannot establish what the UI displayed.
+
+Run the same driver with `--theme light`, `--theme dark` or `--theme dracula`
+and a new output directory to compare all four presentations. Omitting the
+flag exercises a fresh profile. The fixture prints the same mixed-language
+text and ANSI sample in each tab. Check the terminal surface, text, active
+mode and status colors independently from desktop controls. The default
+dark terminal uses `WIRE_COLOR_DEFAULTS` from `jterm_protocol`. Use sibling
+core builds when validating edits to the shared theme or selection code.
+
 ## Desktop keyboard and live session checks
 
 Build Anvil, Forge, Ember and Frost from their respective checkouts. Run the
@@ -85,6 +139,20 @@ python3 -B tests/terminal-family/native_matrix.py verify "$output/native" \
     --bin "$output/bin" --clients "$output/clients"
 python3 -B -m unittest discover -s tests/terminal-family -p test_native_matrix.py
 ```
+
+The keyboard driver also accepts `--mode shell` and `--mode unified`.
+The matrix keeps Block and Chat as its default. Repeat `--mode` to select
+presentations explicitly, using the same selection for `run` and `verify`.
+For all four presentations, append these options to each matrix command:
+
+```sh
+--mode shell --mode block --mode unified --mode chat
+```
+
+Each selected presentation has its own evidence directory and the verifier
+checks both the report mode and the foreground PTY witness profile. These
+cases verify the requested presentation's input path. They do not verify
+the visible layout or switching a running tab between presentations.
 
 `verify` reads existing records without launching a display. It regenerates
 the expected PTY bytes from the same driver and checks the raw case records,
@@ -154,6 +222,28 @@ the Wayland input method protocol with a controlled client.
 passed IDs. Wayland adds the keyboard client and keymap digests.
 `pty/case-*.json` records expected and observed input. The tests use synthetic
 keymaps. Desktop IME products and physical keyboards need separate checks.
+
+### Mouse double-click and word dragging
+
+The shared X11 driver checks exact clipboard text after double-clicking paths,
+URL queries, flags, dotfiles, CJK wide-cell continuations and punctuation. It
+also drags a double-click selection forward and backward across word boundaries.
+Use Python 3.11+, Xvfb, Openbox, xprop, xdotool, xclip and ImageMagick. Aether
+integrated modes require jsh in `PATH` and its sibling `aether-terminal-host`.
+
+```sh
+python3.12 -B tests/terminal-family/word_selection.py \
+    anvil /path/to/anvil /fresh/evidence/anvil-shell --mode shell
+```
+
+Choose `aether`, `anvil`, `forge`, `ember` or `frost`, with that frontend's built
+binary. Repeat with fresh output directories for `block`, `unified` and `chat`.
+The driver starts a private X server, workspace host and foreground PTY in
+isolated home and XDG directories. Screenshot pixels calibrate the actual cell
+positions. `report.json` retains expected and copied text, executable and driver
+digests, PTY identity and geometry, alongside per-case screenshots and logs.
+A failed case returns a nonzero exit status. This covers live foreground output.
+Finished cards, auto-scroll, physical devices and Wayland need separate checks.
 
 ### Transfer a live session between frontends
 

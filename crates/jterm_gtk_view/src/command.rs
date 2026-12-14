@@ -258,14 +258,15 @@ impl FinishedTextView {
         for (text, style) in runs {
             buffer.insert_with_tags(&mut buffer.end_iter(), text, &[&font_tag, &colors[style].0]);
         }
-        let widget = gtk4::TextView::builder()
-            .buffer(&buffer)
-            .editable(false)
-            .cursor_visible(false)
-            .monospace(true)
-            .wrap_mode(gtk4::WrapMode::Char)
-            .hexpand(true)
-            .build();
+        let widget = glib::Object::builder::<crate::selection::WordTextView>()
+            .property("buffer", &buffer)
+            .property("editable", false)
+            .property("cursor-visible", false)
+            .property("monospace", true)
+            .property("wrap-mode", gtk4::WrapMode::Char)
+            .property("hexpand", true)
+            .build()
+            .upcast::<gtk4::TextView>();
         let (name, label) = if is_output {
             ("shared-finished-output", "Completed command output")
         } else {

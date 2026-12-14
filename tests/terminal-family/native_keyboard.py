@@ -16,6 +16,7 @@ import time
 
 ORACLES = Path(__file__).resolve().parents[2] / 'crates/jterm_gtk_view/tests'
 SUITES = ('functions', 'system', 'plain_release')
+PRESENTATIONS = ('shell', 'block', 'unified', 'chat')
 PASTE_TEXT = '中文'.encode()
 PASTE_CHORD = 'ctrl+shift+v'
 PASTE_CODES = {'ctrl': 29, 'shift': 42, 'v': 47, 'z': 44, 'a': 30, 'Return': 28}
@@ -265,12 +266,12 @@ def x11_burst(display, symbols):
         x11.XCloseDisplay(session)
 
 
-def x11(env, spawn, launch):
+def private_x11(env, spawn, screen='1280x900x24'):
     def xdo(*args, check=True):
         return subprocess.run(['xdotool', *args], env=env, timeout=8, capture_output=True,
                               text=True, check=check).stdout.strip()
 
-    server = spawn('xvfb', ['Xvfb', '-displayfd', '1', '-screen', '0', '1280x900x24',
+    server = spawn('xvfb', ['Xvfb', '-displayfd', '1', '-screen', '0', screen,
                             '-nolisten', 'tcp', '-noreset'], stdout=subprocess.PIPE, text=True)
     if not select.select([server.stdout], [], [], 10)[0]:
         raise TimeoutError('private Xvfb startup')
@@ -279,6 +280,11 @@ def x11(env, spawn, launch):
         raise RuntimeError('Xvfb did not assign a private display')
     env['DISPLAY'] = ':' + display
     wait_for(server, 'Xvfb readiness', lambda: xdo('getdisplaygeometry', check=False))
+    return xdo
+
+
+def x11(env, spawn, launch):
+    xdo = private_x11(env, spawn)
     keymap = ''.join(f'keycode {code} = {symbol}\n' for symbol, code in SPECIAL.items())
     subprocess.run(['xmodmap', '-'], env=env, input=keymap, text=True, check=True, timeout=5)
     process = spawn('app', launch, stdout=subprocess.DEVNULL)
@@ -294,7 +300,7 @@ def x11(env, spawn, launch):
         if xdo('getwindowfocus') != window:
             raise AssertionError('frontend lost input focus')
         if burst:
-            return x11_burst(':' + display, symbols)
+            return x11_burst(env['DISPLAY'], symbols)
         if wait_repeat:
             xdo('keydown', *symbols)
             try:
@@ -543,7 +549,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('--wayland-keyboard', type=Path, metavar='CLIENT',
                         help='run under headless Sway with the built native-keyboard client')
-    parser.add_argument('--mode', choices=('block', 'chat'), default='block')
+    parser.add_argument('--mode', choices=PRESENTATIONS, default='block')
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument('--suite', choices=(*SUITES, 'layout', 'paste', 'paste-refusal'))
     selection.add_argument('--wayland-ime', type=Path, metavar='CLIENT',

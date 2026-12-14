@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Verify synthetic native receipts without starting a terminal or a display."""
 import json
+import contextlib
+import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import native_matrix as matrix
 
@@ -13,7 +16,7 @@ def save(path, value):
 
 
 class NativeMatrixTests(unittest.TestCase):
-    def capture(self, group):
+    def capture(self, group, mode='block'):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name)
@@ -21,11 +24,11 @@ class NativeMatrixTests(unittest.TestCase):
         self.pty.mkdir()
         save(self.pty / 'pty.json', dict(pid=42, pgrp=42, foreground_pgrp=42))
         backend, suite = matrix.GROUPS[group]
-        self.group = root, 'ember', 'block', backend, suite
+        self.group = root, 'ember', mode, backend, suite
         driver = matrix.driver
         suites = (suite,) if suite else driver.SUITES
         oracle = driver.digest(matrix.DRIVER)
-        self.report = dict(app='ember', mode='block', status='passed', binary_sha256='a' * 64,
+        self.report = dict(app='ember', mode=mode, status='passed', binary_sha256='a' * 64,
                            display='private Sway' if backend == 'wayland' else 'private Xvfb',
                            passed=[], refusal_wait_ms={}, vector_sha256={
                                name: oracle if name in driver.LOCAL_SUITES else
@@ -58,7 +61,7 @@ class NativeMatrixTests(unittest.TestCase):
                 row['preedit_quiet_ms'] = 400
             self.report['passed'].append(name)
             self.rows[name] = row
-        self.result = dict(status='passed', profile=f'ember block / {backend}', oracle_sha256=oracle,
+        self.result = dict(status='passed', profile=f'ember {mode} / {backend}', oracle_sha256=oracle,
                            witness_sha256=driver.digest(driver.ORACLES / 'keyboard_protocol.py'),
                            cases=list(self.rows.values()))
 
@@ -76,6 +79,44 @@ class NativeMatrixTests(unittest.TestCase):
                 self.capture(group)
                 self.assertEqual(self.verify(hashes), len(self.rows))
         self.assertEqual(set(hashes), {'ember', 'native-keyboard', 'keymap', 'native-ime-client'})
+
+    def test_all_presentations_require_matching_receipt_and_witness_modes(self):
+        for mode in matrix.PRESENTATIONS:
+            with self.subTest(mode=mode):
+                self.capture('x11-paste', mode)
+                self.assertEqual(self.verify(), len(self.rows))
+                self.report['mode'] = 'wrong'
+                with self.assertRaisesRegex(ValueError, 'wrong application or mode'):
+                    self.verify()
+                self.report['mode'] = mode
+                self.result['profile'] = 'ember wrong / x11'
+                with self.assertRaisesRegex(ValueError, 'wrong witness profile'):
+                    self.verify()
+
+    def test_matrix_mode_selection_preserves_defaults_and_deduplicates(self):
+        for options, expected in (([], matrix.MODES),
+                                  (['--mode', 'shell', '--mode', 'unified', '--mode', 'shell'],
+                                   ('shell', 'unified')),
+                                  ([item for mode in matrix.PRESENTATIONS for item in ('--mode', mode)],
+                                   matrix.PRESENTATIONS)):
+            with self.subTest(options=options):
+                calls = []
+
+                def verify(root, app, mode, backend, suite, hashes):
+                    calls.append((root.name, mode, backend, suite))
+                    hashes[app] = 'a' * 64
+                    return 1
+
+                with patch.object(matrix, 'verify_group', side_effect=verify), contextlib.redirect_stdout(io.StringIO()):
+                    matrix.main(['verify', '/unused', '--app', 'ember', *options])
+                self.assertEqual(calls, [(f'ember-{mode}-{label}-checked', mode, backend, suite)
+                                         for mode in expected
+                                         for label, (backend, suite) in matrix.GROUPS.items()])
+
+    def test_matrix_rejects_unknown_mode(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            matrix.main(['verify', '/unused', '--mode', 'unknown'])
+        self.assertEqual(raised.exception.code, 2)
 
     def test_changed_binary_or_keymap(self):
         self.capture('wayland')

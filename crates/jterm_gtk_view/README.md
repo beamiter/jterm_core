@@ -7,6 +7,23 @@ action available in the local candidate build. A shared tab uses `TERM=dumb`
 and lasts for the current window. Candidate builds inject dependencies in a
 private manifest and preserve the published application pins.
 
+### Clipboard and keyboard ordering
+
+The shared Shell pane reserves a place for each asynchronous text paste.
+Keyboard and IME input wait behind those reads. Each pane permits eight
+outstanding pastes and 512 queued steps. A read times out after three seconds.
+An empty or rejected paste discards following input, including Return, while
+preserving release reports for keys the PTY already received. Losing focus or
+detaching the view cancels pending reads and their waiting keys. The terminal
+continues to answer protocol queries while the clipboard is busy.
+
+Run the [family input checks](../../tests/terminal-family/README.md#desktop-keyboard-and-live-session-checks)
+with `--mode shell --suite paste` and `--mode shell --suite paste-refusal` on
+each GTK frontend built with this core. The Block, Unified and Chat views use
+the applications' existing PTY adapters.
+
+### Native X11 checks
+
 Run the real X11 shell journey from the `jterm_core` checkout. It uses
 PyGObject AT-SPI, `xdotool`, `xclip`, `xvfb-run` and a D-Bus session.
 

@@ -27,6 +27,7 @@ mod runtime_observer;
 #[cfg(target_os = "linux")]
 mod observer;
 mod text_link;
+mod selection;
 mod terminal_find;
 mod transcript;
 mod view;
