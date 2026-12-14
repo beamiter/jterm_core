@@ -25,12 +25,12 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 4793c0d367e1d3b2d9ca438cd66d0f7044b5d267
+          test "$(git rev-parse HEAD^)" = c01ecb1f5257f42c4c079d78387c4a1213cca0c9
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
           proof="$w/proof"
-          master=fa340b281c4f09a49c36a3c3d8b0debb060f4b3b
+          master=66080996d42cf3ef9ea005e9aa93e4ba47185434
           printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
           lscpu > "$proof/cpu.txt"
@@ -187,7 +187,15 @@ jobs:
           env={**os.environ,"JTERM_PROBE_TIMING_ONLY":"1"}
           receipt=parity["points"]["19322"]
           def sample(arm):
-              raw=subprocess.check_output(commands[arm],env=env,text=True,timeout=20).strip().split()
+              lines=subprocess.check_output(commands[arm],env=env,text=True,timeout=20).splitlines()
+              if arm.startswith("J"):
+                  extent=lines[0].split()
+                  assert len(extent)==3 and extent[0]=="E",lines
+                  a,b=map(int,extent[1:])
+                  assert ((a,b)==(0,247) if arm.endswith("H") else a==b),lines
+                  lines=lines[1:]
+              assert len(lines)==1,lines
+              raw=lines[0].split()
               assert len(raw)==8 and raw[0]=="M",raw
               wall,cpu_ns,y,x,depth,cols,rows=map(int,raw[1:])
               assert (cols,rows,depth)==(120,40,247 if arm.endswith("H") else 0)
