@@ -1,4 +1,4 @@
-name: Replay 37-row certified palette cap with exact history and A/A controls
+name: Calibrate Cargo scrollback with signed Ghostty 1.1.0
 on:
   pull_request:
     paths:
@@ -8,12 +8,8 @@ permissions:
 jobs:
   parity:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -21,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compare certified palette scroll caps with order-balanced A/A and A/B
+      - name: Compare retained rows only (no timings)
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,192 +25,96 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 2c4056b997d59ccdd2c4875aa3dc801e734ecf86
+          test "$(git rev-parse HEAD^)" = 8e2464841816c9de7b2d7ef27b90e9bbcb3982ae
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          base="$RUNNER_TEMP/jterm-rio"
-          proof="$base/proof"
-          mkdir -p "$proof"
-          printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
+          w="$RUNNER_TEMP/jterm-cargo-depth"
+          mkdir -p "$w/proof" "$w/pkg"
+          proof="$w/proof"
+          master=c105a1ceb0ac064f9a217077099e981b34e4c5be
+          printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          lscpu > "$proof/cpu.txt"
-          cat > "$base/driver.rs" <<'RUST'
-          use jterm_engine::terminal::Terminal;
-          use std::{env,fs,hint::black_box,io::{self,Write},time::Instant};
-          fn main(){
-              let args:Vec<_>=env::args().collect();
-              assert_eq!(args.len(),5);
-              let data=fs::read(&args[1]).unwrap();
-              let history=args[2].parse::<usize>().unwrap();
-              assert!(history==0||history==360);
-              let bytes=data.repeat(64);
-              let rows:usize=args[4].parse().unwrap();
-              assert!(rows==24||rows==40);
-              let mut t=Terminal::new(rows,120).unwrap();
-              t.enable_grapheme_clusters();
-              t.enable_primary_reflow();
-              t.set_history_row_limit(history);
-              let start=Instant::now();
-              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
-              black_box(&t);
-              let feed=start.elapsed().as_nanos();
-              assert_eq!(t.history_rows(),history);
-              let mem=t.history_retained_bytes();
-              let frame=t.frame().unwrap();
-              let cursor=frame.cursor();
-              let mut out=Vec::new();
-              writeln!(out,"ORACLE {:?} {} {} {} {} {}",t.history_extent(),t.history_rows(),mem,frame.rows().len(),frame.cols(),cursor.row).unwrap();
-              writeln!(out,"COL {}",cursor.col).unwrap();
-              t.diagnostic_history_archive(&mut out).unwrap();
-              t.write_retained_text(&mut out).unwrap();
-              if history>0 {
-                  let mut decoded_rows=0;
-                  for offset in (0..history).step_by(120).rev() {
-                      let count=(history-offset).min(120);
-                      let page=t.history_page(offset,count).unwrap();
-                      assert_eq!((page.offset,page.row_count,page.total_rows),(offset,count,history));
-                      let copy=page.selection_text(0,0,page.row_count,0).unwrap();
-                      assert!(!copy.is_empty());
-                      writeln!(out,"COPY {offset} {} {}",page.text.len(),copy.len()).unwrap();
-                      out.extend(page.text.as_bytes());
-                      out.extend(copy.as_bytes());
-                      decoded_rows+=count;
-                  }
-                  assert_eq!(decoded_rows,history);
-              }
-              fs::write(&args[3],out).unwrap();
-              writeln!(io::stdout(),"{feed} {mem}").unwrap();
-          }
-          RUST
-          cat > "$base/terminal-extra.rs" <<'RUST'
-          impl Terminal {
-              pub fn diagnostic_history_archive(&self, out: &mut dyn std::io::Write) -> std::io::Result<()> {
-                  for row in self.history.iter() { row.diagnostic_archive_bytes(out)?; }
-                  Ok(())
-              }
-          }
-          RUST
-          cat > "$base/grid-extra.rs" <<'RUST'
-          impl ScrollbackLine {
-              pub(crate) fn diagnostic_archive_bytes(&self, out: &mut dyn std::io::Write) -> std::io::Result<()> {
-                  writeln!(out,"ROW {} {} {} {} {} {:?} {:?}",self.is_wrapped,self.archive_flags,self.cols,
-                           self.reflow_content_len,self.reflow_wide_count,self.reflow_wide_continuations,self.data)
-              }
-          }
-          RUST
-          cat > "$base/replay.py" <<'PY'
-          import gzip, hashlib, itertools, json, math, os, pathlib, statistics, subprocess, sys
-          root=pathlib.Path(sys.argv[1]); proof=root/"proof"; work=root/"baseline"
-          pinned="docs/benchmarks/"
-          cargo=(work/pinned/"cargo-tree-pty-20261212/cargo-tree.bin").read_bytes()
-          assert (len(cargo),hashlib.sha256(cargo).hexdigest())==(9661,"ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4")
-          unicode=gzip.decompress((work/pinned/"hosted-multilingual-20261212/locale-jq.bin.gz").read_bytes())
-          assert len(unicode)>1000 and any(x>127 for x in unicode)
-          ascii=b"".join(f"build output: checking crate {i:04d} against baseline abcdefghijklmnopqrstuvwxyz".encode()+b"\r\n" for i in range(130))
-          workloads={"cargo":cargo,"unicode":unicode,"ascii":ascii,"cargo24":cargo}
-          names=("base","aa","candidate")
-          bins={n:root/("candidate" if n=="candidate" else "baseline")/"target/release/examples/diagnostic_history_feed" for n in names}
-          cpu=min(os.sched_getaffinity(0))
-          os.sched_setaffinity(0,{cpu})
-          (proof/"cpu-affinity.txt").write_text(str(cpu)+"\n")
-          (proof/"corpora.json").write_text(json.dumps({k:[len(v),hashlib.sha256(v).hexdigest()] for k,v in workloads.items()})+"\n")
-          scratch=root/"scratch.dump"
-          oracles={}
-          def run(k,h,n):
-              out=subprocess.check_output([bins[n],root/f"{k}.bin",str(h),scratch,str(24 if k=="cargo24" else 40)],text=True)
-              feed,mem=map(int,out.split())
-              assert feed>0
-              digest=hashlib.sha256(scratch.read_bytes()).hexdigest()
-              expected=oracles.get((k,h))
-              if expected is None:
-                  assert n=="base"
-                  oracles[k,h]=(digest,mem)
-                  (proof/f"oracle-{k}-{h}.dump").write_bytes(scratch.read_bytes())
-              elif expected!=(digest,mem):
-                  (proof/f"difference-{k}-{h}-{n}.dump").write_bytes(scratch.read_bytes())
-                  raise AssertionError((k,h,n,expected,digest,mem))
-              return feed,mem,digest
-          for k,payload in workloads.items():
-              (root/f"{k}.bin").write_bytes(payload)
-          cases=list(itertools.product(workloads,(0,360)))
-          for k,h in cases:
-              for n in names: run(k,h,n)
-          orders=list(itertools.permutations(names))
-          rows=[]
-          for block in range(48):
-              rotation=(block//len(orders))%len(cases)
-              for k,h in cases[rotation:]+cases[:rotation]:
-                  order=orders[block%len(orders)]
-                  for rank,n in enumerate(order):
-                      feed,mem,dig=run(k,h,n)
-                      rows.append(dict(case=k,history=h,block=block,rank=rank,engine=n,feed_ns=feed,memory=mem,oracle=dig))
-          assert len(rows)==48*len(cases)*3
-          (proof/"timings.jsonl").write_text("".join(json.dumps(row)+"\n" for row in rows))
-          def p95(values):
-              return sorted(values)[math.ceil(len(values)*.95)-1]
-          summary={}
-          for k,h in cases:
-              by={}
-              for row in rows:
-                  if (row["case"],row["history"])==(k,h):
-                      by.setdefault(row["block"],{})[row["engine"]]=row
-              assert len(by)==48 and all(len(pair)==3 for pair in by.values())
-              result={}
-              for n in ("aa","candidate"):
-                  groups={"all":list(by.values()),"base-first":[p for p in by.values() if p["base"]["rank"]<p[n]["rank"]],"other-first":[p for p in by.values() if p["base"]["rank"]>p[n]["rank"]]}
-                  assert len(groups["base-first"])==len(groups["other-first"])==24
-                  result[n]={label:{"n":len(ps),"median_pair_ratio":statistics.median(p[n]["feed_ns"]/p["base"]["feed_ns"] for p in ps),"base_p95_ns":p95([p["base"]["feed_ns"] for p in ps]),"other_p95_ns":p95([p[n]["feed_ns"] for p in ps]),"paired_ratio_p95":p95([p[n]["feed_ns"]/p["base"]["feed_ns"] for p in ps])} for label,ps in groups.items()}
-              summary[f"{k}:{h}"]=result
-          (proof/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+          git worktree add --detach "$w/native" "$master"
+          test "$(git -C "$w/native" rev-parse HEAD)" = "$master"
+          b="$w/native/docs/benchmarks"
+          fixture="$b/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$fixture" | sha256sum -c -
+          python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes()*869)' "$fixture" "$w/stream.bin"
+          sha256sum "$w/stream.bin" >> "$proof/pins.txt"
+          d="$b/git-retention-trajectory-20261212"
+          mkdir -p "$w/native/crates/jterm_engine/examples"
+          cp "$d/native.rs" "$w/native/crates/jterm_engine/examples/cargo_depth_probe.rs"
+          (cd "$w/native"; cargo build --locked --release -p jterm_engine --example cargo_depth_probe) 2>&1 | tee "$proof/native-build.log"
+          for h in 0 360; do
+            "$w/native/target/release/examples/cargo_depth_probe" "$w/stream.bin" 1 "$h" > "$proof/native-$h.csv"
+          done
+          if ! command -v minisign >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends minisign
+          fi
+          cd "$w"
+          url=https://release.files.ghostty.org/libghostty-vt/1.1.0
+          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.1.0.tar.gz libghostty-vt-1.1.0-deps.tar.gz; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
+          done
+          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS | tee "$proof/signature.txt"
+          cp SHA256SUMS SHA256SUMS.minisig "$proof/"
+          for name in libghostty-vt-1.1.0.tar.gz libghostty-vt-1.1.0-deps.tar.gz; do
+            awk -v name="$name" '$2==name {print}' SHA256SUMS > "$name.sha"
+            test "$(wc -l < "$name.sha")" = 1
+            sha256sum -c "$name.sha"
+            tar -xzf "$name"
+          done
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz -o zig.tar.xz
+          printf '%s  %s\n' 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a zig.tar.xz | sha256sum -c -
+          tar -xJf zig.tar.xz
+          zig="$w/zig-x86_64-linux-0.17.1/zig"
+          test "$("$zig" version)" = 0.17.1
+          (cd "$w/libghostty-vt-1.1.0"; ZIG_GLOBAL_CACHE_DIR="$w/zig-cache" "$zig" build --prefix "$w/pkg" \
+            --system "$w/libghostty-vt-1.1.0-deps" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=native -j2) 2>&1 | tee "$proof/ghostty-build.log"
+          cc -std=c11 -O3 -march=native -DGHOSTTY_STATIC -I "$w/libghostty-vt-1.1.0/include" \
+            "$d/ghostty.c" "$w/pkg/lib/libghostty-vt.a" -o "$w/ghostty-depth"
+          sha256sum "$w/ghostty-depth" "$w/native/target/release/examples/cargo_depth_probe" >> "$proof/pins.txt"
+          for h in 0 64 128 256 360 384 400 416 432 448 464 480 496 512 528 544 550 560 576 592 608 640 672 720 768 896 1024; do
+            "$w/ghostty-depth" "$w/stream.bin" 1 "$h" --grapheme-mode=on > "$proof/ghostty-$h.csv"
+          done
+          python3 - "$proof" "$w/stream.bin" <<'PY'
+          import csv,json,pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          n=pathlib.Path(sys.argv[2]).stat().st_size
+          assert n==9661*869
+          offsets=list(range(4096,n,4096))+[n]
+          weights=[b-a for a,b in zip([0]+offsets,offsets)]
+          def load(path):
+              with path.open() as fd:
+                  records=[tuple(map(int,r)) for r in csv.reader(fd)]
+              assert [b for b,_ in records]==offsets,path
+              depth=[d for _,d in records]
+              assert min(depth)>=0
+              return depth
+          j=load(p/"native-360.csv")
+          def compare(depth):
+              diffs=[abs(a-b) for a,b in zip(j,depth)]
+              return dict(weighted_mean=sum(d*w for d,w in zip(depth,weights))/n,
+                          min=min(depth),max=max(depth),final=depth[-1],
+                          decreases=sum(a>b for a,b in zip(depth,depth[1:])),
+                          mean_absolute_depth_difference=sum(d*w for d,w in zip(diffs,weights))/n,
+                          same_depth_samples=sum(d==0 for d in diffs))
+          assert max(load(p/"native-0.csv"))==max(load(p/"ghostty-0.csv"))==0
+          assert j[-1]==360
+          results={int(f.stem.split("-")[1]):compare(load(f)) for f in sorted(p.glob("ghostty-*.csv"))}
+          baseline=compare(j)
+          candidates=sorted((h for h,r in results.items() if h and abs(r["weighted_mean"]-baseline["weighted_mean"])<=2 and abs(r["final"]-360)<=4),
+                            key=lambda h:results[h]["mean_absolute_depth_difference"])
+          summary=dict(total_bytes=n,samples=len(offsets),native360=baseline,ghostty=results,eligible_for_content_check=candidates,
+                       scope="Sampled public retained rows, not capacity or timing. Check styled suffix parity before timing.")
+          (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
           print(json.dumps(summary,indent=2))
           PY
-          for name in baseline candidate; do
-            dir="$base/$name"
-            git worktree add --detach "$dir" c105a1ceb0ac064f9a217077099e981b34e4c5be
-            test "$(git -C "$dir" rev-parse HEAD)" = "c105a1ceb0ac064f9a217077099e981b34e4c5be"
-            mkdir -p "$dir/crates/jterm_engine/examples"
-            cp "$base/driver.rs" "$dir/crates/jterm_engine/examples/diagnostic_history_feed.rs"
-            printf '\n' >> "$dir/crates/jterm_engine/src/terminal.rs"
-            cat "$base/terminal-extra.rs" >> "$dir/crates/jterm_engine/src/terminal.rs"
-            printf '\n' >> "$dir/crates/jterm_engine/src/grid.rs"
-            cat "$base/grid-extra.rs" >> "$dir/crates/jterm_engine/src/grid.rs"
-          done
-          python3 - "$base" <<'PY'
-          import pathlib, sys
-          r=pathlib.Path(sys.argv[1])
-          grid="crates/jterm_engine/src/grid.rs"
-          term="crates/jterm_engine/src/terminal.rs"
-          def edit(rel, marker, old, new):
-              a=r/"baseline"/rel
-              p=r/"candidate"/rel
-              s=p.read_text()
-              assert s==a.read_text()
-              start=s.index(marker)
-              end=s.index("\n    }",start)
-              previous=s[start:end]
-              assert previous.count(old)==1,(rel,old)
-              p.write_text(s[:start]+previous.replace(old,new,1)+s[end:])
-          edit(grid,"pub(crate) fn scroll_certified_palette_rows","Self::MAX_PALETTE_SCROLL","Self::MAX_CERTIFIED_PALETTE_SCROLL")
-          p=r/"candidate"/grid
-          s=p.read_text()
-          anchor="    pub(crate) const MAX_PALETTE_SCROLL: usize = 32;"
-          assert s.count(anchor)==1
-          p.write_text(s.replace(anchor,anchor+"\n    pub(crate) const MAX_CERTIFIED_PALETTE_SCROLL: usize = 37;",1))
-          edit(term,"fn try_scroll_palette_lines","TerminalGrid::MAX_PALETTE_SCROLL","TerminalGrid::MAX_CERTIFIED_PALETTE_SCROLL")
-          PY
-          for name in baseline candidate; do
-            dir="$base/$name"
-            (cd "$dir"; cargo build --locked --release -p jterm_engine --example diagnostic_history_feed) 2>&1 | tee "$proof/build-$name.log"
-            sha256sum "$dir/target/release/examples/diagnostic_history_feed" >> "$proof/binaries.txt"
-          done
-          for name in grid terminal; do
-            diff -u "$base/baseline/crates/jterm_engine/src/$name.rs" "$base/candidate/crates/jterm_engine/src/$name.rs" > "$proof/candidate-$name.diff" || test "$?" -eq 1
-            test -s "$proof/candidate-$name.diff"
-          done
-          python3 "$base/replay.py" "$base"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-palette-37-feed-${{ matrix.runner }}
-          path: ${{ runner.temp }}/jterm-rio/proof
+          name: jterm-cargo-depth-calibration
+          path: ${{ runner.temp }}/jterm-cargo-depth/proof
           if-no-files-found: error
           retention-days: 5
