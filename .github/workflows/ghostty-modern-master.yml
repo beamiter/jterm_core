@@ -1,4 +1,4 @@
-name: Attribute compressed archive capture vs retention with sparse timed samples
+name: Attribute compressed archive capture tail by row format
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Measure archive conversion and queue charging separately
+      - name: Tag archive formats after targeted timing
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,9 +29,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 791e655214a7ba110423d7a00e24b4f2e631da96
+          test "$(git rev-parse HEAD^)" = 308600122289a446883fa8b5bc0ebe2f61b82d4f
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-archive-stages"
+          w="$RUNNER_TEMP/jterm-archive-formats"
           mkdir -p "$w/proof" "$w/pkg"
           proof="$w/proof"
           master=fa340b281c4f09a49c36a3c3d8b0debb060f4b3b
@@ -66,7 +66,9 @@ jobs:
                               let middle = std::time::Instant::now();
                               let retained = self.history.retain_latest_line(line,self.history_row_limit);
                               let end = std::time::Instant::now();
-                              archive_stage_diag::record(sequence,start,middle,end,retained);
+                              let info=if retained { self.history.back().unwrap().diag_stage_format() }
+                                  else { (0,0,0) };
+                              archive_stage_diag::record(sequence,start,middle,end,retained,info);
                               retained
                           } else {
                               let line = self.vt.screen.capture_archive_row(row, true);
@@ -76,7 +78,7 @@ jobs:
           t+="""
           mod archive_stage_diag {
               use std::{cell::{Cell,RefCell},time::Instant};
-              type Sample=(usize,u128,u128,bool);
+              type Sample=(usize,u128,u128,bool,(u8,usize,usize));
               thread_local! {
                   pub(super) static SEQ: Cell<usize> = const { Cell::new(0) };
                   pub(super) static OFFSET: Cell<usize> = const { Cell::new(0) };
@@ -90,8 +92,8 @@ jobs:
                   })
               }
               #[inline(never)]
-              pub(super) fn record(i:usize,s:Instant,m:Instant,e:Instant,retained:bool) {
-                  SAMPLES.with(|rows| rows.borrow_mut().push((i,(m-s).as_nanos(),(e-m).as_nanos(),retained)));
+              pub(super) fn record(i:usize,s:Instant,m:Instant,e:Instant,retained:bool,info:(u8,usize,usize)) {
+                  SAMPLES.with(|rows| rows.borrow_mut().push((i,(m-s).as_nanos(),(e-m).as_nanos(),retained,info)));
               }
               pub(super) fn report() {
                   let mut baseline=Vec::new();
@@ -103,8 +105,8 @@ jobs:
                   baseline.sort_unstable();
                   eprintln!("CLOCK {} {}",baseline[2048],baseline[3891]);
                   eprintln!("COMPRESSED {}",SEQ.with(Cell::get));
-                  SAMPLES.with(|lines| for &(i,a,b,retained) in &*lines.borrow() {
-                      eprintln!("STAGE {i} {a} {b} {}",u8::from(retained));
+                  SAMPLES.with(|lines| for &(i,a,b,retained,(format,len,cols)) in &*lines.borrow() {
+                      eprintln!("STAGE {i} {a} {b} {} {format} {len} {cols}",u8::from(retained));
                   });
               }
           }
@@ -118,6 +120,22 @@ jobs:
           }
           """
           p.write_text(t)
+          with (src/"grid.rs").open("a") as out:
+              out.write("""
+          impl ScrollbackLine {
+              pub(crate) fn diag_stage_format(&self) -> (u8,usize,usize) {
+                  let cols=usize::from(self.reflow_content_len);
+                  match self.content() {
+                      ScrollbackContent::Plain(text,_) => (100,text.len(),cols),
+                      ScrollbackContent::Encoded(bytes) => {
+                          let tag=match bytes { [0,b'S',code,..] if *code<100 => *code,
+                                               _ => 101 };
+                          (tag,bytes.len(),cols)
+                      }
+                  }
+              }
+          }
+          """)
           q=root/"crates/jterm_engine/examples/archive_reuse_probe.rs"; t=q.read_text()
           old="    terminal.set_history_row_limit(history_limit);"
           assert t.count(old)==1
@@ -152,7 +170,7 @@ jobs:
                       return (body,meta[3:]),out.stderr.splitlines()
                   baseline,empty=run("target-stock",0)
                   assert not empty
-                  offsets={}
+                  offsets={}; aggregate=[]; formats={}
                   for offset in (0,29,59,89,113):
                       oracle,lines=run("target-probe",offset)
                       assert baseline==oracle
@@ -162,25 +180,41 @@ jobs:
                       records=[tuple(map(int,line.split()[1:])) for line in lines if line.startswith("STAGE ")]
                       assert [x[0] for x in records]==list(range(offset,attempted,127))
                       assert (attempted>0)==bool(limit)
+                      assert all(len(row)==7 for row in records)
+                      for i,a,b,retained,fmt,length,cols in records:
+                          infos=(a,b,length,cols,max(0,a-clock_med))
+                          formats.setdefault(fmt,[]).append(infos)
+                          aggregate.append(infos)
                       offsets[str(offset)]=dict(sample_count=len(records),attempted=attempted,
                           clock=dict(median=clock_med,p95=clock_p95),
-                          capture=stat([a for _,a,_,_ in records]),queue=stat([b for _,_,b,_ in records]),
+                          capture=stat([a for _,a,*_ in records]),queue=stat([b for _,_,b,*_ in records]),
                           retained=sum(row[3] for row in records),
-                          corrected_capture=stat([max(0,a-clock_med) for _,a,_,_ in records]),
-                          corrected_queue=stat([max(0,b-clock_med) for _,_,b,_ in records]))
+                          corrected_capture=stat([max(0,a-clock_med) for _,a,*_ in records]),
+                          corrected_queue=stat([max(0,b-clock_med) for _,_,b,*_ in records]))
                   assert len({k["attempted"] for k in offsets.values()})==1
-                  result[key]=dict(data_bytes=data.stat().st_size,oracle_sha256=hashlib.sha256(baseline[0].encode()).hexdigest(),offsets=offsets)
+                  cutoff=stat([row[0] for row in aggregate])
+                  total=sum(row[4] for row in aggregate)
+                  by_format={}
+                  for fmt, vals in sorted(formats.items()):
+                      tail=sum(x[0]>=cutoff["p95"] for x in vals)
+                      by_format[str(fmt)]=dict(n=len(vals),capture=stat([x[0] for x in vals]),
+                          queue=stat([x[1] for x in vals]),bytes=stat([x[2] for x in vals]),
+                          text_cols=stat([x[3] for x in vals]),
+                          within_pooled_p95_or_slower=tail,
+                          share_clock_adjusted=sum(x[4] for x in vals)/total if total else None)
+                  result[key]=dict(data_bytes=data.stat().st_size,oracle_sha256=hashlib.sha256(baseline[0].encode()).hexdigest(),
+                                   offsets=offsets,formats=by_format,pooled_capture=cutoff)
           summary=dict(scope="Single-CPU sparse wall durations in compressed archive_top_rows only. Timers and instrumentation perturb short stages and do not measure full-feed cost.",
                        cpu=cpu,results=result)
           (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print("BEGIN_ARCHIVE_STAGES")
+          print("BEGIN_ARCHIVE_FORMATS")
           print(json.dumps(summary,indent=2))
-          print("END_ARCHIVE_STAGES")
+          print("END_ARCHIVE_FORMATS")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-archive-stages-${{ matrix.runner }}
-          path: ${{ runner.temp }}/jterm-archive-stages/proof
+          name: jterm-archive-formats-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jterm-archive-formats/proof
           if-no-files-found: error
           retention-days: 5
