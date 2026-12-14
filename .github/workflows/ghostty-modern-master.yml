@@ -1,4 +1,4 @@
-name: Replicate JTerm history and first-read timing across x86 and ARM
+name: Isolate the new above-bottom row-replay probe from measured VT costs
 on:
   pull_request:
     paths:
@@ -8,11 +8,7 @@ permissions:
 jobs:
   parity:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -29,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 2096a45a6e491032ef40b8572cc0a70e3881b991
+          test "$(git rev-parse HEAD^)" = 7caaf76b6bdc317854f68d6ce57d7d8f67c82c3c
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
@@ -37,7 +33,7 @@ jobs:
           master=66080996d42cf3ef9ea005e9aa93e4ba47185434
           printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          lscpu | tee "$proof/cpu.txt"
+          lscpu > "$proof/cpu.txt"
           export RUSTFLAGS="-C target-cpu=native"
           git worktree add --detach "$w/native" "$master"
           test "$(git -C "$w/native" rev-parse HEAD)" = "$master"
@@ -45,6 +41,18 @@ jobs:
           git worktree add --detach "$w/prior" "$prior"
           test "$(git -C "$w/prior" rev-parse HEAD)" = "$prior"
           echo "prior=$prior" >> "$proof/pins.txt"
+          git worktree add --detach "$w/ablate" "$master"
+          test "$(git -C "$w/ablate" rev-parse HEAD)" = "$master"
+          python3 - "$w/ablate/crates/jterm_engine/src/terminal.rs" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1]);s=p.read_text()
+          guard="if bottom || remaining.first().is_some_and(u8::is_ascii_digit) {"
+          assert s.count(guard)==1
+          p.write_text(s.replace(guard,"if bottom {"))
+          PY
+          git -C "$w/ablate" diff --check
+          test "$(git -C "$w/ablate" diff --name-only)" = "crates/jterm_engine/src/terminal.rs"
+          git -C "$w/ablate" diff > "$proof/ablation.patch"
           b="$w/native/docs/benchmarks"
           fixture="$b/cargo-tree-pty-20261212/cargo-tree.bin"
           printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$fixture" | sha256sum -c -
@@ -84,7 +92,7 @@ jobs:
                   '    if std::env::var_os("JTERM_DIAG_TIMING").is_some() { return Ok(()); }\n    println!("P {}", u8::from(cursor.pending_wrap));')
           p.write_text(t)
           PY
-          for label in prior native; do
+          for label in prior native ablate; do
             dir="$w/$label"
             mkdir -p "$dir/crates/jterm_engine/examples"
             cp "$w/driver.rs" "$dir/crates/jterm_engine/examples/replay_history_stage.rs"
@@ -95,7 +103,11 @@ jobs:
           import gzip,hashlib,json,math,os,pathlib,random,statistics,subprocess,sys
           w=pathlib.Path(sys.argv[1]); p=w/"proof"; capture=pathlib.Path(sys.argv[2]).read_bytes()
           test=__import__("runpy").run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
+          table=b"".join(b"\x1b[H"+b"".join(
+              f"{(n*20+j)%10000:04} \x1b[1;38;2;51;122;173m仓库 café e\u0301 界🙂\x1b[m  done\r\n".encode()
+              for j in range(20)) for n in range(160))
           fixture={
+              "numbered-refresh":table,
               "cargo-short":capture*2,
               "cargo-sustained":capture*32,
               "plain-sustained":b"".join((f"{j:05} ".encode()+b"z"*106+b"\r\n") for j in range(3200)),
@@ -103,7 +115,7 @@ jobs:
           files={}
           for name,data in fixture.items():
               path=w/(name+".bin");path.write_bytes(data);files[name]=path
-          bins={n:w/n/"target/release/examples/replay_history_stage" for n in ("prior","native")}
+          bins={n:w/n/"target/release/examples/replay_history_stage" for n in ("prior","native","ablate")}
           expected={}
           parity={}
           evidence=[]
@@ -127,8 +139,11 @@ jobs:
                       counts=[v[0]["history_rows"] for v in records.values()]
                       cmp=test["PROJECTION"]["comparison"](states["native"],states["prior"])
                       style_ok=all(styles["native"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
-                      a,b=list(records.values())
-                      ok=a[3:]==b[3:] and counts[0]==counts[1] and a[0]["cursor"]==b[0]["cursor"] and \
+                      a,b,ablation=records.values()
+                      ablation_cmp=test["PROJECTION"]["comparison"](states["ablate"],states["prior"])
+                      ablation_ok=ablation_cmp["fully_equal"] and ablation[3:]==a[3:] and \
+                          all(styles["ablate"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
+                      ok=ablation_ok and a[3:]==b[3:] and counts[0]==counts[1]==counts[2] and a[0]["cursor"]==b[0]["cursor"] and \
                            cmp["fully_equal"] and style_ok
                       key=f"{name}:{n}:{h}"
                       parity[key]=dict(verified=ok,history_rows=counts,cursor=a[0]["cursor"],wraps=[len([x for x in q[3] if x[1]]) for q in (a,b)],
@@ -163,7 +178,7 @@ jobs:
           rng_cases=[(name,h) for name in fixture for h in (0,360)]
           with (p/"timings.jsonl").open("w") as raw:
               for name,h in rng_cases:
-                  arms=["prior","prior-AA","native"]
+                  arms=["prior","prior-AA","native","ablate"]
                   for a in arms: sample(a,name,h)
                   blocks=[]
                   for k in range(64):
@@ -182,20 +197,22 @@ jobs:
                       if not h and key.startswith("page"): continue
                       d={a:[read(b,a,key) for b in blocks] for a in arms}
                       v={"per_arm":{a:stats(d[a]) for a in arms}}
-                      for a in ["native","prior-AA"]:
+                      for a in ["native","prior-AA","ablate"]:
                           q=[o/b for o,b in zip(d[a],d["prior"]) if b>0]
                           if q:
                               v[a+"_to_prior"]=stats(q)
+                      q=[o/b for o,b in zip(d["ablate"],d["native"]) if b>0]
+                      if q: v["ablate_to_native"]=stats(q)
                       metrics[key]=v
                   report[f"{name}:{h}"]=metrics
-          result=dict(scope="Same JTerm engine API, software ASCII and captured Cargo; one pinned Linux logical CPU per host; CPU feed, immutable frame, last 40 saved rows. No pixels, end-to-end latency or RSS claim.",cpu=cpu,metrics=report)
+          result=dict(scope="Same JTerm engine API, software ASCII and captured Cargo; one pinned Linux x86 CPU; CPU feed, immutable frame, last 40 saved rows. No pixels, end-to-end latency or RSS claim.",cpu=cpu,metrics=report)
           (p/"timing-summary.json").write_text(json.dumps(result,indent=2)+"\n")
           print(json.dumps(result,indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-history-read-stage-${{ matrix.runner }}
+          name: jterm-above-bottom-probe-ablation
           path: ${{ runner.temp }}/jterm-cargo-styled/proof
           if-no-files-found: error
           retention-days: 5
