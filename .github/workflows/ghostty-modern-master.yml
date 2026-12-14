@@ -1,4 +1,4 @@
-name: Replay 39-row certified palette cap with exact history and A/A controls
+name: Replay 37-row certified palette cap with exact history and A/A controls
 on:
   pull_request:
     paths:
@@ -29,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 92ddc168f22b7a2e902dedaca909421f42b14448
+          test "$(git rev-parse HEAD^)" = 2c4056b997d59ccdd2c4875aa3dc801e734ecf86
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
@@ -198,7 +198,7 @@ jobs:
           s=p.read_text()
           anchor="    pub(crate) const MAX_PALETTE_SCROLL: usize = 32;"
           assert s.count(anchor)==1
-          p.write_text(s.replace(anchor,anchor+"\n    pub(crate) const MAX_CERTIFIED_PALETTE_SCROLL: usize = 39;",1))
+          p.write_text(s.replace(anchor,anchor+"\n    pub(crate) const MAX_CERTIFIED_PALETTE_SCROLL: usize = 37;",1))
           edit(term,"fn try_scroll_palette_lines","TerminalGrid::MAX_PALETTE_SCROLL","TerminalGrid::MAX_CERTIFIED_PALETTE_SCROLL")
           PY
           for name in baseline candidate; do
@@ -214,7 +214,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-palette-39-feed-${{ matrix.runner }}
+          name: jterm-palette-37-feed-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
