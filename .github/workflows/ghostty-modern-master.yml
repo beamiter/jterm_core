@@ -1,4 +1,4 @@
-name: Measure eligible palette scroll headroom beyond 32 rows
+name: Replay 39-row certified palette cap with exact history and A/A controls
 on:
   pull_request:
     paths:
@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Count actual preflighted spans and committed batch lengths
+      - name: Compare certified palette scroll caps with order-balanced A/A and A/B
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -29,170 +29,192 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 8076aed584c52ee7b5c04c7b7625e4e2148d3a77
+          test "$(git rev-parse HEAD^)" = 92ddc168f22b7a2e902dedaca909421f42b14448
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           base="$RUNNER_TEMP/jterm-rio"
           proof="$base/proof"
           mkdir -p "$proof"
-          git worktree add --detach "$base/jterm" c105a1ceb0ac064f9a217077099e981b34e4c5be
-          test "$(git -C "$base/jterm" rev-parse HEAD)" = "c105a1ceb0ac064f9a217077099e981b34e4c5be"
-          cd "$base/jterm"
           printf '%s\n' "$EXACT" c105a1ceb0ac064f9a217077099e981b34e4c5be > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          f="$base/jterm/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
-          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
-          python3 - <<'PY'
-          from pathlib import Path
-          grid=Path("crates/jterm_engine/src/grid.rs")
-          term=Path("crates/jterm_engine/src/terminal.rs")
-          def inject(path,old,new,start_marker=None):
-              s=path.read_text()
-              start=0 if start_marker is None else s.index(start_marker)
-              a,b=s[:start],s[start:]
-              assert b.count(old)==1,(path,old,b.count(old))
-              path.write_text(a+b.replace(old,new,1))
-          inject(grid,"        let offset = self.cells.physical_offset(row * self.cols);\n        let mut column = 0;\n        let mut span_count = 0;", "        #[cfg(test)]\n        palette_probe::paint(input,spans,end);\n        let offset = self.cells.physical_offset(row * self.cols);\n        let mut column = 0;\n        let mut span_count = 0;")
-          inject(term,"        let count = 1 + lines.len();\n        self.finish_grapheme();","        let count = 1 + lines.len();\n        #[cfg(test)]\n        crate::grid::palette_probe::batch(count);\n        self.finish_grapheme();","    fn try_scroll_palette_lines")
-          probe=Path("crates/jterm_engine/src/terminal.rs")
-          t=probe.read_text()
-          needle="        crate::grid::palette_probe::batch(count);"
-          assert t.count(needle)==1
-          replacement=needle+"""
-                  #[cfg(test)]
-                  if count == MAX_BATCH {
-                      let mut more = 0;
-                      let mut rest = tail;
-                      let mut current = last;
-                      let mut staged;
-                      let upper = (rows - 1).min(39);
-                      while count + more < upper {
-                          let palette = if INHERITED {
-                              starts_palette_line(rest, current.pen.bold()).then_some((rest, current.pen))
-                          } else {
-                              match rest {
-                                  [0x1b, b'[', b'm', head @ ..] | [0x1b, b'[', b'0', b'm', head @ ..] => {
-                                      Some((head, default_pen))
-                                  }
-                                  _ => None,
-                              }
-                          };
-                          let (head, plan) = if let Some((head, pen)) = palette {
-                              (head, Self::scan_palette_line::<INHERITED>(head, limit, default_pen, pen))
-                          } else {
-                              (rest, PaletteLine::plain(rest, limit, current))
-                          };
-                          let Some(line) = plan else { break };
-                          if line.pen.colored() { break; }
-                          rest = &head[usize::from(line.bytes)..];
-                          staged = line;
-                          current = &staged;
-                          more += 1;
-                      }
-                      crate::grid::palette_probe::headroom(more);
+          lscpu > "$proof/cpu.txt"
+          cat > "$base/driver.rs" <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{env,fs,hint::black_box,io::{self,Write},time::Instant};
+          fn main(){
+              let args:Vec<_>=env::args().collect();
+              assert_eq!(args.len(),5);
+              let data=fs::read(&args[1]).unwrap();
+              let history=args[2].parse::<usize>().unwrap();
+              assert!(history==0||history==360);
+              let bytes=data.repeat(64);
+              let rows:usize=args[4].parse().unwrap();
+              assert!(rows==24||rows==40);
+              let mut t=Terminal::new(rows,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_primary_reflow();
+              t.set_history_row_limit(history);
+              let start=Instant::now();
+              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
+              black_box(&t);
+              let feed=start.elapsed().as_nanos();
+              assert_eq!(t.history_rows(),history);
+              let mem=t.history_retained_bytes();
+              let frame=t.frame().unwrap();
+              let cursor=frame.cursor();
+              let mut out=Vec::new();
+              writeln!(out,"ORACLE {:?} {} {} {} {} {}",t.history_extent(),t.history_rows(),mem,frame.rows().len(),frame.cols(),cursor.row).unwrap();
+              writeln!(out,"COL {}",cursor.col).unwrap();
+              t.diagnostic_history_archive(&mut out).unwrap();
+              t.write_retained_text(&mut out).unwrap();
+              if history>0 {
+                  let mut decoded_rows=0;
+                  for offset in (0..history).step_by(120).rev() {
+                      let count=(history-offset).min(120);
+                      let page=t.history_page(offset,count).unwrap();
+                      assert_eq!((page.offset,page.row_count,page.total_rows),(offset,count,history));
+                      let copy=page.selection_text(0,0,page.row_count,0).unwrap();
+                      assert!(!copy.is_empty());
+                      writeln!(out,"COPY {offset} {} {}",page.text.len(),copy.len()).unwrap();
+                      out.extend(page.text.as_bytes());
+                      out.extend(copy.as_bytes());
+                      decoded_rows+=count;
                   }
-          """
-          probe.write_text(t.replace(needle,replacement,1))
-          PY
-          cat >> crates/jterm_engine/src/grid.rs <<'RUST'
-          
-          #[cfg(test)]
-          pub(crate) mod palette_probe {
-              use super::PaletteSpan;
-              use std::{collections::BTreeMap,sync::Mutex};
-              static PAINT: Mutex<BTreeMap<&'static str,usize>>=Mutex::new(BTreeMap::new());
-              static BATCH: Mutex<BTreeMap<usize,usize>>=Mutex::new(BTreeMap::new());
-              static HEADROOM: Mutex<BTreeMap<usize,usize>>=Mutex::new(BTreeMap::new());
-              pub(crate) fn headroom(n:usize) { *HEADROOM.lock().unwrap().entry(n).or_default()+=1; }
-              pub(crate) fn batch(n:usize) { *BATCH.lock().unwrap().entry(n).or_default()+=1; }
-              pub(super) fn paint(input:&[u8],spans:&[PaletteSpan],end:usize) {
-                  let mut counts=PAINT.lock().unwrap();
-                  *counts.entry("calls").or_default()+=1;
-                  *counts.entry("physical-columns").or_default()+=end;
-                  for span in spans {
-                      let i=usize::from(span.start);
-                      let bytes=&input[i..i+usize::from(span.length)];
-                      let text=std::str::from_utf8(bytes).unwrap();
-                      let label=match bytes[0] {
-                          0..=0x7f=>"ascii-span",
-                          0xc3..=0xd9=>"pair-span",
-                          _=>"triple-span",
-                      };
-                      *counts.entry(label).or_default()+=1;
-                      for ch in text.chars() {
-                          let label=match ch.len_utf8(){
-                              1=>"ascii-scalar",
-                              2=>"pair-scalar",
-                              3 if matches!(ch,'\u{2500}'..='\u{257f}')=>"box-scalar",
-                              3=>"other-triple-scalar",
-                              _=>panic!("unexpected scalar in certified paint span"),
-                          };
-                          *counts.entry(label).or_default()+=1;
-                      }
-                  }
+                  assert_eq!(decoded_rows,history);
               }
-          
-              #[test]
-              fn count_palette_paint_and_scroll_on_captures() {
-                  use crate::terminal::Terminal;
-                  for (name,path) in [("cargo","MEASURE_CARGO_TREE"),("unicode","MEASURE_JQ")] {
-                      let data=std::fs::read(std::env::var_os(path).unwrap()).unwrap();
-                      for history in [0,360] {
-                          PAINT.lock().unwrap().clear();
-                          BATCH.lock().unwrap().clear();
-                      HEADROOM.lock().unwrap().clear();
-                          let mut batched=Terminal::new(40,120).unwrap();
-                          let mut bytewise=Terminal::new(40,120).unwrap();
-                          for t in [&mut batched,&mut bytewise] {
-                              t.enable_grapheme_clusters();
-                              t.enable_primary_reflow();
-                              t.set_history_row_limit(history);
-                          }
-                          let bytes=data.repeat(64);
-                          for chunk in bytes.chunks(4096) { batched.feed(chunk).unwrap(); }
-                          assert_eq!(batched.history_rows(),history);
-                          let paints=std::mem::take(&mut *PAINT.lock().unwrap());
-                          let batches=std::mem::take(&mut *BATCH.lock().unwrap());
-                      let room=std::mem::take(&mut *HEADROOM.lock().unwrap());
-                      assert_eq!(room.values().sum::<usize>(),batches.get(&32).copied().unwrap_or(0));
-                      for (n,c) in room { println!("HEADROOM,{name},{history},{n},{c}"); }
-                          if name=="cargo" {
-                              assert!(paints.get("box-scalar").copied().unwrap_or(0)>0);
-                              assert!(!batches.is_empty());
-                          }
-                          let batched_rows=batches.iter().map(|(n,c)|n*c).sum::<usize>();
-                          assert!(batched_rows<=paints.get("calls").copied().unwrap_or(0));
-                          for (k,v) in paints { println!("PAINT,{name},{history},{k},{v}"); }
-                          for (n,v) in batches { println!("BATCH,{name},{history},{n},{v}"); }
-                          // Segmentation oracle is deliberately one recorded application output,
-                          // not the repeat workload. Discard its counters.
-                          let mut reference=Terminal::new(40,120).unwrap();
-                          reference.enable_grapheme_clusters();
-                          reference.enable_primary_reflow();
-                          reference.set_history_row_limit(history);
-                          for chunk in data.chunks(4096) { reference.feed(chunk).unwrap(); }
-                          for byte in &data { bytewise.feed(std::slice::from_ref(byte)).unwrap(); }
-                          let mut a=Vec::new(); let mut b=Vec::new();
-                          reference.write_retained_text(&mut a).unwrap();
-                          bytewise.write_retained_text(&mut b).unwrap();
-                          assert_eq!(a,b);
-                          let a=reference.frame().unwrap();
-                          let b=bytewise.frame().unwrap();
-                          assert_eq!((a.cursor().row,a.cursor().col,a.rows().len(),a.cols()),(b.cursor().row,b.cursor().col,b.rows().len(),b.cols()));
-                          println!("ORACLE,{name},{history},{batched_rows},{}",batched.history_extent().end);
-                      }
-                  }
+              fs::write(&args[3],out).unwrap();
+              writeln!(io::stdout(),"{feed} {mem}").unwrap();
+          }
+          RUST
+          cat > "$base/terminal-extra.rs" <<'RUST'
+          impl Terminal {
+              pub fn diagnostic_history_archive(&self, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+                  for row in self.history.iter() { row.diagnostic_archive_bytes(out)?; }
+                  Ok(())
               }
           }
           RUST
-          gzip -dc docs/benchmarks/hosted-multilingual-20261212/locale-jq.bin.gz > "$base/jq.bin"
-          sha256sum "$base/jq.bin" >> "$proof/pins.txt"
-          git diff -- crates/jterm_engine/src/grid.rs crates/jterm_engine/src/terminal.rs > "$proof/diagnostic.patch"
-          MEASURE_CARGO_TREE="$f" MEASURE_JQ="$base/jq.bin" cargo test --locked --release -p jterm_engine --lib count_palette_paint_and_scroll_on_captures -- --nocapture --test-threads=1 2>&1 | tee "$proof/raw.log"
-          grep -F '1 passed; 0 failed' "$proof/raw.log"
+          cat > "$base/grid-extra.rs" <<'RUST'
+          impl ScrollbackLine {
+              pub(crate) fn diagnostic_archive_bytes(&self, out: &mut dyn std::io::Write) -> std::io::Result<()> {
+                  writeln!(out,"ROW {} {} {} {} {} {:?} {:?}",self.is_wrapped,self.archive_flags,self.cols,
+                           self.reflow_content_len,self.reflow_wide_count,self.reflow_wide_continuations,self.data)
+              }
+          }
+          RUST
+          cat > "$base/replay.py" <<'PY'
+          import gzip, hashlib, itertools, json, math, os, pathlib, statistics, subprocess, sys
+          root=pathlib.Path(sys.argv[1]); proof=root/"proof"; work=root/"baseline"
+          pinned="docs/benchmarks/"
+          cargo=(work/pinned/"cargo-tree-pty-20261212/cargo-tree.bin").read_bytes()
+          assert (len(cargo),hashlib.sha256(cargo).hexdigest())==(9661,"ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4")
+          unicode=gzip.decompress((work/pinned/"hosted-multilingual-20261212/locale-jq.bin.gz").read_bytes())
+          assert len(unicode)>1000 and any(x>127 for x in unicode)
+          ascii=b"".join(f"build output: checking crate {i:04d} against baseline abcdefghijklmnopqrstuvwxyz".encode()+b"\r\n" for i in range(130))
+          workloads={"cargo":cargo,"unicode":unicode,"ascii":ascii,"cargo24":cargo}
+          names=("base","aa","candidate")
+          bins={n:root/("candidate" if n=="candidate" else "baseline")/"target/release/examples/diagnostic_history_feed" for n in names}
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          (proof/"cpu-affinity.txt").write_text(str(cpu)+"\n")
+          (proof/"corpora.json").write_text(json.dumps({k:[len(v),hashlib.sha256(v).hexdigest()] for k,v in workloads.items()})+"\n")
+          scratch=root/"scratch.dump"
+          oracles={}
+          def run(k,h,n):
+              out=subprocess.check_output([bins[n],root/f"{k}.bin",str(h),scratch,str(24 if k=="cargo24" else 40)],text=True)
+              feed,mem=map(int,out.split())
+              assert feed>0
+              digest=hashlib.sha256(scratch.read_bytes()).hexdigest()
+              expected=oracles.get((k,h))
+              if expected is None:
+                  assert n=="base"
+                  oracles[k,h]=(digest,mem)
+                  (proof/f"oracle-{k}-{h}.dump").write_bytes(scratch.read_bytes())
+              elif expected!=(digest,mem):
+                  (proof/f"difference-{k}-{h}-{n}.dump").write_bytes(scratch.read_bytes())
+                  raise AssertionError((k,h,n,expected,digest,mem))
+              return feed,mem,digest
+          for k,payload in workloads.items():
+              (root/f"{k}.bin").write_bytes(payload)
+          cases=list(itertools.product(workloads,(0,360)))
+          for k,h in cases:
+              for n in names: run(k,h,n)
+          orders=list(itertools.permutations(names))
+          rows=[]
+          for block in range(48):
+              rotation=(block//len(orders))%len(cases)
+              for k,h in cases[rotation:]+cases[:rotation]:
+                  order=orders[block%len(orders)]
+                  for rank,n in enumerate(order):
+                      feed,mem,dig=run(k,h,n)
+                      rows.append(dict(case=k,history=h,block=block,rank=rank,engine=n,feed_ns=feed,memory=mem,oracle=dig))
+          assert len(rows)==48*len(cases)*3
+          (proof/"timings.jsonl").write_text("".join(json.dumps(row)+"\n" for row in rows))
+          def p95(values):
+              return sorted(values)[math.ceil(len(values)*.95)-1]
+          summary={}
+          for k,h in cases:
+              by={}
+              for row in rows:
+                  if (row["case"],row["history"])==(k,h):
+                      by.setdefault(row["block"],{})[row["engine"]]=row
+              assert len(by)==48 and all(len(pair)==3 for pair in by.values())
+              result={}
+              for n in ("aa","candidate"):
+                  groups={"all":list(by.values()),"base-first":[p for p in by.values() if p["base"]["rank"]<p[n]["rank"]],"other-first":[p for p in by.values() if p["base"]["rank"]>p[n]["rank"]]}
+                  assert len(groups["base-first"])==len(groups["other-first"])==24
+                  result[n]={label:{"n":len(ps),"median_pair_ratio":statistics.median(p[n]["feed_ns"]/p["base"]["feed_ns"] for p in ps),"base_p95_ns":p95([p["base"]["feed_ns"] for p in ps]),"other_p95_ns":p95([p[n]["feed_ns"] for p in ps]),"paired_ratio_p95":p95([p[n]["feed_ns"]/p["base"]["feed_ns"] for p in ps])} for label,ps in groups.items()}
+              summary[f"{k}:{h}"]=result
+          (proof/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+          print(json.dumps(summary,indent=2))
+          PY
+          for name in baseline candidate; do
+            dir="$base/$name"
+            git worktree add --detach "$dir" c105a1ceb0ac064f9a217077099e981b34e4c5be
+            test "$(git -C "$dir" rev-parse HEAD)" = "c105a1ceb0ac064f9a217077099e981b34e4c5be"
+            mkdir -p "$dir/crates/jterm_engine/examples"
+            cp "$base/driver.rs" "$dir/crates/jterm_engine/examples/diagnostic_history_feed.rs"
+            printf '\n' >> "$dir/crates/jterm_engine/src/terminal.rs"
+            cat "$base/terminal-extra.rs" >> "$dir/crates/jterm_engine/src/terminal.rs"
+            printf '\n' >> "$dir/crates/jterm_engine/src/grid.rs"
+            cat "$base/grid-extra.rs" >> "$dir/crates/jterm_engine/src/grid.rs"
+          done
+          python3 - "$base" <<'PY'
+          import pathlib, sys
+          r=pathlib.Path(sys.argv[1])
+          grid="crates/jterm_engine/src/grid.rs"
+          term="crates/jterm_engine/src/terminal.rs"
+          def edit(rel, marker, old, new):
+              a=r/"baseline"/rel
+              p=r/"candidate"/rel
+              s=p.read_text()
+              assert s==a.read_text()
+              start=s.index(marker)
+              end=s.index("\n    }",start)
+              previous=s[start:end]
+              assert previous.count(old)==1,(rel,old)
+              p.write_text(s[:start]+previous.replace(old,new,1)+s[end:])
+          edit(grid,"pub(crate) fn scroll_certified_palette_rows","Self::MAX_PALETTE_SCROLL","Self::MAX_CERTIFIED_PALETTE_SCROLL")
+          p=r/"candidate"/grid
+          s=p.read_text()
+          anchor="    pub(crate) const MAX_PALETTE_SCROLL: usize = 32;"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\n    pub(crate) const MAX_CERTIFIED_PALETTE_SCROLL: usize = 39;",1))
+          edit(term,"fn try_scroll_palette_lines","TerminalGrid::MAX_PALETTE_SCROLL","TerminalGrid::MAX_CERTIFIED_PALETTE_SCROLL")
+          PY
+          for name in baseline candidate; do
+            dir="$base/$name"
+            (cd "$dir"; cargo build --locked --release -p jterm_engine --example diagnostic_history_feed) 2>&1 | tee "$proof/build-$name.log"
+            sha256sum "$dir/target/release/examples/diagnostic_history_feed" >> "$proof/binaries.txt"
+          done
+          for name in grid terminal; do
+            diff -u "$base/baseline/crates/jterm_engine/src/$name.rs" "$base/candidate/crates/jterm_engine/src/$name.rs" > "$proof/candidate-$name.diff" || test "$?" -eq 1
+            test -s "$proof/candidate-$name.diff"
+          done
+          python3 "$base/replay.py" "$base"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-palette-headroom-${{ matrix.runner }}
+          name: jterm-palette-39-feed-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-rio/proof
           if-no-files-found: error
           retention-days: 5
