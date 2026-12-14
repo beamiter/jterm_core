@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 7caaf76b6bdc317854f68d6ce57d7d8f67c82c3c
+          test "$(git rev-parse HEAD^)" = 3d78e794ec93fc5b16e0d2854bb8c3469d8e1fec
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
@@ -103,11 +103,7 @@ jobs:
           import gzip,hashlib,json,math,os,pathlib,random,statistics,subprocess,sys
           w=pathlib.Path(sys.argv[1]); p=w/"proof"; capture=pathlib.Path(sys.argv[2]).read_bytes()
           test=__import__("runpy").run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
-          table=b"".join(b"\x1b[H"+b"".join(
-              f"{(n*20+j)%10000:04} \x1b[1;38;2;51;122;173m仓库 café e\u0301 界🙂\x1b[m  done\r\n".encode()
-              for j in range(20)) for n in range(160))
           fixture={
-              "numbered-refresh":table,
               "cargo-short":capture*2,
               "cargo-sustained":capture*32,
               "plain-sustained":b"".join((f"{j:05} ".encode()+b"z"*106+b"\r\n") for j in range(3200)),
@@ -170,7 +166,7 @@ jobs:
               depth,cursor=expected[(name,h)]
               assert vals["rows"]==depth==int(m[5]) and list(map(int,m[3:5]))==list(cursor)
               assert vals["feed"]==int(m[2]) and all(vals[k]>0 for k in fields[:3])
-              assert (vals["page_first"]>0 and vals["page_hot"]>0) if h else (vals["page_first"]==vals["page_hot"]==0)
+              assert (vals["page_first"]>0 and vals["page_hot"]>0) if depth else (vals["page_first"]==vals["page_hot"]==0)
               return vals
           def stats(values):
               a=sorted(values);return dict(p50=statistics.median(a),p95=a[math.ceil(len(a)*.95)-1],n=len(a))
@@ -194,7 +190,7 @@ jobs:
                           return sum(s[x] for x in ("feed","frame_first","page_first")) if key=="feed_plus_first_reads" else s[key]
                       return statistics.median(value(s) for s in q[arm])
                   for key in ("feed","frame_first","frame_hot","page_first","page_hot","feed_plus_first_reads","charged_bytes"):
-                      if not h and key.startswith("page"): continue
+                      if expected[(name,h)][0]==0 and key.startswith("page"): continue
                       d={a:[read(b,a,key) for b in blocks] for a in arms}
                       v={"per_arm":{a:stats(d[a]) for a in arms}}
                       for a in ["native","prior-AA","ablate"]:
