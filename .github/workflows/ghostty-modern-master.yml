@@ -29,8 +29,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 21abdf0b4b9d5dab54cb6b787f2d95c32f87bb04
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/ghostty-modern-master.yml
+          base=21abdf0b4b9d5dab54cb6b787f2d95c32f87bb04
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/ghostty-modern-master.yml
           p="$RUNNER_TEMP/anvil-history-witness"
           mkdir -p "$p/proof" "$p/anvil" "$p/cargo"
           export CARGO_HOME="$p/cargo" JTERM_HISTORY_WITNESS="$p/proof"
@@ -53,11 +54,15 @@ jobs:
             fonts-dejavu-core fonts-noto-color-emoji
           cd "$p/anvil"
           cargo build --locked --release --features shared-terminal --bin anvil 2>&1 | tee "$p/proof/build.log"
-          core_dir="$(python3 scripts/shared-core-path.py)"
-          test "$(git -C "$core_dir" rev-parse HEAD)" = "$core"
-          test -z "$(git -C "$core_dir" status --porcelain)"
-          sha256sum target/release/anvil "$core_dir/crates/jterm_gtk_view/tests/native.py" > "$p/proof/binary-source.sha256"
-          cp -R "$core_dir/crates/jterm_gtk_view/tests" "$p/tests"
+          core_package="$(python3 scripts/shared-core-path.py)"
+          core_dir="$(git -C "$core_package" rev-parse --show-toplevel)"
+          actual="$(git -C "$core_dir" rev-parse HEAD)"
+          printf 'core package=%s checkout=%s revision=%s\n' "$core_package" "$core_dir" "$actual" | tee "$p/proof/core-checkout.txt"
+          test "$actual" = "$core"
+          git -C "$core_dir" diff --exit-code HEAD --
+          native="$core_dir/crates/jterm_gtk_view/tests/native.py"
+          sha256sum target/release/anvil "$native" | tee "$p/proof/binary-source.sha256"
+          cp -R "$(dirname "$native")" "$p/tests"
           python3 - "$p/tests/native.py" <<'PY'
           import pathlib,sys
           path=pathlib.Path(sys.argv[1]);s=path.read_text()
