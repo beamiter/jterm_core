@@ -1,4 +1,4 @@
-name: Measure JTerm history feed, first paint frame and first history page
+name: Replicate JTerm history and first-read timing across x86 and ARM
 on:
   pull_request:
     paths:
@@ -8,7 +8,11 @@ permissions:
 jobs:
   parity:
     if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -25,7 +29,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = bd56f9a3d843a37ec5b514f9747325a97284dce8
+          test "$(git rev-parse HEAD^)" = 2096a45a6e491032ef40b8572cc0a70e3881b991
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
@@ -33,7 +37,7 @@ jobs:
           master=66080996d42cf3ef9ea005e9aa93e4ba47185434
           printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
           rustc -Vv >> "$proof/pins.txt"
-          lscpu > "$proof/cpu.txt"
+          lscpu | tee "$proof/cpu.txt"
           export RUSTFLAGS="-C target-cpu=native"
           git worktree add --detach "$w/native" "$master"
           test "$(git -C "$w/native" rev-parse HEAD)" = "$master"
@@ -184,14 +188,14 @@ jobs:
                               v[a+"_to_prior"]=stats(q)
                       metrics[key]=v
                   report[f"{name}:{h}"]=metrics
-          result=dict(scope="Same JTerm engine API, software ASCII and captured Cargo; one pinned Linux x86 CPU; CPU feed, immutable frame, last 40 saved rows. No pixels, end-to-end latency or RSS claim.",cpu=cpu,metrics=report)
+          result=dict(scope="Same JTerm engine API, software ASCII and captured Cargo; one pinned Linux logical CPU per host; CPU feed, immutable frame, last 40 saved rows. No pixels, end-to-end latency or RSS claim.",cpu=cpu,metrics=report)
           (p/"timing-summary.json").write_text(json.dumps(result,indent=2)+"\n")
           print(json.dumps(result,indent=2))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-history-read-stage-checkpoints
+          name: jterm-history-read-stage-${{ matrix.runner }}
           path: ${{ runner.temp }}/jterm-cargo-styled/proof
           if-no-files-found: error
           retention-days: 5
