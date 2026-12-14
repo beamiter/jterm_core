@@ -177,7 +177,22 @@ def witness(root, physical_modifiers=False, *, cases=None, oracle_source=None,
         termios.tcsetattr(0, termios.TCSANOW, original)
 
 
-def exercise(root, command, key, wait_for, keyboard_client, environment):
+PHYSICAL_CAPS_CASES = {
+    "disambiguation-caps-lock": "caps-text",
+    "event-only-caps-lock": "caps-punct",
+    "alternate-only-functional-locks": "caps-alternate",
+}
+
+
+def physical_keyboard_case(case_id, combo=None):
+    if combo is None and case_id in PHYSICAL_CAPS_CASES:
+        return [PHYSICAL_CAPS_CASES[case_id], "none"]
+    if case_id == "event-only-punctuation" and combo == "ctrl+shift+comma":
+        return ["51", "ctrl-shift"]  # US evdev KEY_COMMA
+    return None
+
+
+def exercise(root, command, key, wait_for, keyboard_client, environment, *, physical_modifier_keys=False):
     destination = root / 'keyboard-protocol'
     destination.mkdir()
     invocation = ['/usr/bin/python3', str(Path(__file__).resolve()), 'witness', str(destination)]
@@ -192,7 +207,20 @@ def exercise(root, command, key, wait_for, keyboard_client, environment):
                 raise AssertionError(value)
             return value if value == {'case': number, 'status': 'ready'} else False
         wait_for(f"keyboard protocol {case['id']} mode/query boundary", ready)
-        for combo in case['keys']:
+        def send_physical(args):
+            result = subprocess.run([str(keyboard_client), *args], env=environment,
+                                    capture_output=True, text=True, timeout=8)
+            (destination / f"{case['id']}-physical.log").write_text(result.stdout + result.stderr)
+            result.check_returncode()
+
+        full_case = physical_keyboard_case(case["id"]) if physical_modifier_keys else None
+        if full_case:
+            send_physical(full_case)
+        for combo in (() if full_case else case['keys']):
+            physical = physical_keyboard_case(case["id"], combo) if physical_modifier_keys else None
+            if physical:
+                send_physical(physical)
+                continue
             *modifiers, symbol = combo.split('+')
             sequence = []
             for modifier in modifiers:

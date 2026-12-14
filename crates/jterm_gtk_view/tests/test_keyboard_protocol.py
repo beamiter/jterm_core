@@ -169,5 +169,17 @@ class KeyboardControllerTests(unittest.TestCase):
             self.assertEqual((root / 'keyboard-protocol/physical-keymap.log').read_text(), 'private compositor unavailable\n')
 
 
+class PhysicalModifierCaseTests(unittest.TestCase):
+    def test_only_intended_vectors_use_the_new_driver(self):
+        case = MODULE['physical_keyboard_case']
+        self.assertEqual(case('event-only-punctuation', 'ctrl+shift+comma'), ['51', 'ctrl-shift'])
+        self.assertIsNone(case('event-only-punctuation', 'ctrl+comma'))
+        self.assertIsNone(case('legacy', 'ctrl+shift+comma'))
+        self.assertEqual(case('disambiguation-caps-lock'), ['caps-text', 'none'])
+        self.assertEqual(case('event-only-caps-lock'), ['caps-punct', 'none'])
+        self.assertEqual(case('alternate-only-functional-locks'), ['caps-alternate', 'none'])
+        self.assertIsNone(case('alternate-only-functional-locks', 'F1'))
+
+
 if __name__ == '__main__':
     unittest.main()
