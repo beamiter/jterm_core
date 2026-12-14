@@ -23,14 +23,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Select exact current stock frontend
         id: product
         run: |
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/current-wayland-keyboard-6608099
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = ae63c5beb914024bada3c3aadf9aa2769d91528d
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/current-wayland-keyboard-probe.yml
+          base=ae63c5beb914024bada3c3aadf9aa2769d91528d
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/current-wayland-keyboard-probe.yml
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os
           import re
