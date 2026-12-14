@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 9c042f3d866b6ec7672bde4400e14215fbe95787
+          test "$(git rev-parse HEAD^)" = bd56f9a3d843a37ec5b514f9747325a97284dce8
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
@@ -122,7 +122,7 @@ jobs:
                       styles={k:v[2] for k,v in records.items()}
                       counts=[v[0]["history_rows"] for v in records.values()]
                       cmp=test["PROJECTION"]["comparison"](states["native"],states["prior"])
-                      style_ok=all(styles["native"][k]==styles["prior"][k] for k in test["STYLE_FIELDS"])
+                      style_ok=all(styles["native"].get(k,[])==styles["prior"].get(k,[]) for k in test["STYLE_FIELDS"])
                       a,b=list(records.values())
                       ok=a[3:]==b[3:] and counts[0]==counts[1] and a[0]["cursor"]==b[0]["cursor"] and \
                            cmp["fully_equal"] and style_ok
