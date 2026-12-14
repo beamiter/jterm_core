@@ -1,4 +1,4 @@
-name: Calibrate Cargo scrollback with signed Ghostty 1.1.0
+name: Gate exact Cargo replay on styled cell parity with signed Ghostty 1.1.0
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compare retained rows only (no timings)
+      - name: Compare live grid and retained suffix before timing
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,9 +25,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 8e2464841816c9de7b2d7ef27b90e9bbcb3982ae
+          test "$(git rev-parse HEAD^)" = dd8584cb39c31fc056e07b41efbd371d3a4a0189
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-cargo-depth"
+          w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
           proof="$w/proof"
           master=c105a1ceb0ac064f9a217077099e981b34e4c5be
@@ -40,13 +40,10 @@ jobs:
           printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$fixture" | sha256sum -c -
           python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes()*869)' "$fixture" "$w/stream.bin"
           sha256sum "$w/stream.bin" >> "$proof/pins.txt"
-          d="$b/git-retention-trajectory-20261212"
+          d="$w/native/scripts/terminal-performance"
           mkdir -p "$w/native/crates/jterm_engine/examples"
-          cp "$d/native.rs" "$w/native/crates/jterm_engine/examples/cargo_depth_probe.rs"
-          (cd "$w/native"; cargo build --locked --release -p jterm_engine --example cargo_depth_probe) 2>&1 | tee "$proof/native-build.log"
-          for h in 0 360; do
-            "$w/native/target/release/examples/cargo_depth_probe" "$w/stream.bin" 1 "$h" > "$proof/native-$h.csv"
-          done
+          cp "$d/styled-app-native.rs" "$w/native/crates/jterm_engine/examples/cargo_styled_probe.rs"
+          (cd "$w/native"; cargo build --locked --release -p jterm_engine --example cargo_styled_probe) 2>&1 | tee "$proof/native-build.log"
           if ! command -v minisign >/dev/null; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends minisign
@@ -73,48 +70,50 @@ jobs:
           (cd "$w/libghostty-vt-1.1.0"; ZIG_GLOBAL_CACHE_DIR="$w/zig-cache" "$zig" build --prefix "$w/pkg" \
             --system "$w/libghostty-vt-1.1.0-deps" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=native -j2) 2>&1 | tee "$proof/ghostty-build.log"
           cc -std=c11 -O3 -march=native -DGHOSTTY_STATIC -I "$w/libghostty-vt-1.1.0/include" \
-            "$d/ghostty.c" "$w/pkg/lib/libghostty-vt.a" -o "$w/ghostty-depth"
-          sha256sum "$w/ghostty-depth" "$w/native/target/release/examples/cargo_depth_probe" >> "$proof/pins.txt"
-          for h in 0 64 128 256 360 384 400 416 432 448 464 480 496 512 528 544 550 560 576 592 608 640 672 720 768 896 1024; do
-            "$w/ghostty-depth" "$w/stream.bin" 1 "$h" --grapheme-mode=on > "$proof/ghostty-$h.csv"
-          done
-          python3 - "$proof" "$w/stream.bin" <<'PY'
-          import csv,json,pathlib,sys
-          p=pathlib.Path(sys.argv[1])
-          n=pathlib.Path(sys.argv[2]).stat().st_size
-          assert n==9661*869
-          offsets=list(range(4096,n,4096))+[n]
-          weights=[b-a for a,b in zip([0]+offsets,offsets)]
-          def load(path):
-              with path.open() as fd:
-                  records=[tuple(map(int,r)) for r in csv.reader(fd)]
-              assert [b for b,_ in records]==offsets,path
-              depth=[d for _,d in records]
-              assert min(depth)>=0
-              return depth
-          j=load(p/"native-360.csv")
-          def compare(depth):
-              diffs=[abs(a-b) for a,b in zip(j,depth)]
-              return dict(weighted_mean=sum(d*w for d,w in zip(depth,weights))/n,
-                          min=min(depth),max=max(depth),final=depth[-1],
-                          decreases=sum(a>b for a,b in zip(depth,depth[1:])),
-                          mean_absolute_depth_difference=sum(d*w for d,w in zip(diffs,weights))/n,
-                          same_depth_samples=sum(d==0 for d in diffs))
-          assert max(load(p/"native-0.csv"))==max(load(p/"ghostty-0.csv"))==0
-          assert j[-1]==360
-          results={int(f.stem.split("-")[1]):compare(load(f)) for f in sorted(p.glob("ghostty-*.csv"))}
-          baseline=compare(j)
-          candidates=sorted((h for h,r in results.items() if h and abs(r["weighted_mean"]-baseline["weighted_mean"])<=2 and abs(r["final"]-360)<=4),
-                            key=lambda h:results[h]["mean_absolute_depth_difference"])
-          summary=dict(total_bytes=n,samples=len(offsets),native360=baseline,ghostty=results,eligible_for_content_check=candidates,
-                       scope="Sampled public retained rows, not capacity or timing. Check styled suffix parity before timing.")
+            "$d/styled-app-ghostty.c" "$w/pkg/lib/libghostty-vt.a" -o "$w/ghostty-styled"
+          sha256sum "$w/ghostty-styled" "$w/native/target/release/examples/cargo_styled_probe" >> "$proof/pins.txt"
+          python3 - "$w" <<'PY'
+          import gzip,hashlib,json,pathlib,runpy,subprocess,sys
+          w=pathlib.Path(sys.argv[1]); p=w/"proof"
+          test=runpy.run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
+          stream=(w/"stream.bin").read_bytes()
+          assert len(stream)==8395409
+          points=(32768,1048576,4194304,len(stream))
+          engines={"jterm":w/"native/target/release/examples/cargo_styled_probe","ghostty":w/"ghostty-styled"}
+          reports=[]
+          readable={}
+          for n in points:
+              prefix=w/"prefix.bin"
+              prefix.write_bytes(stream[:n])
+              for case,limits,k in (("off",{"jterm":0,"ghostty":0},0),("own-history",{"jterm":360,"ghostty":550},64)):
+                  states={};extra={};receipts={}
+                  for name,binary in engines.items():
+                      invocation=[binary,prefix,"1",str(limits[name])]
+                      if name=="ghostty": invocation.append("--grapheme-mode=on")
+                      raw=subprocess.check_output(invocation,text=True,timeout=30)
+                      meta,states[name],extra[name]=test["PROJECTION"]["parse"](raw)
+                      receipts[name]={a:meta[a] for a in ("cursor","history_rows","columns","rows")}
+                      assert len(extra[name]["background_columns"])==(receipts[name]["history_rows"]+40)*120
+                  assert extra["ghostty"]["grapheme_mode"]==1
+                  if case=="off": assert all(x["history_rows"]==0 for x in receipts.values())
+                  cmp=test["compare"](states,extra,k)["jterm"]
+                  live=test["compare"](states,extra,0)["jterm"]["common_suffix"]
+                  ok=(cmp["selected_saved_rows"]==k and cmp["common_suffix"]["styled_projection_equal"] and live["styled_projection_equal"])
+                  receipt=dict(cursor_and_geometry=receipts,comparison=cmp,live=live,verified=ok)
+                  readable[f"{n}:{case}"]=receipt
+                  reports.append(dict(prefix_bytes=n,case=case,prefix_sha256=hashlib.sha256(stream[:n]).hexdigest(),receipt=receipt,states=states,styled_cells=extra))
+          with gzip.open(p/"checkpoints.json.gz","wt") as f: json.dump(reports,f)
+          summary=dict(scope="Raw styled rows, glyph columns, cursor geometry. No GUI, time, equal-retention claim or soft-wrap proof.",
+                       checkpoints=readable,all_verified=all(x["verified"] for x in readable.values()))
           (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
           print(json.dumps(summary,indent=2))
+          assert all(readable[f"{n}:off"]["verified"] for n in points),"no-history styled parity gate failed"
+          assert all(readable[f"{n}:own-history"]["verified"] for n in points),"common retained suffix gate failed"
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-cargo-depth-calibration
-          path: ${{ runner.temp }}/jterm-cargo-depth/proof
+          name: jterm-cargo-styled-checkpoints
+          path: ${{ runner.temp }}/jterm-cargo-styled/proof
           if-no-files-found: error
           retention-days: 5
