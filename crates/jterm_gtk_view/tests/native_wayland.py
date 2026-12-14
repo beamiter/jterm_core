@@ -127,7 +127,8 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
 
         exercise_fullscreen_apps(root, command, key, press, lambda: accessible_text(screen()), copy_word, wait_for)
     if args.keyboard_protocol:
-        exercise_keyboard_protocol(root, command, key, wait_for, args.keyboard_client, env)
+        exercise_keyboard_protocol(root, command, key, wait_for, args.keyboard_client, env,
+                                   physical_modifier_keys=args.physical_modifier_keys)
 
     if args.osc52_policy:
         exercise_osc52_policy(root, command, wait_for, env, spawn, args.osc52_write_opt_in, args.osc52_expect_supported)
@@ -417,6 +418,8 @@ def main():
                         help="exercise real fullscreen programs and system clipboard in an ordinary pane")
     parser.add_argument("--shared-runtime", action="store_true")
     parser.add_argument("--keyboard-protocol", action="store_true", help="run literal JTC-IN-001 negotiation, repeat and stack vectors")
+    parser.add_argument("--physical-modifier-keys", action="store_true",
+                        help="use one native US XKB device for protocol punctuation and lock cases")
     parser.add_argument("--paste-pressure", action="store_true", help="targeted native-runtime JTC-IN-005 blocked paste journey")
     parser.add_argument("--osc52-expect-supported", action="store_true")
     parser.add_argument("--osc52-policy", action="store_true")
@@ -439,6 +442,8 @@ def main():
     args = parser.parse_args()
     if args.paste_pressure and not (args.ordinary_pane and args.shared_runtime):
         parser.error("--paste-pressure requires --ordinary-pane --shared-runtime")
+    if args.physical_modifier_keys and not args.keyboard_protocol:
+        parser.error("--physical-modifier-keys requires --keyboard-protocol")
     if args.keyboard_protocol and not args.keyboard_client:
         parser.error("--keyboard-protocol requires --keyboard-client")
     if args.fullscreen_apps and not (args.ordinary_pane and args.pointer_client):
