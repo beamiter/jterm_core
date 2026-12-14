@@ -1,0 +1,70 @@
+{
+  "date": "2026-12-14",
+  "baseline": "fa340b281c4f09a49c36a3c3d8b0debb060f4b3b",
+  "candidate": "local jterm_engine tree identified by engine.sha256",
+  "engine_manifest_sha256": "aa614effee00964d050bf005f7e0be5b6e12f915334ce45b7263f5f06834401d",
+  "archive_sha256": "fdae7b0367d2af8aa95baa5dc0a3f25900f6113cbdfad22054fca05cef148361",
+  "cpu_model": "Intel(R) Core(TM) i9-14900K",
+  "p_cpus": [
+    6,
+    14
+  ],
+  "e_cpus": [
+    24,
+    28
+  ],
+  "host": "Shared Linux x86_64 machine, no reserved cores or fixed clock",
+  "rustc": "rustc 1.97.1 (8bab26f4f 2026-07-14)",
+  "compiler": "cargo build --locked --release --lib, rustc -C opt-level=3 --edition=2021",
+  "controls": {
+    "ghostty": "libghostty-vt 1.1.1-dev+90c6085",
+    "libvte": "GTK3 VTE 0.84.1"
+  },
+  "geometry_defines": [
+    "-DPANEL_COLS=182",
+    "-DPANEL_ROWS=50"
+  ],
+  "adapters": {
+    "peers": {
+      "baseline": "f36d3546b406500be4009869e26a06a63bb7627a61a781dcb2792d110e353431",
+      "candidate": "ba03fd564b1c74afe6ad11f29a3f9d692f3d54915c7805243e751650b17939f9",
+      "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+      "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    },
+    "wide": {
+      "baseline": "f36d3546b406500be4009869e26a06a63bb7627a61a781dcb2792d110e353431",
+      "candidate": "ba03fd564b1c74afe6ad11f29a3f9d692f3d54915c7805243e751650b17939f9",
+      "ghostty": "da83c44afb495974d98a7ff719bc39cfe392788628de2a2daab27fb375c64a15",
+      "libvte": "5c4b99727e36997c42e95308af67bd53ebfcf7cd5d9405cb931ec79263582389"
+    },
+    "native": {
+      "baseline": "f36d3546b406500be4009869e26a06a63bb7627a61a781dcb2792d110e353431",
+      "candidate": "ba03fd564b1c74afe6ad11f29a3f9d692f3d54915c7805243e751650b17939f9"
+    },
+    "observer": {
+      "baseline": "0a6a2a87601e41119f8b0ff9be45ea11cfe291d3be6fe26c341cc4dce01268d5",
+      "candidate": "7c5e7c741ca438814186f33086c061d51ad24b7315a135523dba54ea5d58a435"
+    },
+    "captures": {
+      "baseline": "f36d3546b406500be4009869e26a06a63bb7627a61a781dcb2792d110e353431",
+      "jterm": "ba03fd564b1c74afe6ad11f29a3f9d692f3d54915c7805243e751650b17939f9",
+      "baseline-tracked": "f36d3546b406500be4009869e26a06a63bb7627a61a781dcb2792d110e353431",
+      "jterm-tracked": "ba03fd564b1c74afe6ad11f29a3f9d692f3d54915c7805243e751650b17939f9",
+      "ghostty": "15c46e5c2033c02bda3d204dfc73f94c14260fc967daf42b9a4f08e822febf69",
+      "libvte": "425d582363492a64804f589cdaafa767066fd9cfd20b2e0f9490324dcce11c56"
+    }
+  },
+  "driver_sha256": {
+    "hosted-control-panel.py": "cd137fa74d525ff5558647ab0cea695e808b3a3ff386e784631554eb5f7d8a1f",
+    "check-hosted-panel.py": "196f3e8c1e18880f4710e24215ec818df87aacdd2685c3b14f4f3b757d717043",
+    "observe-panel.py": "27bc8f0bc18a3cae19691d68417ceb65ceaf523e47b6709ade2aa1c612b6b4ea",
+    "observe-native.rs": "868a268e76f68e19eb935ff2e258770964a91405be7d4ec592ecc77d3c9d7722",
+    "styled-app-native.rs": "d2446c4f819973f8f2d4132375ba78251d4d7c453648f1eeaf8c367ce0b9bb6c",
+    "styled-app-ghostty.c": "9964fbc16320426094528c75c156f00c0d87dbcf2e506084aa52746d01dfd7af",
+    "libvte-unicode-peer.c": "95ef44f9d30cf531581b2d3641ad13beb2e44b7cb70559391b0c885e66e36b1d",
+    "styled-captures.py": "79263c049402d8c6ba6326d02b205f69cc1fd12f6f8f0ed50e0ed898d4cc8e11",
+    "libvte-unicode-compare.py": "b2d734d125f00b988a08e87cdedb49fee599e21bde52ce3645052b1963d87a6c",
+    "styled-app-compare.py": "959f0968ced41ffd01718d20f94da16b5dfea60694f8b9479227478266c80e77",
+    "native-peer-ingest.py": "8df93ec6a09e89d5b70cf9f34cc4812f8586afaab17635e31af912de9972d101"
+  }
+}

@@ -1289,6 +1289,11 @@ impl ScreenState {
             let preserve_margin = self
                 .grid
                 .preserves_shift_margin(direction, &region, wrap_policy);
+            if self.compact_archives && !self.revivable_archives {
+                if let Some(plain) = self.grid.plain_archive(top) {
+                    return plain.into_line();
+                }
+            }
             self.capture_archive_row(top, preserve_margin)
         });
         let blank = self.create_blank_cell();
@@ -2863,7 +2868,10 @@ impl ScreenState {
         } else if PALETTE {
             self.grid
                 .overwrite_palette_ascii(row, col, bytes, rendition, blank);
-        } else {
+        } else if row + 1 != self.grid.rows()
+            || rendition != TerminalCell::default()
+            || !self.grid.append_scrolling_ascii(row, col, bytes)
+        {
             self.grid.overwrite_ascii(
                 row,
                 col,

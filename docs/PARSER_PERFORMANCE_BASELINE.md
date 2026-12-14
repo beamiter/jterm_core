@@ -5,6 +5,10 @@ measures the production feed path, including grid mutation, grapheme
 processing and history. It includes results with primary reflow and
 command observation enabled.
 
+The [wide viewport measurements](benchmarks/hosted-wide-20261214/README.md)
+compare the same streams at 120 × 40 and 182 × 50, with separate controls
+for observation, command tracking, history disabled and captured programs.
+
 This is a diagnostic baseline, not a CI wall-clock gate and not a claim about terminal drawing, PTY latency, memory RSS, or all four consumers. It measures only the shared `jterm_engine::parser` public framing API. Correctness is checked separately by `parser_conformance`; timing output is never expected protocol output.
 
 Run on an otherwise idle machine:
@@ -132,11 +136,38 @@ effect of those erase commands.
 
 For a complete default-rendition ASCII line in the alternate screen or with
 scrollback disabled, Hosted may reuse the cells of an identical prior write.
-The row proof is bounded to a 32–128 byte prefix and a 128-row grid. Edits
+The row proof starts at 32 bytes and covers up to 128 rows. A 16 KiB
+byte buffer is shared across the rows of each eligible grid, so a 40-row
+grid can cache a full 400-column line. Edits
 invalidate the proof and scroll moves carry it with the row. The write still
 updates damage, copy metadata, underline colors and cursor state. See the
 [native repaint measurements](benchmarks/ascii-repaint-20261211/README.md)
 for paired results, control workloads and replay evidence.
+
+During a full-screen scroll with history, a large batch of plain rows can
+use the same bytes as its backing until a reader requests typed cells.
+Each row expands at most once for shared readers. A captured frame keeps
+its own reference when the ring turns. Edits resolve the affected rows
+before mutating them. A partial-region move resolves all outstanding rows
+before reordering the byte slots. The byte budget excludes the physical
+grid, descriptors and expanded frame rows. Short mixed runs still paint
+immediately. Command observers receive the original text and byte offsets.
+
+An ASCII packet that starts mid-row can finish that physical row and scroll
+its successors in one batch. One final byte stays with the regular writer
+to preserve deferred wrap, grapheme extension and repeat state. The history
+queue can reuse a row with a different text length after transferring the
+actual capacity charge under the local and process budgets.
+
+A numbered refresh above the scroll region's bottom can reuse a rendered
+prefix across adjacent CRLF-terminated rows. The variable field must be
+decimal digits followed by a space. All other bytes, including rendition
+changes, must match. The writer checks the existing row annotations and
+wide-cell boundary before each copy. It leaves the untouched suffix, row
+identities and history intact. Active command capture, changed control
+sequences and incompatible row metadata take the regular dispatch path.
+For a byte-identical plain prefix, the repaint cache can update damage
+and margin state without taking a mutable cell slice.
 
 Full-grid fills of at least 128 cells seed one typed cell and copy the
 initialized prefix in bulk. The physical fill shares the existing row

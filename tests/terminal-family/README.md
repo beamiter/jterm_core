@@ -47,7 +47,7 @@ when selecting a different backend.
 
 The five checkouts each include a `new_tab_mode_palette_contract` test for
 the action mapping. To exercise the desktop path on Linux, use Python 3.11+,
-Xvfb, Openbox, xprop, xdotool, ImageMagick's `import` and a working jsh.
+Xvfb, Openbox, xprop, xdotool, ImageMagick's `import` and `convert`, and a working jsh.
 Point the commands at the builds under test. Aether needs its matching
 `aether-terminal-host` beside the desktop executable.
 
@@ -68,14 +68,33 @@ opens a Block session, runs the four palette actions, then presses
 Ctrl+Shift+T. Six distinct shell PIDs and PTYs must remain live. Five
 Ctrl+PageUp steps must deliver new input to the original shells in reverse
 order. Each `report.json` includes executable hashes, shell start times and
-PTY names. Inspect the PNGs for the selected mode and the return to Block in
-`default.png`. PTY identity alone cannot establish what the UI displayed.
+PTY names. The driver calibrates the selected button against the four
+explicit actions using the family theme accents. Check the PNGs alongside
+the receipts.
+
+Use fresh output directories for the following scenarios.
+
+* `--restart` closes the mixed session, waits for the old shells to stop,
+  changes the configured default to Unified, then checks each restored
+  presentation and the new Ctrl+Shift+T tab. Aether uses **Restore shell tabs**.
+  The new shells must own separate PTYs.
+* `--restart --split` also moves focus left and right in the restored split.
+  Aether groups an existing Block tab with Chat. The other apps open a
+  second Chat pane. Both sides must accept input in their own shells.
+* `--launch-mode chat` launches the frontend with `--mode chat --no-restore`.
+  Repeat for `shell`, `block` and `unified`. Anvil and Forge apply the
+  override to this window. Aether, Ember and Frost apply it to the initial
+  tab. The driver also checks the saved TOML default on shutdown for the
+  four native frontends. The Aether fixture sets its default through the
+  environment.
 
 Run the same driver with `--theme light`, `--theme dark` or `--theme dracula`
 and a new output directory to compare all four presentations. Omitting the
 flag exercises a fresh profile. The fixture prints the same mixed-language
-text and ANSI sample in each tab. Check the terminal surface, text, active
-mode and status colors independently from desktop controls. The default
+text and ANSI sample in each tab. The driver samples the terminal body away
+from the header and sidebars. At least 80% of the 5,002 samples must have
+the exact expected background. Review the glyphs, ANSI text, active
+mode and status colors independently from that check. The default
 dark terminal uses `WIRE_COLOR_DEFAULTS` from `jterm_protocol`. Use sibling
 core builds when validating edits to the shared theme or selection code.
 
@@ -226,8 +245,12 @@ keymaps. Desktop IME products and physical keyboards need separate checks.
 ### Mouse double-click and word dragging
 
 The shared X11 driver checks exact clipboard text after double-clicking paths,
-URL queries, flags, dotfiles, CJK wide-cell continuations and punctuation. It
-also drags a double-click selection forward and backward across word boundaries.
+URL queries, flags, dotfiles, CJK wide-cell continuations and punctuation.
+It checks the same path from both sides of a soft wrap and a wide character
+that could not fit in the last column. That wrap must not insert a space or
+newline into the copied word. A printed space in the same position must
+separate words and survive a drag across the wrap. The driver also drags
+a double-click selection forward and backward across word boundaries.
 Use Python 3.11+, Xvfb, Openbox, xprop, xdotool, xclip and ImageMagick. Aether
 integrated modes require jsh in `PATH` and its sibling `aether-terminal-host`.
 

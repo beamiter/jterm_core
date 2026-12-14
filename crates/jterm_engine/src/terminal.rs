@@ -1096,7 +1096,7 @@ fn capture_cells(
     move |i| {
         let (cells, repeated) = match pending.take() {
             Some((next, cells)) if next == i => (cells, true),
-            _ => (Arc::<[TerminalCell]>::from(&grid[i][..]), false),
+            _ => (grid.capture_row_cells(i), false),
         };
         // After consecutive misses, sample less often. A skipped
         // comparison simply gives the next row its own allocation.
@@ -3405,6 +3405,10 @@ impl Terminal {
             return;
         }
 
+        if bytes.len() > self.vt.screen.grid.cols() && self.try_scroll_ascii_run(bytes) {
+            return;
+        }
+
         let (&first, tail) = bytes.split_first().expect("nonempty ASCII run");
         if !self.print(char::from(first)) {
             for &byte in tail {
@@ -4583,27 +4587,28 @@ impl Terminal {
             .as_mut()
             .and_then(|blocks| blocks.begin_feed(input.len()));
         let mut replies = FeedReplies::default();
-        let mut try_similar = self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom;
+        let mut try_similar = true;
         crate::feed::drive_feed_with(
             self,
             input,
             crate::feed::FeedTail::InputConsumed,
             |terminal| &mut terminal.vt.parser,
             |terminal, remaining, offset| {
-                if try_similar
-                    && terminal.vt.screen.cursor_col == 0
-                    && terminal.vt.screen.cursor_row == terminal.vt.screen.scroll_region_bottom
-                    && similar_rows::candidate(remaining)
-                {
-                    let consumed = terminal.try_similar_rows(remaining, offset, source_base);
-                    if consumed != 0 {
-                        // On equal-length lines with changing geometry the
-                        // first line was painted but its CRLF was not consumed.
-                        // Avoid rebuilding the substitution map on every row.
-                        if remaining[consumed - 1] != b'\n' {
-                            try_similar = false;
+                if try_similar && terminal.vt.screen.cursor_col == 0 {
+                    let bottom =
+                        terminal.vt.screen.cursor_row == terminal.vt.screen.scroll_region_bottom;
+                    if bottom || remaining.first().is_some_and(u8::is_ascii_digit) {
+                        if similar_rows::candidate(remaining) {
+                            let consumed =
+                                terminal.try_similar_rows(remaining, offset, source_base);
+                            if consumed != 0 {
+                                try_similar = remaining[consumed - 1] == b'\n';
+                                return consumed;
+                            }
                         }
-                        return consumed;
+                        // A miss on a non-scrolling line means a different
+                        // shape or plain text. Avoid probing each later row.
+                        try_similar = bottom;
                     }
                 }
                 terminal.dispatch_hosted_text(remaining, offset, source_base)

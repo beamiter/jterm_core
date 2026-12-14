@@ -7,7 +7,14 @@
 #include <string.h>
 #include <time.h>
 
-enum { ROWS=40, COLS=120, CHUNK=4096 };
+#ifndef PANEL_ROWS
+#define PANEL_ROWS 40
+#endif
+#ifndef PANEL_COLS
+#define PANEL_COLS 120
+#endif
+enum { ROWS = PANEL_ROWS, COLS = PANEL_COLS, CHUNK = 4096 };
+_Static_assert(ROWS >= 1 && ROWS <= 128 && COLS >= 1 && COLS <= 400, "invalid panel size");
 static void require(int condition, const char *message) {
     if (!condition) { fprintf(stderr, "%s\n", message); exit(1); }
 }
@@ -120,7 +127,7 @@ int main(int argc,char **argv) {
             ghostty_terminal_get(terminal,GHOSTTY_TERMINAL_DATA_CURSOR_Y,&y)==GHOSTTY_SUCCESS &&
             ghostty_terminal_get(terminal,GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN,&screen)==GHOSTTY_SUCCESS &&
             ghostty_terminal_get(terminal,GHOSTTY_TERMINAL_DATA_MODE,&mode)==GHOSTTY_SUCCESS,"terminal state unavailable");
-    printf("M %" PRIu64 " %" PRIu64 " %u %u %zu 120 40\n",elapsed,cpu_elapsed,y,x,saved);
+    printf("M %" PRIu64 " %" PRIu64 " %u %u %zu %d %d\n",elapsed,cpu_elapsed,y,x,saved,COLS,ROWS);
     printf("G %u\n",mode.value);printf("S %u\n",screen);
     for(size_t i=0;i<saved;i++)row(terminal,GHOSTTY_POINT_TAG_HISTORY,(uint32_t)i,i);
     for(size_t i=0;i<ROWS;i++)row(terminal,GHOSTTY_POINT_TAG_ACTIVE,(uint32_t)i,saved+i);

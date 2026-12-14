@@ -11,15 +11,10 @@ from native import Atspi, accessible_text, application_nodes, sample_pixels, sta
 from native_jsh import application, xdotool
 
 
-DEFAULT_CURSOR = (127, 184, 14)
-DEFAULTS = {
-    "block": ((213, 222, 236), (14, 22, 33), DEFAULT_CURSOR),
-    "unified": ((248, 247, 233), (18, 22, 22), DEFAULT_CURSOR),
-}
-CHAT_DEFAULTS = {
-    "forge": ((37, 52, 75), (254, 254, 254), (83, 121, 209)),
-    "anvil": ((40, 52, 76), (250, 251, 255), (92, 126, 240)),
-}
+MODES = ("shell", "block", "unified", "chat")
+# Independent oracle for the family dark palette. Both OSC and the pixels
+# after a reset must agree with it, including the ordinary Shell surface.
+DEFAULTS = ((217, 229, 239), (17, 24, 32), (154, 198, 255))
 INK = (214, 233, 182)
 PAPER = (16, 32, 48)
 CURSOR = (255, 95, 28)
@@ -102,7 +97,7 @@ def run(app, binary, mode, root):
         folder.mkdir(mode=0o700)
         env[key] = str(folder)
     env.update(GDK_BACKEND="x11", GTK_A11Y="atspi", GTK_IM_MODULE="simple", GSK_RENDERER="cairo")
-    fg, bg, cursor = CHAT_DEFAULTS[app] if mode == "chat" else DEFAULTS[mode]
+    fg, bg, cursor = DEFAULTS
     default_replies = (
         color_reply("10", fg, BEL) + color_reply("11", bg, ST) + color_reply("12", cursor, BEL)
     )
@@ -115,8 +110,9 @@ def run(app, binary, mode, root):
     reset = color_reply("4;42", DEFAULT_42, BEL) + color_reply("4;43", DEFAULT_43, BEL) + default_replies
     with application(binary, config, env, root / "app.log", restore=False) as process:
         def screen():
+            description = "Shared runtime session" if mode == "shell" else "Shared active terminal"
             return next((node for node in application_nodes(process.pid)
-                         if node.get_description() == "Shared active terminal"
+                         if node.get_description() == description
                          and node.get_state_set().contains(Atspi.StateType.SHOWING)), None)
 
         def check_replies(phase, expected):
@@ -171,9 +167,8 @@ def run(app, binary, mode, root):
             if x >= width or y >= len(colors) // width:
                 return False
             margin = colors[y * width + x]
-            restored_paper = margin != PAPER if (app, mode) == ("forge", "chat") else margin == bg
             counts = Counter(colors)
-            return restored_paper and counts[cursor] >= 20 and all(
+            return margin == bg and counts[cursor] >= 20 and all(
                 counts[color] < 20 for color in (PAPER, INDEXED_42, INDEXED_43, CURSOR))
         wait_for("resets repainted existing cells and margin", restored_colors)
         check_replies("ris", initial)
@@ -184,11 +179,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", choices=("forge", "anvil"))
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--mode", choices=("block", "chat", "unified"), action="append")
+    parser.add_argument("--mode", choices=MODES, action="append")
     args = parser.parse_args()
     start_accessibility()
     with tempfile.TemporaryDirectory(prefix="native-active-colors-") as directory:
-        for mode in args.mode or ("block", "chat", "unified"):
+        for mode in args.mode or MODES:
             run(args.app, args.binary.resolve(strict=True), mode, Path(directory) / mode)
 
 

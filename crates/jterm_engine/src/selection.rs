@@ -322,6 +322,37 @@ impl WordRow for [char] {
     }
 }
 
+// UTF-8 text views already have byte offsets. Traverse the original string
+// directly, treating continuation bytes as the rest of the same character.
+impl WordRow for str {
+    fn len(&self) -> usize {
+        self.len()
+    }
+
+    fn character(&self, column: usize) -> char {
+        let first = self.head(column).expect("column inside word");
+        self[first..].chars().next().expect("valid UTF-8 head")
+    }
+
+    fn head(&self, mut column: usize) -> Option<usize> {
+        if column >= self.len() {
+            return None;
+        }
+        while !self.is_char_boundary(column) {
+            column -= 1;
+        }
+        Some(column)
+    }
+
+    fn tail(&self, head: usize) -> usize {
+        head + self.character(head).len_utf8() - 1
+    }
+
+    fn continuation(&self, column: usize) -> bool {
+        !self.is_char_boundary(column)
+    }
+}
+
 fn is_selection_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_' || unicode_normalization::char::is_combining_mark(c)
 }
@@ -400,6 +431,29 @@ fn extended_token_span_in<R: WordRow + ?Sized>(
 /// glyph is admitted only when its head belongs to the selected character class.
 pub fn word_span(line: &[TerminalCell], column: usize) -> Option<(usize, usize)> {
     word_span_in(line, column)
+}
+
+/// Double-click range in UTF-8 bytes with an exclusive end. Accept only
+/// character starts and keep the full grapheme at either edge of the word.
+pub fn word_byte_range(text: &str, byte: usize) -> Option<Range<usize>> {
+    use unicode_segmentation::UnicodeSegmentation;
+    if !text.is_char_boundary(byte) {
+        return None;
+    }
+    let (mut left, right) = word_span_in(text, byte)?;
+    if text.is_ascii() {
+        return Some(left..right + 1);
+    }
+    for (start, cluster) in text.grapheme_indices(true) {
+        let end = start + cluster.len();
+        if start <= left && left < end {
+            left = start;
+        }
+        if right < end {
+            return Some(left..end);
+        }
+    }
+    None
 }
 
 /// The same double-click rules in Unicode scalar offsets for native text
@@ -745,6 +799,30 @@ mod token_tests {
         for column in 0..row.len() {
             assert_eq!(word_span(&row, column), Some((0, row.len() - 1)));
         }
+    }
+
+    #[test]
+    fn utf8_word_ranges_match_scalar_selection_at_every_boundary() {
+        for text in [
+            "z --flag=src/path.rs:42. test… 文档/进度.json...",
+            "e\u{301}cho 🧑🏾‍💻 🇨🇳 👨‍👩‍👧‍👦",
+            "C:\\temp\\a.txt https://例子.测试/路径?a=b#ok? ...",
+            "👩🏽\u{200d}💻src/main.rs:42🧪\t\u{2003}中文。",
+        ] {
+            let chars: Vec<_> = text.chars().collect();
+            for (col, (byte, ch)) in text.char_indices().enumerate() {
+                let (lo, hi) = word_span_chars(&chars, col).unwrap();
+                let expected = chars[lo..=hi].iter().collect::<String>();
+                let span = word_byte_range(text, byte).unwrap();
+                assert_eq!(&text[span], expected, "{text:?} at {byte}");
+                for continuation in byte + 1..byte + ch.len_utf8() {
+                    assert_eq!(word_byte_range(text, continuation), None);
+                }
+            }
+            assert_eq!(word_byte_range(text, text.len()), None);
+            assert_eq!(word_byte_range(text, usize::MAX), None);
+        }
+        assert_eq!(word_byte_range("", 0), None);
     }
 
     #[test]

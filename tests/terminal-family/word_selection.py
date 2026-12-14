@@ -51,8 +51,15 @@ lines = __LINES__
 def render(*_):
     rows, cols, _, _ = struct.unpack('HHHH', fcntl.ioctl(0, 0x5413, b'\0' * 8))
     marker = '\x1b[38;2;255;0;255m' + 'M ' * 32 + '\x1b[0m\r\n'
+    # Let the terminal wrap the path itself. A wide glyph leaves exactly
+    # one synthetic margin cell in the second test. The third has a real
+    # printed space in the same position, which must separate the words.
+    wrapped = ' ' * (cols - 8) + 'src/lib/main.rs:42'
+    wide = ' ' * (cols - 5) + 'src/目录/文件.rs'
+    spaced = ' ' * (cols - 5) + 'src/ 目录/文件.rs'
     output = ('\x1b[?25l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l'
-              '\x1b[2J\x1b[H' + marker * 3 + '\r\n'.join(lines))
+              '\x1b[2J\x1b[H' + marker * 3 +
+              '\r\n'.join([*lines, wrapped, wide, spaced, marker.rstrip('\r\n')]))
     os.write(1, output.encode())
     (root / 'ready.json').write_text(json.dumps(dict(pid=os.getpid(), rows=rows, cols=cols)))
 
@@ -106,8 +113,8 @@ def geometry(path):
         return pixels[offset] > 180 and pixels[offset + 1] < 85 and pixels[offset + 2] > 180
 
     rows = bands(y for y in range(height) if sum(magenta(x, y) for x in range(width)) > 20)
-    if len(rows) not in (2, 3):
-        raise AssertionError('expected at least two visible calibration rows')
+    if len(rows) not in (3, 4):
+        raise AssertionError('expected leading markers and the final calibration row')
     # Spacing the glyphs separates neighboring characters even when a small
     # antialiased M has multiple disconnected strokes in its pixel columns.
     columns = bands((x for x in range(width) if sum(magenta(x, y) for y in rows[0]) > 1), gap=3)
@@ -117,10 +124,14 @@ def geometry(path):
     # Fit all markers instead of rounding the first cell interval. At a
     # fractional row height even a one-pixel bias can miss the last word.
     cell_width = (centers[-1] - centers[0]) / (2 * (len(centers) - 1))
-    cell_height = (statistics.mean(rows[-1]) - statistics.mean(rows[0])) / (len(rows) - 1)
     # A transcript host can clip the first physical row beneath its header.
-    # Keep an extra marker so the tested text remains independently locatable.
-    hidden_rows = 3 - len(rows)
+    # The last marker follows three two-row paths. Measuring across the whole
+    # fixture keeps fractional row advances accurate even at the last click.
+    hidden_rows = 4 - len(rows)
+    last_marker = 3 + len(CASES) + 3 * 2
+    cell_height = (statistics.mean(rows[-1]) - statistics.mean(rows[0])) / (last_marker - hidden_rows)
+    if abs(statistics.mean(rows[-2]) - statistics.mean(rows[-3]) - cell_height) > 2:
+        raise AssertionError('terminal wrapping disagrees with marker spacing')
     return dict(x=statistics.median(center - 2 * i * cell_width for i, center in enumerate(centers)),
                 y=statistics.mean(rows[0]) - hidden_rows * cell_height, cell_width=cell_width,
                 cell_height=cell_height, hidden_marker_rows=hidden_rows)
@@ -238,18 +249,28 @@ def exercise(args, root, state, report, cleanup):
         return (round(calibration['x'] + column * calibration['cell_width']),
                 round(calibration['y'] + row * calibration['cell_height']))
 
-    def seed(label):
-        owner = spawn('clipboard-' + label, ['xclip', '-selection', 'clipboard', '-loops', '1'],
-                      stdin=subprocess.PIPE)
-        owner.stdin.write(SENTINEL)
-        owner.stdin.close()
-        time.sleep(.15)
+    def clipboard():
+        return subprocess.run(['xclip', '-selection', 'clipboard', '-o'], env=env,
+                              capture_output=True, timeout=5)
 
-    def capture(label, expected):
+    def seed(label):
+        marker = SENTINEL + b'/' + label.encode()
+        # Keep this exact owner alive until the application takes over. A
+        # single-use marker can be consumed by a clipboard manager or by the
+        # test itself before an asynchronous copy has been published.
+        owner = spawn('clipboard-' + label, ['xclip', '-quiet', '-selection', 'clipboard'],
+                      stdin=subprocess.PIPE)
+        owner.stdin.write(marker)
+        owner.stdin.close()
+        wait_for(app, f'{label} marker ownership', lambda: clipboard().stdout == marker, timeout=4)
+        return owner
+
+    def capture(label, expected, owner):
         xdo('key', '--clearmodifiers', 'ctrl+shift+c')
-        time.sleep(.2)
-        actual = subprocess.check_output(['xclip', '-selection', 'clipboard', '-o'],
-                                         env=env, timeout=5).decode()
+        wait_for(app, f'{label} clipboard handoff', lambda: owner.poll() is not None, timeout=4)
+        result = clipboard()
+        result.check_returncode()
+        actual = result.stdout.decode()
         launches = []
         if launch_log.exists():
             launches = [json.loads(line) for line in launch_log.read_text().splitlines()]
@@ -262,26 +283,42 @@ def exercise(args, root, state, report, cleanup):
         save()
         time.sleep(.4)
 
-    for row, (label, _, column, expected) in enumerate(CASES, 3):
-        seed(label)
+    base = 3 + len(CASES)
+    columns = ready['cols']
+    clicks = [(row, label, column, expected)
+              for row, (label, _, column, expected) in enumerate(CASES, 3)]
+    clicks += [
+        (base, 'wrap-first', columns - 6, 'src/lib/main.rs:42'),
+        (base + 1, 'wrap-second', 3, 'src/lib/main.rs:42'),
+        (base + 3, 'wrap-wide-gap', 1, 'src/目录/文件.rs'),
+        (base + 5, 'wrap-written-space', 1, '目录/文件.rs'),
+    ]
+    for row, label, column, expected in clicks:
+        owner = seed(label)
         xdo('mousemove', '--window', window, *map(str, point(row, column)),
             'click', '--repeat', '2', '--delay', '80', '1')
         time.sleep(.35)
-        capture(label, expected)
-    for label, first, last in (('word-drag-forward', 7, 13), ('word-drag-backward', 13, 7)):
-        seed(label)
-        x, y = point(len(CASES) + 2, first)
-        target, _ = point(len(CASES) + 2, last)
+        capture(label, expected, owner)
+    words = len(CASES) + 2
+    for label, first, last, expected in (
+        ('word-drag-forward', (words, 7), (words, 13), 'beta gamma'),
+        ('word-drag-backward', (words, 13), (words, 7), 'beta gamma'),
+        ('word-drag-wrap', (base + 4, columns - 4), (base + 5, 2), 'src/ 目录/文件.rs'),
+    ):
+        owner = seed(label)
+        x, y = point(*first)
+        target, target_y = point(*last)
         xdo('mousemove', '--window', window, str(x), str(y), 'click', '1')
         time.sleep(.08)
         xdo('mousedown', '1')
         time.sleep(.1)
         for step in range(1, 7):
-            xdo('mousemove', '--window', window, str(round(x + (target - x) * step / 6)), str(y))
+            xdo('mousemove', '--window', window, str(round(x + (target - x) * step / 6)),
+                str(round(y + (target_y - y) * step / 6)))
             time.sleep(.035)
         xdo('mouseup', '1')
         time.sleep(.25)
-        capture(label, 'beta gamma')
+        capture(label, expected, owner)
     report['status'] = 'passed' if all(case['status'] == 'passed' for case in report['cases']) else 'failed'
     save()
 

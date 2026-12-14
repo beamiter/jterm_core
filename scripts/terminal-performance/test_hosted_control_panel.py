@@ -65,7 +65,7 @@ class HostedControlPanel(unittest.TestCase):
 
     def exercise(self, responses, peer=False):
         names = ["baseline", "candidate"] + (["libvte"] if peer else [])
-        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, trials=1,
+        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, rows=40, trials=1,
                                   match_history=False)
         with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "check_output", side_effect=responses):
             return PANEL["measure"]("test", b"X", 0, {n: n for n in names},
@@ -76,6 +76,15 @@ class HostedControlPanel(unittest.TestCase):
             self.exercise([output(), output(pending=1)])
         with self.assertRaisesRegex(ValueError, "state changed"):
             self.exercise([output(), output(), output(elapsed=90), output("z")])
+
+    def test_custom_grid_rejects_mismatched_rows_and_peer_widths(self):
+        parse = PANEL["PROJECTION"]["parse"]
+        image = output().decode().replace("120 40", "182 50")
+        image += "".join(f"R {n} \n" for n in range(40, 50))
+        self.assertEqual(parse(image, columns=182, height=50)[1]["rows"], 50)
+        for cols, height in [(120, 50), (182, 40)]:
+            with self.assertRaisesRegex(ValueError, "requested grid"):
+                parse(image, columns=cols, height=height)
 
     def test_nonstandard_width_requires_matching_grid_and_unique_anchor_ids(self):
         data = output().decode().replace("120 40", "192 40")
@@ -97,7 +106,7 @@ class HostedControlPanel(unittest.TestCase):
 
     def test_receipt_checker_recomputes_rates_match_gates_and_schedule(self):
         case = self.exercise([output(), output(), output("z")] * 2, peer=True)
-        report = dict(binaries=list(case["engines"]), rows=40, saved_rows=0, mib=1,
+        report = dict(binaries=list(case["engines"]), columns=120, rows=40, saved_rows=0, mib=1,
                       transcript=False, trials=1)
         check = CHECK["check_case"]
         self.assertEqual(check(case, report, b"X", False), {"baseline": 1})
@@ -140,7 +149,7 @@ class HostedControlPanel(unittest.TestCase):
             return fake(engine, 8 if engine == "libvte" else 7)
 
         names = ("baseline", "candidate", "ghostty", "libvte")
-        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, trials=2,
+        options = SimpleNamespace(mib=1, tracked=False, transcript=False, columns=120, rows=40, trials=2,
                                   match_history=True)
         with tempfile.TemporaryDirectory() as tmp, patch.object(subprocess, "check_output", side_effect=invoke):
             case = PANEL["measure"]("probe", b"X", 5, {n: n for n in names},

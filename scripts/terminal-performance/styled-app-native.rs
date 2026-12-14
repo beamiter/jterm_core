@@ -128,15 +128,23 @@ fn process_cpu_ns() -> std::io::Result<u128> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
     let usage =
-        "usage: native PAYLOAD REPEATS HISTORY_LIMIT [--tracked|--transcript] [--columns=N]";
+        "usage: native PAYLOAD REPEATS HISTORY_LIMIT [--tracked|--transcript] [--columns=N] [--rows=N]";
     let mut tracked = false;
     let mut transcript = false;
     let mut columns = None;
+    let mut rows = None;
     for option in args.get(4..).ok_or(usage)? {
         match option.as_str() {
             "--tracked" | "--transcript" if !tracked => {
                 tracked = true;
                 transcript = option == "--transcript";
+            }
+            flag if rows.is_none() && flag.starts_with("--rows=") => {
+                rows = Some(
+                    flag.strip_prefix("--rows=")
+                        .ok_or(usage)?
+                        .parse::<usize>()?,
+                );
             }
             flag if columns.is_none() => {
                 columns = Some(
@@ -155,10 +163,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("invalid inputs".into());
     }
     let columns = columns.unwrap_or(120);
+    let rows = rows.unwrap_or(40);
     let mut terminal = if columns == 120 {
-        Terminal::new(40, columns)?
+        Terminal::new(rows, columns)?
     } else {
-        Terminal::new_host_viewport(40, columns)?
+        Terminal::new_host_viewport(rows, columns)?
     };
     terminal.enable_grapheme_clusters();
     if tracked {
@@ -189,13 +198,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cursor = frame.cursor();
     let count = terminal.history_rows();
     println!(
-        "M {elapsed} {cpu_elapsed} {} {} {count} {columns} 40",
+        "M {elapsed} {cpu_elapsed} {} {} {count} {columns} {rows}",
         cursor.row, cursor.col
     );
     println!("P {}", u8::from(cursor.pending_wrap));
     if transcript {
         let history = terminal.history_extent();
-        for row in history.start..history.end + 40 {
+        for row in history.start..history.end + rows as u64 {
             let point = jterm_engine::history_reflow::HistoryAnchor { row, column: 0 };
             let anchor = terminal
                 .transcript_source_at(point)
@@ -209,7 +218,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut remaining = count;
     let mut output_row = 0;
     while remaining != 0 {
-        let rows = remaining.min(40);
+        let rows = remaining.min(rows);
         remaining -= rows;
         let page = terminal.history_page(remaining, rows)?;
         for number in 0..rows {

@@ -42,7 +42,7 @@ def workloads():
     return result
 
 
-def parse(data, *, columns=120):
+def parse(data, *, columns=120, height=40):
     meta = None
     rows = {}
     heads = []
@@ -86,7 +86,7 @@ def parse(data, *, columns=120):
             extra['pending_wrap'] = int(line.split()[1])
         else:
             raise ValueError(f'unknown peer record {line[:80]}')
-    if not meta or meta['elapsed_ns'] <= 0 or (meta['columns'], meta['rows']) != (columns, 40):
+    if not meta or meta['elapsed_ns'] <= 0 or (meta['columns'], meta['rows']) != (columns, height):
         raise ValueError('missing timing or requested grid')
     count = meta['history_rows'] + meta['rows']
     if sorted(rows) != list(range(count)):

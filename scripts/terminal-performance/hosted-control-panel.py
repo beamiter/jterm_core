@@ -214,6 +214,8 @@ def measure(name, data, saved, binaries, args, path):
                 options = ["--transcript" if args.transcript else "--tracked"]
             if args.columns != 120:
                 options.append(f"--columns={args.columns}")
+            if args.rows != WINDOW:
+                options.append(f"--rows={args.rows}")
         return subprocess.check_output([binaries[engine], path, str(repeats), str(budget), *options],
                                        stderr=subprocess.PIPE, timeout=180)
 
@@ -223,11 +225,11 @@ def measure(name, data, saved, binaries, args, path):
         # depth outside the timed sample set before starting any adapter.
         for budget in presets:
             output = run("ghostty", budget)
-            meta, _, _ = PROJECTION["parse"](output.decode())
+            meta, _, _ = PROJECTION["parse"](output.decode(), columns=args.columns, height=args.rows)
             if meta["history_rows"] >= requested:
                 break
         saved = meta["history_rows"]
-        maximum = 1024 - (WINDOW if "libvte" in binaries else 0)
+        maximum = 1024 - (args.rows if "libvte" in binaries else 0)
         if not requested <= saved <= maximum:
             raise ValueError(f"{name}: cannot match observed depth {saved} with requested minimum {requested}")
         calibration = dict(argument=budget, observed=saved, state_sha256=read_result(output)["state_sha256"])
@@ -239,7 +241,7 @@ def measure(name, data, saved, binaries, args, path):
         if engine == "ghostty" and requested:
             budgets = [calibration["argument"]] if calibration else presets
         if engine == "libvte" and saved:
-            budgets = [saved + WINDOW]
+            budgets = [saved + args.rows]
         for budget in budgets:
             try:
                 output = run(engine, budget)
@@ -252,7 +254,7 @@ def measure(name, data, saved, binaries, args, path):
                 metadata[engine] = dict(argument=budget, comparable=False, samples=[],
                                         adapter_error=reason, exit_code=error.returncode)
                 break
-            meta, state, extra = PROJECTION["parse"](output.decode(), columns=args.columns)
+            meta, state, extra = PROJECTION["parse"](output.decode(), columns=args.columns, height=args.rows)
             if state["history_rows"] >= saved:
                 break
         if engine in metadata:
@@ -335,12 +337,13 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--tracked", action="store_true", help="enable hosted features in both jterm binaries")
     mode.add_argument("--transcript", action="store_true", help="also track and check transcript row identities")
-    parser.add_argument("--columns", type=int, default=120, help="custom width for jterm-only controls")
+    parser.add_argument("--columns", type=int, default=120, help="peer builds must use the same PANEL_COLS")
+    parser.add_argument("--rows", type=int, default=WINDOW, help="peer builds must use the same PANEL_ROWS")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.tracked |= args.transcript
-    if not 1 <= args.columns <= 400 or (args.columns != 120 and (args.ghostty or args.libvte)):
-        parser.error("use 1..400 columns for jterm and 120 columns for external peers")
+    if not 1 <= args.columns <= 400 or not 1 <= args.rows <= 128:
+        parser.error("use 1..400 columns and 1..128 rows")
     if args.cpu not in os.sched_getaffinity(0) or args.mib <= 0 or args.trials <= 0:
         parser.error("available CPU and positive trials/MiB required")
     if not 0 <= args.saved_rows <= DEFAULT_SAVED:
@@ -360,10 +363,10 @@ def main():
     os.sched_setaffinity(0, {args.cpu})
     report = dict(
         schema="hosted-control-panel/v1", complete=False, suite=args.suite, tracked=args.tracked,
-        transcript=args.transcript, columns=args.columns, rows=WINDOW, match_history=args.match_history,
+        transcript=args.transcript, columns=args.columns, rows=args.rows, match_history=args.match_history,
         cpu=args.cpu, platform=platform.platform(), python=platform.python_version(),
         trials=args.trials, mib=args.mib, saved_rows=args.saved_rows,
-        scope=f"{args.columns}x40, 4096-byte feeds. Median process CPU and wall time per adapter. "
+        scope=f"{args.columns}x{args.rows}, 4096-byte feeds. Median process CPU and wall time per adapter. "
               "All samples follow one discarded projection run. Public text trims trailing ASCII spaces. "
               "Check nonblank column heads and cursor, plus style fields for Ghostty. "
               "Rendered pixels, wrap origin, native attributes and hidden cluster boundaries are outside the gate.",

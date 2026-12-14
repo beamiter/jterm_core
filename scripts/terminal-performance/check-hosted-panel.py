@@ -80,6 +80,9 @@ def check_case(case, report, payload, history):
                     info["exit_code"] != 0 and info["adapter_error"].endswith(
                         "cursor API and independent report disagree"), "unexpected adapter rejection")
             continue
+        grid = PANEL["fingerprints"]({key: report[key] for key in ("columns", "rows")})
+        require(all(info["field_hashes"].get(key) == value for key, value in grid.items()),
+                "adapter dimensions do not match the requested grid")
         check_timing(info, case["fed"], trials)
         require(info["selected"] == min(saved, info["observed"]), "suffix depth")
         fields = BASIC if name == "libvte" else STYLED
@@ -103,14 +106,14 @@ def check_case(case, report, payload, history):
 
 def verify(report):
     require(report["complete"] and report["schema"] == "hosted-control-panel/v1", "incomplete run")
-    require(report["rows"] == 40 and 1 <= report["columns"] <= 400, "grid dimensions")
+    require(all(type(report[key]) is int and 1 <= report[key] <= bound
+                for key, bound in (("columns", 400), ("rows", 128))), "grid dimensions")
     require(report["mib"] > 0 and report["trials"] > 0 and 0 <= report["saved_rows"] <= 360,
             "invalid sampling parameters")
     require(not report["transcript"] or report["tracked"], "transcript profile")
     names = set(report["binaries"])
     require({"baseline", "candidate"} <= names <= {"baseline", "candidate", "ghostty", "libvte"},
             "unexpected adapters")
-    require(len(names) == 2 or report["columns"] == 120, "peer dimensions")
     require(not report.get("match_history") or "ghostty" in names, "missing calibration peer")
     inputs = {name: (payload, saved) for name, payload, saved in PANEL["cases"](report["suite"])}
     labels = [case["name"] for case in report["cases"]]

@@ -19,6 +19,18 @@ struct Batch {
 }
 
 impl Batch {
+    // A zero-length first entry means a partial row has already been
+    // painted. Its wrap still belongs to the batch and moves one identity.
+    fn continuous(cols: usize, whole: usize, partial: bool) -> Self {
+        let start = if partial { 0 } else { 1 };
+        Self {
+            ends: (start..=whole)
+                .map(|n| ((n * cols) as u32) << 1 | 1)
+                .collect(),
+            any_wrap: true,
+        }
+    }
+
     #[inline]
     fn wraps(&self, index: usize) -> bool {
         self.ends[index] & 1 != 0
@@ -51,16 +63,61 @@ impl Batch {
 impl Terminal {
     fn full_ascii_scroll(&self) -> bool {
         let screen = &self.vt.screen;
+        screen.cursor_col == 0 && !screen.pending_wrap && self.full_ascii_region()
+    }
+
+    fn full_ascii_region(&self) -> bool {
+        let screen = &self.vt.screen;
         let rows = screen.grid.rows();
         screen.cursor_row + 1 == rows
-            && screen.cursor_col == 0
-            && !screen.pending_wrap
             && screen.scroll_region_top == 0
             && screen.scroll_region_bottom + 1 == rows
             && !screen.has_partial_horizontal_margins()
             && !screen.insert_mode
             && screen.ascii_graphics()
             && !screen.single_shift_pending()
+    }
+
+    // A packet can start partway through a line. Finish that row in place,
+    // then fold its wrap into the same scroll as all following full rows.
+    // At least one printable byte stays outside the batch, so a deferred
+    // right-margin wrap and any grapheme suffix still use the normal writer.
+    #[inline(never)]
+    pub(super) fn try_scroll_ascii_run(&mut self, bytes: &[u8]) -> bool {
+        let screen = &self.vt.screen;
+        if !self.full_ascii_region()
+            || !self.plain_ascii_scroll()
+            || screen.use_alt_buffer
+            || !self.vt.protocol.modes().contains(&7)
+            || screen.hosted_cir_column.is_some()
+            || (self.graphemes.as_ref().is_some_and(|g| g.active.is_some())
+                && !screen.last_printed_char.is_some_and(|ch| ch.is_ascii()))
+        {
+            return false;
+        }
+        let cols = screen.grid.cols();
+        let partial = screen.pending_wrap || screen.cursor_col != 0;
+        let prefix = if partial && !screen.pending_wrap {
+            cols - screen.cursor_col
+        } else {
+            0
+        };
+        let Some(remaining) = bytes.len().checked_sub(prefix + 1) else {
+            return false;
+        };
+        let whole = remaining / cols;
+        let count = whole + usize::from(partial);
+        if !(2..=MAX_LINES).contains(&count) {
+            return false;
+        }
+        if prefix != 0 && !self.try_print_ascii_row::<false>(&bytes[..prefix]) {
+            return false;
+        }
+        let middle = &bytes[prefix..prefix + whole * cols];
+        let batch = Batch::continuous(cols, whole, partial);
+        self.commit_ascii_scroll(&batch, middle, self.history_admitted(), true);
+        self.print_ascii(&bytes[prefix + middle.len()..]);
+        true
     }
 
     fn plain_ascii_scroll(&self) -> bool {
@@ -90,10 +147,7 @@ impl Terminal {
         while middle.len() >= 2 * cols {
             let count = (middle.len() / cols).min(MAX_LINES);
             let (bytes, tail) = middle.split_at(count * cols);
-            let batch = Batch {
-                ends: (1..=count).map(|n| ((n * cols) as u32) << 1 | 1).collect(),
-                any_wrap: true,
-            };
+            let batch = Batch::continuous(cols, count, false);
             self.commit_ascii_scroll(&batch, bytes, capture, true);
             middle = tail;
         }
@@ -192,10 +246,15 @@ impl Terminal {
         let first = &bytes[batch.range(0)];
         let last = bytes[batch.range(count - 1).end - 1];
         // Complete, undecorated rows do not need scalar endpoint work.
-        let clean =
-            direct && (capture || count < rows) && self.vt.screen.grid.known_default_row(rows - 1);
+        // A zero-length soft prefix denotes the already painted bottom row.
+        let clean = direct
+            && !first.is_empty()
+            && (capture || count < rows)
+            && self.vt.screen.grid.known_default_row(rows - 1);
         if !clean && (count < rows || capture) {
-            self.print_ascii(first);
+            if !first.is_empty() {
+                self.print_ascii(first);
+            }
             if batch.wraps(0) {
                 self.vt
                     .screen

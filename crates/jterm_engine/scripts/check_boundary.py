@@ -336,11 +336,14 @@ class BoundaryTests(unittest.TestCase):
         ):
             host = self.frontend_path(app, source_path).read_text()
             helper_source = self.frontend_path(app, helper_path).read_text()
-            helper = body(helper_source, 'word_cell_span')
-            shared_call = 'jterm_engine::selection::extended_token_span(line, start)'
-            self.assertEqual(helper.count(shared_call), 1)
-            self.assertLess(helper.index(shared_call), helper.index('let clicked'))
-            self.assertIn('word_cell_span(', body(host, live_span))
+            span = body(host, live_span)
+            # Both the borrowed row and the logical line must use the engine,
+            # including its whitespace, punctuation and wide-character rules.
+            self.assertIn('jterm_engine::selection::word_span(line, col)', span)
+            self.assertIn('jterm_engine::selection::word_span(&cells,', span)
+            self.assertIn('WrapMargin::SyntheticGap', span)
+            self.assertNotIn('fn word_cell_span(', helper_source)
+            self.assertNotIn('is_alphanumeric(', span)
             # Check the actual GUI entry, rather than a compatibility wrapper
             # retained only for historical tests.
             entry = ('select_word_at_projected' if app == 'ember' else
@@ -501,20 +504,25 @@ class BoundaryTests(unittest.TestCase):
         self.assertIn('self.engine.feed_bounded_at(chunk,', apply)
         self.assertIn('SessionActor::start_with_owner_writes(', runtime)
         bridge = (self.aether_checkout / 'bridge/src/live.rs').read_text().split('\nmod tests {', 1)[0]
-        desktop = bridge.split('pub fn open_desktop_shell_in_directory(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('mod launch;', bridge)
+        launch = (self.aether_checkout / 'bridge/src/live/launch.rs').read_text()
+        entry = launch.split('pub fn open_desktop_shell_in_directory(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('self.open_desktop_shell_with_environment(', entry)
+        desktop = launch.split('pub fn open_desktop_shell_with_environment(', 1)[1].split('\n    }', 1)[0]
         self.assertIn('self.open_session(close_work::Profile::interactive(integrated), |epoch, id|', desktop)
         self.assertIn('Session::spawn_family_with_environment_in_directory(', desktop)
-        shell = bridge.split('fn open_shell(', 1)[1].split('\n    }', 1)[0]
+        shell = launch.split('fn open_shell(', 1)[1].split('\n    }', 1)[0]
         self.assertIn('self.open_session(', shell)
         self.assertIn('Session::spawn_family_with_environment(', shell)
-        registered = bridge.split('fn open_session(', 1)[1].split('\n    }', 1)[0]
+        registered = launch.split('fn open_session(', 1)[1].split('\n    }', 1)[0]
         self.assertIn('let mut session = spawn(frame_epoch, &id)?;', registered)
-        self.assertNotRegex(bridge, r'\b(?:openpty|waitpid)\b')
+        self.assertNotRegex(bridge + launch, r'\b(?:openpty|waitpid)\b')
 
     def test_ember_shell_owns_one_shared_io_actor(self):
         adapter = (self.ember_checkout / 'src/shell.rs').read_text().split('#[cfg(test)]', 1)[0]
         self.assertIn('actor: SessionHandle<Pty>,', adapter)
-        self.assertIn('SessionHandle::start_ordered(pty, repaint_ctx)', adapter)
+        self.assertIn('ShellWake { wake, schedule } = repaint_ctx.into();', adapter)
+        self.assertEqual(adapter.count('SessionHandle::start_ordered(pty, wake)'), 1)
         self.assertNotRegex(adapter, r'\b(?:fn (?:io_loop|write_to_pty)|struct WriteQueue)\b')
         actor = (ENGINE.parent / 'jterm_runtime/src/session_actor.rs').read_text()
         self.assertIn('pub type SessionHandle<T> = SessionActor<T, OrderedOutput>;', actor)

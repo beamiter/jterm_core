@@ -99,8 +99,19 @@ impl<'a> PlainArchive<'a> {
     }
 
     /// Replace a retained row only when its entire allocation charge is unchanged.
-    #[inline]
+    #[cfg(test)]
     pub(crate) fn recycle(self, row: &mut ScrollbackLine) -> bool {
+        self.replace(row, |_, _| false)
+    }
+
+    /// Reuse the slot and inline geometry even if only the text allocation
+    /// changed. The owner must accept the capacity transfer before mutation.
+    #[inline]
+    pub(crate) fn replace(
+        self,
+        row: &mut ScrollbackLine,
+        transfer: impl FnOnce(usize, usize) -> bool,
+    ) -> bool {
         let text = self.payload();
         let len = text.len();
         if row.reflow_wide_continuations.spilled()
@@ -119,6 +130,14 @@ impl<'a> PlainArchive<'a> {
             }
             CompressedLineData::InlinePlain(stored, padding) if len <= INLINE_PLAIN_BYTES => {
                 *stored = inline_plain::Text::from_text(text).unwrap();
+                *padding = trailing;
+            }
+            CompressedLineData::Plain(stored, padding) if len > INLINE_PLAIN_BYTES => {
+                let next = text.to_owned();
+                if !transfer(stored.capacity(), next.capacity()) {
+                    return false;
+                }
+                *stored = next;
                 *padding = trailing;
             }
             _ => return false,
@@ -162,35 +181,127 @@ impl<'a> PlainArchive<'a> {
     }
 }
 
-pub(super) const MAX_ASCII_REPAINT_BYTES: usize = 128;
 pub(super) const MAX_ASCII_REPAINT_ROWS: usize = 128;
+const ASCII_BYTE_BUDGET: usize = 16 * 1024;
+const _: () = assert!(ASCII_BYTE_BUDGET <= u16::MAX as usize);
 
-#[derive(Clone, Copy)]
+/// Bytes are owned by cell storage so a typed row can be read even after its
+/// archive certificate is invalidated. Only this module may replace a slot,
+/// after materializing the old row or supplying a complete new value.
+#[derive(Clone, Default)]
+pub(super) struct AsciiPayload(Box<[u8]>);
+
+impl AsciiPayload {
+    pub(super) fn read(&self, offset: u16, len: u16) -> &[u8] {
+        let offset = usize::from(offset);
+        &self.0[offset..offset + usize::from(len)]
+    }
+}
+
+/// The byte allowance is shared by the grid. A 40-row terminal can cache
+/// a full 400-column line without raising the old 128 x 128 payload bound.
+/// Move the small slot records on a scroll, never the byte slices.
+#[derive(Clone, Default)]
+pub(super) struct AsciiRepaints {
+    pub(super) slots: VecDeque<AsciiRepaint>,
+    stride: usize,
+}
+
+#[derive(Clone, Default)]
 pub(super) struct AsciiRepaint {
-    bytes: [u8; MAX_ASCII_REPAINT_BYTES],
-    pub(super) len: u8,
+    offset: u16,
+    pub(super) len: u16,
     track_spaces: bool,
     // Zero for an ordinary prefix with unknown suffix. A nonzero value
     // belongs to a complete row and records the space policy at paint time.
     archive_flags: u8,
 }
 
-impl Default for AsciiRepaint {
-    fn default() -> Self {
+impl AsciiRepaints {
+    #[inline]
+    pub(super) fn fits(rows: usize, length: usize) -> bool {
+        rows <= MAX_ASCII_REPAINT_ROWS && length.saturating_mul(rows) <= ASCII_BYTE_BUDGET
+    }
+
+    pub(super) fn new(text: &mut AsciiPayload, rows: usize, columns: usize) -> Self {
+        debug_assert!((1..=MAX_ASCII_REPAINT_ROWS).contains(&rows));
+        let stride = columns.min(ASCII_BYTE_BUDGET / rows);
+        text.0 = vec![0; rows * stride].into_boxed_slice();
         Self {
-            bytes: [0; MAX_ASCII_REPAINT_BYTES],
-            len: 0,
-            track_spaces: false,
-            archive_flags: 0,
+            stride,
+            slots: (0..rows)
+                .map(|row| AsciiRepaint {
+                    offset: (row * stride) as u16,
+                    ..AsciiRepaint::default()
+                })
+                .collect(),
         }
+    }
+
+    #[inline]
+    fn row_mut<'a>(
+        &mut self,
+        text: &'a mut AsciiPayload,
+        row: usize,
+    ) -> (&mut AsciiRepaint, &'a mut [u8]) {
+        let slot = &mut self.slots[row];
+        let offset = usize::from(slot.offset);
+        (slot, &mut text.0[offset..offset + self.stride])
+    }
+
+    #[inline]
+    fn text<'a>(text: &'a AsciiPayload, slot: &AsciiRepaint) -> &'a str {
+        let bytes = text.read(slot.offset, slot.len);
+        // SAFETY: The private buffer starts zero-filled. All writes through
+        // row_mut go through save_bytes, which only stores ASCII.
+        unsafe { std::str::from_utf8_unchecked(bytes) }
+    }
+
+    #[inline]
+    pub(super) fn matches(
+        &self,
+        text: &AsciiPayload,
+        row: usize,
+        bytes: &[u8],
+        tracked: bool,
+    ) -> bool {
+        self.slots.get(row).is_some_and(|slot| {
+            usize::from(slot.len) == bytes.len()
+                && slot.track_spaces == tracked
+                && text.read(slot.offset, slot.len) == bytes
+        })
+    }
+
+    #[inline]
+    pub(super) fn restore_prefix(&mut self, row: usize, len: usize) {
+        let saved = &mut self.slots[row];
+        saved.len = len as u16;
+        saved.archive_flags = 0;
+    }
+
+    #[inline]
+    pub(super) fn remember_prefix(
+        &mut self,
+        text: &mut AsciiPayload,
+        row: usize,
+        bytes: &[u8],
+        tracked: bool,
+        hit: bool,
+    ) {
+        let (slot, stored) = self.row_mut(text, row);
+        if !hit {
+            AsciiRepaint::save_bytes(stored, 0..bytes.len(), bytes);
+            slot.track_spaces = tracked;
+        }
+        self.restore_prefix(row, bytes.len());
     }
 }
 
 impl AsciiRepaint {
     #[inline]
-    fn save_bytes(&mut self, span: Range<usize>, input: &[u8]) {
+    fn save_bytes(stored: &mut [u8], span: Range<usize>, input: &[u8]) {
         debug_assert!(input.is_ascii());
-        let out = &mut self.bytes[span];
+        let out = &mut stored[span];
         if input.len() < 16 {
             assert!(input.is_ascii());
             out.copy_from_slice(input);
@@ -202,33 +313,10 @@ impl AsciiRepaint {
     }
 
     #[inline]
-    fn text(&self) -> &str {
-        // SAFETY: The private buffer starts zero-filled and save_bytes
-        // restricts every assignment to the ASCII subset of UTF-8.
-        unsafe { std::str::from_utf8_unchecked(&self.bytes[..usize::from(self.len)]) }
-    }
-
-    #[inline]
-    pub(super) fn matches(&self, bytes: &[u8], tracked: bool) -> bool {
-        usize::from(self.len) == bytes.len()
-            && self.track_spaces == tracked
-            && self.bytes[..bytes.len()] == *bytes
-    }
-
-    pub(super) fn remember_prefix(&mut self, bytes: &[u8], tracked: bool, hit: bool) {
-        if !hit {
-            self.save_bytes(0..bytes.len(), bytes);
-            self.track_spaces = tracked;
-        }
-        self.len = bytes.len() as u8;
-        self.archive_flags = 0;
-    }
-
-    #[inline]
-    fn update_space_flags(&mut self, old: std::ops::Range<usize>, new: &[u8]) {
+    fn update_space_flags(&mut self, old: &[u8], new: &[u8]) {
         if new.contains(&b' ') {
             self.archive_flags = ARCHIVE_PLAIN_ASCII | archive_spaces(true, self.track_spaces);
-        } else if self.bytes[old].contains(&b' ') {
+        } else if old.contains(&b' ') {
             // The affected edge might have held the last space.
             self.archive_flags = 0;
         }
@@ -238,14 +326,15 @@ impl AsciiRepaint {
     // rows. Probe two lines for a common body. Every actual reuse still
     // compares against the exact bytes of the recycled physical row.
     #[inline]
-    fn recurring_body<'a>(mut lines: impl ExactSizeIterator<Item = &'a [u8]>) -> bool {
+    fn recurring_body<'a>(rows: usize, mut lines: impl ExactSizeIterator<Item = &'a [u8]>) -> bool {
         if lines.len() < 3 {
             return false;
         }
         let (Some(a), Some(b)) = (lines.next(), lines.next()) else {
             return false;
         };
-        (32..=MAX_ASCII_REPAINT_BYTES).contains(&a.len())
+        a.len() >= 32
+            && AsciiRepaints::fits(rows, a.len())
             && a.len() == b.len()
             && (a[8..] == b[8..] || a[..a.len() - 8] == b[..b.len() - 8])
     }
@@ -253,14 +342,16 @@ impl AsciiRepaint {
     /// Shorten a paint only when the entire skipped span matches. A changed
     /// field at either end of a record is common in line-oriented output.
     #[inline]
-    fn replace(&mut self, bytes: &[u8], track_spaces: bool) -> Range<usize> {
+    fn replace<const TRANSIENT: bool>(
+        &mut self,
+        stored: &mut [u8],
+        bytes: &[u8],
+        track_spaces: bool,
+    ) -> Range<usize> {
         let len = bytes.len();
         let mut paint = 0..len;
-        if (32..=MAX_ASCII_REPAINT_BYTES).contains(&len)
-            && usize::from(self.len) == len
-            && self.track_spaces == track_spaces
-        {
-            let old = &self.bytes[..len];
+        if len >= 32 && usize::from(self.len) == len && self.track_spaces == track_spaces {
+            let old = &stored[..len];
             let head = old[..8] == bytes[..8];
             let tail = old[len - 8..] == bytes[len - 8..];
             if (head || tail) && old[8..len - 8] == bytes[8..len - 8] {
@@ -269,14 +360,14 @@ impl AsciiRepaint {
                 } else {
                     paint.end = 8;
                 }
-                if !paint.is_empty() {
-                    self.update_space_flags(paint.clone(), &bytes[paint.clone()]);
+                if !TRANSIENT && !paint.is_empty() {
+                    self.update_space_flags(&old[paint.clone()], &bytes[paint.clone()]);
                 }
             }
         }
-        if len <= MAX_ASCII_REPAINT_BYTES {
-            self.save_bytes(paint.clone(), &bytes[paint.clone()]);
-            self.len = len as u8;
+        if len <= stored.len() {
+            Self::save_bytes(stored, paint.clone(), &bytes[paint.clone()]);
+            self.len = len as u16;
             self.track_spaces = track_spaces;
         } else {
             self.len = 0;
@@ -286,19 +377,62 @@ impl AsciiRepaint {
 }
 
 impl TerminalGrid {
+    /// A 4 KiB PTY packet can split a line. Keep only a previously proved
+    /// prefix followed by a write to its untouched default suffix.
+    pub(crate) fn append_scrolling_ascii(&mut self, row: usize, col: usize, bytes: &[u8]) -> bool {
+        let end = col + bytes.len();
+        if end > self.ascii_repaints.stride
+            || self.archive_content_ends.get(row) != Some(&col)
+            || !self.has_utf8_replay_geometry(row)
+        {
+            return false;
+        }
+        let tracked = self.track_printed_spaces;
+        let mut flags = ARCHIVE_PLAIN_ASCII;
+        if col != 0 {
+            let slot = &self.ascii_repaints.slots[row];
+            if usize::from(slot.len) != col
+                || slot.track_spaces != tracked
+                || slot.archive_flags == 0
+            {
+                return false;
+            }
+            flags = slot.archive_flags;
+        }
+        // This span has no wide neighbors, resized gaps, or other sidecars.
+        // row_cells_mut retires the old length but leaves its bytes in place.
+        let target = self.row_cells_mut(row, col..end);
+        let spaces = Self::write_default_ascii::<true>(target, bytes, tracked);
+        let (slot, stored) = self
+            .ascii_repaints
+            .row_mut(&mut self.cells.storage.text, row);
+        AsciiRepaint::save_bytes(stored, col..end, bytes);
+        slot.len = end as u16;
+        slot.track_spaces = tracked;
+        slot.archive_flags = flags | archive_spaces(spaces, tracked);
+        true
+    }
+
     /// A complete ASCII line interleaved with other replayed input. The
     /// caller clears the recycled suffix when necessary.
     pub(super) fn paint_plain_line(&mut self, row: usize, bytes: &[u8]) {
         let tracked = self.track_printed_spaces;
         let target = self.row_cells_mut(row, 0..bytes.len());
         let spaces = Self::write_default_ascii::<true>(target, bytes, tracked);
-        if bytes.len() <= MAX_ASCII_REPAINT_BYTES && self.rows <= MAX_ASCII_REPAINT_ROWS {
-            if self.ascii_repaints.is_empty() {
-                self.ascii_repaints = vec![AsciiRepaint::default(); self.rows].into();
+        if AsciiRepaints::fits(self.rows, bytes.len()) {
+            if self.ascii_repaints.slots.is_empty() {
+                self.ascii_repaints =
+                    AsciiRepaints::new(&mut self.cells.storage.text, self.rows, self.cols);
             }
-            let saved = &mut self.ascii_repaints[row];
-            saved.remember_prefix(bytes, tracked, false);
-            saved.archive_flags = ARCHIVE_PLAIN_ASCII | archive_spaces(spaces, tracked);
+            self.ascii_repaints.remember_prefix(
+                &mut self.cells.storage.text,
+                row,
+                bytes,
+                tracked,
+                false,
+            );
+            self.ascii_repaints.slots[row].archive_flags =
+                ARCHIVE_PLAIN_ASCII | archive_spaces(spaces, tracked);
         }
     }
 
@@ -373,15 +507,15 @@ impl TerminalGrid {
         let repeat = default
             && !capture_ascii
             && self.rows <= MAX_ASCII_REPAINT_ROWS
-            && AsciiRepaint::recurring_body(lines.clone());
+            && AsciiRepaint::recurring_body(self.rows, lines.clone());
         // A repaint shift preserves the outgoing physical cells. Carry the
         // matching cache entries through the shift, including recycled rows.
         let mut repaints = if (certify || repeat) && self.rows <= MAX_ASCII_REPAINT_ROWS {
             let mut old = std::mem::take(&mut self.ascii_repaints);
-            if old.is_empty() {
-                old = vec![AsciiRepaint::default(); self.rows].into();
+            if old.slots.is_empty() {
+                old = AsciiRepaints::new(&mut self.cells.storage.text, self.rows, self.cols);
             } else {
-                old.rotate_left(count);
+                old.slots.rotate_left(count);
             }
             Some(old)
         } else {
@@ -396,7 +530,18 @@ impl TerminalGrid {
             allocate_id,
         );
         self.record_batched_line_shifts(scrolled_rows);
-        if !certify && default {
+        // Defer only when replacing at least a quarter-screen in one batch.
+        // Intermittent short runs between rich edits are cheaper to paint now.
+        if certify
+            && count >= self.rows.div_ceil(4).max(4)
+            && AsciiRepaints::fits(self.rows, self.cols)
+        {
+            self.defer_plain_rows(
+                lines,
+                first,
+                repaints.as_mut().expect("bounded plain batch"),
+            );
+        } else if !certify && default {
             self.paint_scrolled::<true>(
                 lines,
                 first,
@@ -422,6 +567,47 @@ impl TerminalGrid {
 
     // Transient default rows need neither archive proof nor pen selection.
     // Both paths use the same recycled suffix bounds and physical row order.
+    fn defer_plain_rows<'a>(
+        &mut self,
+        lines: impl Iterator<Item = &'a [u8]>,
+        first: usize,
+        cache: &mut AsciiRepaints,
+    ) {
+        let tracked = self.track_printed_spaces;
+        self.cells.storage.prepare(self.cols);
+        self.archive_certificates.resize(self.rows, None);
+        for (row, bytes) in (first..self.rows).zip(lines.chain(std::iter::once(&[][..]))) {
+            if bytes.len() == self.cols {
+                self.margin_origin[row] = MarginOrigin::Unknown;
+            }
+            let offset = self.cells.physical_offset(row * self.cols);
+            cache.remember_prefix(&mut self.cells.storage.text, row, bytes, tracked, false);
+            let slot = &mut cache.slots[row];
+            let spaces = space_flags(bytes, tracked);
+            slot.archive_flags = ARCHIVE_PLAIN_ASCII | spaces;
+            self.cells
+                .storage
+                .stage(offset, slot.offset, slot.len, tracked);
+            if !self.archive_content_ends.is_empty() {
+                self.archive_content_ends[row] = bytes.len();
+            }
+            if !bytes.is_empty() && bytes.last() != Some(&b' ') {
+                self.certify_plain_prefix(row, slot.len, spaces);
+            }
+        }
+    }
+
+    #[inline]
+    fn certify_plain_prefix(&mut self, row: usize, text_len: u16, space_flags: u8) {
+        self.archive_certificates[row] = Some(ArchiveCertificate::Prefix(ArchivePrefix {
+            narrow_utf8: false,
+            text_len,
+            space_flags,
+            span_count: 0,
+            records: [[0; 2]; 8],
+        }));
+    }
+
     fn paint_scrolled<'a, const TRANSIENT: bool>(
         &mut self,
         lines: impl ExactSizeIterator<Item = &'a [u8]>,
@@ -429,7 +615,7 @@ impl TerminalGrid {
         old_ends: &[usize],
         blank: TerminalCell,
         rendition: TerminalCell,
-        mut repaints: Option<&mut VecDeque<AsciiRepaint>>,
+        mut repaints: Option<&mut AsciiRepaints>,
     ) {
         let certify =
             !TRANSIENT && blank == TerminalCell::DEFAULT && rendition == TerminalCell::DEFAULT;
@@ -442,10 +628,11 @@ impl TerminalGrid {
                 self.margin_origin[row] = MarginOrigin::Unknown;
             }
             let offset = self.cells.physical_offset(row * self.cols);
-            let (target, padding) =
-                self.cells.storage[offset..offset + self.cols].split_at_mut(bytes.len());
+            let (cells, text) = self.cells.storage.paint_parts(offset..offset + self.cols);
+            let (target, padding) = cells.split_at_mut(bytes.len());
             let paint = repaints.as_mut().map_or(0..bytes.len(), |cache| {
-                cache[row].replace(bytes, self.track_printed_spaces)
+                let (entry, stored) = cache.row_mut(text, row);
+                entry.replace::<TRANSIENT>(stored, bytes, self.track_printed_spaces)
             });
             let mut flags = None;
             if certify && paint.len() == bytes.len() {
@@ -462,9 +649,9 @@ impl TerminalGrid {
                 }
                 if let Some(cache) = repaints.as_mut() {
                     if TRANSIENT {
-                        cache[row].archive_flags = 0;
+                        cache.slots[row].archive_flags = 0;
                     } else {
-                        let saved = cache[row].archive_flags;
+                        let saved = cache.slots[row].archive_flags;
                         flags = (saved != 0).then_some(saved & !ARCHIVE_PLAIN_ASCII);
                     }
                 }
@@ -488,31 +675,28 @@ impl TerminalGrid {
                     self.cols
                 };
             }
-            // The byte cache also covers trailing spaces. A prefix-only
-            // certificate requires the paint and reflow lengths to agree.
-            if certify && (1..=MAX_ASCII_REPAINT_BYTES).contains(&bytes.len()) {
+            // A plain prefix certificate is valid even when the text is too
+            // wide to cache. Trailing spaces still need the occupancy bitmap
+            // from the full source and cannot use the prefix-only encoder.
+            if certify && !bytes.is_empty() {
                 let space_flags =
                     flags.unwrap_or_else(|| space_flags(bytes, self.track_printed_spaces));
-                if let Some(saved) = repaints.as_mut().map(|v| &mut v[row]) {
-                    saved.archive_flags = ARCHIVE_PLAIN_ASCII | space_flags;
+                if let Some(saved) = repaints.as_mut().map(|v| &mut v.slots[row]) {
+                    if saved.len != 0 {
+                        saved.archive_flags = ARCHIVE_PLAIN_ASCII | space_flags;
+                    }
                 }
                 if bytes.last() == Some(&b' ') {
                     continue;
                 }
-                self.archive_certificates[row] = Some(ArchiveCertificate::Prefix(ArchivePrefix {
-                    narrow_utf8: false,
-                    text_len: bytes.len() as u16,
-                    space_flags,
-                    span_count: 0,
-                    records: [[0; 2]; 8],
-                }));
+                self.certify_plain_prefix(row, bytes.len() as u16, space_flags);
             }
         }
     }
 
     #[inline]
     pub(crate) fn plain_archive(&self, row: usize) -> Option<PlainArchive<'_>> {
-        let saved = self.ascii_repaints.get(row)?;
+        let saved = self.ascii_repaints.slots.get(row)?;
         let len = usize::from(saved.len);
         if len == 0
             || saved.archive_flags == 0
@@ -530,7 +714,8 @@ impl TerminalGrid {
         {
             return None;
         }
-        let bytes = &saved.bytes[..len];
+        let text = AsciiRepaints::text(&self.cells.storage.text, saved);
+        let bytes = text.as_bytes();
         debug_assert!(self[row][..len].iter().zip(bytes).all(|(cell, &ch)| {
             let mut expected = TerminalCell {
                 character: char::from(ch),
@@ -549,7 +734,7 @@ impl TerminalGrid {
             .iter()
             .all(|cell| *cell == TerminalCell::DEFAULT));
         Some(PlainArchive {
-            text: saved.text(),
+            text,
             cols: self.cols as u16,
             space_flags: saved.archive_flags & !ARCHIVE_PLAIN_ASCII,
             id: self.row_id(row),

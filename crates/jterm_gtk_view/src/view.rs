@@ -154,6 +154,13 @@ mod imp {
             start: &mut gtk4::TextIter,
             end: &mut gtk4::TextIter,
         ) -> glib::ControlFlow {
+            if granularity == gtk4::TextExtendSelection::Word {
+                if let Some((first, last)) = wrapped_word_at(self.obj().upcast_ref(), location) {
+                    *start = first;
+                    *end = last;
+                    return glib::ControlFlow::Continue;
+                }
+            }
             if crate::selection::extend_word(granularity, location, start, end) {
                 glib::ControlFlow::Continue
             } else {
@@ -2719,6 +2726,45 @@ fn plain_link_at(
     find_plain: PlainLinkFinder,
     copy_row: impl Fn(usize) -> CopyRow,
 ) -> Option<PresentedLink> {
+    logical_span_at(view, click, find_plain, copy_row, PresentedLink::text_span)
+}
+
+fn wrapped_word_at(
+    view: &gtk4::TextView,
+    location: &gtk4::TextIter,
+) -> Option<(gtk4::TextIter, gtk4::TextIter)> {
+    let live = live_selection(view)?;
+    let borrowed = live.try_borrow().ok()?;
+    let shown = borrowed.as_ref()?;
+    let buffer = view.buffer();
+    if shown.buffer != buffer || location.buffer() != buffer {
+        return None;
+    }
+    let line = usize::try_from(location.line()).ok()?;
+    let rows = &shown.rows;
+    if !rows.get(line)?.copy.wrapped && (line == 0 || !rows[line - 1].copy.wrapped) {
+        return None;
+    }
+    logical_span_at(
+        view,
+        location,
+        |text, byte| {
+            jterm_engine::selection::word_byte_range(text.strip_suffix('\n').unwrap_or(text), byte)
+        },
+        |row| rows.get(row).map_or_else(CopyRow::default, |row| row.copy),
+        |start, end, _| (buffer.iter_at_offset(start), buffer.iter_at_offset(end)),
+    )
+}
+
+/// Map a UTF-8 range on a logical line back to GTK's physical character
+/// offsets. Link detection and word selection share the exact wrap evidence.
+fn logical_span_at<T>(
+    view: &gtk4::TextView,
+    click: &gtk4::TextIter,
+    find_plain: fn(&str, usize) -> Option<Range<usize>>,
+    copy_row: impl Fn(usize) -> CopyRow,
+    finish: impl FnOnce(i32, i32, &str) -> T,
+) -> Option<T> {
     let buffer = view.buffer();
     let mut first = click.line();
     let mut last = first;
@@ -2752,7 +2798,7 @@ fn plain_link_at(
             return None;
         }
         let text = raw.get(target.clone())?;
-        return Some(PresentedLink::text_span(
+        return Some(finish(
             start.offset() + target.start as i32,
             start.offset() + target.end as i32,
             text,
@@ -2798,7 +2844,7 @@ fn plain_link_at(
             .ok()?;
         Some(positions[index].1)
     };
-    Some(PresentedLink::text_span(
+    Some(finish(
         position(target.start)?,
         position(target.end)?,
         text.get(target)?,
@@ -4474,6 +4520,56 @@ fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     assert!(stroke().is_none());
     assert_eq!(view.cursor_offset.get(), None);
     window.close();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn wrapped_word_maps_both_sides_of_a_wide_gap_in_live_and_history() {
+    gtk4::init().expect("GTK display");
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let check = |first, second| {
+        let text: &gtk4::TextView = view.widget.upcast_ref();
+        let buffer = text.buffer();
+        for (row, column, expected) in [(0, 4, first), (1, 1, second)] {
+            let click = buffer.iter_at_line_offset(row, column).unwrap();
+            let (start, end) = wrapped_word_at(text, &click).expect("wrapped projection");
+            buffer.select_range(&start, &end);
+            assert_eq!(view.selected_text().as_deref(), Some(expected));
+        }
+        buffer.place_cursor(&buffer.start_iter());
+    };
+    for (input, first, second) in [
+        ("   src/目录.rs", "src/目录.rs", "src/目录.rs"),
+        ("   src/ 目录.rs", "src/", "目录.rs"),
+    ] {
+        let mut terminal = jterm_engine::terminal::Terminal::new(3, 8).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.feed(input.as_bytes()).unwrap();
+        view.present(
+            &terminal.frame().unwrap(),
+            terminal.live_margin_gaps(),
+            None,
+            None,
+        );
+        check(first, second);
+        terminal.feed(b"\r\nx\r\ny\r\n").unwrap();
+        let viewport = capture_scrollback(&terminal, 2);
+        view.present(
+            &viewport.frame,
+            viewport.live_margin_gaps,
+            viewport.history.as_ref(),
+            viewport.colors.as_ref(),
+        );
+        check(first, second);
+        view.clear();
+    }
 }
 
 #[cfg(test)]

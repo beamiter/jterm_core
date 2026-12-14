@@ -1,6 +1,7 @@
-//! Batch adjacent UTF-8 or styled lines with changes to ordinary ASCII graphics
-//! or certified fixed-width core-Han scalars. The template is the first painted
-//! row in this feed. No input bytes or second copy of the row survive the batch.
+//! Batch adjacent UTF-8 or styled lines. Scrolling lines may differ at
+//! ordinary ASCII graphics or certified fixed-width Han scalars. A numbered
+//! in-place refresh may change only a decimal prefix before a literal space.
+//! The first painted row supplies the template for the rest of the batch.
 
 use super::*;
 mod han;
@@ -57,6 +58,13 @@ impl Edits {
     #[inline]
     fn compare(template: &[u8], next: &[u8], columns: &[u8; MAX_BYTES], width: u8) -> Option<Self> {
         let mut changes = Self::default();
+        // Counters and other short fields often precede a long, unchanged
+        // styled body. A slice comparison skips that suffix in one pass.
+        let (template, next) = if template.len() >= 32 && template[8..] == next[8..] {
+            (&template[..8], &next[..8])
+        } else {
+            (template, next)
+        };
         visit_differences(template, next, |index| {
             changes.push(columns[index], next[index], width)
         })?;
@@ -129,7 +137,12 @@ impl Terminal {
             .consume_hosted_ground_text(consumed - first_len);
         self.vt.parser.clear_repeat_source_at_ground();
         self.vt.screen.carriage_return();
-        if self.history_row_limit != 0 {
+        if self.vt.screen.cursor_row != self.vt.screen.scroll_region_bottom {
+            // Every line ends in CRLF and the last LF can reach the bottom
+            // margin but cannot cross it. No rows or history identities move.
+            debug_assert!(self.vt.screen.cursor_row + count <= self.vt.screen.scroll_region_bottom);
+            self.vt.screen.cursor_row += count;
+        } else if self.history_row_limit != 0 {
             self.archive_top_rows(count);
         }
         consumed
@@ -158,9 +171,11 @@ impl Terminal {
     ) -> usize {
         let screen = &self.vt.screen;
         let row = screen.cursor_row;
-        if row < 2
-            || row + 1 != screen.grid.rows()
-            || row != screen.scroll_region_bottom
+        let scroll = row == screen.scroll_region_bottom;
+        let bottom = screen.scroll_region_bottom;
+        if bottom < 2
+            || bottom + 1 != screen.grid.rows()
+            || (!scroll && row + 1 >= bottom)
             || screen.scroll_region_top != 0
             || screen.has_partial_horizontal_margins()
             || screen.cursor_col != 0
@@ -194,11 +209,33 @@ impl Terminal {
             || stride > MAX_BYTES
             || input.len() < stride * 2
             || !input[end..].starts_with(b"\r\n")
-            || (!input[0].is_ascii_digit() && input[..8] != input[stride..stride + 8])
             || !input[stride + end..].starts_with(b"\r\n")
-            || !screen.grid.can_replay_utf8(row, 0)
-            || crate::parser::hosted_text_line(&input[..stride]) != Some(end)
         {
+            return 0;
+        }
+        let digits = if !scroll {
+            // A separating space makes each changed digit an independent,
+            // one-column literal, even before grapheme extenders or SGR.
+            let Some(n) = input[..16].iter().position(|b| !b.is_ascii_digit()) else {
+                return 0;
+            };
+            if n == 0
+                || input[n] != b' '
+                || input[n..stride] != input[stride + n..stride * 2]
+                || !input[stride..stride + n].iter().all(u8::is_ascii_digit)
+            {
+                return 0;
+            }
+            n
+        } else {
+            if (!input[0].is_ascii_digit() && input[..8] != input[stride..stride + 8])
+                || !screen.grid.can_replay_utf8(row, 0)
+            {
+                return 0;
+            }
+            0
+        };
+        if crate::parser::hosted_text_line(&input[..stride]) != Some(end) {
             return 0;
         }
         // Run the ordinary text dispatcher on the first line. If the result
@@ -213,6 +250,10 @@ impl Terminal {
                 self.dispatch_text_span::<false>(&input[at..end], offset + at, source_base);
             if consumed == 0 {
                 return at;
+            }
+            if !scroll {
+                at += consumed;
+                continue;
             }
             let text = &input[at..at + consumed];
             let map = &mut columns[at..at + consumed];
@@ -241,6 +282,34 @@ impl Terminal {
                 .is_some_and(|g| g.last_cluster.is_some())
         {
             return end;
+        }
+        if !scroll {
+            if width <= digits || !screen.grid.can_refresh_prefix(row, row, width) {
+                return end;
+            }
+            let additional = input[stride..]
+                .chunks_exact(stride)
+                .take((bottom - row).min(MAX_LINES) - 1)
+                .enumerate()
+                .take_while(|(i, next)| {
+                    next[digits..] == input[digits..stride]
+                        && next[..digits].iter().all(u8::is_ascii_digit)
+                        && screen.grid.can_refresh_prefix(row, row + 1 + i, width)
+                })
+                .count();
+            if additional == 0 {
+                return end;
+            }
+            let count = additional + 1;
+            let consumed = self.commit_similar_rows(count, stride, end, None);
+            self.vt.screen.grid.refresh_prefixes(
+                row,
+                width,
+                input[stride..consumed]
+                    .chunks_exact(stride)
+                    .map(|line| &line[..digits]),
+            );
+            return consumed;
         }
         let mut lines = smallvec::SmallVec::<[Edits; MAX_LINES - 1]>::new();
         for next in input[stride..]

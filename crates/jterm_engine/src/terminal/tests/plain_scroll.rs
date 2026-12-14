@@ -657,3 +657,330 @@ fn transcript_anchors_follow_wrapped_lines_through_eviction_and_resize() {
         assert_eq!(fast.locate_transcript_source(saved[0]), None);
     }
 }
+
+#[test]
+fn split_ascii_packets_match_scalar_through_reflow_and_history_eviction() {
+    let now = Instant::now();
+    for (rows, cols) in [(1, 1), (3, 7), (8, 129), (50, 182), (40, 400), (81, 257)] {
+        for tracked in [false, true] {
+            let setup = || {
+                let mut terminal = Terminal::new_host_viewport(rows, cols).unwrap();
+                terminal.enable_grapheme_clusters();
+                terminal.enable_underline_colors();
+                terminal.set_history_row_limit(9);
+                terminal.track_transcript_rows();
+                if tracked {
+                    terminal.enable_primary_reflow();
+                }
+                terminal.feed(format!("\x1b[{rows};1H").as_bytes()).unwrap();
+                terminal
+            };
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            let mut seed = 0x19d2_7593u32;
+            for (step, length) in [
+                cols,
+                cols * 4 + 7,
+                4096,
+                4093,
+                2 * cols + 1,
+                cols / 2,
+                4096,
+                3 * cols + 5,
+                4095,
+                4097,
+                cols * 2,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut part = Vec::new();
+                match step {
+                    2 => part.extend_from_slice(b"\r\n"),
+                    3 => part.extend_from_slice(b"\x1b[6n\x1b[2b"),
+                    4 => part.extend_from_slice("界\u{301} ".as_bytes()),
+                    5 => part.extend_from_slice(b"\r\x1b[31mred\x1b[m"),
+                    6 => part.extend_from_slice(b"\r\n\x1b[4m\x1b[58;5;2m_\x1b[0m"),
+                    8 => part.extend_from_slice(b"\r\n\x1b[?7l"),
+                    9 => part.extend_from_slice(b"\x1b[?7h\r\n"),
+                    _ => {}
+                }
+                for index in 0..length {
+                    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                    part.push(if (index + 1) % cols == 0 || seed & 7 == 0 {
+                        b' '
+                    } else {
+                        b'!' + ((seed >> 16) % 94) as u8
+                    });
+                }
+                let before = fast.frame().unwrap();
+                let expected = ordinary_feed(&mut scalar, &part, now);
+                assert_eq!(fast.feed_at(&part, now).unwrap(), expected.bytes);
+                assert_plain_scroll_state(&fast, &scalar);
+                assert_eq!(fast.transcript_cursor(), scalar.transcript_cursor());
+                let after = fast.frame().unwrap();
+                if before.stamp() != after.stamp() {
+                    let limits = Limits {
+                        max_rows: rows,
+                        max_cols: cols,
+                        max_cells: rows * cols,
+                    };
+                    assert_eq!(
+                        before
+                            .apply(&before.delta_to(&after).unwrap(), limits)
+                            .unwrap(),
+                        after
+                    );
+                }
+            }
+            if cols > 1 && cols < 256 {
+                for next in [cols / 2, cols] {
+                    fast.resize(rows, next).unwrap();
+                    scalar.resize(rows, next).unwrap();
+                    assert_plain_scroll_state(&fast, &scalar);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn unobserved_bursts_with_mixed_edits_match_scalar_before_and_after_delivery() {
+    let now = Instant::now();
+    let edits: &[&[u8]] = &[
+        b"\x1b[3;9H\x1b[5@XY\x1b[2P\x1b[3X\x1b[6n",
+        "\x1b[4;3H\x1b[1;32m状态\x1b[0me\u{301}🙂".as_bytes(),
+        b"\x1b[2;7r\x1b[7;4H\x1b[3S\x1b[2T\x1b[r",
+        b"\x1b[3;2H\x1b[2L\x1b[4;8H\x1b[M\x1b[K",
+        b"\x1b[?1049h\x1b[Halternate\x1b[?1049l\x1b[6n",
+        b"\x1b[2;4H\x1b[38;2;23;111;77mRGB\x1b[m\x1b[2b",
+        b"\x1b[3;5H\x1b[2K\x1b[2J",
+    ];
+    for (rows, cols) in [(9, 40), (17, 182), (40, 400)] {
+        let new = || {
+            let mut term = Terminal::new_host_viewport(rows, cols).unwrap();
+            term.enable_grapheme_clusters();
+            term.enable_primary_reflow();
+            term.enable_device_answers();
+            term.enable_underline_colors();
+            term.track_transcript_rows();
+            term.set_history_row_limit(37);
+            term
+        };
+        let (mut fast, mut slow) = (new(), new());
+        slow.vt.parser.set_ascii_batching(false);
+        let mut seed = 0x85af_b36du32;
+        for (round, edit) in edits.iter().cycle().take(2 * edits.len()).enumerate() {
+            let old_frame = fast.frame().unwrap();
+            let saved = old_frame
+                .rows()
+                .iter()
+                .map(|r| r.cells.to_vec())
+                .collect::<Vec<_>>();
+            let mut data = format!("\x1b[{rows};1H").into_bytes();
+            for i in 0..2 * rows + 3 {
+                let len = match (i + round) % 5 {
+                    0 => cols * 2 + 3,
+                    1 => cols - 1,
+                    2 => cols,
+                    _ => 1 + (i * 13) % cols,
+                };
+                for _ in 0..len {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    data.push(if seed % 11 < 3 {
+                        b' '
+                    } else {
+                        b'!' + ((seed >> 16) % 94) as u8
+                    });
+                }
+                data.extend_from_slice(b"\r\n");
+            }
+            // Let several generations of physical rows scroll through without
+            // a frame read. The first observation follows a non-batched edit.
+            let packet = [4096, cols * rows, data.len()][round % 3];
+            for chunk in data.chunks(packet).chain(std::iter::once(*edit)) {
+                let replies = ordinary_feed(&mut slow, chunk, now);
+                assert_eq!(fast.feed_at(chunk, now).unwrap(), replies.bytes);
+            }
+            assert_plain_scroll_state(&fast, &slow);
+            for (row, before) in old_frame.rows().iter().zip(&saved) {
+                assert_eq!(row.cells.as_ref(), before);
+            }
+            if round % 4 == 2 {
+                for width in [cols - 3, cols] {
+                    fast.resize(rows, width).unwrap();
+                    slow.resize(rows, width).unwrap();
+                    assert_plain_scroll_state(&fast, &slow);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn numbered_screen_refresh_reuses_only_the_printed_prefix() {
+    let row =
+        |n: usize| format!("{n:04} \x1b[1;38;2;51;122;173m仓库 café e\u{301} 界🙂\x1b[m  done\r\n");
+    let table: String = (0..5).map(row).collect();
+    let ready = || {
+        let mut terminal = Terminal::new(7, 80).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.enable_underline_colors();
+        terminal.enable_device_answers();
+        terminal.enable_primary_reflow();
+        terminal.track_transcript_rows();
+        terminal.set_history_row_limit(16);
+        terminal
+    };
+    let mut warm = ready();
+    // Each trailing cell and row identity belongs to its original row.
+    for index in 1..=5 {
+        warm.feed(format!("\x1b[{index};77H!{index}").as_bytes())
+            .unwrap();
+    }
+    warm.feed(b"\x1b[H").unwrap();
+    warm.feed(table.as_bytes()).unwrap();
+    warm.feed(b"\x1b[H").unwrap();
+    let ids = warm.vt.screen.grid.row_ids().to_vec();
+    let changed: String = (2000..2005).map(row).collect();
+    assert_eq!(
+        warm.try_similar_rows(changed.as_bytes(), 0, None),
+        changed.len()
+    );
+    assert_eq!(warm.history_rows(), 0);
+    assert_eq!(warm.vt.screen.cursor_row, 5);
+    assert_eq!(warm.vt.screen.grid.row_ids(), ids);
+    for index in 0..5 {
+        let cells = &warm.vt.screen.grid[index];
+        assert_eq!(cells[0].character, '2');
+        assert_eq!(cells[3].character, char::from(b'0' + index as u8));
+        assert_eq!(cells[77].character, char::from(b'1' + index as u8));
+    }
+    // A changed color, number length, spacing or grapheme stops before
+    // the first non-equivalent line. The ordinary dispatcher owns its CRLF.
+    for rewrite in [
+        row(1).replace("51;", "52;"),
+        row(1).replace("0001", "00011"),
+        row(1).replace("0001 ", "0001!"),
+        row(1).replace("e\u{301}", "e\u{300}"),
+    ] {
+        warm.feed(b"\x1b[H").unwrap();
+        let lines = format!("{}{}{}{}", row(7), row(8), rewrite, row(9));
+        assert_eq!(
+            warm.try_similar_rows(lines.as_bytes(), 0, None),
+            2 * row(0).len()
+        );
+    }
+}
+
+#[test]
+fn numbered_refresh_matches_scalar_for_every_split_and_mixed_row_state() {
+    let now = Instant::now();
+    for body in [
+        "\x1b[1;38;2;173;122;51mNOTICE\x1b[m completed step in this column",
+        "\x1b[1;38;2;51;122;173m倉庫 café e\u{301} 界🙂\x1b[0m",
+    ] {
+        let table = |base| {
+            (base..base + 4)
+                .map(|n| format!("{n:04} {body}\r\n"))
+                .collect::<String>()
+        };
+        let repeated = table(1200);
+        let setup = format!("{}\x1b[H", table(0));
+        for cut in 0..=repeated.len() {
+            let create = || {
+                let mut t = Terminal::new(6, 64).unwrap();
+                t.enable_grapheme_clusters();
+                t.enable_underline_colors();
+                t.enable_device_answers();
+                t.track_transcript_rows();
+                t.set_history_row_limit(7);
+                if cut % 2 == 0 {
+                    t.enable_primary_reflow();
+                }
+                t
+            };
+            let (mut fast, mut scalar) = (create(), create());
+            scalar.vt.parser.set_ascii_batching(false);
+            let split = repeated.as_bytes().split_at(cut);
+            for packet in [
+                setup.as_bytes(),
+                split.0,
+                split.1,
+                b"\x1b[6n\x1b[2bX\r\n\x1b[2S".as_slice(),
+            ] {
+                let expected = ordinary_feed(&mut scalar, packet, now);
+                assert_eq!(fast.feed_at(packet, now).unwrap(), expected.bytes);
+                assert_plain_scroll_state(&fast, &scalar);
+            }
+        }
+        for edit in [
+            "\x1b[2;60Hsuffix",
+            "\x1b[2;60He\u{301}",
+            "\x1b[2;3H\x1b[58;2;11;22;33mred\x1b[m",
+            "\x1b[2;46H界",
+            "\x1b[2;4r",
+            "\x1b[4h",
+            "\x1b[?7l",
+            "\x1b[?1049h",
+            "\x1b]133;C;id=redraw\x07",
+        ] {
+            let create = || {
+                let mut t = Terminal::new(6, 64).unwrap();
+                t.enable_grapheme_clusters();
+                t.enable_underline_colors();
+                t.enable_device_answers();
+                t.track_transcript_rows();
+                t.set_history_row_limit(7);
+                t.observe_command_blocks();
+                t
+            };
+            let (mut fast, mut scalar) = (create(), create());
+            scalar.vt.parser.set_ascii_batching(false);
+            let input = format!("{edit}\x1b[H{repeated}\x1b[6n\x1b[2bX");
+            for packet in [
+                setup.as_bytes(),
+                input.as_bytes(),
+                b"\x1b[?1049l\x1b]133;D;0;id=redraw\x07\x1b[2S".as_slice(),
+            ] {
+                let expected = ordinary_feed(&mut scalar, packet, now);
+                assert_eq!(fast.feed_at(packet, now).unwrap(), expected.bytes);
+                assert_plain_scroll_state(&fast, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
+fn numbered_refresh_never_skips_observed_text_or_a_cursor_report() {
+    let mut t = Terminal::new(10, 72).unwrap();
+    t.enable_grapheme_clusters();
+    t.enable_device_answers();
+    t.observe_command_blocks();
+    t.feed(b"\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=n;cmdline_url=report\x07")
+        .unwrap();
+    let mut input = String::new();
+    let mut expected = String::new();
+    for row in 0..5 {
+        input.push_str(&format!(
+            "{row:04} \x1b[32mOK\x1b[0m\x20test passed and the worker returned to the queue.\r\n"
+        ));
+        expected.push_str(&format!(
+            "{row:04} OK test passed and the worker returned to the queue.\n"
+        ));
+    }
+    assert_eq!(t.try_similar_rows(input.as_bytes(), 0, None), 0);
+    t.feed(input.as_bytes()).unwrap();
+    t.feed(b"\x1b]133;D;0;id=n\x07").unwrap();
+    let block = t.completed_command_blocks().unwrap().back().unwrap();
+    assert_eq!(block.output.as_ref().unwrap(), &expected);
+    assert_eq!(
+        block.output_source.as_ref().unwrap().bytes.clone().count(),
+        input.len()
+    );
+    t.feed(b"\x1b[H").unwrap();
+    let mut reported = input;
+    let third = reported.find("0002").unwrap();
+    reported.insert_str(third, "\x1b[6n");
+    assert_eq!(t.feed(reported.as_bytes()).unwrap(), b"\x1b[3;1R");
+}

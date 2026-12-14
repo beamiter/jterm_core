@@ -289,7 +289,19 @@ impl RetainedHistory<ScrollbackLine> {
     ) -> bool {
         if self.rows.len() == row_limit
             && self.bytes <= self.byte_limit
-            && self.rows.front_mut().is_some_and(|old| plain.recycle(old))
+            && self.rows.front_mut().is_some_and(|row| {
+                plain.replace(row, |old, new| {
+                    let bytes = self.bytes - old;
+                    if new > self.byte_limit - bytes
+                        || !self.process.try_charge(new.saturating_sub(old))
+                    {
+                        return false;
+                    }
+                    self.bytes = bytes + new;
+                    self.process.release(old.saturating_sub(new));
+                    true
+                })
+            })
         {
             // Only shrink a full queue after finding an eligible replacement.
             // Once full, rotating the ring can advance its origin in place.
@@ -808,3 +820,37 @@ mod tests {
 #[cfg(test)]
 #[path = "retained_history_native_tests.rs"]
 mod native_physical_tests;
+
+#[cfg(test)]
+#[test]
+fn plain_row_replacements_match_fresh_charges_including_denied_growth() {
+    use crate::grid::PlainArchive;
+    for (local, global) in [(4096, 4096), (480, 1800), (2048, 430)] {
+        let budget = Arc::new(HistoryBudget::new(global));
+        let other = budget.reserve(80).unwrap();
+        let control = Arc::new(HistoryBudget::new(global));
+        let peer = control.reserve(80).unwrap();
+        let mut actual = RetainedHistory::with_process_budget(local, Arc::clone(&budget));
+        let mut expected = RetainedHistory::with_process_budget(local, Arc::clone(&control));
+        for size in [
+            36, 39, 48, 78, 31, 30, 169, 112, 254, 39, 23, 24, 25, 28, 157, 35, 31, 400,
+        ] {
+            let bytes = vec![b'X'; size];
+            let plain = PlainArchive::direct(&bytes, 400, false, size == 400);
+            assert_eq!(
+                actual.retain_plain(3, plain),
+                expected.retain_latest_line(plain.into_line(), 3)
+            );
+            assert_eq!(actual.retained_bytes(), expected.retained_bytes());
+            assert_eq!(budget.usage(), control.usage());
+            assert_eq!(actual.len(), expected.len());
+            for (a, b) in actual.iter().zip(expected.iter()) {
+                assert_eq!(a.decompress(), b.decompress());
+                assert_eq!(a.retained_bytes(), b.retained_bytes());
+            }
+        }
+        drop((actual, expected, other, peer));
+        assert_eq!(budget.usage().retained_bytes, 0);
+        assert_eq!(control.usage().retained_bytes, 0);
+    }
+}

@@ -264,7 +264,10 @@ fn certified_ascii_archive_follows_row_shifts_and_retires_on_resize() {
 
 #[test]
 fn ascii_archive_certification_requires_complete_default_paint_admission() {
-    for text in [vec![b'x'; 129], b"trailing space ".to_vec()] {
+    let wide = seeded(&[b'x'; 129], false);
+    assert!(wide.archive_certificates[2].is_some());
+    assert_archives_match(&wide);
+    for text in [vec![b' '; 129], b"trailing space ".to_vec()] {
         let grid = seeded(&text, false);
         assert!(grid.archive_certificates[2].is_none());
         assert_archives_match(&grid);
@@ -314,13 +317,13 @@ fn transient_ascii_repaints_never_claim_a_complete_archive() {
     grid.scroll_ascii_lines(&[b"abc", b"def", b"ghi"], 4, blank, blank, false, || {
         RawRowId::UNTRACKED
     });
-    assert!(grid.ascii_repaints.is_empty());
+    assert!(grid.ascii_repaints.slots.is_empty());
     for tracked in [false, true, false] {
         grid.track_printed_spaces = tracked;
         for archive in [false, true, false, false, true] {
             grid.track_archive_content_ends(archive, false);
             grid.scroll_ascii_lines(&lines, 4, blank, blank, archive, || RawRowId::UNTRACKED);
-            assert_eq!(grid.ascii_repaints.len(), 4);
+            assert_eq!(grid.ascii_repaints.slots.len(), 4);
             for (row, bytes) in lines.iter().enumerate() {
                 assert_eq!(grid.plain_archive(row).is_some(), archive);
                 assert_eq!(
@@ -945,5 +948,41 @@ fn transient_wide_ascii_preserves_exact_geometry_and_heap_charge() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn wide_plain_lines_keep_the_same_payload_budget_across_partial_scrolls() {
+    for (rows, cols) in [(8, 129), (50, 182), (40, 400), (41, 400), (128, 128)] {
+        let mut grid = TerminalGrid::new(rows, cols);
+        let blank = TerminalCell::default();
+        let mut bytes = vec![b'a'; cols];
+        for turn in 0..rows + 5 {
+            bytes[0] = b'A' + (turn % 26) as u8;
+            bytes[cols - 1] = if turn % 3 == 1 { b' ' } else { b'Z' };
+            grid.scroll_ascii_lines(&[&bytes], 2, blank, blank, true, || RawRowId::UNTRACKED);
+            assert_eq!(
+                grid.plain_archive(rows - 2).is_some(),
+                rows * cols <= 16 * 1024
+            );
+        }
+        for direction in [RegionDirection::Up, RegionDirection::Down] {
+            grid.shift_rows(
+                direction,
+                2..=rows - 2,
+                3,
+                blank,
+                RegionWrapPolicy::MoveWithRows,
+                || RawRowId::UNTRACKED,
+            );
+            assert_archives_match(&grid);
+        }
+        let mut cloned = grid.clone();
+        cloned.get_mut(3, 2).foreground = Color::Blue;
+        assert!(cloned.plain_archive(3).is_none());
+        assert_archives_match(&cloned);
+        assert_archives_match(&grid);
+        grid.resize(3, 120, blank);
+        assert!(grid.ascii_repaints.slots.is_empty());
     }
 }

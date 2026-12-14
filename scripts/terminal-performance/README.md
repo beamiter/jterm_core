@@ -3170,13 +3170,21 @@ xvfb-run -a "${run[@]}" --ghostty "$ghostty" --libvte "$libvte" \
 "${run[@]}" --suite commands --tracked --output "$work/commands.json"
 "${run[@]}" --suite scroll --case wrap-plain --transcript --columns 400 \
     --output "$work/wide.json"
+xvfb-run -a -s '-screen 0 2600x1800x24' "${run[@]}" --suite scroll \
+    --columns 182 --rows 50 --match-history --ghostty "$wide_ghostty" \
+    --libvte "$wide_libvte" --output "$work/desktop.json"
 ```
 
 Set `work` to the parent of the two worktrees and `cpu` to an available
 logical CPU. The optional `ghostty` and `libvte` executables use the styled
-Ghostty and GTK3 Unicode protocols in this directory. Both peers use a
-120 by 40 grid. Custom widths from 1 to 400 columns are available for
-jterm-only comparisons. `--tracked` enables primary reflow, underline
+Ghostty and GTK3 Unicode protocols in this directory. The default grid
+is 120 columns by 40 rows. Choose 1–400 columns and 1–128 rows with
+`--columns` and `--rows`. For external comparisons, build both C adapters
+with matching definitions, e.g. `-DPANEL_COLS=182 -DPANEL_ROWS=50`, and
+set `wide_ghostty` and `wide_libvte` to those builds. The driver and the
+offline verifier both check the reported geometry. The generated input
+bytes stay fixed when changing the viewport, so wrap points can move.
+`--tracked` enables primary reflow, underline
 colors, hyperlinks, command observation and hosted device answers.
 `--transcript` also tracks physical row identities, checks both lookup
 directions after timing, and includes the identities in the equality gate.

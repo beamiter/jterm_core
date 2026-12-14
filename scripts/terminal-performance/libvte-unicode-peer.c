@@ -15,7 +15,14 @@
 #include <string.h>
 #include <time.h>
 
-enum { ROWS = 40, COLS = 120, CHUNK = 4096 };
+#ifndef PANEL_ROWS
+#define PANEL_ROWS 40
+#endif
+#ifndef PANEL_COLS
+#define PANEL_COLS 120
+#endif
+enum { ROWS = PANEL_ROWS, COLS = PANEL_COLS, CHUNK = 4096 };
+_Static_assert(ROWS >= 1 && ROWS <= 128 && COLS >= 1 && COLS <= 400, "invalid panel size");
 struct completion { gboolean done, timeout; };
 
 static void require(gboolean condition, const char *message) {

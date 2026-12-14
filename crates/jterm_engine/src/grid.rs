@@ -4,7 +4,6 @@ use crate::{
     row_annotations::{ClusterText, EmojiReplacement, RowAnnotations, TextWrite},
 };
 use smallvec::SmallVec;
-use std::collections::VecDeque;
 use std::ops::{Index, IndexMut, Range, RangeInclusive};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
@@ -29,14 +28,15 @@ mod compact_ascii_spans;
 mod compact_run_tests;
 #[path = "grid/compact_wide.rs"]
 mod compact_wide;
+mod deferred;
 mod foreground_runs;
 mod frame_capture;
 pub(crate) use frame_capture::{FrameCellBounds, RowComparison};
 mod plain_ascii;
 mod rgb_line;
 pub(crate) use compact_wide::WideArchiveCache;
+use plain_ascii::AsciiRepaints;
 pub(crate) use plain_ascii::PlainArchive;
-use plain_ascii::{AsciiRepaint, MAX_ASCII_REPAINT_BYTES, MAX_ASCII_REPAINT_ROWS};
 use rgb_line::RgbLine;
 pub(crate) use rgb_line::RgbPaint;
 
@@ -215,13 +215,16 @@ impl PrintCheckpoint {
 /// A fixed-size row ring. `start` moves only by whole rows, so each physical
 /// row remains contiguous even when the visible row order wraps.
 struct GridCells {
-    storage: Vec<TerminalCell>,
+    storage: deferred::CellStorage,
     start: usize,
 }
 
 impl GridCells {
     fn new(storage: Vec<TerminalCell>) -> Self {
-        Self { storage, start: 0 }
+        Self {
+            storage: deferred::CellStorage::new(storage),
+            start: 0,
+        }
     }
 
     #[inline]
@@ -240,14 +243,18 @@ impl GridCells {
     }
 
     fn make_contiguous(&mut self) -> &mut [TerminalCell] {
-        self.storage.rotate_left(self.start);
+        let data = self.storage.dense_mut();
+        data.rotate_left(self.start);
         self.start = 0;
-        &mut self.storage
+        data
     }
 
     fn iter_rows(&self, columns: usize) -> GridRows<'_> {
-        let (head, tail) = self.storage.split_at(self.start);
-        GridRows(tail.chunks(columns).chain(head.chunks(columns)))
+        GridRows {
+            cells: self,
+            cols: columns,
+            indices: 0..self.storage.len() / columns,
+        }
     }
 
     fn fill(&mut self, rows: Range<usize>, blank: TerminalCell) {
@@ -362,11 +369,10 @@ impl GridCells {
 
 impl Clone for GridCells {
     fn clone(&self) -> Self {
-        let (head, tail) = self.storage.split_at(self.start);
-        let mut storage = Vec::with_capacity(self.storage.len());
-        storage.extend_from_slice(tail);
-        storage.extend_from_slice(head);
-        Self::new(storage)
+        Self {
+            storage: self.storage.clone_rotated(self.start),
+            start: 0,
+        }
     }
 }
 
@@ -379,7 +385,8 @@ impl Index<usize> for GridCells {
         if index < split {
             &self.storage[self.start + index]
         } else {
-            &self.storage[..self.start][index - split]
+            assert!(index < self.storage.len());
+            &self.storage[index - split]
         }
     }
 }
@@ -391,7 +398,8 @@ impl IndexMut<usize> for GridCells {
         if index < split {
             &mut self.storage[self.start + index]
         } else {
-            &mut self.storage[..self.start][index - split]
+            assert!(index < self.storage.len());
+            &mut self.storage[index - split]
         }
     }
 }
@@ -407,9 +415,11 @@ impl Index<Range<usize>> for GridCells {
         }
         let split = self.split_index();
         if range.start < split {
-            &self.storage[self.start..][range]
+            assert!(range.end <= split);
+            &self.storage[self.start + range.start..self.start + range.end]
         } else {
-            &self.storage[..self.start][range.start - split..range.end - split]
+            assert!(range.end <= self.storage.len());
+            &self.storage[range.start - split..range.end - split]
         }
     }
 }
@@ -422,53 +432,58 @@ impl IndexMut<Range<usize>> for GridCells {
         }
         let split = self.split_index();
         if range.start < split {
-            &mut self.storage[self.start..][range]
+            assert!(range.end <= split);
+            &mut self.storage[self.start + range.start..self.start + range.end]
         } else {
-            &mut self.storage[..self.start][range.start - split..range.end - split]
+            assert!(range.end <= self.storage.len());
+            &mut self.storage[range.start - split..range.end - split]
         }
     }
 }
 
 /// Contiguous rows in the terminal's current visible order.
-#[derive(Clone, Debug)]
-pub struct GridRows<'a>(
-    std::iter::Chain<std::slice::Chunks<'a, TerminalCell>, std::slice::Chunks<'a, TerminalCell>>,
-);
+#[derive(Clone)]
+pub struct GridRows<'a> {
+    cells: &'a GridCells,
+    cols: usize,
+    indices: Range<usize>,
+}
+
+impl std::fmt::Debug for GridRows<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.clone()).finish()
+    }
+}
 
 impl<'a> Iterator for GridRows<'a> {
     type Item = &'a [TerminalCell];
-
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next()
+        self.nth(0)
     }
-
     fn nth(&mut self, n: usize) -> Option<Self::Item> {
-        self.0.nth(n)
+        let row = self.indices.nth(n)?;
+        Some(&self.cells[row * self.cols..(row + 1) * self.cols])
     }
-
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.0.size_hint()
+        self.indices.size_hint()
     }
-
     fn count(self) -> usize {
-        self.0.count()
+        self.indices.len()
     }
-
-    fn last(self) -> Option<Self::Item> {
-        self.0.last()
+    fn last(mut self) -> Option<Self::Item> {
+        self.next_back()
     }
 }
 
 impl DoubleEndedIterator for GridRows<'_> {
     fn next_back(&mut self) -> Option<Self::Item> {
-        self.0.next_back()
+        self.nth_back(0)
     }
-
     fn nth_back(&mut self, n: usize) -> Option<Self::Item> {
-        self.0.nth_back(n)
+        let row = self.indices.nth_back(n)?;
+        Some(&self.cells[row * self.cols..(row + 1) * self.cols])
     }
 }
-
 impl ExactSizeIterator for GridRows<'_> {}
 
 impl std::iter::FusedIterator for GridRows<'_> {}
@@ -726,7 +741,7 @@ pub struct TerminalGrid {
     archive_certificates: Vec<Option<ArchiveCertificate>>,
     // Same order as the physical rows. A short default prefix proves a
     // repaint match. A complete line plus a default suffix can be archived.
-    ascii_repaints: VecDeque<AsciiRepaint>,
+    ascii_repaints: AsciiRepaints,
     // Cells at and after this exclusive bound are raw default blanks.
     // An empty vector disables tracking for this grid.
     archive_content_ends: Vec<usize>,
@@ -757,7 +772,7 @@ impl TerminalGrid {
             annotations: Vec::new(),
             recent_inline_annotation: Weak::new(),
             archive_certificates: Vec::new(),
-            ascii_repaints: VecDeque::new(),
+            ascii_repaints: AsciiRepaints::default(),
             archive_content_ends: Vec::new(),
             capture_revision: 0,
             last_row_change: 0,
@@ -851,8 +866,8 @@ impl TerminalGrid {
         if !self.archive_certificates.is_empty() {
             self.archive_certificates[row] = None;
         }
-        if !self.ascii_repaints.is_empty() {
-            self.ascii_repaints[row].len = 0;
+        if !self.ascii_repaints.slots.is_empty() {
+            self.ascii_repaints.slots[row].len = 0;
         }
     }
 
@@ -896,7 +911,7 @@ impl TerminalGrid {
     /// Flat cells with a fixed length. Hosts must preserve wide-cell invariants.
     pub fn cells_mut(&mut self) -> &mut [TerminalCell] {
         self.archive_certificates.clear();
-        self.ascii_repaints.clear();
+        self.ascii_repaints = AsciiRepaints::default();
         self.archive_content_ends.fill(self.cols);
         self.row_changes.fill(self.capture_revision);
         self.last_row_change = self.capture_revision;
@@ -1892,6 +1907,8 @@ impl TerminalGrid {
         end: usize,
     ) {
         let offset = self.cells.physical_offset(row * self.cols);
+        // Resolve a recycled physical row once for the entire attribute run.
+        let cells = &mut self.cells.storage[offset..offset + end];
         let mut column = 0;
         let mut span_count = 0;
         let mut records = [[0; 2]; foreground_runs::MAX_RUNS];
@@ -1908,7 +1925,7 @@ impl TerminalGrid {
             let bytes = &input[start..start + usize::from(span.length)];
             let pen = span.pen.cell();
             let next = if !bytes[0].is_ascii() {
-                let target = &mut self.cells.storage[offset + column..offset + end];
+                let target = &mut cells[column..];
                 let width = Self::write_palette_graphics(target, bytes, pen, space_bit);
                 // Only three-byte spans can contain a wide Han glyph.
                 // Preserve independent continuation cells in that case.
@@ -1917,7 +1934,7 @@ impl TerminalGrid {
                 column + width
             } else {
                 let next = column + bytes.len();
-                let target = &mut self.cells.storage[offset + column..offset + next];
+                let target = &mut cells[column..next];
                 if bytes.len() < 16 {
                     // The certified pen supplies all attributes except the drawn-space marker.
                     debug_assert!(!pen.flags.wide() && !pen.flags.wide_continuation());
@@ -2039,6 +2056,49 @@ impl TerminalGrid {
                 width
             },
         );
+    }
+
+    /// In-place screen refreshes preserve the untouched suffix and never
+    /// import metadata from a neighboring line. Require compatible existing
+    /// annotations and no wide pair spanning the end of the overwrite.
+    pub(crate) fn can_refresh_prefix(&self, source: usize, row: usize, width: usize) -> bool {
+        width < self.cols
+            && !self.row_wrapped[row]
+            && self.fresh_copy_rows.get(row) != Some(&true)
+            && self.copy_padding.get(row).is_none_or(Option::is_none)
+            && self
+                .resized_wrap_boundaries
+                .get(row)
+                .is_none_or(Option::is_none)
+            && self.underline_colors.get(row).is_none_or(Option::is_none)
+            && !self[row][width].flags.wide_continuation()
+            && match (self.row_annotations(source), self.row_annotations(row)) {
+                (None, None) => true,
+                (Some(a), Some(b)) => {
+                    a.end() <= width && a == b && a.retained_bytes() == b.retained_bytes()
+                }
+                _ => false,
+            }
+    }
+
+    pub(crate) fn refresh_prefixes<'a>(
+        &mut self,
+        source: usize,
+        width: usize,
+        edits: impl Iterator<Item = &'a [u8]>,
+    ) {
+        let from = self.cells.physical_offset(source * self.cols);
+        for (row, changes) in (source + 1..).zip(edits) {
+            debug_assert!(self.can_refresh_prefix(source, row, width));
+            debug_assert!(changes.len() < width && changes.iter().all(u8::is_ascii_digit));
+            self.prepare_row_paint(row, 0..width);
+            let to = self.cells.physical_offset(row * self.cols);
+            self.cells.storage.copy_within(from..from + width, to);
+            let cells = &mut self.cells.storage[to..to + width];
+            for (cell, &byte) in cells.iter_mut().zip(changes) {
+                cell.character = char::from(byte);
+            }
+        }
     }
 
     /// A run of complete lines with the same geometry and rendition. The
@@ -2355,13 +2415,21 @@ impl TerminalGrid {
         debug_assert!(bytes.iter().all(|byte| (0x20..=0x7e).contains(byte)));
         let cacheable = REPAINT
             && rendition == TerminalCell::default()
-            && (32..=MAX_ASCII_REPAINT_BYTES).contains(&bytes.len())
-            && self.rows <= MAX_ASCII_REPAINT_ROWS;
+            && bytes.len() >= 32
+            && AsciiRepaints::fits(self.rows, bytes.len());
         let hit = cacheable
             && self
                 .ascii_repaints
-                .get(row)
-                .is_some_and(|repaint| repaint.matches(bytes, track_spaces));
+                .matches(&self.cells.storage.text, row, bytes, track_spaces);
+        // The complete footprint is already known to consist of narrow
+        // default cells. Preserve the normal damage and margin transitions
+        // without borrowing a mutable cell slice or copying the prefix.
+        if hit && self.has_utf8_replay_geometry(row) {
+            debug_assert_eq!(col, 0);
+            self.prepare_row_paint(row, 0..bytes.len());
+            self.ascii_repaints.restore_prefix(row, bytes.len());
+            return 0..bytes.len();
+        }
         // The edge check limits recording to plausible repaints. A hit always
         // requires previously painted bytes and an exact comparison.
         let observe = cacheable
@@ -2376,10 +2444,17 @@ impl TerminalGrid {
             Self::write_ascii_cells::<false>(target, bytes, rendition, track_spaces, char::from);
         }
         if observe {
-            if self.ascii_repaints.len() != self.rows {
-                self.ascii_repaints = vec![AsciiRepaint::default(); self.rows].into();
+            if self.ascii_repaints.slots.len() != self.rows {
+                self.ascii_repaints =
+                    AsciiRepaints::new(&mut self.cells.storage.text, self.rows, self.cols);
             }
-            self.ascii_repaints[row].remember_prefix(bytes, track_spaces, hit);
+            self.ascii_repaints.remember_prefix(
+                &mut self.cells.storage.text,
+                row,
+                bytes,
+                track_spaces,
+                hit,
+            );
         }
         if fresh {
             self.restore_fresh_copy_row(row, true);
@@ -3009,7 +3084,10 @@ impl TerminalGrid {
         if changed.end == self.cols {
             self.margin_origin[row] = MarginOrigin::Unknown;
         }
-        self.set_underline_color(row, changed.clone(), Color::Default);
+        self.mark_row_changed(row);
+        if let Some(Some(colors)) = self.underline_colors.get_mut(row) {
+            colors[changed.clone()].fill(Color::Default);
+        }
         self.erase_annotations(row, changed.clone());
         self.record_resized_wrap_rewrite(row, col..end);
 
@@ -3033,7 +3111,7 @@ impl TerminalGrid {
             blank.flags.set_protected(rendition.flags.protected());
             blank.hyperlink_id = rendition.hyperlink_id;
         }
-        let cells = &mut self.cells.storage[offset + col..offset + end];
+        let cells = &mut cells[col..end];
         for (pair, &character) in cells.chunks_exact_mut(WIDTH).zip(glyphs) {
             pair[0] = TerminalCell {
                 character,
@@ -3991,8 +4069,8 @@ impl TerminalGrid {
         if !self.archive_certificates.is_empty() {
             self.archive_certificates[rows.clone()].fill(None);
         }
-        if !self.ascii_repaints.is_empty() {
-            for repaint in self.ascii_repaints.range_mut(rows.clone()) {
+        if !self.ascii_repaints.slots.is_empty() {
+            for repaint in self.ascii_repaints.slots.range_mut(rows.clone()) {
                 repaint.len = 0;
             }
         }
@@ -4122,16 +4200,23 @@ impl TerminalGrid {
             self.archive_content_ends
                 .copy_within(source.clone(), target);
         }
-        if !self.ascii_repaints.is_empty() {
+        if !self.ascii_repaints.slots.is_empty() {
             if height == self.rows {
                 match direction {
-                    RegionDirection::Up => self.ascii_repaints.rotate_left(count),
-                    RegionDirection::Down => self.ascii_repaints.rotate_right(count),
+                    RegionDirection::Up => self.ascii_repaints.slots.rotate_left(count),
+                    RegionDirection::Down => self.ascii_repaints.slots.rotate_right(count),
                 }
             } else {
-                self.ascii_repaints
-                    .make_contiguous()
-                    .copy_within(source.clone(), target);
+                // Rebasing part of the screen changes the association of byte slots
+                // with physical rows, so resolve any pending rows before rotation.
+                self.cells.storage.dense_mut();
+                // Slot offsets are unique. Copying descriptors would make a
+                // recycled row share its byte span with a surviving row.
+                let rows = &mut self.ascii_repaints.slots.make_contiguous()[top..end];
+                match direction {
+                    RegionDirection::Up => rows.rotate_left(count),
+                    RegionDirection::Down => rows.rotate_right(count),
+                }
             }
         }
         if self.capture_revision != 0 {
@@ -4333,9 +4418,9 @@ impl TerminalGrid {
 
     #[inline]
     fn expand_physical_span(&self, offset: usize, cols: Range<usize>) -> Range<usize> {
-        let cells = &self.cells.storage;
-        let left = cols.start > 0 && cells[offset + cols.start - 1].flags.wide();
-        let right = cols.end < self.cols && cells[offset + cols.end].flags.wide_continuation();
+        let cells = &self.cells.storage[offset..offset + self.cols];
+        let left = cols.start > 0 && cells[cols.start - 1].flags.wide();
+        let right = cols.end < self.cols && cells[cols.end].flags.wide_continuation();
         cols.start - usize::from(left)..cols.end + usize::from(right)
     }
 
@@ -4560,7 +4645,7 @@ impl TerminalGrid {
     /// 调整网格大小
     pub fn resize(&mut self, new_rows: usize, new_cols: usize, default_cell: TerminalCell) {
         self.archive_certificates.clear();
-        self.ascii_repaints.clear();
+        self.ascii_repaints = AsciiRepaints::default();
         if self.capture_revision != 0 {
             self.row_changes.resize(new_rows, self.capture_revision);
             self.row_changes.fill(self.capture_revision);
@@ -8045,7 +8130,10 @@ fn ascii_repaint_proof_tracks_row_mutations_and_movement() {
     for _ in 0..3 {
         trained.overwrite_ascii_repaint(1, input, blank, blank);
     }
-    assert_eq!(usize::from(trained.ascii_repaints[1].len), input.len());
+    assert_eq!(
+        usize::from(trained.ascii_repaints.slots[1].len),
+        input.len()
+    );
     trained.begin_capture_revision(1);
     trained.begin_capture_revision(2);
     assert!(trained.captured_rows_unchanged_after(1));

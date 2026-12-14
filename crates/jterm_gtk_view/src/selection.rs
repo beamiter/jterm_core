@@ -19,17 +19,17 @@ pub(crate) fn extend_word(
     }
     let mut line_end = line_start;
     line_end.forward_to_line_end();
-    let chars: Vec<char> = line_start.text(&line_end).chars().collect();
-    let column = usize::try_from(location.line_offset()).ok();
-    let Some((left, right)) =
-        column.and_then(|column| jterm_engine::selection::word_span_chars(&chars, column))
+    let text = line_start.text(&line_end);
+    let Some(span) = usize::try_from(location.line_index())
+        .ok()
+        .and_then(|byte| jterm_engine::selection::word_byte_range(&text, byte))
     else {
         return false;
     };
     *start = line_start;
-    start.forward_chars(left as i32);
+    start.set_line_index(span.start as i32);
     *end = line_start;
-    end.forward_chars(right as i32 + 1);
+    end.set_line_index(span.end as i32);
     true
 }
 
