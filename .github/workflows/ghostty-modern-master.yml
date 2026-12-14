@@ -1,4 +1,4 @@
-name: Measure narrow archive certificate lifetime
+name: Verify direct-source Cargo and jq archive bytes
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Count narrow certificates preserved from paint to archival
+      - name: Compare encoded bytes and space provenance from source spans
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,9 +25,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 6f7d3df0d1583a5c86a422bda73805f96c2e3cb6
+          test "$(git rev-parse HEAD^)" = b5a152be7d21c4a0e414618791e91a6351a2c8cb
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-archive-proof"
+          w="$RUNNER_TEMP/jterm-archive-source"
           mkdir -p "$w/proof" "$w/pkg"
           proof="$w/proof"
           master=c105a1ceb0ac064f9a217077099e981b34e4c5be
@@ -57,54 +57,82 @@ jobs:
                "if certify && span_count != 0 && !self.archive_content_ends.is_empty() {",
                """if certify && span_count != 0 && !self.archive_content_ends.is_empty() {
                   if narrow_utf8 {
-                      diag_proof(0, 1);
-                      diag_proof(1, end);
-                      diag_proof(2, spans.iter().map(|span| usize::from(span.length)).sum::<usize>());
+                      compact_wide::diag_compare_narrow_source(
+                          &self.cells.storage[offset..offset + end],
+                          &records[..span_count], input, spans,
+                      );
                   }""")
-          edit("crates/jterm_engine/src/grid.rs",
-               "                if let Some(line) = certificate.encode(cells, wrapped) {",
-               """                if certificate.narrow_utf8 {
-                              diag_proof(3, 1);
-                              diag_proof(4, usize::from(certificate.text_len));
-                              diag_proof(5, usize::from(wrapped));
-                          }
-                          if let Some(line) = certificate.encode(cells, wrapped) {
-                              if certificate.narrow_utf8 {
-                                  diag_proof(6, 1);
-                                  if matches!(line.content(), ScrollbackContent::Encoded(encoded)
-                                      if encoded.starts_with(&compact_wide::DIAG_NARROW_TAG)) {
-                                      diag_proof(7, 1);
-                                  }
-                              }""")
-          with (src/"grid.rs").open("a") as fd:
+          with (src/"grid/compact_wide.rs").open("a") as fd:
               fd.write("""
-          pub(crate) static DIAG_ARCHIVE_PROOF: [std::sync::atomic::AtomicUsize; 8] =
-              [const { std::sync::atomic::AtomicUsize::new(0) }; 8];
-          fn diag_proof(i: usize, count: usize) {
-              DIAG_ARCHIVE_PROOF[i].fetch_add(count, std::sync::atomic::Ordering::Relaxed);
-          }
-          impl TerminalGrid {
-              pub(crate) fn diag_unconsumed_narrow(&self) -> usize {
-                  self.archive_certificates.iter().filter(|item|
-                      matches!(item, Some(ArchiveCertificate::Prefix(c)) if c.narrow_utf8)).count()
+          pub(super) static DIAG_SOURCE_LENGTHS: [std::sync::atomic::AtomicUsize; 6] =
+              [const { std::sync::atomic::AtomicUsize::new(0) }; 6];
+
+          fn diag_encode_narrow_source(
+              cols: usize, records: &[[u8; 2]], input: &[u8], spans: &[super::PaletteSpan],
+          ) -> Option<(Box<[u8]>, u128)> {
+              assert!((1..=INLINE_COLUMNS).contains(&cols));
+              assert!((1..=MAX_RUNS).contains(&records.len()));
+              let mut data = [0; HEADER_LEN + 2 * MAX_RUNS + 3 * INLINE_COLUMNS];
+              data[..3].copy_from_slice(&NARROW_RUNS);
+              data[3] = cols as u8;
+              data[5] = records.len() as u8;
+              let mut pos = HEADER_LEN + records.len() * 2;
+              data[HEADER_LEN..pos].copy_from_slice(records.as_flattened());
+              let mut last = '\\0';
+              let mut runs = 0;
+              let mut logical = 0;
+              let mut mask = 0u128;
+              for span in spans {
+                  let start = usize::from(span.start);
+                  let bytes = &input[start..start + usize::from(span.length)];
+                  let text = std::str::from_utf8(bytes).expect("preflighted UTF-8");
+                  let next = pos + bytes.len();
+                  data[pos..next].copy_from_slice(bytes);
+                  pos = next;
+                  for ch in text.chars() {
+                      assert!(logical < cols);
+                      runs += usize::from(ch != last);
+                      last = ch;
+                      if ch == ' ' { mask |= 1u128 << logical; }
+                      logical += 1;
+                  }
               }
+              assert_eq!(logical, cols);
+              if pos >= runs * 9 { return None; }
+              Some((Box::from(&data[..pos]), mask))
+          }
+
+          pub(super) fn diag_compare_narrow_source(
+              cells: &[TerminalCell], records: &[[u8; 2]], input: &[u8], spans: &[super::PaletteSpan],
+          ) {
+              let from_cells = encode_narrow_runs(cells, records);
+              let from_source = diag_encode_narrow_source(cells.len(), records, input, spans);
+              assert_eq!(from_cells, from_source, "narrow source differs from existing encoder");
+              let bucket = match from_source.as_ref().map(|(b, _)| b.len()) {
+                  None => 0, Some(0..=30) => 1, Some(31..=48) => 2, Some(49..=64) => 3,
+                  Some(65..=96) => 4, Some(_) => 5,
+              };
+              DIAG_SOURCE_LENGTHS[bucket].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
           }
           """)
-          with (src/"grid/compact_wide.rs").open("a") as fd:
-              fd.write("\npub(super) const DIAG_NARROW_TAG: [u8; 3] = NARROW_RUNS;\n")
+          with (src/"grid.rs").open("a") as fd:
+              fd.write("""
+          pub(crate) fn diag_archive_source_lengths() -> [usize; 6] {
+              std::array::from_fn(|i| compact_wide::DIAG_SOURCE_LENGTHS[i]
+                  .load(std::sync::atomic::Ordering::Relaxed))
+          }
+          """)
           with (src/"terminal.rs").open("a") as fd:
               fd.write("""
           impl Terminal {
-              pub fn diag_narrow_counts(&self) -> ([usize; 8], usize) {
-                  (std::array::from_fn(|i| crate::grid::DIAG_ARCHIVE_PROOF[i]
-                      .load(std::sync::atomic::Ordering::Relaxed)),
-                      self.vt.screen.grid.diag_unconsumed_narrow())
+              pub fn diag_archive_source_lengths(&self) -> [usize; 6] {
+                  crate::grid::diag_archive_source_lengths()
               }
           }
           """)
           edit("crates/jterm_engine/examples/archive_reuse_probe.rs",
                '    println!("P {}", u8::from(cursor.pending_wrap));',
-               '    println!("P {}", u8::from(cursor.pending_wrap));\n    let (counts,live)=terminal.diag_narrow_counts();\n    eprintln!("ARCHIVE [{:?},{}]",counts,live);')
+               '    println!("P {}", u8::from(cursor.pending_wrap));\n    eprintln!("SOURCE {:?}",terminal.diag_archive_source_lengths());')
           PY
           (cd "$w/native"; CARGO_TARGET_DIR="$w/target-probe" cargo build --locked --release -p jterm_engine --example archive_reuse_probe) 2>&1 | tee "$proof/probe-build.log"
           git -C "$w/native" diff --check
@@ -117,9 +145,8 @@ jobs:
           jq=gzip.decompress((native/"hosted-multilingual-20261212/locale-jq.bin.gz").read_bytes())
           payloads={"cargo-short":full[:9661*2],"cargo-long":full,"jq-single":jq,"jq-long":jq*64,
                     "ascii":b''.join(f"checking crate {i:05d} abc xyz \r\n".encode() for i in range(1000))}
-          # Leave live hidden state alone; these are synthetic trace files.
           for name,data in payloads.items(): (w/f"{name}.bin").write_bytes(data)
-          fields=["seeds","seeded_cells","seeded_source_bytes","attempts","attempted_cells","wrapped_attempts","succeeded","narrow_format"]
+          fields=["same_cutoff_reject","len_at_most_30","len_31_48","len_49_64","len_65_96","len_over_96"]
           results={}
           for name,data in payloads.items():
               for limit in (0,360):
@@ -132,26 +159,22 @@ jobs:
                       assert meta[0]=="M" and len(meta)==8 and int(meta[5])<=limit
                       out.append((body,row.stderr,meta[3:]))
                   assert out[0][0]==out[1][0] and out[0][2]==out[1][2],(name,limit)
-                  assert not out[0][1] and out[1][1].startswith("ARCHIVE ")
-                  values,live=json.loads(out[1][1].split(" ",1)[1])
-                  counts=dict(zip(fields,values,strict=True))
-                  assert counts["seeds"]>=counts["attempts"]>=counts["succeeded"]>=counts["narrow_format"]
-                  assert counts["seeds"]>=counts["attempts"]+live
-                  assert counts["seeded_source_bytes"]>=counts["seeded_cells"]>=counts["attempted_cells"]
-                  if name=="ascii" or not limit: assert not any(values) and not live
-                  results[f"{name}:{limit}"]=dict(counts,live_certificates=live,
-                      not_attempted_or_live=counts["seeds"]-counts["attempts"]-live,
-                      body_sha256=hashlib.sha256(out[0][0].encode()).hexdigest(),bytes=len(data))
-          summary=dict(scope="Certificate paint-to-archive coverage and input bytes only. No performance, allocations, or proof that copying bytes is profitable.",results=results)
+                  assert not out[0][1] and out[1][1].startswith("SOURCE ")
+                  values=json.loads(out[1][1].split(" ",1)[1])
+                  if name=="ascii" or not limit: assert not any(values)
+                  else: assert sum(values)>100
+                  results[f"{name}:{limit}"]=dict(zip(fields,values,strict=True),
+                      total_compared=sum(values),body_sha256=hashlib.sha256(out[0][0].encode()).hexdigest(),bytes=len(data))
+          summary=dict(scope="Direct-source narrow wire bytes, cutoff and space bitmap compared at exact paint sites. Probe does not replace production encoder; no timing, repaint/edit lifetime or additional storage decision.",results=results)
           (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print("BEGIN_PROOF_LIFETIME")
+          print("BEGIN_SOURCE_PARITY")
           print(json.dumps(summary,indent=2))
-          print("END_PROOF_LIFETIME")
+          print("END_SOURCE_PARITY")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-archive-proof-lifetime
-          path: ${{ runner.temp }}/jterm-archive-proof/proof
+          name: jterm-archive-source-parity
+          path: ${{ runner.temp }}/jterm-archive-source/proof
           if-no-files-found: error
           retention-days: 5
