@@ -1,4 +1,4 @@
-name: Gate exact Cargo replay on styled cell parity with signed Ghostty 1.1.0
+name: Paired Cargo PTY feed timing after styled parity gate
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Compare live grid and retained suffix before timing
+      - name: Gate styled parity, then time zero-history feeds and own retention costs
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,7 +25,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = dd8584cb39c31fc056e07b41efbd371d3a4a0189
+          test "$(git rev-parse HEAD^)" = 4042acf66d908951a0f764b6f2dacc730df3dd40
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
           w="$RUNNER_TEMP/jterm-cargo-styled"
           mkdir -p "$w/proof" "$w/pkg"
@@ -110,10 +110,71 @@ jobs:
           assert all(readable[f"{n}:off"]["verified"] for n in points),"no-history styled parity gate failed"
           assert all(readable[f"{n}:own-history"]["verified"] for n in points),"common retained suffix gate failed"
           PY
+          lscpu > "$proof/host.txt"
+          python3 - "$w" <<'PY'
+          import hashlib,itertools,json,math,os,pathlib,random,runpy,statistics,subprocess,sys
+          w=pathlib.Path(sys.argv[1]); p=w/"proof"; data=w/"stream.bin"
+          test=runpy.run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
+          oracle=json.loads((p/"summary.json").read_text())
+          assert oracle["all_verified"]
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          cases={"j0":("jterm",0),"jh":("jterm",360),"g0":("ghostty",0),"gh":("ghostty",550)}
+          binaries={"jterm":w/"native/target/release/examples/cargo_styled_probe","ghostty":w/"ghostty-styled"}
+          expected={}
+          def once(case):
+              engine,limit=cases[case]
+              command=[binaries[engine],data,"1",str(limit)]
+              if engine=="ghostty": command.append("--grapheme-mode=on")
+              out=subprocess.check_output(command,text=True,timeout=40)
+              head,sep,body=out.partition("\n")
+              record=head.split()
+              assert sep and len(record)==8 and record[0]=="M"
+              wall,cpu_ns,cursor_y,cursor_x,depth,cols,rows=map(int,record[1:])
+              assert min(wall,cpu_ns)>0 and (cols,rows)==(120,40)
+              reference=oracle["checkpoints"][f"{data.stat().st_size}:{'own-history' if limit else 'off'}"]["cursor_and_geometry"][engine]
+              assert ([cursor_y,cursor_x],depth)==(reference["cursor"],reference["history_rows"])
+              body_sha=hashlib.sha256(body.encode()).hexdigest()
+              first=expected.setdefault(case,body_sha)
+              assert body_sha==first,(case,body_sha,first)
+              return dict(case=case,wall_ns=wall,cpu_ns=cpu_ns,depth=depth,oracle_sha256=body_sha)
+          for _ in range(2):
+              for case in cases: once(case)
+          orders=list(itertools.permutations(cases))*2
+          random.Random(49223131018).shuffle(orders)
+          trials=[]
+          for block,order in enumerate(orders):
+              row={}
+              for rank,case in enumerate(order):
+                  row[case]=dict(once(case),rank=rank)
+              trials.append(dict(block=block,measurements=row))
+          def p95(xs): return sorted(xs)[math.ceil(.95*len(xs))-1]
+          def stats(xs): return dict(median=statistics.median(xs),p95=p95(xs))
+          def paired(a,b,metric):
+              subjects=[row["measurements"] for row in trials]
+              arms={"all":subjects,"first": [r for r in subjects if r[a]["rank"]<r[b]["rank"]],
+                    "second":[r for r in subjects if r[a]["rank"]>r[b]["rank"]]}
+              assert [len(v) for v in arms.values()]==[48,24,24]
+              return {order:dict(n=len(seq),ratio=stats([r[a][metric]/r[b][metric] for r in seq]),
+                                numerator_faster=sum(r[a][metric]<r[b][metric] for r in seq)) for order,seq in arms.items()}
+          pairs={"jterm_vs_ghostty_without_history":("j0","g0"),
+                  "jterm_own_retention_cost":("jh","j0"),"ghostty_own_retention_cost":("gh","g0")}
+          summary=dict(cpu=cpu,bytes=data.stat().st_size,trials=len(trials),
+              arms={case:{"depth":trials[0]["measurements"][case]["depth"],
+                         **{m:stats([t["measurements"][case][m] for t in trials]) for m in ("cpu_ns","wall_ns")}}
+                    for case in cases},
+              comparisons={name:{m:paired(a,b,m) for m in ("cpu_ns","wall_ns")} for name,(a,b) in pairs.items()},
+              scope="x86 GitHub hosted one logical CPU; feed only, no GUI. Retained arms have different pruning/row count and are never cross-ranked.")
+          (p/"timing-trials.jsonl").write_text("".join(json.dumps(t)+"\n" for t in trials))
+          (p/"timing-summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+          print("BEGIN_TIMING_SUMMARY")
+          print(json.dumps(summary,indent=2))
+          print("END_TIMING_SUMMARY")
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-cargo-styled-checkpoints
+          name: jterm-cargo-paired-timing
           path: ${{ runner.temp }}/jterm-cargo-styled/proof
           if-no-files-found: error
           retention-days: 5
