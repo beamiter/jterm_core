@@ -828,22 +828,40 @@ def exercise(app, pid, root, underline_colors, osc8_links, shared_runtime):
 
     type_command(r'''i=1; while [ "$i" -le 120 ]; do printf 'scroll-row-%03d\n' "$i"; i=$((i+1)); done''')
     output(r"(?m)^scroll-row-120")
-    live = first_history_row()
-    assert live > 1, live
+    def physical_origin():
+        positions = [(i, int(m[1])) for i, line in enumerate(read_screen().splitlines())
+                     if (m := re.match(r"^scroll-row-(\d{3})\b", line))]
+        if not positions:
+            return None
+        row_index, marker = positions[0]
+        # Marker 001 alone is ambiguous: there may be pre-fixture shell lines
+        # above it. The marker's position within the viewport resolves that.
+        return marker - row_index, marker, row_index
+
+    def position(description, accepts):
+        def check():
+            receipt = physical_origin()
+            return receipt if receipt is not None and accepts(receipt[0]) else None
+        receipt = wait_for(description, check)
+        print(f"{description}: origin {receipt[0]}, marker {receipt[1]} at row {receipt[2]}")
+        return receipt[0]
+
+    live = position("live numbered viewport", lambda row: row > 1)
     command("key", "shift+Home")
     oldest = history_index("oldest retained page", lambda row: row == 1)
+    oldest_origin = position("oldest viewport origin", lambda row: row <= 1)
     command("key", "shift+Page_Down")
-    page = history_index("next scrollback page", lambda row: oldest < row < live)
+    page = position("next scrollback page origin", lambda row: oldest_origin < row < live)
     command("key", "shift+Page_Up")
-    history_index("previous scrollback page", lambda row: row == oldest)
+    position("previous scrollback page origin", lambda row: row == oldest_origin)
     bounds = wait_for("terminal screen coordinates", screen_extents)
     command("key", "shift+Page_Down")
-    history_index("wheel starting page", lambda row: row == page)
+    position("wheel starting page origin", lambda row: row == page)
     command("mousemove", "--window", window, str(bounds.x + bounds.width // 2),
             str(bounds.y + bounds.height // 2), "click", "5")
-    history_index("wheel down moved scrollback", lambda row: page < row < live)
+    position("wheel down moved scrollback origin", lambda row: page < row < live)
     command("click", "4")
-    history_index("wheel up returned to original scrollback", lambda row: row == page)
+    position("wheel up returned to original scrollback origin", lambda row: row == page)
     command("key", "shift+End")
     output(r"(?m)^scroll-row-120")
 
