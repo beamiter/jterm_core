@@ -1,0 +1,152 @@
+name: Measure archive-only direct full-row reads
+on:
+  push:
+    branches: ['diag/archive-full-row-read-bounds']
+    paths: ['.github/workflows/archive-full-row-read-bounds.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Compare baseline and archive-only trial with A/A controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = "refs/heads/diag/archive-full-row-read-bounds"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f9f09607bd2ba6476da2ca14554101d48d25a732
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/archive-full-row-read-bounds.yml'
+          proof="$RUNNER_TEMP/archive-full-row-read-bounds"
+          mkdir -p "$proof"
+          git worktree add --detach "$RUNNER_TEMP/core" f9f09607bd2ba6476da2ca14554101d48d25a732
+          cd "$RUNNER_TEMP/core"
+          test "$(git rev-parse HEAD)" = f9f09607bd2ba6476da2ca14554101d48d25a732
+          rustc -Vv > "$proof/toolchain.txt"
+          lscpu > "$proof/cpu.txt"
+          f="docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
+          mkdir -p crates/jterm_engine/examples
+          test ! -e crates/jterm_engine/examples/diagnostic_grid_paths.rs
+          cat > crates/jterm_engine/examples/diagnostic_grid_paths.rs <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{fs,env,hint::black_box};
+          
+          #[unsafe(no_mangle)]
+          #[inline(never)]
+          fn diagnostic_feed_region(t:&mut Terminal, bytes:&[u8]){
+              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
+              black_box(t);
+          }
+          fn main(){
+              let a:Vec<_>=env::args().collect();
+              assert_eq!(a.len(),4);
+              let bytes=fs::read(&a[1]).unwrap();
+              assert_eq!(bytes.len(),9661);
+              let bytes=bytes.repeat(64);
+              let limit=a[2].parse::<usize>().unwrap();
+              assert!(limit==0||limit==360);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_primary_reflow();
+              t.set_history_row_limit(limit);
+              let begin=std::time::Instant::now();
+              diagnostic_feed_region(&mut t,&bytes);
+              eprintln!("NANOS,{}",begin.elapsed().as_nanos());
+              let mut text=Vec::new();
+              t.write_retained_text(&mut text).unwrap();
+              assert_eq!(t.history_rows(),limit);
+              let f=t.frame().unwrap();
+              let c=f.cursor();
+              println!("ORACLE,{},{},{},{},{},{},{}",f.rows().len(),f.cols(),c.row,c.col,t.history_rows(),t.history_extent().end,t.history_retained_bytes());
+              fs::write(&a[3],text).unwrap();
+          }
+          RUST
+          build() { cargo build --locked --release -p jterm_engine --example diagnostic_grid_paths; }
+          build 2>&1 | tee "$proof/baseline-build.log"
+          src=target/release/examples/diagnostic_grid_paths
+          cp "$src" "$RUNNER_TEMP/baseline"
+          python3 - <<'PATCH'
+          from pathlib import Path
+          p=Path("crates/jterm_engine/src/grid.rs")
+          source=p.read_text()
+          old="        let wrapped = self.row_wrapped[row];\n        let cells = &self[row];"
+          new="""        let wrapped = self.row_wrapped[row];
+                  // row_wrapped already checked the logical row; ring rotations preserve its contiguity.
+                  let physical = self.cells.physical_offset(row * self.cols);
+                  let cells = &self.cells.storage[physical..physical + self.cols];"""
+          assert source.count(old)==1
+          p.write_text(source.replace(old,new))
+          PATCH
+          git diff --check
+          git diff -- crates/jterm_engine/src/grid.rs | tee "$proof/patch.diff"
+          build 2>&1 | tee "$proof/candidate-build.log"
+          cp "$src" "$RUNNER_TEMP/candidate"
+          (cd "$RUNNER_TEMP"; sha256sum baseline candidate) | tee "$proof/binaries.sha256"
+          python3 - "$RUNNER_TEMP" "$proof" "$f" <<'REPORT'
+          import hashlib,itertools,json,os,re,statistics,subprocess,sys
+          from pathlib import Path
+          tmp,p,src=map(Path,sys.argv[1:])
+          scratch=tmp/"raw.txt"
+          originals={}
+          rows=[]
+          for pair in range(-2,32):
+              cases=(0,360) if pair%2==0 else (360,0)
+              sequence="ABBA" if pair%2==0 else "BAAB"
+              control="Aa aA".replace(" ","") if pair%2==0 else "aAAa"
+              for h in cases:
+                  mode_order=(("ab",sequence),("aa",control)) if pair%2==0 else (("aa",control),("ab",sequence))
+                  for mode,order in mode_order:
+                      for i,label in enumerate(order):
+                          b=tmp/("candidate" if label=="B" else "baseline")
+                          c=subprocess.run([str(b),str(src),str(h),str(scratch)],check=True,capture_output=True,timeout=10)
+                          nanos=int(re.fullmatch(rb"NANOS,([1-9][0-9]*)\n",c.stderr)[1])
+                          receipt=(c.stdout.decode(),hashlib.sha256(scratch.read_bytes()).hexdigest())
+                          assert originals.setdefault(h,receipt)==receipt,(h,label,receipt)
+                          if pair>=0:
+                              rows.append(dict(group=pair,history=h,mode=mode,position=i,label=label,nanos=nanos))
+          (p/"observations.json").write_text(json.dumps(rows))
+          def p95(xs):return sorted(xs)[(95*len(xs)+99)//100-1]
+          def summary(hist,mode,num,den):
+              ys=[r for r in rows if r["history"]==hist and r["mode"]==mode]
+              groups=[]
+              for key,g in itertools.groupby(ys,key=lambda r:r["group"]):
+                  values=list(g)
+                  assert len(values)==4
+                  n=statistics.median([r["nanos"] for r in values if r["label"]==num])
+                  d=statistics.median([r["nanos"] for r in values if r["label"]==den])
+                  groups.append((n,d))
+              assert len(groups)==32
+              ratios=[n/d for n,d in groups]
+              return dict(pairs=len(groups),median_ratio=statistics.median(ratios),p95_ratio=p95(ratios),
+                          numerator_p50_ns=statistics.median([n for n,d in groups]),
+                          denominator_p50_ns=statistics.median([d for n,d in groups]),
+                          faster=sum(n<d for n,d in groups))
+          report={"history":{h:{"candidate_vs_base":summary(h,"ab","B","A"),"aa":summary(h,"aa","a","A")} for h in (0,360)},
+                  "oracle":originals,"scope":"repeated Cargo PTY feed only; no display or inference"}
+          (p/"summary.json").write_text(json.dumps(report,indent=2)+"\n")
+          print(json.dumps(report))
+          REPORT
+          cargo test --locked -p jterm_engine --lib --quiet 2>&1 | tee "$proof/engine-tests.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: archive-full-row-read-bounds-${{ matrix.runner }}
+          path: ${{ runner.temp }}/archive-full-row-read-bounds
+          if-no-files-found: warn
+          retention-days: 5
