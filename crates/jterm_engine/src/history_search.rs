@@ -5,10 +5,8 @@ use std::{
 };
 
 use crate::terminal::Terminal;
-mod window_hints;
-pub(crate) use window_hints::{RowWidths, WindowHints};
 
-pub(crate) const SEARCH_ROWS: usize = 64;
+const SEARCH_ROWS: usize = 64;
 const MAX_QUERY_BYTES: usize = 128;
 
 pub fn validate_query(query: &str) -> Result<(), String> {
@@ -267,7 +265,6 @@ pub struct HistorySearch {
     // Reused across archive windows and retries at a smaller byte limit.
     spare_text: String,
     row_text: String,
-    widths: RowWidths,
 }
 
 impl HistorySearch {
@@ -287,7 +284,6 @@ impl HistorySearch {
             window: None,
             spare_text: String::new(),
             row_text: String::new(),
-            widths: RowWidths::default(),
         })
     }
 
@@ -301,48 +297,6 @@ impl HistorySearch {
             WorkStep::Limited(_) => unreachable!("legacy unlimited work step"),
         }
     }
-
-    // Only an entire 64-row window with the same boundary and byte
-    // budget can use the index. Preserve the newer prefix and charge
-    // exactly the same work as a full scan, including on a soft wrap.
-    fn skip_absent(
-        &mut self,
-        terminal: &Terminal,
-        absolute_start: u64,
-        end: usize,
-        max_bytes: usize,
-    ) -> Option<(u64, HistorySearchWork)> {
-        if self.query.len() < window_hints::MIN_QUERY || self.offset >= window_hints::INDEXED_ROWS {
-            return None;
-        }
-        let following = self.offset > 0;
-        let bytes = terminal.history_hints().excluded_bytes(
-            absolute_start + end as u64,
-            following,
-            max_bytes,
-            &self.query,
-            &self.newer_prefix,
-        )?;
-        let take = self.query.len() - 1;
-        let revision = terminal.format_search_window::<true>(
-            end - SEARCH_ROWS..end,
-            following,
-            take,
-            &mut self.spare_text,
-            &mut self.row_text,
-            &mut self.widths,
-        )?;
-        let prefix = char_boundary_before(&self.spare_text, take);
-        let work = HistorySearchWork {
-            rows: SEARCH_ROWS,
-            scan_bytes: bytes + self.newer_prefix.len(),
-        };
-        self.newer_prefix.clear();
-        self.newer_prefix.push_str(&self.spare_text[..prefix]);
-        self.offset += SEARCH_ROWS;
-        Some((revision, work))
-    }
-
     fn work_step(
         &mut self,
         terminal: &Terminal,
@@ -390,21 +344,6 @@ impl HistorySearch {
                 .next_power_of_two()
                 .min(SEARCH_ROWS)
                 .min(row_limit);
-            if limit == SEARCH_ROWS && end >= SEARCH_ROWS {
-                if let Some((revision, work)) =
-                    self.skip_absent(terminal, extent.start, end, max_bytes)
-                {
-                    self.source.get_or_insert(SearchSource { extent, revision });
-                    let progress = if self.offset < total_rows {
-                        HistorySearchProgress::More
-                    } else {
-                        self.spare_text = String::new();
-                        self.row_text = String::new();
-                        HistorySearchProgress::End
-                    };
-                    return Ok(WorkStep::Progress(progress, work));
-                }
-            }
             let (revision, row_count) = loop {
                 let remaining_rows = row_limit.saturating_sub(work.rows);
                 if remaining_rows == 0 {
@@ -413,13 +352,12 @@ impl HistorySearch {
                 limit = limit.min(remaining_rows);
                 let start = end.saturating_sub(limit);
                 work.rows = work.rows.saturating_add(end - start);
-                if let Some(revision) = terminal.format_search_window::<false>(
+                if let Some(revision) = terminal.history_search_text_into(
                     start..end,
                     self.offset > 0,
                     max_bytes,
                     &mut self.spare_text,
                     &mut self.row_text,
-                    &mut self.widths,
                 ) {
                     break (revision, end - start);
                 }
@@ -481,19 +419,6 @@ impl HistorySearch {
                 }),
                 work,
             ));
-        }
-        if self.query.len() >= window_hints::MIN_QUERY
-            && window.offset < window_hints::INDEXED_ROWS
-            && window.row_count == SEARCH_ROWS
-            && matches!(&window.text, WindowText::Owned(_))
-        {
-            let end = self.source.as_ref().unwrap().extent.end - window.offset as u64;
-            terminal.history_hints().remember(
-                end,
-                window.offset != 0,
-                &window.text[..window.owned_bytes],
-                self.widths,
-            );
         }
         let remaining = self.offset < window.total_rows;
         let finished = self.window.take();

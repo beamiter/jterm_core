@@ -10,21 +10,11 @@ pub struct TranscriptAnchor {
     pub column: u16,
 }
 
-/// IDs and physical history positions both increase by one. Positions
-/// exclude the rebase applied when archived rows move back into the grid.
-struct ConsecutiveRows {
-    first_id: u64,
-    positions: std::ops::Range<u64>,
-}
-
 #[derive(Default)]
 pub(super) struct RowSources {
     next: u64,
-    archive_offset: u64,
-    archive_end: u64,
-    sequences: Vec<ConsecutiveRows>,
-    // Only rows outside the bounded sequence index need individual entries.
     archived: HashMap<RawRowId, u64>,
+    archive_offset: u64,
     order: VecDeque<RawRowId>,
 }
 
@@ -40,111 +30,24 @@ impl RowSources {
         RawRowId::new(next)
     }
 
-    /// Allocate a scroll's replacement identities in logical order. A copy
-    /// of the iterator lets the archive see rows that already left the screen
-    /// before the grid consumes the same IDs for the physical shift.
-    pub(super) fn reserve_scroll(
-        sources: &mut Option<Self>,
-        count: usize,
-    ) -> impl Iterator<Item = RawRowId> + Clone {
-        // An unattached index behaves like an exhausted allocator.
-        let before = sources.as_mut().map_or(u64::MAX, |sources| {
-            let before = sources.next;
-            sources.next = before.saturating_add(count as u64);
-            before
-        });
-        (0..count).map(move |i| {
-            before
-                .checked_add(i as u64 + 1)
-                .map_or(RawRowId::UNTRACKED, RawRowId::new)
-        })
-    }
-
     pub(super) fn appended(&mut self, row: RawRowId, position: u64) {
-        let position = position - self.archive_offset;
-        self.archive_end = position + 1;
-        let Some(id) = row.get() else {
-            return;
-        };
-        if let Some(last) = self.sequences.last_mut() {
-            if last.positions.end == position
-                && id.checked_sub(last.first_id) == Some(position - last.positions.start)
-            {
-                last.positions.end += 1;
-                return;
-            }
+        if row.is_tracked() {
+            self.archived.insert(row, position - self.archive_offset);
         }
-        // The primary and alternate screens each reserve an initial ID range.
-        // Allow a few more discontinuities before indexing isolated rows.
-        if self.sequences.len() < 4 {
-            self.sequences.push(ConsecutiveRows {
-                first_id: id,
-                positions: position..position + 1,
-            });
-        } else {
-            self.archived.insert(row, position);
-            self.order.push_back(row);
-        }
-    }
-
-    fn archived_position(&self, row: RawRowId) -> Option<u64> {
-        let id = row.get()?;
-        let offset = self
-            .sequences
-            .iter()
-            .find_map(|span| {
-                let delta = id.checked_sub(span.first_id)?;
-                (delta < span.positions.end - span.positions.start)
-                    .then(|| span.positions.start + delta)
-            })
-            .or_else(|| self.archived.get(&row).copied())?;
-        Some(offset + self.archive_offset)
+        self.order.push_back(row);
     }
 
     pub(super) fn rebase_after_backfill(&mut self, moved: usize, offset: u64) {
-        self.archive_end -= moved as u64;
-        while self
-            .sequences
-            .last()
-            .is_some_and(|run| run.positions.start >= self.archive_end)
-        {
-            self.sequences.pop();
-        }
-        if let Some(run) = self.sequences.last_mut() {
-            run.positions.end = run.positions.end.min(self.archive_end);
-        }
-        while self
-            .order
-            .back()
-            .is_some_and(|row| self.archived[row] >= self.archive_end)
-        {
-            self.archived.remove(&self.order.pop_back().unwrap());
+        for row in self.order.drain(self.order.len() - moved..) {
+            self.archived.remove(&row);
         }
         self.archive_offset += offset;
     }
 
     pub(super) fn trim_to(&mut self, retained: usize) {
-        // Retention is always a contiguous suffix, including any preexisting
-        // untracked rows. No index storage is needed for those rows.
-        let start = self.archive_end - retained as u64;
-        while self
-            .sequences
-            .first()
-            .is_some_and(|run| run.positions.end <= start)
-        {
-            self.sequences.remove(0);
-        }
-        if let Some(run) = self.sequences.first_mut() {
-            let expired = start.saturating_sub(run.positions.start);
-            run.first_id += expired;
-            run.positions.start += expired;
-        }
-        while self
-            .order
-            .front()
-            .is_some_and(|row| self.archived[row] < start)
-        {
-            self.archived.remove(&self.order.pop_front().unwrap());
+        let evicted = self.order.len().saturating_sub(retained);
+        for row in self.order.drain(..evicted) {
+            self.archived.remove(&row);
         }
     }
 }
@@ -155,7 +58,7 @@ impl Terminal {
     pub fn track_transcript_rows(&mut self) {
         if self.row_sources.is_none() {
             self.row_sources = Some(RowSources {
-                archive_end: self.history_end,
+                order: std::iter::repeat_n(RawRowId::UNTRACKED, self.history.len()).collect(),
                 ..RowSources::default()
             });
             self.renew_live_source_rows();
@@ -199,8 +102,8 @@ impl Terminal {
         if self.alternate_screen_active() || !anchor.row.is_tracked() {
             return None;
         }
-        let row = if let Some(position) = sources.archived_position(anchor.row) {
-            position
+        let row = if let Some(&position) = sources.archived.get(&anchor.row) {
+            position + sources.archive_offset
         } else {
             let index = self
                 .vt
@@ -296,105 +199,6 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reservation_matches_single_allocations_including_id_exhaustion() {
-        for next in [None, Some(0), Some(900), Some(u64::MAX - 3), Some(u64::MAX)] {
-            let setup = || {
-                next.map(|next| RowSources {
-                    next,
-                    ..Default::default()
-                })
-            };
-            let mut fast = setup();
-            let mut scalar = setup();
-            for count in [0, 1, 2, 64, 40, 1] {
-                let ids = RowSources::reserve_scroll(&mut fast, count);
-                let expected: Vec<_> = (0..count)
-                    .map(|_| RowSources::allocate(&mut scalar))
-                    .collect();
-                assert_eq!(ids.clone().take(count).collect::<Vec<_>>(), expected);
-                assert_eq!(ids.take(count).collect::<Vec<_>>(), expected);
-                assert_eq!(
-                    fast.as_ref().map(|s| s.next),
-                    scalar.as_ref().map(|s| s.next)
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn contiguous_history_needs_no_per_row_index_entries() {
-        let mut sources = RowSources::default();
-        for position in 0..100_000u64 {
-            sources.appended(RawRowId::new(position + 1), position);
-            sources.trim_to((position as usize + 1).min(8192));
-        }
-        assert_eq!(sources.sequences.len(), 1);
-        assert_eq!(sources.archived.capacity(), 0);
-        assert_eq!(sources.order.capacity(), 0);
-        assert_eq!(sources.archived_position(RawRowId::new(91_808)), None);
-        assert_eq!(
-            sources.archived_position(RawRowId::new(91_809)),
-            Some(91_808)
-        );
-        assert_eq!(
-            sources.archived_position(RawRowId::new(100_000)),
-            Some(99_999)
-        );
-    }
-
-    #[test]
-    fn source_sequences_and_individual_rows_match_physical_history() {
-        let mut end = 71;
-        let mut sources = RowSources {
-            archive_end: end,
-            ..Default::default()
-        };
-        let mut rows = VecDeque::from([RawRowId::UNTRACKED; 11]);
-        let mut old = Vec::new();
-        let mut random = 19437u32;
-        let mut sparse = false;
-        for index in 0..2500u64 {
-            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            if random % 13 == 0 {
-                let moved = (random as usize >> 8) % (rows.len() + 1);
-                let offset = moved as u64 + 37;
-                old.extend(rows.drain(rows.len() - moved..));
-                sources.rebase_after_backfill(moved, offset);
-                end = end - moved as u64 + offset;
-            } else {
-                // Alternate ascending runs, out-of-order inserts and empty IDs.
-                let id = match index % 37 {
-                    0 => RawRowId::UNTRACKED,
-                    1..=20 => RawRowId::new(10_000 + index),
-                    _ => RawRowId::new(u64::MAX - index),
-                };
-                rows.push_back(id);
-                sources.appended(id, end);
-                end += 1;
-            }
-            let keep = if random % 61 == 0 {
-                0
-            } else {
-                (random as usize % 37) + 15
-            };
-            old.extend(rows.drain(..rows.len().saturating_sub(keep)));
-            sources.trim_to(rows.len());
-            sparse |= !sources.archived.is_empty();
-            assert_eq!(sources.archived.len(), sources.order.len());
-            for (n, &row) in rows.iter().enumerate() {
-                let expected = row
-                    .is_tracked()
-                    .then_some(end - rows.len() as u64 + n as u64);
-                assert_eq!(sources.archived_position(row), expected);
-            }
-            for &retired in old.iter().rev().take(30) {
-                assert_eq!(sources.archived_position(retired), None);
-            }
-        }
-        assert!(sparse);
-    }
 
     #[test]
     fn primary_source_follows_scroll_and_never_rebinds_after_eviction() {

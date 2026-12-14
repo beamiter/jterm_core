@@ -2556,7 +2556,7 @@ impl ScreenState {
     pub(crate) fn try_write_hosted_emoji_spaces(
         &mut self,
         characters: impl ExactSizeIterator<Item = char>,
-        replacement: Option<crate::row_annotations::EmojiReplacement>,
+        minimum: usize,
         limit: usize,
     ) -> usize {
         debug_assert!(self.is_hosted && !self.insert_mode && !self.pending_wrap);
@@ -2573,14 +2573,9 @@ impl ScreenState {
             flags: self.current_flags,
             hyperlink_id: self.current_hyperlink,
         };
-        let written = self.grid.try_overwrite_emoji_spaces(
-            row,
-            col,
-            characters,
-            replacement,
-            rendition,
-            blank,
-        );
+        let written = self
+            .grid
+            .try_overwrite_emoji_spaces(row, col, characters, minimum, rendition, blank);
         if written != 0 {
             self.hosted_cir_column = None;
             self.cursor_col += 3 * written;

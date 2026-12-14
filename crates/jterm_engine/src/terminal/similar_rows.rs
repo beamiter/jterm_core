@@ -209,8 +209,7 @@ impl Terminal {
         let mut columns = [FIXED; MAX_BYTES];
         let mut at = 0;
         while at < end {
-            let consumed =
-                self.dispatch_text_span::<false>(&input[at..end], offset + at, source_base);
+            let consumed = self.dispatch_hosted_text(&input[at..end], offset + at, source_base);
             if consumed == 0 {
                 return at;
             }

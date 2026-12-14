@@ -90,24 +90,6 @@ fn similar_archive_proof_uses_the_existing_certificate_footprint() {
 }
 
 #[test]
-fn similar_rows_outside_the_mask_still_scroll_without_a_proof() {
-    let mut grid = TerminalGrid::new(4, 150);
-    grid[3][..149].fill(TerminalCell {
-        character: 'R',
-        ..TerminalCell::default()
-    });
-    let edits = [[(148, b'1')], [(148, b'2')]];
-    grid.scroll_similar_rows(149, true, edits.iter().map(|edits| &edits[..]), || {
-        RawRowId::UNTRACKED
-    });
-    assert_eq!(grid[0][148].character, 'R');
-    assert_eq!(grid[1][148].character, '1');
-    assert_eq!(grid[2][148].character, '2');
-    assert!(grid.archive_certificates.iter().all(Option::is_none));
-    same(&grid, &mut WideArchiveCache::default());
-}
-
-#[test]
 fn similar_archive_proof_retires_on_edit_resize_and_clone_branch() {
     let source = seeded(Color::Rgb(13, 79, 211));
     let mut cache = WideArchiveCache::default();
@@ -156,75 +138,4 @@ fn similar_archive_proofs_cannot_alias_across_grids_or_cache_reuse() {
         same(&first, &mut cache);
         same(&second, &mut cache);
     }
-}
-
-#[test]
-fn replay_archive_requires_the_complete_row_and_expires_on_repaint() {
-    let mut grid = TerminalGrid::with_row_ids(6, 96, RawRowId::allocate_process_unique);
-    grid.track_archive_content_ends(true, true);
-    let mut pen = TerminalCell {
-        foreground: Color::Green,
-        ..TerminalCell::DEFAULT
-    };
-    pen.flags.set_bold(true);
-    let cells: Vec<_> = (0..64)
-        .map(|i| TerminalCell {
-            character: char::from(b'a' + i % 26),
-            ..pen
-        })
-        .collect();
-    let token = TerminalGrid::archive_token().unwrap();
-    let mut cache = WideArchiveCache::default();
-    let mut scratch = Vec::new();
-    for row in [0, 2, 5] {
-        grid.replay_utf8(row, 0, ReplayedRow::new(&cells, None, Some(token), None));
-        assert!(
-            matches!(grid.archive_certificates[row],Some(ArchiveCertificate::Replay(id)) if id==token)
-        );
-        let fast = grid.archive_row_compact_cached(row, true, &mut scratch, &mut cache);
-        assert_eq!(fast.raw_row_id(), grid.row_id(row));
-        assert_eq!(fast.decompress(), grid[row]);
-        assert!(cache
-            .replay_row(u64::from_le_bytes(token), &cells)
-            .is_some());
-    }
-    let mut copy = grid.clone();
-    copy.get_mut(2, 37).character = 'X';
-    copy.row_wrapped[5] = true;
-    copy.shift_rows(
-        RegionDirection::Down,
-        1..=4,
-        1,
-        TerminalCell::default(),
-        RegionWrapPolicy::MoveWithRows,
-        RawRowId::allocate_process_unique,
-    );
-    same(&copy, &mut cache);
-    same(&grid, &mut cache);
-
-    let changes = [[(1, b'G')], [(2, b'H')]];
-    grid.scroll_similar_rows(
-        cells.len(),
-        true,
-        changes.iter().map(|changes| &changes[..]),
-        RawRowId::allocate_process_unique,
-    );
-    assert_ne!(grid[2][1], grid[3][1]);
-    same(&grid, &mut cache);
-    grid.resize(4, 90, TerminalCell::default());
-    same(&grid, &mut cache);
-
-    let mut suffix = TerminalGrid::new(2, 96);
-    suffix.track_archive_content_ends(true, true);
-    suffix.get_mut(0, 92).background = Color::Blue;
-    suffix.replay_utf8(0, 0, ReplayedRow::new(&cells, None, Some(token), None));
-    assert!(!suffix
-        .archive_certificates
-        .first()
-        .is_some_and(|c| matches!(c, Some(ArchiveCertificate::Replay(_)))));
-    same(&suffix, &mut cache);
-    cache.set_preserve_blink(true);
-    assert!(cache
-        .replay_row(u64::from_le_bytes(token), &cells)
-        .is_none());
 }

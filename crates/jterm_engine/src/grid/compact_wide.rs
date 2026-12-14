@@ -147,123 +147,6 @@ pub(super) fn encode(cells: &[TerminalCell], preserve_blink: bool) -> Option<Box
     Some(data.into_boxed_slice())
 }
 
-/// A verified single RGB foreground has four possible pens. Preserve
-/// the ordinary encoder's first-occurrence order and RLE admission bound.
-#[inline(never)]
-pub(super) fn encode_rgb_row(
-    cells: &[TerminalCell],
-    proof: super::RgbLine,
-) -> Option<ScrollbackLine> {
-    let width = usize::from(proof.width);
-    let heads = &proof.heads[..usize::from(proof.count)];
-    let mut staged = [0u8; INLINE_COLUMNS];
-    let text = &mut staged[..width];
-    for (out, cell) in text.iter_mut().zip(cells) {
-        *out = cell.character as u8;
-    }
-    let mut wide = 0u128;
-    for &head in heads {
-        let i = usize::from(head);
-        wide |= 3u128 << i;
-        // Both markers differ from each other and from every printable ASCII
-        // byte. The run count is therefore exact even for adjacent pairs.
-        text[i] = 0;
-        text[i + 1] = 1;
-    }
-    let spaces = super::compact_ascii_spans::padded_space_mask(&staged, width);
-    let text = &staged[..width];
-    let ordinary = (!0u128 >> (128 - width)) & !(wide | spaces);
-    let first = [
-        ordinary.trailing_zeros() as usize,
-        spaces.trailing_zeros() as usize,
-        usize::from(heads[0]),
-        usize::from(heads[0]) + 1,
-    ];
-    let Color::Rgb(r, g, b) = cells[0].foreground else {
-        return None;
-    };
-    // The foreground and its RGB payload take four bytes. A default
-    // background, flags and the empty link occupy the remaining five.
-    const PEN: usize = 9;
-    let count = 2 + usize::from(spaces != 0) + usize::from(ordinary != 0);
-    let base = HEADER_LEN + PEN * count;
-    let size = 2 * (width + heads.len());
-    let runs = 1 + usize::from(
-        text.iter()
-            .zip(&text[1..])
-            .map(|(a, b)| u8::from(a != b))
-            .sum::<u8>(),
-    );
-    if base + size >= runs * 9 {
-        return None;
-    }
-    let mut out = [0u8; HEADER_LEN + 4 * PEN + INLINE_COLUMNS * 3];
-    out[..3].copy_from_slice(&TAG);
-    out[3..5].copy_from_slice(&(width as u16).to_le_bytes());
-    out[5] = count as u8;
-    let mut selectors = [0u8; 4];
-    for (kind, &column) in first.iter().enumerate() {
-        if column < width {
-            let index = first.iter().filter(|&&i| i < column).count();
-            selectors[kind] = index as u8;
-            let pos = HEADER_LEN + index * PEN;
-            let flags = cells[column].flags;
-            out[pos..pos + PEN].copy_from_slice(&[
-                super::ARCHIVE_COLOR_RGB,
-                r,
-                g,
-                b,
-                super::ARCHIVE_COLOR_DEFAULT,
-                ScrollbackLine::encode_flags(&flags),
-                ScrollbackLine::archive_extra(flags, false),
-                0,
-                0,
-            ]);
-        }
-    }
-    let data = &mut out[..base + size];
-    for (index, &ch) in data[base..].iter_mut().zip(text.iter()) {
-        *index = if ch == b' ' {
-            selectors[1]
-        } else {
-            selectors[0]
-        };
-    }
-    let mut at = 0;
-    let mut cursor = base + width;
-    for &head in heads {
-        let i = usize::from(head);
-        data[base + i] = selectors[2];
-        data[base + i + 1] = selectors[3];
-        data[cursor..cursor + i - at].copy_from_slice(&text[at..i]);
-        cursor += i - at;
-        let scalar = cells[i]
-            .character
-            .encode_utf8(&mut data[cursor..cursor + 3]);
-        debug_assert_eq!(scalar.len(), 3);
-        data[cursor + 3] = b' ';
-        cursor += 4;
-        at = i + 2;
-    }
-    data[cursor..].copy_from_slice(&text[at..]);
-    let drawn = if proof.tracked { 0 } else { spaces };
-    let words = (u128::BITS - drawn.leading_zeros()).div_ceil(16) as usize;
-    let count = usize::from(proof.count);
-    let mut geometry = super::ArchiveGeometry::with_capacity(count + words);
-    geometry.extend(proof.heads[..count].iter().map(|&i| u16::from(i) + 1));
-    geometry.extend((0..words).map(|i| (drawn >> (i * 16)) as u16));
-    Some(ScrollbackLine {
-        data: CompressedLineData::encoded(Box::from(&*data)),
-        is_wrapped: false,
-        archive_flags: u8::from(proof.tracked && spaces != 0) * super::ARCHIVE_PRINTED_SPACES,
-        cols: cells.len() as u16,
-        reflow_content_len: width as u16,
-        reflow_wide_count: count as u16,
-        reflow_wide_continuations: geometry,
-        raw_row_id: super::RawRowId::UNTRACKED,
-    })
-}
-
 // Short foreground runs keep the text in UTF-8 for search and copying.
 // This scan is needed only on rows without a still-valid write certificate.
 pub(super) fn encode_narrow_drawn(
@@ -628,97 +511,9 @@ fn interleaved_wide_row(columns: usize, continuations: usize) -> bool {
     continuations >= 8 && columns + 1 >= continuations * 3
 }
 
-/// Exact complete-row replays share the same scratch allowance as
-/// variable-geometry templates. Allocate the index only on the first hit.
-#[derive(Default)]
-struct ReplayArchives {
-    entries: [Option<Box<ReplayArchive>>; 8],
-    bytes: usize,
-}
-
-struct ReplayArchive {
-    token: u64,
-    number: Option<NumberPatch>,
-    line: ScrollbackLine,
-}
-
-struct NumberPatch {
-    column: u16,
-    offset: u16,
-    count: u8,
-}
-
-impl NumberPatch {
-    fn new(
-        line: &ScrollbackLine,
-        cells: &[TerminalCell],
-        col: usize,
-        count: usize,
-    ) -> Option<Self> {
-        let super::ScrollbackContent::Encoded(data) = line.content() else {
-            return None;
-        };
-        let ascii = super::compact_ascii_spans::has_tag(data);
-        if !ascii
-            && !has_tag(data)
-            && !matches!(data.get(..3), Some([0, b'S', 1 | 2]))
-            && !data.starts_with(&NARROW_RUNS)
-        {
-            return None;
-        }
-        let columns = usize::from(u16::from_le_bytes(*data.get(3..)?.first_chunk()?));
-        let active = cells.get(..columns)?;
-        let end = col + count;
-        let digits = active.get(col..end)?;
-        // Ignore transitions adjacent to a mutable digit. The fixed spans
-        // must prove the legacy RLE bound for every value of the number.
-        let mut fixed = 1;
-        for span in [&active[..col], &active[end..]] {
-            fixed += span
-                .windows(2)
-                .filter(|p| p[0].character != p[1].character)
-                .count();
-        }
-        if data.len() >= fixed * 9 {
-            return None;
-        }
-        let at = if ascii {
-            // The text precedes the variable-length pen records.
-            super::compact_ascii_spans::HEADER_LEN + col
-        } else {
-            // The remaining formats end in one UTF-8 scalar per column.
-            let after = active[end..]
-                .iter()
-                .map(|cell| cell.character.len_utf8())
-                .sum::<usize>();
-            data.len().checked_sub(after + count)?
-        };
-        if !data
-            .get(at..at + count)?
-            .iter()
-            .zip(digits)
-            .all(|(&b, cell)| b.is_ascii_digit() && cell.character == char::from(b))
-        {
-            return None;
-        }
-        Some(Self {
-            column: col.try_into().ok()?,
-            offset: at.try_into().ok()?,
-            count: count.try_into().ok()?,
-        })
-    }
-}
-
-impl ReplayArchive {
-    fn cost(line: &ScrollbackLine) -> usize {
-        size_of::<Self>() + line.retained_bytes() - size_of::<ScrollbackLine>()
-    }
-}
-
 /// Bounded examples of repeated Hosted wide and styled ASCII rows.
 #[derive(Default)]
 pub(crate) struct WideArchiveCache {
-    replays: Option<Box<ReplayArchives>>,
     template: Option<Box<WideTemplate>>,
     alternate_templates: [Option<Box<WideTemplate>>; 3],
     last_layout: u64,
@@ -1060,16 +855,8 @@ thread_local! {
     pub(super) static CERTIFIED_PATCH_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-// A set bit marks two columns that may differ from the first row of a
-// certified group. A bound template includes its own differences as well.
-#[derive(Clone, Copy, Default)]
-pub(super) struct SimilarBinding {
-    pub(super) token: u64,
-    pub(super) pairs: u64,
-}
-
 struct WideTemplate {
-    shape: SimilarBinding,
+    shape: u64,
     explicit_cells: Box<[TemplateCell]>,
     line: ScrollbackLine,
     text_start: usize,
@@ -1128,10 +915,8 @@ impl WideTemplate {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
-        shape: SimilarBinding,
-        updated: &mut SimilarBinding,
+        certified_shape: bool,
     ) -> Option<ScrollbackLine> {
-        let certified_shape = shape.token != 0 && shape.token == self.shape.token;
         if cells.len() != self.line.columns() || is_wrapped != self.line.is_wrapped {
             return None;
         }
@@ -1169,41 +954,21 @@ impl WideTemplate {
             #[cfg(test)]
             CERTIFIED_PATCH_SCANS.with(|hits| hits.set(hits.get() + 1));
             let mut count = 0;
-            let mut pairs = shape.pairs | self.shape.pairs;
-            debug_assert!(
-                prefix
-                    .iter()
-                    .zip(&self.explicit_cells)
-                    .enumerate()
-                    .all(|(col, (current, old))| {
-                        old.matches_pen(current)
-                            && (current.character == old.character
-                                || pairs & (1u64 << (col / 2)) != 0)
-                    }),
-                "stale similar-row certificate"
-            );
-            while pairs != 0 {
-                let first = pairs.trailing_zeros() as usize * 2;
-                if first >= prefix.len() {
-                    break;
+            for (column, (current, old)) in prefix.iter().zip(&self.explicit_cells).enumerate() {
+                debug_assert!(old.matches_pen(current), "stale similar-row certificate");
+                if current.character == old.character {
+                    continue;
                 }
-                for (offset, cell) in prefix[first..].iter().take(2).enumerate() {
-                    let column = first + offset;
-                    let current = cell.character;
-                    let old = self.explicit_cells[column].character;
-                    if current == old {
-                        continue;
-                    }
-                    if count == MAX_SCALAR_PATCHES {
-                        return self.rewrite_dense_text(cells, column, archive_end);
-                    }
-                    if !self.patchable(current, old) {
-                        return None;
-                    }
-                    changes[count] = column as u8;
-                    count += 1;
+                if count == MAX_SCALAR_PATCHES {
+                    // A dense wide row can still reuse its selectors. Resume
+                    // full validation at this first unrecorded difference.
+                    return self.rewrite_dense_text(cells, column, archive_end);
                 }
-                pairs &= pairs - 1;
+                if !self.patchable(current.character, old.character) {
+                    return None;
+                }
+                changes[count] = column as u8;
+                count += 1;
             }
             count
         } else if let Some(count) = vector_count {
@@ -1252,17 +1017,6 @@ impl WideTemplate {
             && self.reaches_legacy_bound(cells, bytes, bytes.len())
         {
             return None;
-        }
-        if certified_shape {
-            *updated = self.shape;
-        } else if shape.token != 0 {
-            // The first archived member need not be the group's source.
-            // Its edits and its differences from this template together
-            // cover every column at which the source could differ.
-            *updated = shape;
-            for &at in &changes[..change_count] {
-                updated.pairs |= 1u64 << (at / 2);
-            }
         }
         let mut patched = bytes.clone();
         for &changed in &changes[..change_count] {
@@ -1421,98 +1175,6 @@ impl WideTemplate {
 }
 
 impl WideArchiveCache {
-    pub(super) fn replay_row(&self, token: u64, cells: &[TerminalCell]) -> Option<ScrollbackLine> {
-        let entry = self
-            .replays
-            .as_ref()?
-            .entries
-            .iter()
-            .flatten()
-            .find(|entry| entry.token == token)?;
-        let mut line = WideTemplate::copy_archive(&entry.line);
-        if let Some(number) = &entry.number {
-            let data = match &mut line.data {
-                CompressedLineData::Encoded(data) => data.as_mut(),
-                CompressedLineData::InlineEncoded { len, bytes } => &mut bytes[..usize::from(*len)],
-                _ => return None,
-            };
-            let start = usize::from(number.offset);
-            let col = usize::from(number.column);
-            let count = usize::from(number.count);
-            for (out, cell) in data[start..start + count]
-                .iter_mut()
-                .zip(&cells[col..col + count])
-            {
-                debug_assert!(cell.character.is_ascii_digit());
-                *out = cell.character as u8;
-            }
-        }
-        Some(line)
-    }
-
-    #[inline(never)]
-    pub(super) fn bind_replay(
-        &mut self,
-        token: u64,
-        line: &ScrollbackLine,
-        change: Option<(&[TerminalCell], usize, usize)>,
-        budget: usize,
-    ) {
-        let number = if let Some((cells, col, count)) = change {
-            let Some(patch) = NumberPatch::new(line, cells, col, count) else {
-                return;
-            };
-            Some(patch)
-        } else {
-            None
-        };
-        let cost = ReplayArchive::cost(line);
-        if size_of::<ReplayArchives>() + cost > budget
-            || !matches!(
-                &line.data,
-                CompressedLineData::Encoded(_)
-                    | CompressedLineData::InlineEncoded { .. }
-                    | CompressedLineData::InlinePlain(..)
-            )
-        {
-            return;
-        }
-        let cache = self.replays.get_or_insert_with(Box::default);
-        cache.entries.rotate_right(1);
-        if let Some(old) = cache.entries[0].take() {
-            cache.bytes -= ReplayArchive::cost(&old.line);
-        }
-        cache.entries[0] = Some(Box::new(ReplayArchive {
-            token,
-            number,
-            line: WideTemplate::copy_archive(line),
-        }));
-        cache.bytes += cost;
-        self.retain_within(budget);
-    }
-
-    #[inline(never)]
-    fn retain_replays(&mut self, budget: usize) -> usize {
-        let Some(cache) = self.replays.as_mut() else {
-            return budget;
-        };
-        if cache.bytes + size_of::<ReplayArchives>() > budget {
-            for entry in cache.entries.iter_mut().rev() {
-                if cache.bytes + size_of::<ReplayArchives>() <= budget {
-                    break;
-                }
-                if let Some(old) = entry.take() {
-                    cache.bytes -= ReplayArchive::cost(&old.line);
-                }
-            }
-            if cache.bytes == 0 {
-                self.replays = None;
-                return budget;
-            }
-        }
-        budget - cache.bytes - size_of::<ReplayArchives>()
-    }
-
     pub(super) fn set_preserve_blink(&mut self, preserve_blink: bool) {
         // Encoded examples carry the rendition chosen by the archive policy.
         if self.preserve_blink != preserve_blink {
@@ -1524,12 +1186,7 @@ impl WideArchiveCache {
     }
 
     #[inline]
-    pub(super) fn retain_within(&mut self, budget: usize) -> usize {
-        let budget = if self.replays.is_some() {
-            self.retain_replays(budget)
-        } else {
-            budget
-        };
+    pub(super) fn retain_within(&mut self, budget: usize) {
         if self.template.as_ref().is_some_and(|template| {
             WideTemplate::bytes_for(&template.explicit_cells, &template.line) > budget
         }) {
@@ -1560,7 +1217,6 @@ impl WideArchiveCache {
         {
             self.ascii_template = None;
         }
-        budget
     }
 
     #[cfg(test)]
@@ -1570,7 +1226,7 @@ impl WideArchiveCache {
         is_wrapped: bool,
         archive_end: usize,
     ) -> Option<ScrollbackLine> {
-        self.reuse_in_shape(cells, is_wrapped, archive_end, SimilarBinding::default())
+        self.reuse_in_shape(cells, is_wrapped, archive_end, 0)
     }
 
     #[inline]
@@ -1579,7 +1235,7 @@ impl WideArchiveCache {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
-        shape: SimilarBinding,
+        shape: u64,
     ) -> Option<ScrollbackLine> {
         if let Some(row) =
             Self::reuse_template(&mut self.template, cells, is_wrapped, archive_end, shape)
@@ -1607,7 +1263,7 @@ impl WideArchiveCache {
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
-        shape: SimilarBinding,
+        shape: u64,
     ) -> Option<ScrollbackLine> {
         let template = slot.as_mut()?;
         // A template ends at its last non-default cell. The current row is
@@ -1620,17 +1276,20 @@ impl WideArchiveCache {
         if !template.matched && template.consecutive_misses >= MISSES_BEFORE_COOLDOWN {
             return None;
         }
-        let mut updated = SimilarBinding {
-            token: shape.token,
-            pairs: u64::MAX,
-        };
         let row = if template.varied_text {
             template.rewrite_varied_text(cells, is_wrapped, archive_end)
         } else {
-            template.reuse(cells, is_wrapped, archive_end, shape, &mut updated)
+            template.reuse(
+                cells,
+                is_wrapped,
+                archive_end,
+                shape != 0 && shape == template.shape,
+            )
         };
         if row.is_some() {
-            template.shape = updated;
+            // A normal reuse validated the new group's full cell rendition.
+            // Only further rows carrying that exact group can omit the check.
+            template.shape = shape;
             template.consecutive_misses = 0;
             template.matched = true;
         }
@@ -1645,7 +1304,7 @@ impl WideArchiveCache {
         budget: usize,
         archive_end: usize,
     ) {
-        self.observe_in_shape(cells, line, budget, archive_end, SimilarBinding::default());
+        self.observe_in_shape(cells, line, budget, archive_end, 0);
     }
 
     #[inline(never)]
@@ -1655,9 +1314,9 @@ impl WideArchiveCache {
         line: &ScrollbackLine,
         budget: usize,
         archive_end: usize,
-        shape: SimilarBinding,
+        shape: u64,
     ) {
-        let budget = self.retain_within(budget);
+        self.retain_within(budget);
         if !(32..=INLINE_COLUMNS).contains(&cells.len()) {
             return;
         }
@@ -1774,7 +1433,7 @@ impl WideArchiveCache {
         bytes: &[u8],
         varied_text: bool,
         archive_end: usize,
-        shape: SimilarBinding,
+        shape: u64,
     ) {
         let ascii = matches!(bytes.get(..3), Some([0, b'S', 1 | 2]))
             || super::compact_ascii_spans::has_tag(bytes);
@@ -2755,16 +2414,7 @@ mod template_tests {
         let mut certified = WideArchiveCache::default();
         for _ in 0..3 {
             cache.observe(&cells, &reference, ARCHIVE_SCRATCH_LIMIT, cells.len());
-            certified.observe_in_shape(
-                &cells,
-                &reference,
-                ARCHIVE_SCRATCH_LIMIT,
-                cells.len(),
-                SimilarBinding {
-                    token: 7,
-                    pairs: u64::MAX,
-                },
-            );
+            certified.observe_in_shape(&cells, &reference, ARCHIVE_SCRATCH_LIMIT, cells.len(), 7);
         }
         let columns: Vec<_> = cells
             .iter()
@@ -2787,142 +2437,12 @@ mod template_tests {
                 &fresh(&next, true),
             );
             CERTIFIED_PATCH_SCANS.with(|hits| hits.set(0));
-            let reused = certified.reuse_in_shape(
-                &next,
-                true,
-                next.len(),
-                SimilarBinding {
-                    token: 7,
-                    pairs: u64::MAX,
-                },
-            );
+            let reused = certified.reuse_in_shape(&next, true, next.len(), 7);
             assert_eq!(CERTIFIED_PATCH_SCANS.with(|hits| hits.get()), 1);
             assert_same(
                 &reused.expect("certified rows can also rewrite dense text"),
                 &fresh(&next, true),
             );
-        }
-    }
-
-    #[test]
-    fn template_shape_transfer_includes_edits_back_to_the_previous_template() {
-        let original = wide_row();
-        let stored = fresh(&original, false);
-        let mut cache = WideArchiveCache::default();
-        for _ in 0..3 {
-            cache.observe(&original, &stored, ARCHIVE_SCRATCH_LIMIT, original.len());
-        }
-        let mut source = original.clone();
-        source[0].character = '7';
-        source[3].character = '城';
-        source[11].character = '龍';
-        let mut first = source.clone();
-        first[0].character = original[0].character;
-        first[11].character = original[11].character;
-        let binding = SimilarBinding {
-            token: 42,
-            pairs: 1 | (1 << 5),
-        };
-        let actual = cache
-            .reuse_in_shape(&first, false, first.len(), binding)
-            .unwrap();
-        assert_same(&actual, &fresh(&first, false));
-        // These positions agree with the older template in the first
-        // observed member. The unedited source must still patch both.
-        for col in [1, 5, 9, 23, 7, 1, 3] {
-            let mut current = source.clone();
-            current[col].character = match source[col].character.len_utf8() {
-                1 => '4',
-                3 => '界',
-                4 => '🌱',
-                _ => unreachable!(),
-            };
-            let proof = SimilarBinding {
-                token: 42,
-                pairs: 1 << (col / 2),
-            };
-            let actual = cache
-                .reuse_in_shape(&current, false, current.len(), proof)
-                .unwrap();
-            assert_same(&actual, &fresh(&current, false));
-            let actual = cache
-                .reuse_in_shape(
-                    &source,
-                    false,
-                    source.len(),
-                    SimilarBinding {
-                        token: 42,
-                        pairs: 0,
-                    },
-                )
-                .unwrap();
-            assert_same(&actual, &fresh(&source, false));
-        }
-        // A differing UTF-8 length cannot use the old byte offsets.
-        let mut shorter = source.clone();
-        shorter[9].character = '界';
-        assert!(cache
-            .reuse_in_shape(
-                &shorter,
-                false,
-                shorter.len(),
-                SimilarBinding {
-                    token: 42,
-                    pairs: 1 << 4
-                }
-            )
-            .is_none());
-    }
-
-    #[test]
-    fn template_shape_pair_masks_cover_every_column_and_odd_tail() {
-        for len in [79, 127, 128] {
-            let source: Vec<_> = (0..len)
-                .map(|i| TerminalCell {
-                    character: char::from(b'A' + (i % 26) as u8),
-                    foreground: Color::Rgb(3, 11, 171),
-                    background: Color::Rgb(5, 92, 109),
-                    ..TerminalCell::default()
-                })
-                .collect();
-            let mut stored = source.clone();
-            stored[0].character = '0';
-            stored[len - 1].character = '1';
-            let mut cache = WideArchiveCache::default();
-            let binding = SimilarBinding {
-                token: 5,
-                pairs: 1 | (1 << ((len - 1) / 2)),
-            };
-            for _ in 0..3 {
-                cache.observe_in_shape(
-                    &stored,
-                    &fresh(&stored, false),
-                    ARCHIVE_SCRATCH_LIMIT,
-                    len,
-                    binding,
-                );
-            }
-            CERTIFIED_PATCH_SCANS.with(|v| v.set(0));
-            for col in (0..len).rev() {
-                let mut changed = source.clone();
-                changed[col].character = '!';
-                let proof = SimilarBinding {
-                    token: 5,
-                    pairs: 1 << (col / 2),
-                };
-                let actual = cache.reuse_in_shape(&changed, false, len, proof).unwrap();
-                let reference = fresh(&changed, false);
-                let (ScrollbackContent::Encoded(a), ScrollbackContent::Encoded(b)) =
-                    (actual.content(), reference.content())
-                else {
-                    panic!("expected encoded ASCII")
-                };
-                assert_eq!(a, b);
-                assert_eq!(actual.decompress(), reference.decompress());
-                assert_eq!(actual.retained_bytes(), reference.retained_bytes());
-                assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
-            }
-            assert_eq!(CERTIFIED_PATCH_SCANS.with(|v| v.get()), len);
         }
     }
 
@@ -3389,27 +2909,13 @@ mod template_tests {
     }
 
     fn owned_cache_bytes(cache: &WideArchiveCache) -> usize {
-        let replay_bytes = cache.replays.as_ref().map_or(0, |items| {
-            let actual = items
-                .entries
-                .iter()
-                .flatten()
-                .map(|slot| {
-                    size_of_val(slot.as_ref()) + slot.line.retained_bytes()
-                        - size_of::<ScrollbackLine>()
-                })
-                .sum::<usize>();
-            assert_eq!(items.bytes, actual);
-            size_of_val(items.as_ref()) + actual
-        });
         cache
             .template
             .iter()
             .chain(cache.alternate_templates.iter().flatten())
             .chain(cache.ascii_template.iter())
             .map(|t| WideTemplate::bytes_for(&t.explicit_cells, &t.line))
-            .sum::<usize>()
-            + replay_bytes
+            .sum()
     }
 
     fn warm_multiple_shapes(cache: &mut WideArchiveCache) {
@@ -3424,88 +2930,6 @@ mod template_tests {
                 assert!(owned_cache_bytes(cache) <= ARCHIVE_SCRATCH_LIMIT);
             }
         }
-    }
-
-    #[test]
-    fn replay_patches_short_and_erased_ascii_without_reencoding_the_suffix() {
-        let mut cache = WideArchiveCache::default();
-        let mut id = 0;
-        for &(erased, suffix) in &[
-            (false, "/a"),
-            (false, "/ready"),
-            (true, "/ready-to-archive-0123456789"),
-        ] {
-            for count in 1..=16 {
-                let blank = TerminalCell {
-                    foreground: if erased { Color::Cyan } else { Color::Default },
-                    ..TerminalCell::default()
-                };
-                let mut cells = vec![blank; 120];
-                let first = format!("key={:0count$}{suffix}", 1);
-                for (target, character) in cells.iter_mut().zip(first.chars()) {
-                    target.character = character;
-                    target.foreground = Color::Cyan;
-                }
-                let row = fresh(&cells, false);
-                let ScrollbackContent::Encoded(bytes) = row.content() else {
-                    panic!("expected styled text")
-                };
-                if erased {
-                    assert!(bytes.starts_with(&[0, b'S', 2]));
-                }
-                if bytes.len() <= super::super::INLINE_ENCODED_BYTES {
-                    assert!(matches!(row.data, CompressedLineData::InlineEncoded { .. }));
-                }
-                id += 1;
-                cache.bind_replay(id, &row, Some((&cells, 4, count)), ARCHIVE_SCRATCH_LIMIT);
-                for digits in [
-                    b"0000000000000000",
-                    b"9999999999999999",
-                    b"0123456789012345",
-                ] {
-                    for (cell, &byte) in cells[4..4 + count].iter_mut().zip(digits) {
-                        cell.character = char::from(byte);
-                    }
-                    let patched = cache.replay_row(id, &cells).unwrap();
-                    let cold = fresh(&cells, false);
-                    let (ScrollbackContent::Encoded(actual), ScrollbackContent::Encoded(expected)) =
-                        (patched.content(), cold.content())
-                    else {
-                        panic!("expected styled text")
-                    };
-                    assert_eq!(actual, expected);
-                    assert_eq!(patched.decompress(), cold.decompress());
-                    assert_eq!(patched.retained_bytes(), cold.retained_bytes());
-                    assert_eq!(patched.reflow_content_len(), cold.reflow_content_len());
-                    assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn exact_replays_share_the_existing_archive_scratch_budget() {
-        let mut cache = WideArchiveCache::default();
-        warm_multiple_shapes(&mut cache);
-        let rows = multi_slot_rows();
-        for (n, cells) in rows.iter().cycle().take(41).enumerate() {
-            let row = fresh(cells, false);
-            let id = n as u64 + 1;
-            cache.bind_replay(id, &row, None, ARCHIVE_SCRATCH_LIMIT);
-            assert_same(&cache.replay_row(id, cells).unwrap(), &row);
-            assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
-            if n % 3 == 0 {
-                cache.observe(cells, &row, ARCHIVE_SCRATCH_LIMIT, cells.len());
-                assert!(owned_cache_bytes(&cache) <= ARCHIVE_SCRATCH_LIMIT);
-            }
-        }
-        assert!(cache.replay_row(1, &[]).is_none());
-        for budget in (0..=ARCHIVE_SCRATCH_LIMIT).rev().step_by(113) {
-            cache.retain_within(budget);
-            assert!(owned_cache_bytes(&cache) <= budget);
-        }
-        cache.retain_within(0);
-        assert_eq!(owned_cache_bytes(&cache), 0);
     }
 
     #[test]

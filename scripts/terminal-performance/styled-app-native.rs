@@ -127,26 +127,9 @@ fn process_cpu_ns() -> std::io::Result<u128> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
-    let usage =
-        "usage: native PAYLOAD REPEATS HISTORY_LIMIT [--tracked|--transcript] [--columns=N]";
-    let mut tracked = false;
-    let mut transcript = false;
-    let mut columns = None;
-    for option in args.get(4..).ok_or(usage)? {
-        match option.as_str() {
-            "--tracked" | "--transcript" if !tracked => {
-                tracked = true;
-                transcript = option == "--transcript";
-            }
-            flag if columns.is_none() => {
-                columns = Some(
-                    flag.strip_prefix("--columns=")
-                        .ok_or(usage)?
-                        .parse::<usize>()?,
-                );
-            }
-            _ => return Err(usage.into()),
-        }
+    let tracked = args.get(4).is_some_and(|arg| arg == "--tracked");
+    if args.len() != 4 + usize::from(tracked) {
+        return Err("usage: native PAYLOAD REPEATS HISTORY_LIMIT [--tracked]".into());
     }
     let payload = fs::read(&args[1])?;
     let repeats: usize = args[2].parse()?;
@@ -154,12 +137,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if payload.is_empty() || repeats == 0 || history_limit > 1024 {
         return Err("invalid inputs".into());
     }
-    let columns = columns.unwrap_or(120);
-    let mut terminal = if columns == 120 {
-        Terminal::new(40, columns)?
-    } else {
-        Terminal::new_host_viewport(40, columns)?
-    };
+    let mut terminal = Terminal::new(40, 120)?;
     terminal.enable_grapheme_clusters();
     if tracked {
         terminal.enable_primary_reflow();
@@ -167,9 +145,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         terminal.observe_command_blocks();
         terminal.enable_hyperlinks(|_, _| true);
         terminal.enable_hosted_device_answers();
-    }
-    if transcript {
-        terminal.track_transcript_rows();
     }
     terminal.set_history_row_limit(history_limit);
     let start = Instant::now();
@@ -189,23 +164,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cursor = frame.cursor();
     let count = terminal.history_rows();
     println!(
-        "M {elapsed} {cpu_elapsed} {} {} {count} {columns} 40",
+        "M {elapsed} {cpu_elapsed} {} {} {count} 120 40",
         cursor.row, cursor.col
     );
     println!("P {}", u8::from(cursor.pending_wrap));
-    if transcript {
-        let history = terminal.history_extent();
-        for row in history.start..history.end + 40 {
-            let point = jterm_engine::history_reflow::HistoryAnchor { row, column: 0 };
-            let anchor = terminal
-                .transcript_source_at(point)
-                .ok_or("missing transcript row")?;
-            if terminal.locate_transcript_source(anchor) != Some(point) {
-                return Err("transcript anchor mismatch".into());
-            }
-            println!("A {row} {}", anchor.row.get().ok_or("untracked row")?);
-        }
-    }
     let mut remaining = count;
     let mut output_row = 0;
     while remaining != 0 {

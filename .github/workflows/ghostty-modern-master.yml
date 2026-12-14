@@ -1,0 +1,242 @@
+name: Time matched no-eviction Cargo history against signed Ghostty 1.1.0
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ghostty-modern-master.yml'
+permissions:
+  contents: read
+jobs:
+  parity:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Repeat parity, then time fresh paired terminals on one CPU
+        shell: bash
+        env:
+          EXACT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$EXACT"
+          test "$(git rev-parse HEAD^)" = 4793c0d367e1d3b2d9ca438cd66d0f7044b5d267
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
+          w="$RUNNER_TEMP/jterm-cargo-styled"
+          mkdir -p "$w/proof" "$w/pkg"
+          proof="$w/proof"
+          master=fa340b281c4f09a49c36a3c3d8b0debb060f4b3b
+          printf 'diagnostic=%s\nmaster=%s\n' "$EXACT" "$master" > "$proof/pins.txt"
+          rustc -Vv >> "$proof/pins.txt"
+          lscpu > "$proof/cpu.txt"
+          export RUSTFLAGS="-C target-cpu=native"
+          git worktree add --detach "$w/native" "$master"
+          test "$(git -C "$w/native" rev-parse HEAD)" = "$master"
+          b="$w/native/docs/benchmarks"
+          fixture="$b/cargo-tree-pty-20261212/cargo-tree.bin"
+          printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$fixture" | sha256sum -c -
+          python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[2]).write_bytes(pathlib.Path(sys.argv[1]).read_bytes()*2)' "$fixture" "$w/stream.bin"
+          sha256sum "$w/stream.bin" >> "$proof/pins.txt"
+          d="$w/native/scripts/terminal-performance"
+          mkdir -p "$w/native/crates/jterm_engine/examples"
+          cp "$d/styled-app-native.rs" "$w/native/crates/jterm_engine/examples/cargo_styled_probe.rs"
+          cp "$d/styled-app-ghostty.c" "$w/ghostty-wrap.c"
+          python3 - "$w/native/crates/jterm_engine/examples/cargo_styled_probe.rs" "$w/ghostty-wrap.c" <<'PY'
+          import pathlib,sys
+          def replace(path, pairs):
+              p=pathlib.Path(path)
+              text=p.read_text()
+              for a,b in pairs:
+                  assert text.count(a)==1,a
+                  text=text.replace(a,b)
+              p.write_text(text)
+          replace(sys.argv[1], [
+              ('    let mut text = String::new();',
+               '    println!("W {} {}", number, u8::from(row.wrapped));\n    let mut text = String::new();'),
+              ('    println!("P {}", u8::from(cursor.pending_wrap));',
+               '    if std::env::var_os("JTERM_PROBE_TIMING_ONLY").is_some() { return Ok(()); }\n    println!("P {}", u8::from(cursor.pending_wrap));'),
+              ('    let count = terminal.history_rows();',
+               '    let count = terminal.history_rows();\n    let history = terminal.history_extent();\n    println!("E {} {}", history.start, history.end);'),
+          ])
+          replace(sys.argv[2], [
+              ('#include <inttypes.h>', '#include <inttypes.h>\n#include <stdbool.h>'),
+              ('    unsigned char text[65536], heads[COLS][256];', """    GhosttyPoint origin={.tag=tag,.value={.coordinate={.x=0,.y=y}}};
+              GhosttyGridRef origin_ref={0}; GhosttyRow row_value;
+              bool wrap=false, continuation=false;
+              require(ghostty_terminal_grid_ref(terminal,origin,&origin_ref)==GHOSTTY_SUCCESS &&
+                      ghostty_grid_ref_row(&origin_ref,&row_value)==GHOSTTY_SUCCESS &&
+                      ghostty_row_get(row_value,GHOSTTY_ROW_DATA_WRAP,&wrap)==GHOSTTY_SUCCESS &&
+                      ghostty_row_get(row_value,GHOSTTY_ROW_DATA_WRAP_CONTINUATION,&continuation)==GHOSTTY_SUCCESS,
+                      "row wrap metadata unavailable");
+              printf("W %zu %u %u\\n",output_row,(unsigned)wrap,(unsigned)continuation);
+              unsigned char text[65536], heads[COLS][256];"""),
+              ('    printf("G %u\\n",mode.value);printf("S %u\\n",screen);',
+               '    if(getenv("JTERM_PROBE_TIMING_ONLY")) {ghostty_terminal_free(terminal); free(payload); return 0;}\n    printf("G %u\\n",mode.value);printf("S %u\\n",screen);'),
+              ('    unsigned long limit=strtoul(argv[3],&end,10);require(limit<=1024 && !*end,"invalid history limit");',
+               '    size_t limit=SIZE_MAX;\n    if(strcmp(argv[3],"unlimited")) {limit=strtoul(argv[3],&end,10);require(limit<=1024 && !*end,"invalid history limit");}'),
+          ])
+          PY
+          (cd "$w/native"; cargo build --locked --release -p jterm_engine --example cargo_styled_probe) 2>&1 | tee "$proof/native-build.log"
+          if ! command -v minisign >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends minisign
+          fi
+          cd "$w"
+          url=https://release.files.ghostty.org/libghostty-vt/1.1.0
+          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.1.0.tar.gz libghostty-vt-1.1.0-deps.tar.gz; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
+          done
+          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS | tee "$proof/signature.txt"
+          cp SHA256SUMS SHA256SUMS.minisig "$proof/"
+          for name in libghostty-vt-1.1.0.tar.gz libghostty-vt-1.1.0-deps.tar.gz; do
+            awk -v name="$name" '$2==name {print}' SHA256SUMS > "$name.sha"
+            test "$(wc -l < "$name.sha")" = 1
+            sha256sum -c "$name.sha"
+            tar -xzf "$name"
+          done
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 \
+            https://ziglang.org/download/0.17.1/zig-x86_64-linux-0.17.1.tar.xz -o zig.tar.xz
+          printf '%s  %s\n' 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a zig.tar.xz | sha256sum -c -
+          tar -xJf zig.tar.xz
+          zig="$w/zig-x86_64-linux-0.17.1/zig"
+          test "$("$zig" version)" = 0.17.1
+          (cd "$w/libghostty-vt-1.1.0"; ZIG_GLOBAL_CACHE_DIR="$w/zig-cache" "$zig" build --prefix "$w/pkg" \
+            --system "$w/libghostty-vt-1.1.0-deps" -Demit-lib-vt -Doptimize=ReleaseFast -Dcpu=native -j2) 2>&1 | tee "$proof/ghostty-build.log"
+          cc -std=c11 -O3 -march=native -DGHOSTTY_STATIC -I "$w/libghostty-vt-1.1.0/include" \
+            "$w/ghostty-wrap.c" "$w/pkg/lib/libghostty-vt.a" -o "$w/ghostty-styled"
+          sha256sum "$w/ghostty-styled" "$w/native/target/release/examples/cargo_styled_probe" >> "$proof/pins.txt"
+          python3 - "$w" <<'PY'
+          import gzip,hashlib,json,pathlib,runpy,subprocess,sys
+          w=pathlib.Path(sys.argv[1]); p=w/"proof"
+          test=runpy.run_path(str(w/"native/scripts/terminal-performance/styled-app-compare.py"))
+          stream=(w/"stream.bin").read_bytes()
+          assert len(stream)==19322
+          points=(*range(4096,len(stream),4096),len(stream))
+          engines={"jterm":w/"native/target/release/examples/cargo_styled_probe","ghostty":w/"ghostty-styled"}
+          summary={"scope":"One x86 host, 120x40, two complete Cargo captures, exact feed geometry. No timing comparison or GUI claim.","points":{}}
+          reports=[]
+          def sample(payload,limits):
+              fixture=w/"prefix.bin"
+              fixture.write_bytes(payload)
+              states={}; styles={}; wraps={}; extents={}; receipts={}
+              for name,binary in engines.items():
+                  args=[binary,fixture,"1",limits[name]]
+                  if name=="ghostty": args.append("--grapheme-mode=on")
+                  raw=subprocess.check_output(args,text=True,timeout=30).splitlines()
+                  wrap_rows=[list(map(int,line.split()[1:])) for line in raw if line.startswith("W ")]
+                  meta,states[name],styles[name]=test["PROJECTION"]["parse"]("\n".join(line for line in raw if not line.startswith(("W ","E ")))+"\n")
+                  rows=meta["history_rows"]
+                  assert (meta["columns"],meta["rows"])==(120,40),meta
+                  assert len(styles[name]["background_columns"])==(rows+40)*120
+                  assert [line[0] for line in wrap_rows]==list(range(rows+40))
+                  assert all(all(bit in (0,1) for bit in row[1:]) for row in wrap_rows)
+                  wraps[name]=wrap_rows
+                  extents[name]=[list(map(int,line.split()[1:])) for line in raw if line.startswith("E ")]
+                  receipts[name]={k:meta[k] for k in ("cursor","history_rows","columns","rows")}
+              assert styles["ghostty"]["grapheme_mode"]==1
+              a,b=(receipts[name]["history_rows"] for name in engines)
+              cmp=test["compare"](states,styles,a)["jterm"]
+              equal_wrap=[r[1] for r in wraps["jterm"]]==[r[1] for r in wraps["ghostty"]]
+              receipt=dict(cursor_and_geometry=receipts,comparison=cmp,history_extent=extents["jterm"],
+                           wrap_equal=equal_wrap,wrapped_rows={n:sum(r[1] for r in v) for n,v in wraps.items()},
+                           verified=a==b and cmp["selected_saved_rows"]==a and
+                           cmp["common_suffix"]["styled_projection_equal"] and equal_wrap and
+                           receipts["jterm"]["cursor"]==receipts["ghostty"]["cursor"])
+              reports.append(dict(receipt=receipt,input_sha256=hashlib.sha256(payload).hexdigest(),
+                                  wraps=wraps,states=states,styled_cells=styles))
+              return receipt,a,b
+          off={"jterm":"0","ghostty":"0"}
+          on={"jterm":"360","ghostty":"unlimited"}
+          positive,_,_=sample(b"X"*121+b"\r\nY",off)
+          summary["wrap_positive"]=positive
+          depths=[]
+          for n in points:
+              base,a0,b0=sample(stream[:n],off)
+              retained,a,b=sample(stream[:n],on)
+              depths.append(a)
+              summary["points"][n]=dict(history_off=base,history_on=retained,
+                                        verified=base["verified"] and a0==b0==0 and retained["verified"] and
+                                        retained["history_extent"]==[[0,a]] and a==b and a<360)
+          summary["depths"]=depths
+          summary["verified"]=positive["verified"] and all(positive["wrapped_rows"].values()) and \
+              all(v["verified"] for v in summary["points"].values()) and depths==sorted(depths) and 0<depths[-1]<360
+          with gzip.open(p/"checkpoints.json.gz","wt") as f: json.dump(reports,f)
+          (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
+          print(json.dumps(summary,indent=2))
+          assert summary["verified"],"No-eviction geometry, wrap or styled row parity gate failed; do not time"
+          PY
+          python3 - "$w" <<'PY'
+          import json,math,os,pathlib,random,statistics,subprocess,sys
+          w=pathlib.Path(sys.argv[1]); p=w/"proof"
+          parity=json.loads((p/"summary.json").read_text())
+          assert parity["verified"] and parity["depths"]==[14,77,135,193,247]
+          cpu=min(os.sched_getaffinity(0)); os.sched_setaffinity(0,{cpu})
+          native=w/"native/target/release/examples/cargo_styled_probe"
+          gh=w/"ghostty-styled"
+          fixture=w/"stream.bin"
+          commands={
+              "J0":[native,fixture,"1","0"],"JH":[native,fixture,"1","360"],
+              "G0":[gh,fixture,"1","0","--grapheme-mode=on"],
+              "GH":[gh,fixture,"1","unlimited","--grapheme-mode=on"],
+          }
+          env={**os.environ,"JTERM_PROBE_TIMING_ONLY":"1"}
+          receipt=parity["points"]["19322"]
+          def sample(arm):
+              raw=subprocess.check_output(commands[arm],env=env,text=True,timeout=20).strip().split()
+              assert len(raw)==8 and raw[0]=="M",raw
+              wall,cpu_ns,y,x,depth,cols,rows=map(int,raw[1:])
+              assert (cols,rows,depth)==(120,40,247 if arm.endswith("H") else 0)
+              expected=receipt["history_on" if arm.endswith("H") else "history_off"]["cursor_and_geometry"]["jterm" if arm.startswith("J") else "ghostty"]["cursor"]
+              assert [y,x]==expected,(expected,raw)
+              assert wall>0 and cpu_ns>0
+              return cpu_ns,wall
+          for _ in range(4):
+              for arm in commands: sample(arm)
+          rng=random.Random(134254)
+          raw=[]
+          blocks=[]
+          for block in range(64):
+              order=list(commands)
+              rng.shuffle(order)
+              samples={arm:[] for arm in order}
+              for i,arm in enumerate(order+order[::-1]):
+                  ns,wall=sample(arm)
+                  raw.append(dict(block=block,order=i,arm=arm,cpu_ns=ns,wall_ns=wall))
+                  samples[arm].append(ns)
+              blocks.append(samples)
+          def stats(v):
+              z=sorted(v);return {"p50":statistics.median(z),"p95":z[math.ceil(len(z)*.95)-1],"n":len(z)}
+          def bmed(b,arm):
+              return statistics.median(b[arm])
+          def paired_ratio(a,b):
+              data=[bmed(q,a)/bmed(q,b) for q in blocks]
+              boot_rng=random.Random(521)
+              boots=sorted(statistics.median(boot_rng.choices(data,k=len(data))) for _ in range(3000))
+              return {**stats(data),"p05":sorted(data)[math.ceil(len(data)*.05)-1],
+                      "block_bootstrap_95":[boots[75],boots[2924]],"numerator_faster":sum(v<1 for v in data)}
+          result={"scope":"Single pinned x86 logical CPU, two complete contiguous Cargo captures, fresh processes. CPU time covers feed only. No eviction, GUI or broad SOTA claim.",
+                  "cpu":cpu,"retained_rows":247,"block_count":len(blocks),
+                  "cpu_ns":{arm:stats([s["cpu_ns"] for s in raw if s["arm"]==arm]) for arm in commands},
+                  "wall_ns":{arm:stats([s["wall_ns"] for s in raw if s["arm"]==arm]) for arm in commands},
+                  "paired_cpu_ratios":{"history_jterm_over_ghostty":paired_ratio("JH","GH"),
+                                       "disabled_jterm_over_ghostty":paired_ratio("J0","G0"),
+                                       "jterm_history_over_disabled":paired_ratio("JH","J0"),
+                                       "ghostty_history_over_disabled":paired_ratio("GH","G0")},
+                  "same_arm_forward_reverse":{arm:stats([b[arm][0]/b[arm][1] for b in blocks]) for arm in commands}}
+          with (p/"timings.jsonl").open("w") as f:
+              for q in raw: f.write(json.dumps(q)+"\n")
+          (p/"timing-summary.json").write_text(json.dumps(result,indent=2)+"\n")
+          print(json.dumps(result,indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-short-matched-history-timed
+          path: ${{ runner.temp }}/jterm-cargo-styled/proof
+          if-no-files-found: error
+          retention-days: 5
