@@ -1,4 +1,4 @@
-name: Measure allocation reuse headroom in retained scrollback
+name: Measure narrow archive certificate lifetime
 on:
   pull_request:
     paths:
@@ -17,7 +17,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Count reusable encoded buffers without modifying retention
+      - name: Count narrow certificates preserved from paint to archival
         shell: bash
         env:
           EXACT: ${{ github.event.pull_request.head.sha }}
@@ -25,9 +25,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$EXACT"
-          test "$(git rev-parse HEAD^)" = 90da0a4bf4bd6600b319323615760829bd1b6ae2
+          test "$(git rev-parse HEAD^)" = 6f7d3df0d1583a5c86a422bda73805f96c2e3cb6
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/ghostty-modern-master.yml'
-          w="$RUNNER_TEMP/jterm-history-alloc"
+          w="$RUNNER_TEMP/jterm-archive-proof"
           mkdir -p "$w/proof" "$w/pkg"
           proof="$w/proof"
           master=c105a1ceb0ac064f9a217077099e981b34e4c5be
@@ -53,97 +53,105 @@ jobs:
               text=p.read_text()
               assert text.count(old)==1,path
               p.write_text(text.replace(old,new,1))
-          grid=src/"grid.rs"
-          with grid.open("a") as fd:
+          edit("crates/jterm_engine/src/grid.rs",
+               "if certify && span_count != 0 && !self.archive_content_ends.is_empty() {",
+               """if certify && span_count != 0 && !self.archive_content_ends.is_empty() {
+                  if narrow_utf8 {
+                      diag_proof(0, 1);
+                      diag_proof(1, end);
+                      diag_proof(2, spans.iter().map(|span| usize::from(span.length)).sum::<usize>());
+                  }""")
+          edit("crates/jterm_engine/src/grid.rs",
+               "                if let Some(line) = certificate.encode(cells, wrapped) {",
+               """                if certificate.narrow_utf8 {
+                              diag_proof(3, 1);
+                              diag_proof(4, usize::from(certificate.text_len));
+                              diag_proof(5, usize::from(wrapped));
+                          }
+                          if let Some(line) = certificate.encode(cells, wrapped) {
+                              if certificate.narrow_utf8 {
+                                  diag_proof(6, 1);
+                                  if matches!(line.content(), ScrollbackContent::Encoded(encoded)
+                                      if encoded.starts_with(&compact_wide::DIAG_NARROW_TAG)) {
+                                      diag_proof(7, 1);
+                                  }
+                              }""")
+          with (src/"grid.rs").open("a") as fd:
               fd.write("""
-          impl ScrollbackLine {
-              pub(crate) fn diag_archive_payload(&self) -> Option<(usize, bool)> {
-                  if let CompressedLineData::Encoded(bytes) = &self.data {
-                      Some((bytes.len(), bytes.starts_with(&compact_wide::DIAG_NARROW_TAG)))
-                  } else { None }
+          pub(crate) static DIAG_ARCHIVE_PROOF: [std::sync::atomic::AtomicUsize; 8] =
+              [const { std::sync::atomic::AtomicUsize::new(0) }; 8];
+          fn diag_proof(i: usize, count: usize) {
+              DIAG_ARCHIVE_PROOF[i].fetch_add(count, std::sync::atomic::Ordering::Relaxed);
+          }
+          impl TerminalGrid {
+              pub(crate) fn diag_unconsumed_narrow(&self) -> usize {
+                  self.archive_certificates.iter().filter(|item|
+                      matches!(item, Some(ArchiveCertificate::Prefix(c)) if c.narrow_utf8)).count()
               }
           }
           """)
-          wide=src/"grid/compact_wide.rs"
-          with wide.open("a") as fd:
+          with (src/"grid/compact_wide.rs").open("a") as fd:
               fd.write("\npub(super) const DIAG_NARROW_TAG: [u8; 3] = NARROW_RUNS;\n")
-          edit("crates/jterm_engine/src/retained_history.rs",
-               "pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {",
-               """pub(crate) fn retain_latest_line(&mut self, row: ScrollbackLine, row_limit: usize) -> bool {
-                  let next = row.diag_archive_payload();
-                  let older = self.rows.front().and_then(ScrollbackLine::diag_archive_payload);
-                  let full = self.rows.len() == row_limit;
-                  DIAG_ARCHIVE_VISITS[0].fetch_add(1, Ordering::Relaxed);
-                  if let Some((new_len, new_narrow)) = next {
-                      DIAG_ARCHIVE_VISITS[1].fetch_add(1, Ordering::Relaxed);
-                      if new_narrow { DIAG_ARCHIVE_VISITS[2].fetch_add(1, Ordering::Relaxed); }
-                      if let Some((old_len, old_narrow)) = older.filter(|_| full) {
-                          DIAG_ARCHIVE_VISITS[3].fetch_add(1, Ordering::Relaxed);
-                          if new_len == old_len {
-                              DIAG_ARCHIVE_VISITS[4].fetch_add(1, Ordering::Relaxed);
-                              if new_narrow { DIAG_ARCHIVE_VISITS[5].fetch_add(1, Ordering::Relaxed); }
-                              if new_narrow && old_narrow { DIAG_ARCHIVE_VISITS[6].fetch_add(1, Ordering::Relaxed); }
-                          }
-                      }
-                  }""".replace("Ordering::Relaxed","std::sync::atomic::Ordering::Relaxed"))
-          with (src/"retained_history.rs").open("a") as fd:
-              fd.write("""
-          pub(crate) static DIAG_ARCHIVE_VISITS: [std::sync::atomic::AtomicUsize; 7] =
-              [const { std::sync::atomic::AtomicUsize::new(0) }; 7];
-          """)
           with (src/"terminal.rs").open("a") as fd:
               fd.write("""
           impl Terminal {
-              pub fn diag_archive_reuse_counts(&self) -> [usize; 7] {
-                  std::array::from_fn(|i| crate::retained_history::DIAG_ARCHIVE_VISITS[i]
-                      .load(std::sync::atomic::Ordering::Relaxed))
+              pub fn diag_narrow_counts(&self) -> ([usize; 8], usize) {
+                  (std::array::from_fn(|i| crate::grid::DIAG_ARCHIVE_PROOF[i]
+                      .load(std::sync::atomic::Ordering::Relaxed)),
+                      self.vt.screen.grid.diag_unconsumed_narrow())
               }
           }
           """)
           edit("crates/jterm_engine/examples/archive_reuse_probe.rs",
                '    println!("P {}", u8::from(cursor.pending_wrap));',
-               '    println!("P {}", u8::from(cursor.pending_wrap));\n    eprintln!("ARCHIVE {:?}", terminal.diag_archive_reuse_counts());')
+               '    println!("P {}", u8::from(cursor.pending_wrap));\n    let (counts,live)=terminal.diag_narrow_counts();\n    eprintln!("ARCHIVE [{:?},{}]",counts,live);')
           PY
           (cd "$w/native"; CARGO_TARGET_DIR="$w/target-probe" cargo build --locked --release -p jterm_engine --example archive_reuse_probe) 2>&1 | tee "$proof/probe-build.log"
           git -C "$w/native" diff --check
           git -C "$w/native" diff > "$proof/probe.patch"
           python3 - "$w" <<'PY'
-          import hashlib,json,pathlib,subprocess,sys
+          import gzip,hashlib,json,pathlib,subprocess,sys
           w=pathlib.Path(sys.argv[1]); p=w/"proof"
           native=w/"native/docs/benchmarks"
-          fixtures=(("cargo",w/"stream.bin"),("jq",w/"jq.bin"))
-          import gzip
-          fixtures[1][1].write_bytes(gzip.decompress((native/"hosted-multilingual-20261212/locale-jq.bin.gz").read_bytes())*64)
-          counters=["calls","boxed_new","narrow_boxed_new","full_boxed_both","equal_len_boxed","equal_len_new_narrow","equal_len_both_narrow"]
+          full=(w/"stream.bin").read_bytes()
+          jq=gzip.decompress((native/"hosted-multilingual-20261212/locale-jq.bin.gz").read_bytes())
+          payloads={"cargo-short":full[:9661*2],"cargo-long":full,"jq-single":jq,"jq-long":jq*64,
+                    "ascii":b''.join(f"checking crate {i:05d} abc xyz \r\n".encode() for i in range(1000))}
+          # Leave live hidden state alone; these are synthetic trace files.
+          for name,data in payloads.items(): (w/f"{name}.bin").write_bytes(data)
+          fields=["seeds","seeded_cells","seeded_source_bytes","attempts","attempted_cells","wrapped_attempts","succeeded","narrow_format"]
           results={}
-          for name,data in fixtures:
-              for limit in (0,1,16,32,137,360,1024):
-                  outputs=[]
+          for name,data in payloads.items():
+              for limit in (0,360):
+                  out=[]
                   for target in ("target-stock","target-probe"):
-                      binary=w/target/"release/examples/archive_reuse_probe"
-                      cmd=[binary,data,"1",str(limit)]
-                      out=subprocess.run(cmd,text=True,encoding="utf-8",capture_output=True,check=True,timeout=45)
-                      timing,_,body=out.stdout.partition("\n")
-                      meta=timing.split()
-                      assert meta[0]=="M" and int(meta[5])==limit
-                      outputs.append((body,out.stderr))
-                  assert outputs[0][0]==outputs[1][0],(name,limit)
-                  assert not outputs[0][1] and outputs[1][1].startswith("ARCHIVE ")
-                  counts=dict(zip(counters,json.loads(outputs[1][1].split(" ",1)[1]),strict=True))
-                  assert counts["calls"]>=counts["boxed_new"]>=counts["narrow_boxed_new"]>=counts["equal_len_new_narrow"]>=counts["equal_len_both_narrow"]>=0
-                  assert counts["calls"]>=counts["full_boxed_both"]>=counts["equal_len_boxed"]>=counts["equal_len_new_narrow"]
-                  assert (counts["calls"]>0)==bool(limit)
-                  results[f"{name}:{limit}"]=dict(counts,body_sha256=hashlib.sha256(outputs[0][0].encode()).hexdigest(),bytes=data.stat().st_size)
-          summary=dict(scope="Exact-length boxed allocation reuse opportunities only, not allocator timings or speedup. Synthetic repeat counts depend on corpus and ring limit.",results=results)
+                      cmd=[w/target/"release/examples/archive_reuse_probe",w/f"{name}.bin","1",str(limit)]
+                      row=subprocess.run(cmd,text=True,encoding="utf-8",capture_output=True,check=True,timeout=50)
+                      first,_,body=row.stdout.partition("\n")
+                      meta=first.split()
+                      assert meta[0]=="M" and len(meta)==8 and int(meta[5])<=limit
+                      out.append((body,row.stderr,meta[3:]))
+                  assert out[0][0]==out[1][0] and out[0][2]==out[1][2],(name,limit)
+                  assert not out[0][1] and out[1][1].startswith("ARCHIVE ")
+                  values,live=json.loads(out[1][1].split(" ",1)[1])
+                  counts=dict(zip(fields,values,strict=True))
+                  assert counts["seeds"]>=counts["attempts"]>=counts["succeeded"]>=counts["narrow_format"]
+                  assert counts["seeds"]>=counts["attempts"]+live
+                  assert counts["seeded_source_bytes"]>=counts["seeded_cells"]>=counts["attempted_cells"]
+                  if name=="ascii" or not limit: assert not any(values) and not live
+                  results[f"{name}:{limit}"]=dict(counts,live_certificates=live,
+                      not_attempted_or_live=counts["seeds"]-counts["attempts"]-live,
+                      body_sha256=hashlib.sha256(out[0][0].encode()).hexdigest(),bytes=len(data))
+          summary=dict(scope="Certificate paint-to-archive coverage and input bytes only. No performance, allocations, or proof that copying bytes is profitable.",results=results)
           (p/"summary.json").write_text(json.dumps(summary,indent=2)+"\n")
-          print("BEGIN_ARCHIVE_COUNTS")
+          print("BEGIN_PROOF_LIFETIME")
           print(json.dumps(summary,indent=2))
-          print("END_ARCHIVE_COUNTS")
+          print("END_PROOF_LIFETIME")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-history-allocation-headroom
-          path: ${{ runner.temp }}/jterm-history-alloc/proof
+          name: jterm-archive-proof-lifetime
+          path: ${{ runner.temp }}/jterm-archive-proof/proof
           if-no-files-found: error
           retention-days: 5
