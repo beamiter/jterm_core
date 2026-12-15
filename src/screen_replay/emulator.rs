@@ -174,11 +174,13 @@ impl Emulator {
                 let end = super::visible_len(&self.tables, row).min(self.cols);
                 let cells = &row.cells[..end];
                 // Snapshots paint tab columns literally before restoring stops.
-                let painted = cells
-                    .iter()
-                    .copied()
-                    .filter(|cell| !cell.is_fragment() || cell.is_tab_head_fragment())
-                    .map(|cell| (cell, false));
+                let painted = |start| {
+                    cells[start..]
+                        .iter()
+                        .copied()
+                        .filter(|cell| !cell.is_fragment() || cell.is_tab_head_fragment())
+                        .map(|cell| (cell, false))
+                };
                 style.write_cells(&mut out, &mut scratch, &self.tables, cells, painted, limit)?;
                 out.push_str("\x1b]8;;\x1b\\");
                 if out.len() > limit {

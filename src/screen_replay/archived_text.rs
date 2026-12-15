@@ -111,7 +111,7 @@ pub(super) fn project_replayed_output(capture: &str, size: (u16, u16)) -> (Archi
             units += UNITS_PER_PARAGRAPH + 1;
             text.push('\n');
         }
-        for (cell, tab) in Replay::painted_cells(row, end, continued) {
+        for (cell, tab) in Replay::painted_cells(row, 0..end, continued) {
             glyph.clear();
             if tab {
                 glyph.push('\t');

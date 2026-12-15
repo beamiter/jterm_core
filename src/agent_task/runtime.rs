@@ -1507,10 +1507,7 @@ impl AgentRuntimeManager {
         let task = task_manager
             .get(task_id)
             .ok_or(AgentRuntimeError::UnknownTask(task_id))?;
-        if task.status != TaskStatus::ReadyForReview
-            || task.runtime_kind != TaskRuntimeKind::Native
-            || !task_manager.has_active_agent_event_stream(task_id)
-        {
+        if !task_manager.is_live_native_review(task) {
             return Err(AgentRuntimeError::Preparation(format!(
                 "task must be at a live native review point (currently {} / {:?})",
                 task.status.label(),
@@ -1541,7 +1538,7 @@ impl AgentRuntimeManager {
         Ok(())
     }
 
-    /// UI capability and current readiness; sending repeats the gate atomically.
+    /// Driver readiness. The host also checks the task's live review point.
     pub fn can_prompt_native(&self, task_id: TaskId) -> bool {
         if let Some(remote) = &self.remote {
             return remote.state(task_id).is_some_and(|s| s.can_prompt);
@@ -1611,10 +1608,7 @@ impl AgentRuntimeManager {
         let task = task_manager
             .get(task_id)
             .ok_or(AgentRuntimeError::UnknownTask(task_id))?;
-        if task.status != TaskStatus::ReadyForReview
-            || task.runtime_kind != TaskRuntimeKind::Native
-            || !task_manager.has_active_agent_event_stream(task_id)
-        {
+        if !task_manager.is_live_native_review(task) {
             return Err(AgentRuntimeError::Preparation(format!(
                 "task must be at a live native review point (currently {} / {:?})",
                 task.status.label(),

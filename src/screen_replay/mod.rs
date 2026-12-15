@@ -263,18 +263,14 @@ impl Replay {
         let mut out = String::new();
         let mut line_start = 0;
         for (index, row) in self.rows.iter().enumerate() {
-            if is_ascii_row(&row.cells, None) {
-                push_ascii(&mut out, &row.cells);
-            } else {
-                for &cell in &row.cells {
-                    if cell.is_fragment() {
-                        continue;
-                    }
-                    if cell.is_tab_head() {
-                        out.push('\t');
-                    } else {
-                        push_cell_text(&mut out, &self.tables, cell);
-                    }
+            let prefix = ascii_prefix(&row.cells, None);
+            if prefix > 0 {
+                push_ascii(&mut out, &row.cells[..prefix]);
+            }
+            for &cell in &row.cells[prefix..] {
+                if !cell.is_fragment() {
+                    // A tab head's scalar is already HT.
+                    push_cell_text(&mut out, &self.tables, cell);
                 }
             }
             if row.wrapped && index + 1 < self.rows.len() {
@@ -358,14 +354,15 @@ impl Replay {
 
     fn painted_cells(
         row: &Row,
-        end: usize,
+        columns: std::ops::Range<usize>,
         continued: bool,
     ) -> impl Iterator<Item = (grid::Cell, bool)> + '_ {
         let mut skip_until = 0;
-        row.cells[..end]
+        row.cells[..columns.end]
             .iter()
             .copied()
             .enumerate()
+            .skip(columns.start)
             .filter_map(move |(col, cell)| {
                 if col < skip_until || (cell.is_fragment() && !cell.is_tab_head_fragment()) {
                     return None;
@@ -401,7 +398,7 @@ impl Replay {
                 &mut scratch,
                 &self.tables,
                 &row.cells[..end],
-                Self::painted_cells(row, end, continued),
+                |start| Self::painted_cells(row, start..end, continued),
                 max_bytes,
             )?;
             pen = style.current;
@@ -441,29 +438,32 @@ impl RowPen {
         Self { current, id: None }
     }
 
-    /// Ordinary ASCII rows need just one style change and one budget
-    /// check. Other rows use the caller's tab and fragment handling.
-    fn write_cells(
+    /// Write the initial ASCII run with one style change and one budget
+    /// check. Resume the caller's tab and fragment handling at its end.
+    fn write_cells<I: Iterator<Item = (grid::Cell, bool)>>(
         &mut self,
         out: &mut String,
         scratch: &mut SgrScratch,
         tables: &Tables,
         cells: &[grid::Cell],
-        painted: impl Iterator<Item = (grid::Cell, bool)>,
+        painted: impl FnOnce(usize) -> I,
         limit: usize,
     ) -> Option<()> {
         let Some(first) = cells.first() else {
             return Some(());
         };
-        if is_ascii_row(cells, Some(first.pen)) {
+        let prefix = ascii_prefix(cells, Some(first.pen));
+        if prefix > 0 {
             self.select(out, scratch, tables, first.pen);
-            if cells.len() > limit.saturating_sub(out.len()) {
+            if prefix > limit.saturating_sub(out.len()) {
                 return None;
             }
-            push_ascii(out, cells);
-            return Some(());
+            push_ascii(out, &cells[..prefix]);
+            if prefix == cells.len() {
+                return Some(());
+            }
         }
-        for (cell, tab) in painted {
+        for (cell, tab) in painted(prefix) {
             self.select(out, scratch, tables, cell.pen);
             if tab {
                 out.push('\t');
@@ -501,15 +501,13 @@ impl RowPen {
 }
 
 /// Test the full code to exclude tabs, fragments, clusters and wide heads.
-/// Probe the last cell first to catch a suffix with a different colour or
-/// width without scanning the whole prefix twice.
-fn is_ascii_row(cells: &[grid::Cell], pen: Option<u32>) -> bool {
-    let fits = |cell: &grid::Cell| {
-        (0x20..=0x7e).contains(&cell.code) && pen.is_none_or(|id| cell.pen == id)
-    };
+fn ascii_prefix(cells: &[grid::Cell], pen: Option<u32>) -> usize {
     cells
-        .split_last()
-        .is_none_or(|(last, rest)| fits(last) && rest.iter().all(fits))
+        .iter()
+        .take_while(|cell| {
+            (0x20..=0x7e).contains(&cell.code) && pen.is_none_or(|id| cell.pen == id)
+        })
+        .count()
 }
 
 fn push_ascii(out: &mut String, cells: &[grid::Cell]) {
@@ -524,6 +522,7 @@ fn push_ascii(out: &mut String, cells: &[grid::Cell]) {
 
 /// Appends what a (non-fragment) cell displays; never-written cells read as
 /// spaces.
+#[inline(always)]
 fn push_cell_text(out: &mut String, tables: &Tables, cell: grid::Cell) {
     let code = cell.code & grid::VALUE_MASK;
     if cell.code & grid::CLUSTER != 0 {

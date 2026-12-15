@@ -139,6 +139,15 @@ impl<'a> Vim9Viewport<'a> {
     /// Visible and overscanned text keep their original layer order. Painters
     /// use `rect` for layout and `clip` for scissoring, including partial rows.
     pub fn runs(&self) -> impl DoubleEndedIterator<Item = Vim9ProjectedRun<'a>> + '_ {
+        self.projected_runs(|_| true)
+    }
+
+    // A source lookup can reject unrelated bytes before doing pixel geometry.
+    // Keep clipping and layer order identical for paint and source anchors.
+    fn projected_runs<'s>(
+        &'s self,
+        include: impl Fn(&Vim9RenderRun) -> bool + 's,
+    ) -> impl DoubleEndedIterator<Item = Vim9ProjectedRun<'a>> + 's {
         let window = self.window;
         let visible = self
             .frame
@@ -153,6 +162,9 @@ impl<'a> Vim9Viewport<'a> {
             .iter()
             .flat_map(|row| row.runs.iter().map(move |run| (run, i64::from(row.row))));
         visible.chain(margins).filter_map(move |(run, row)| {
+            if !include(run) {
+                return None;
+            }
             let rect = self.row_rect(row, run.column, run.cells)?;
             Some(Vim9ProjectedRun {
                 run,
@@ -279,11 +291,8 @@ impl<'a> Vim9Viewport<'a> {
         }
         if length > 0 {
             rect.x = self
-                .runs()
-                .filter(|p| {
-                    p.run.line == line
-                        && p.run.byte_end == length
-                        && p.run.byte_start < p.run.byte_end
+                .projected_runs(|run| {
+                    run.line == line && run.byte_end == length && run.byte_start < run.byte_end
                 })
                 .map(|p| p.rect.x + p.rect.width)
                 .reduce(f32::max)?;
@@ -321,16 +330,15 @@ impl<'a> Vim9Viewport<'a> {
         {
             return None;
         }
-        self.runs()
+        let contains_byte = |run: &Vim9RenderRun| {
+            run.line == position.line
+                && run.byte_start <= position.byte_column
+                && position.byte_column < run.byte_end
+        };
+        self.projected_runs(contains_byte)
             .rev()
             .find_map(|projected| {
                 let run = projected.run;
-                if run.line != position.line
-                    || position.byte_column < run.byte_start
-                    || position.byte_column >= run.byte_end
-                {
-                    return None;
-                }
                 let offset = if run.text.is_ascii()
                     && run.text.len() == run.cells
                     && run.byte_end - run.byte_start == run.cells
@@ -406,6 +414,38 @@ mod tests {
         assert!(view.anchor_at(9.0, 80.0).is_none());
         assert!(view.anchor_at(64.0, 75.0).is_none());
         assert_eq!(view.cursor_rect().unwrap().y, 13.75);
+    }
+
+    #[test]
+    fn source_lookup_respects_margin_clipping_layer_order_and_tab_extent() {
+        let mut frame = frame();
+        let margin = &mut frame.windows[0].overscan[2];
+        margin.byte_length = 1;
+        // Four paint cells represent one source tab. A later layer paints
+        // column two, while the rightmost source cell still determines EOL.
+        margin.runs = [0, 1, 3, 2]
+            .map(|column| Vim9RenderRun {
+                window: 10,
+                line: 14,
+                column,
+                cells: 1,
+                text: "·".into(),
+                byte_end: 1,
+                ..Default::default()
+            })
+            .into();
+        assert!(frame.valid());
+        let view = Vim9Viewport::new(&frame, 10, metrics(), -0.5).unwrap();
+        let hit = view.anchor_at(17.0, 79.75).unwrap();
+        assert_eq!(hit.clip.height, 0.5);
+        assert_eq!(view.anchor_for_position(&hit.position), Some(hit.clone()));
+        let end = view.anchor_at(49.0, 79.75).unwrap();
+        assert_eq!(end.rect.x, 32.0);
+        assert_eq!(view.anchor_for_position(&end.position), Some(end.clone()));
+
+        let hidden = Vim9Viewport::new(&frame, 10, metrics(), 0.0).unwrap();
+        assert!(hidden.anchor_for_position(&hit.position).is_none());
+        assert!(hidden.anchor_for_position(&end.position).is_none());
     }
 
     #[test]

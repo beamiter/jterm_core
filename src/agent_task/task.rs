@@ -829,6 +829,14 @@ impl TaskManager {
             || self.remote_native_active.contains(&task_id)
     }
 
+    /// The driver can become ready before we reduce its queued TurnCompleted.
+    /// Only a live review point may accept a follow-up or finish request.
+    pub(crate) fn is_live_native_review(&self, task: &AgentTask) -> bool {
+        task.status == TaskStatus::ReadyForReview
+            && task.runtime_kind == TaskRuntimeKind::Native
+            && self.has_active_agent_event_stream(task.id)
+    }
+
     /// Observe accepted work activity for the exact local stream incarnation.
     /// Paused human/approval waits, review points, terminal tasks and remote
     /// projections have no active work cursor. Repeated reads are observations.
@@ -3079,6 +3087,35 @@ mod tests {
         projection.project_hosted_task(restored, true).unwrap();
         assert!(projection.has_active_agent_event_stream(id));
         assert_eq!(projection.native_task_progress(id), None);
+    }
+
+    #[test]
+    fn native_review_requires_a_reduced_turn_completion_and_a_live_stream() {
+        let mut manager = TaskManager::new();
+        let id = manager.create(new_task("review readiness")).unwrap();
+        let stream = manager.start_agent_event_stream(id).unwrap();
+        let turn = AgentTurnId::new();
+        let ready = |tasks: &TaskManager| tasks.is_live_native_review(tasks.get(id).unwrap());
+        for (sequence, kind) in [(1, session_started()), (2, turn_started(turn))] {
+            manager
+                .apply_agent_event(stream.event(sequence, kind, None))
+                .unwrap();
+        }
+        let pending = stream.event(3, turn_completed(turn), None);
+        assert!(!ready(&manager));
+        manager.apply_agent_event(pending).unwrap();
+        assert!(ready(&manager));
+        manager
+            .apply_agent_event(stream.event(
+                4,
+                AgentEventKind::SessionEnded {
+                    outcome: AgentSessionOutcome::Clean,
+                },
+                None,
+            ))
+            .unwrap();
+        assert_eq!(manager.get(id).unwrap().status, TaskStatus::ReadyForReview);
+        assert!(!ready(&manager));
     }
 
     #[test]

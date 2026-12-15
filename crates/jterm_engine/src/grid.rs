@@ -6835,7 +6835,7 @@ impl ScrollbackLine {
         }
     }
 
-    fn decode_plain_into(&self, text: &str, trailing: u16, cells: &mut Vec<TerminalCell>) {
+    fn decode_plain_into(&self, text: &str, cells: &mut Vec<TerminalCell>) {
         let ascii = self.archive_flags & ARCHIVE_PLAIN_ASCII != 0;
         debug_assert_eq!(ascii, text.is_ascii());
         let space_flags = self.plain_space_flags();
@@ -6845,14 +6845,14 @@ impl ScrollbackLine {
         } else {
             cells.extend(text.chars().map(cell));
         }
-        cells.resize(cells.len() + usize::from(trailing), TerminalCell::default());
     }
 
     pub fn decompress(&self) -> Vec<TerminalCell> {
         let mut cells = match self.content() {
             ScrollbackContent::Plain(text, trailing) => {
                 let mut cells = Vec::with_capacity(self.columns());
-                self.decode_plain_into(text, trailing, &mut cells);
+                self.decode_plain_into(text, &mut cells);
+                cells.resize(cells.len() + usize::from(trailing), TerminalCell::default());
                 cells
             }
             ScrollbackContent::Encoded(data) => {
@@ -7005,14 +7005,22 @@ impl ScrollbackLine {
 
     /// Replace scratch cells with this row while retaining reusable capacity.
     pub(crate) fn decompress_into(&self, cells: &mut Vec<TerminalCell>) {
+        self.decompress_prefix_into(self.columns(), cells);
+    }
+
+    /// A projected source can omit the physical row's right padding.
+    /// Validate the codec against the stored width even for a clipped prefix.
+    pub(crate) fn decompress_prefix_into(&self, end: usize, cells: &mut Vec<TerminalCell>) {
+        let width = end.min(self.columns());
         cells.clear();
         cells.reserve(self.columns());
         match self.content() {
-            ScrollbackContent::Plain(text, trailing) => {
-                self.decode_plain_into(text, trailing, cells);
+            ScrollbackContent::Plain(text, _) => {
+                self.decode_plain_into(text, cells);
+                cells.resize(width, TerminalCell::default());
             }
             ScrollbackContent::Encoded(data) => {
-                Self::decode_cells_into(data, self.cols as usize, self.archive_flags, cells);
+                Self::decode_cells_into(data, self.columns(), width, self.archive_flags, cells);
             }
         }
         self.restore_drawn_spaces(cells);
@@ -7762,19 +7770,20 @@ impl ScrollbackLine {
 
     fn decode_cells(data: &[u8], cols: usize, archive_flags: u8) -> Vec<TerminalCell> {
         let mut cells = Vec::with_capacity(cols);
-        Self::decode_cells_into(data, cols, archive_flags, &mut cells);
+        Self::decode_cells_into(data, cols, cols, archive_flags, &mut cells);
         cells
     }
 
     #[inline]
     fn decode_cells_into(
         data: &[u8],
+        stored_cols: usize,
         cols: usize,
         archive_flags: u8,
         cells: &mut Vec<TerminalCell>,
     ) {
         if foreground_runs::is_short(data) {
-            if let Some(runs) = foreground_runs::Runs::parse(data, cols, archive_flags) {
+            if let Some(runs) = foreground_runs::Runs::parse(data, stored_cols, archive_flags) {
                 runs.decode_into(cells, cols);
             } else {
                 cells.resize(cols, TerminalCell::default());
@@ -7782,7 +7791,7 @@ impl ScrollbackLine {
             return;
         }
         if compact_wide::has_tag(data) {
-            if let Some(compact) = compact_wide::decode(data, cols, archive_flags) {
+            if let Some(compact) = compact_wide::decode(data, stored_cols, archive_flags) {
                 compact.decode_into(cells, cols);
             } else {
                 cells.resize(cols, TerminalCell::default());
@@ -7790,14 +7799,14 @@ impl ScrollbackLine {
             return;
         }
         if compact_ascii_spans::has_tag(data) {
-            if let Some(compact) = compact_ascii_spans::decode(data, cols, archive_flags) {
+            if let Some(compact) = compact_ascii_spans::decode(data, stored_cols, archive_flags) {
                 compact.decode_into(cells, cols);
             } else {
                 cells.resize(cols, TerminalCell::default());
             }
             return;
         }
-        if let Some(compact) = Self::compact_ascii(data, cols, archive_flags) {
+        if let Some(compact) = Self::compact_ascii(data, stored_cols, archive_flags) {
             compact.decode_into(cells, cols);
             return;
         }

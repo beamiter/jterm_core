@@ -336,7 +336,7 @@ impl SessionCatalog {
             candidates.truncate(MAX_SESSIONS);
         }
         let mut bytes_left = MAX_SCAN_BYTES;
-        let mut identities = HashMap::<(SessionProvider, PathBuf, String), usize>::new();
+        let mut identities = SessionPositions::new();
         for candidate in &candidates {
             if bytes_left < HEAD_BYTES + TAIL_BYTES {
                 catalog
@@ -348,14 +348,11 @@ impl SessionCatalog {
                     if sampled {
                         catalog.warn("Some compressed sessions exceed the decompression budget; their last state is unknown.");
                     }
-                    let key = (
-                        session.provider,
-                        session
-                            .provider_home()
-                            .unwrap_or_else(|| session.source.clone()),
-                        session.id.clone(),
-                    );
-                    if let Some(&index) = identities.get(&key) {
+                    let home = session
+                        .provider_home()
+                        .unwrap_or_else(|| session.source.clone());
+                    let positions = identities.entry((session.provider, home)).or_default();
+                    if let Some(&index) = positions.get(&session.id) {
                         // Prefer ordinary history over archived copies, then newer evidence.
                         let prior = &catalog.sessions[index];
                         if (prior.archived && !session.archived)
@@ -365,7 +362,7 @@ impl SessionCatalog {
                             catalog.sessions[index] = session;
                         }
                     } else {
-                        identities.insert(key, catalog.sessions.len());
+                        positions.insert(session.id.clone(), catalog.sessions.len());
                         catalog.sessions.push(session);
                     }
                 }
@@ -380,7 +377,7 @@ impl SessionCatalog {
             .map(|(root, ..)| root.as_path())
             .collect::<Vec<_>>();
         prune_session_cache(&scanned_roots, &candidates);
-        apply_session_titles(&mut catalog, codex_homes);
+        apply_session_titles(&mut catalog, codex_homes, identities);
         catalog.live_processes = discover_live_processes(&catalog.sessions);
         catalog.sessions.sort_by(|a, b| {
             b.updated_at_ms
@@ -689,18 +686,25 @@ fn discover_live_processes_from(
     uid: u32,
 ) -> Vec<LiveSessionProcess> {
     use std::os::unix::fs::MetadataExt;
-    let sources = sessions
-        .iter()
-        .filter_map(|session| {
-            fs::canonicalize(&session.source)
-                .ok()
-                .map(|path| ((session.provider, path), session.id.clone()))
-        })
-        .collect::<HashMap<_, _>>();
     let Ok(reader) = fs::read_dir(proc_root) else {
         return vec![];
     };
     let mut processes = Vec::new();
+    // Explicit resume arguments never need a descriptor lookup. Resolve
+    // history paths only for providers that actually need correlation.
+    let index_sources = |provider| {
+        sessions
+            .iter()
+            .filter(|session| session.provider == provider)
+            .filter_map(|session| {
+                fs::canonicalize(&session.source)
+                    .ok()
+                    .map(|path| (path, session.id.as_str()))
+            })
+            .collect::<HashMap<_, _>>()
+    };
+    let mut sources = HashMap::new();
+    let mut raw = Vec::new();
     let mut fd_budget = 4096usize;
     for entry in reader.take(32_768).flatten() {
         let Some(pid) = entry
@@ -719,7 +723,7 @@ fn discover_live_processes_from(
         let Ok(file) = File::open(entry.path().join("cmdline")) else {
             continue;
         };
-        let mut raw = Vec::new();
+        raw.clear();
         if file.take(16 * 1024 + 1).read_to_end(&mut raw).is_err() || raw.len() > 16 * 1024 {
             continue;
         }
@@ -743,14 +747,20 @@ fn discover_live_processes_from(
                     let Ok(target) = fs::read_link(descriptor.path()) else {
                         continue;
                     };
-                    if let Some(id) = sources.get(&(provider, target)) {
+                    if !target.is_absolute() {
+                        continue;
+                    }
+                    let paths = sources
+                        .entry(provider)
+                        .or_insert_with(|| index_sources(provider));
+                    if let Some(&id) = paths.get(&target) {
                         if !processes
                             .iter()
-                            .any(|p| p.provider == provider && p.id == *id && p.pid == pid)
+                            .any(|p| p.provider == provider && p.id == id && p.pid == pid)
                         {
                             processes.push(LiveSessionProcess {
                                 provider,
-                                id: id.clone(),
+                                id: id.to_owned(),
                                 pid,
                             });
                         }
@@ -770,7 +780,16 @@ fn discover_live_processes(_sessions: &[AgentSession]) -> Vec<LiveSessionProcess
     vec![]
 }
 
-fn apply_session_titles(catalog: &mut SessionCatalog, homes: &[PathBuf]) {
+// The deduplication pass has already resolved each source's provider
+// home. Positions stay valid until the catalog is sorted.
+type SessionPositions = HashMap<(SessionProvider, PathBuf), HashMap<String, usize>>;
+
+fn apply_session_titles(
+    catalog: &mut SessionCatalog,
+    homes: &[PathBuf],
+    mut identities: SessionPositions,
+) {
+    const INDEX_BYTES: u64 = 2 * 1024 * 1024;
     for home in homes {
         let Ok(mut file) = File::open(home.join("session_index.jsonl")) else {
             continue;
@@ -778,18 +797,25 @@ fn apply_session_titles(catalog: &mut SessionCatalog, homes: &[PathBuf]) {
         let Ok(metadata) = file.metadata() else {
             continue;
         };
-        let offset = metadata.len().saturating_sub(2 * 1024 * 1024);
-        if file.seek(SeekFrom::Start(offset)).is_err() {
-            continue;
-        }
-        let mut bytes = Vec::new();
-        if file.take(2 * 1024 * 1024).read_to_end(&mut bytes).is_err() {
-            continue;
-        }
+        let offset = metadata.len().saturating_sub(INDEX_BYTES);
         if offset > 0 {
             catalog.warn(
                 "Large Codex title index was sampled; some older custom names may be unavailable.",
             );
+        }
+        let Ok(canonical) = fs::canonicalize(home) else {
+            continue;
+        };
+        // Reuse the per-store positions as the set of titles still needed.
+        let Some(pending) = identities.get_mut(&(SessionProvider::Codex, canonical)) else {
+            continue;
+        };
+        if pending.is_empty() || file.seek(SeekFrom::Start(offset)).is_err() {
+            continue;
+        }
+        let mut bytes = Vec::with_capacity(metadata.len().min(INDEX_BYTES) as usize);
+        if file.take(INDEX_BYTES).read_to_end(&mut bytes).is_err() {
+            continue;
         }
         let first = if offset > 0 {
             bytes
@@ -800,29 +826,31 @@ fn apply_session_titles(catalog: &mut SessionCatalog, homes: &[PathBuf]) {
         } else {
             0
         };
-        let mut titles = HashMap::new();
-        for line in bytes[first..].split(|b| *b == b'\n') {
-            if crate::bounded_json::validate_no_duplicate_members(line).is_err() {
+        // Last valid physical entry wins. Invalid or empty names leave
+        // the row pending so an older valid name can still be used.
+        for line in bytes[first..].rsplit(|b| *b == b'\n') {
+            if line.is_empty() || crate::bounded_json::validate_no_duplicate_members(line).is_err()
+            {
                 continue;
             }
             let Ok(record) = serde_json::from_slice::<Value>(line) else {
                 continue;
             };
-            if let (Some(id), Some(title)) = (
+            let (Some(id), Some(title)) = (
                 record.get("id").and_then(Value::as_str),
                 record.get("thread_name").and_then(Value::as_str),
-            ) {
-                let title = safe_text(title, 256);
-                if valid_id(id) && !title.is_empty() {
-                    titles.insert(id.to_owned(), title);
-                }
-            }
-        }
-        let canonical = fs::canonicalize(home).ok();
-        for session in &mut catalog.sessions {
-            if session.provider == SessionProvider::Codex && session.provider_home() == canonical {
-                if let Some(title) = titles.get(&session.id) {
-                    session.title = title.clone();
+            ) else {
+                continue;
+            };
+            let Some(&index) = pending.get(id) else {
+                continue;
+            };
+            let title = safe_text(title, 256);
+            if valid_id(id) && !title.is_empty() {
+                catalog.sessions[index].title = title;
+                pending.remove(id);
+                if pending.is_empty() {
+                    break;
                 }
             }
         }
@@ -1947,6 +1975,74 @@ mod tests {
         );
         assert_eq!(catalog.sessions[0].title, "Renamed conversation");
     }
+    #[test]
+    fn title_lookup_keeps_stores_separate_and_skips_invalid_later_names() {
+        let f = Fixture::new();
+        for home in ["codex", "other"] {
+            f.write(&format!("{home}/sessions/current.jsonl"), &[f.meta(ID)]);
+        }
+        f.write("codex/archived_sessions/old.jsonl", &[f.meta(ID)]);
+        let index = f.write("codex/session_index.jsonl", &[]);
+        fs::write(
+            index,
+            format!(
+                "{{\"id\":\"{ID}\",\"thread_name\":\"Old\"}}\n\
+             {{\"id\":\"{ID}\",\"thread_name\":\"  Latest  \\t title \"}}\n\
+             {{\"id\":\"{ID}\",\"thread_name\":\" \\t \"}}\n\
+             {{\"id\":\"{ID}\",\"thread_name\":\"bad\",\"nested\":{{\"x\":0,\"x\":1}}}}\n\
+             {{\"id\":\"{ID}\",\"thread_name\":false}}\n\
+             broken"
+            ),
+        )
+        .unwrap();
+        f.write(
+            "other/session_index.jsonl",
+            &[json!({"id":ID,"thread_name":"Other title"})],
+        );
+        let catalog = SessionCatalog::discover_roots(&[f.0.join("codex"), f.0.join("other")], &[]);
+        assert_eq!(catalog.sessions.len(), 2);
+        for session in catalog.sessions {
+            assert!(!session.archived);
+            let expected = if session.source.starts_with(f.0.join("codex")) {
+                "Latest title"
+            } else {
+                "Other title"
+            };
+            assert_eq!(session.title, expected);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn explicit_resume_does_not_require_indexed_files_and_short_cmdlines_do_not_reuse_flags() {
+        let f = Fixture::new();
+        let proc_root = f.0.join("proc");
+        for (pid, args) in [
+            ("101", format!("codex\0resume\0{ID}\0")),
+            ("102", "codex\0".to_owned()),
+            ("103", format!("claude\0--resume\0{ID}\0")),
+            (
+                "104",
+                format!("codex\0resume\0{ID}\0{}", "x".repeat(16 * 1024)),
+            ),
+        ] {
+            let dir = proc_root.join(pid);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("cmdline"), args).unwrap();
+        }
+        let entries = discover_live_processes_from(&proc_root, &[], unsafe { libc::geteuid() });
+        assert_eq!(
+            entries
+                .iter()
+                .map(|p| (p.pid, p.provider, p.id.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                (101, SessionProvider::Codex, ID),
+                (103, SessionProvider::Claude, ID)
+            ]
+        );
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn open_descriptor_correlates_new_cli_without_uuid_and_respects_provider() {

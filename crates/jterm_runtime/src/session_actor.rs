@@ -1194,6 +1194,10 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 (Ok(()), _) => None,
             };
             if let Some(error) = error {
+                // The final write and any paste repair are complete. Release
+                // the payload and its process-wide charge before reporting
+                // the error, which can wait on a full output channel.
+                drop(message);
                 log::warn!("{error}");
                 events.send(SessionEvent::Error(error));
                 return;

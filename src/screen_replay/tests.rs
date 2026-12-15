@@ -490,6 +490,24 @@ fn ascii_prefix_does_not_hide_a_style_change_or_multibyte_tail() {
 }
 
 #[test]
+fn ascii_prefix_keeps_absolute_tab_stops_on_a_continued_row() {
+    let first = "x".repeat(24);
+    let ansi = format!("{first}abc\t界\te\u{301}\x1b[31m!\x1b[0m");
+    let mut live = ScreenReplay::new(24, 3);
+    live.feed(ansi.as_bytes());
+    let snapshot = replay(24, 3, &live.snapshot_ansi());
+    // The snapshot redraws physical rows with spaces instead of smart tabs.
+    assert_eq!(
+        snapshot.to_plain(),
+        format!("{first}\nabc     界      e\u{301}!")
+    );
+    let out = live.finish();
+    assert_eq!(out.to_plain(), format!("{first}abc\t界\te\u{301}!"));
+    assert_eq!(out.to_ansi_with_budget(ansi.len()).unwrap(), ansi);
+    assert!(out.to_ansi_with_budget(first.len() + 3).is_none());
+}
+
+#[test]
 fn same_pen_reopens_links_and_background_after_soft_and_hard_wraps() {
     let open = "\x1b]8;;https://a.test\x1b\\";
     let other = "\x1b]8;;https://b.test\x1b\\";

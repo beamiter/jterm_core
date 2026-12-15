@@ -336,8 +336,8 @@ enum Request {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Selection {
-    session_id: String,
-    source_epoch: String,
+    session_id: Arc<str>,
+    source_epoch: Arc<str>,
     source_id: u32,
 }
 
@@ -864,12 +864,16 @@ impl RemoteDesktop {
             });
             if self.catalog != catalog {
                 self.sources.clear();
-                if let Some(catalog) = &catalog {
+                if let Some(catalog) = catalog.as_ref().filter(|c| !c.entries.is_empty()) {
+                    // The event byte limit counts each identifier only once.
+                    // Share them across choices and queued requests too.
+                    let session_id = Arc::from(catalog.session_id.as_str());
+                    let source_epoch = Arc::from(catalog.source_epoch.as_str());
                     self.sources
                         .extend(catalog.entries.iter().map(|source| SourceChoice {
                             selection: Selection {
-                                session_id: catalog.session_id.clone(),
-                                source_epoch: catalog.source_epoch.clone(),
+                                session_id: Arc::clone(&session_id),
+                                source_epoch: Arc::clone(&source_epoch),
                                 source_id: source.source_id,
                             },
                             label: source.label.clone(),
@@ -1134,6 +1138,51 @@ while IFS= read -r request; do :; done
         line.push(b'\n');
         read_helper(&line[..], updates).unwrap();
         session.refresh();
+    }
+
+    #[test]
+    fn choices_share_catalog_ids_and_keep_their_wire_identity_after_refresh() {
+        let (commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        let event = |epoch: &str| {
+            json!({
+                "protocol":1,"event":"snapshot","state":"viewing",
+                "catalog":{"session_id":"session","source_epoch":epoch,"source_id":1,
+                    "entries":[{"source_id":1,"label":"Current"},{"source_id":2,"label":"Other"}]}
+            })
+        };
+        snapshot(&mut session, &updates, event("9007199254740993"));
+        let first = &session.sources()[0].selection;
+        let other = session.sources()[1].clone();
+        assert!(Arc::ptr_eq(&first.session_id, &other.selection.session_id));
+        assert!(Arc::ptr_eq(
+            &first.source_epoch,
+            &other.selection.source_epoch
+        ));
+        session.select_source(&other);
+
+        snapshot(&mut session, &updates, event("9007199254740994"));
+        let wire = json!({"session_id":"session","source_epoch":"9007199254740993","source_id":2});
+        assert_eq!(
+            serde_json::from_value::<Selection>(wire.clone()).unwrap(),
+            other.selection
+        );
+        assert_eq!(
+            serde_json::to_value(receiver.try_recv().unwrap()).unwrap()["selection"],
+            wire
+        );
+        session.select_source(&other);
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
     }
 
     #[test]

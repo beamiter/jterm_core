@@ -1773,12 +1773,13 @@ fn refresh(job: &mut Job, report: AgentRuntimePollReport, store: &Store) -> Resu
     let task = job
         .tasks
         .get(id)
-        .ok_or("Native task reducer is unavailable")?
-        .clone();
-    let raw_validation = task.validation_command().map(str::to_string);
-    let task = safe_task_projection(&task, projection_policy(job));
-    job.snapshot.validation_evidence_redacted |=
-        raw_validation.as_deref() != task.validation_command();
+        .ok_or("Native task reducer is unavailable")?;
+    let can_prompt = job.validation.is_none()
+        && job.tasks.is_live_native_review(task)
+        && job.runtime.can_prompt_native(id);
+    let raw_validation = task.validation_command();
+    let task = safe_task_projection(task, projection_policy(job));
+    job.snapshot.validation_evidence_redacted |= raw_validation != task.validation_command();
     job.snapshot.redact_secrets |= job.policy.redact_secrets;
     let revision = job.runtime.snapshot_revision(id);
     let preparing = job.runtime.has_preparing(id);
@@ -1798,7 +1799,6 @@ fn refresh(job: &mut Job, report: AgentRuntimePollReport, store: &Store) -> Resu
     }) {
         locked = true;
     }
-    let can_prompt = job.validation.is_none() && job.runtime.can_prompt_native(id);
     let can_resume = !locked
         && ((matches!(task.status, TaskStatus::ReadyForReview | TaskStatus::Failed)
             && job.runtime.can_resume_codex(id))

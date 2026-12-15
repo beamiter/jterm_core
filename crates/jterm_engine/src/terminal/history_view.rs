@@ -1023,22 +1023,14 @@ impl<'a> HistoryReader<'a> {
         let columns = start..start + width;
         let line = &self.raw[index];
         let annotations = line.row_annotations();
-        if annotations.is_none() {
-            if let Some(cells) = self.direct_cells::<false>(line, index, columns.clone()) {
-                return visit(RowText {
-                    cells: &cells,
-                    wrapped: row.wrapped,
-                    clusters: RowClusters::default(),
-                    synthetic_gap: None,
-                    synthetic_copy_suffix: None,
-                });
-            }
-        }
+        let source_end = source_columns(line);
+        // A text visitor consumes the slice synchronously. Decode each
+        // source once, including compact rows split across several visits.
         // A slice of one source preserves physical columns. Joined rows and
         // width-one normalization still use the general projector.
-        if width != 0 && !self.single_column && columns.end <= source_columns(line) {
+        if width != 0 && !self.single_column && columns.end <= source_end {
             if self.cached != Some(index) {
-                line.decompress_into(&mut self.decoded);
+                line.decompress_prefix_into(source_end, &mut self.decoded);
                 self.cached = Some(index);
             }
             if let Some(cells) = self.decoded.get(columns.clone()) {
@@ -1065,8 +1057,8 @@ impl<'a> HistoryReader<'a> {
         })
     }
 
-    // A search can borrow decoded plain cells. Paint publishes immutable cells.
-    fn direct_cells<const PAINT: bool>(
+    // Paint publishes immutable cells.
+    fn direct_cells(
         &self,
         line: &ScrollbackLine,
         index: usize,
@@ -1077,9 +1069,8 @@ impl<'a> HistoryReader<'a> {
             && self.cached != Some(index)
             && line.underline_color_runs().is_empty()
             && columns.end <= source_columns(line)
-            && (PAINT || matches!(line.content(), ScrollbackContent::Encoded(_)))
         {
-            if PAINT && columns.start == 0 && columns.end == source_columns(line) {
+            if columns.start == 0 && columns.end == source_columns(line) {
                 return line.paint_cells_in(columns);
             }
             return line.ascii_cells_in(columns);
@@ -1096,7 +1087,7 @@ impl<'a> HistoryReader<'a> {
         let line = &self.raw[index];
         if line.row_annotations().is_none() {
             if let Some(cells) =
-                self.direct_cells::<true>(line, index, column..column + usize::from(row.cells))
+                self.direct_cells(line, index, column..column + usize::from(row.cells))
             {
                 return HistoryCopyRow {
                     row: Row {
@@ -1800,6 +1791,79 @@ mod underline_projection_tests {
         assert!(projected.annotations.is_none());
         assert!(projected.underline_colors.is_none());
         assert!(projected.synthetic_gap.is_none());
+    }
+
+    #[test]
+    fn projected_text_borrows_one_compact_decode_across_wrapped_slices() {
+        let mut terminal = Terminal::new(2, 120).unwrap();
+        terminal
+            .feed(b"\x1b[33mwarning: \x1b[0mbuild pending\r\nnext\r\n")
+            .unwrap();
+        let raw = &terminal.history;
+        let end = source_columns(&raw[0]);
+        assert!(end < raw[0].columns());
+        assert!(raw[0].ascii_cells_in(0..end).is_some());
+        let layout = HistoryLayout::new(raw, 0..1, 7);
+        let mut reader = HistoryReader::new(raw, &layout);
+        let mut full = HistoryReader::new(raw, &layout);
+        let decoded = raw[0].decompress();
+        let mut buffer = None;
+        for index in 0..layout.len() {
+            let row = layout.projected_row(index).unwrap();
+            let start = usize::from(row.anchor.column);
+            let mut address = None;
+            assert!(reader.visit_visible_text(row, &mut |text| {
+                assert_eq!(text.cells, &decoded[start..start + usize::from(row.cells)]);
+                address = Some(text.cells.as_ptr());
+                true
+            }));
+            assert_eq!(reader.cached, Some(0));
+            assert_eq!(reader.decoded.len(), end);
+            assert_eq!(address, Some(reader.decoded[start..].as_ptr()));
+            let base = reader.decoded.as_ptr();
+            assert_eq!(*buffer.get_or_insert(base), base);
+
+            // Alternate the two consumers on both a prefix and a full cache.
+            let expected = full.read(row);
+            assert_eq!(full.decoded.len(), raw[0].columns());
+            assert_eq!(reader.read_visible(row).row, expected.row);
+            assert!(full.visit_visible_text(row, &mut |text| {
+                assert_eq!(text.cells, expected.row.cells.as_ref());
+                true
+            }));
+        }
+    }
+
+    #[test]
+    fn projected_prefix_matches_full_decode_across_codecs_and_padding() {
+        let mut terminal = Terminal::new(2, 72).unwrap();
+        terminal.enable_grapheme_clusters();
+        let mut scratch = Vec::new();
+        for line in [
+            "a b c   ",
+            "\x1b[32mgreen   ",
+            "\x1b[31merror: \x1b[0mfile not found",
+            "\x1b[38;2;1;2;3mred\x1b[48;5;22m green",
+            "x\ty  ",
+            "界e\u{301}🧭中文",
+            "█ └── café",
+        ] {
+            terminal
+                .feed(format!("{line}\x1b[0m\r\n").as_bytes())
+                .unwrap();
+        }
+        terminal.feed(b"tail\r\n").unwrap();
+        assert!(terminal
+            .history
+            .iter()
+            .any(|line| line.drawn_space_end() > 0));
+        for line in &terminal.history {
+            let decoded = line.decompress();
+            for end in 0..=decoded.len() + 1 {
+                line.decompress_prefix_into(end, &mut scratch);
+                assert_eq!(scratch, decoded[..end.min(decoded.len())]);
+            }
+        }
     }
 
     #[test]

@@ -323,6 +323,7 @@ impl SessionSearchIndex {
         let matches = library
             .map(|library| self.library_matches(library))
             .unwrap_or_default();
+        let mut alias_buffer = String::new();
         let mut ranked = self
             .entries
             .iter()
@@ -351,7 +352,7 @@ impl SessionSearchIndex {
                 {
                     return None;
                 }
-                let score = entry.score_terms(&normalized, &terms, &facts)?;
+                let score = entry.score_terms(&normalized, &terms, &facts, &mut alias_buffer)?;
                 // The empty-query score is always zero. A pin can replace
                 // it when browsing, but never override a nonempty search.
                 let priority = match query.sort {
@@ -501,6 +502,25 @@ fn parse_query(text: &str) -> Result<Vec<SearchTerm>, String> {
     Ok(terms)
 }
 
+// Reuse one buffer across rows when only ASCII letters need changing,
+// including mixed labels such as "My 项目". If any non-ASCII scalar needs
+// conversion, lowercase the whole string to preserve context (e.g. final Σ).
+fn lowercase_alias<'a>(alias: Option<&str>, buffer: &'a mut String) -> &'a str {
+    let Some(alias) = alias else { return "" };
+    if alias.is_ascii()
+        || alias
+            .chars()
+            .all(|ch| ch.is_ascii() || ch.to_lowercase().eq([ch]))
+    {
+        buffer.clear();
+        buffer.push_str(alias);
+        buffer.make_ascii_lowercase();
+    } else {
+        *buffer = alias.to_lowercase();
+    }
+    buffer
+}
+
 impl SearchEntry {
     fn new(session: &AgentSession, live: bool) -> Self {
         Self {
@@ -531,12 +551,13 @@ impl SearchEntry {
         query: &str,
         terms: &[SearchTerm],
         facts: &LibraryFacts<'_>,
+        alias_buffer: &mut String,
     ) -> Option<u64> {
         // Empty browsing has no terms and no exact-match bonus to compute.
         if terms.is_empty() {
             return Some(0);
         }
-        let alias = facts.alias.map(str::to_lowercase).unwrap_or_default();
+        let alias = lowercase_alias(facts.alias, alias_buffer);
         let tags = facts.tags;
         let mut total = 0;
         for term in terms {
@@ -545,7 +566,7 @@ impl SearchEntry {
                 SearchField::Any => self
                     .score("", &[value])
                     .unwrap_or(0)
-                    .max(u64::from(field_score(&alias, value, 40_000)))
+                    .max(u64::from(field_score(alias, value, 40_000)))
                     .max(
                         tags.iter()
                             .map(|tag| u64::from(field_score(tag, value, 10_000)))
@@ -553,7 +574,7 @@ impl SearchEntry {
                             .unwrap_or(0),
                     ),
                 SearchField::Title => u64::from(
-                    field_score(&self.title, value, 30_000).max(field_score(&alias, value, 40_000)),
+                    field_score(&self.title, value, 30_000).max(field_score(alias, value, 40_000)),
                 ),
                 SearchField::Id => u64::from(field_score(&self.id, value, 100_000)),
                 SearchField::Provider => u64::from(self.provider_name == value),
@@ -1198,6 +1219,69 @@ mod tests {
             ),
             [1]
         );
+    }
+
+    #[test]
+    fn alias_buffer_matches_whole_string_lowercasing_across_rows() {
+        let mut buffer = String::new();
+        for alias in [
+            "LONG PROJECT NAME",
+            "My 项目",
+            "İSTANBUL",
+            "ΟΣ",
+            "ΟΣΑ",
+            "ǅuro",
+            "lowercase",
+            "A",
+        ] {
+            assert_eq!(
+                lowercase_alias(Some(alias), &mut buffer),
+                alias.to_lowercase()
+            );
+            assert_eq!(lowercase_alias(None, &mut buffer), "");
+        }
+    }
+
+    #[test]
+    fn alias_search_preserves_contextual_case_and_literal_filter_bonus() {
+        use crate::agent_sessions::SessionOrganization;
+        let ids = [
+            "aaaaaaaa-1111-4111-8111-111111111111",
+            "bbbbbbbb-2222-4222-8222-222222222222",
+            "cccccccc-3333-4333-8333-333333333333",
+        ];
+        let catalog = catalog(vec![
+            session(ids[0], "first", "/repo", "", 1),
+            session(ids[1], "second", "/repo", "", 2),
+            session(ids[2], "third", "/repo", "", 3),
+        ]);
+        let mut library = SessionLibrarySnapshot::default();
+        for (id, alias) in [(ids[0], "Status:IDLE"), (ids[1], "ΟΣ İSTANBUL")] {
+            library = library
+                .with_organization(
+                    SessionProvider::Codex,
+                    id,
+                    SessionOrganization {
+                        alias: Some(alias.into()),
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+        }
+        let index = SessionSearchIndex::new(&catalog);
+        let search = |text| {
+            index.query_with_library(
+                &SessionQuery {
+                    text,
+                    ..Default::default()
+                },
+                &library,
+                SessionLibraryFilter::default(),
+            )
+        };
+        assert_eq!(search("title:ος i\u{307}stanbul"), [1]);
+        assert_eq!(search("-title:ος"), [2, 0]);
+        assert_eq!(search("status:idle"), [0, 2, 1]);
     }
 
     #[test]

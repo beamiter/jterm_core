@@ -631,7 +631,10 @@ fn interrupted_submit_paste_repairs_frame_without_submitting_partial_text() {
 fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
     use std::os::unix::net::UnixStream;
 
+    const PASTE: &[u8] = b"\x1b[200~example\x1b[201~";
+    const REPLY: &[u8] = b"later reply";
     struct ShortWriter {
+        budget: Arc<ProcessInputBudget>,
         descriptor: UnixStream,
         calls: usize,
         written: Vec<u8>,
@@ -651,6 +654,11 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
 
         fn write(&mut self, bytes: &[u8]) -> Result<WriteOutcome, String> {
             self.calls += 1;
+            if self.calls > 2 {
+                // The queued reply is gone, but the paste must remain
+                // charged through the final attempt to repair its frame.
+                assert_eq!(self.budget.usage().reserved_bytes, PASTE.len());
+            }
             let count = match self.calls {
                 1 => 8,
                 2 => return Err("fixture partial write".into()),
@@ -685,24 +693,33 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
     for block_closer in [false, true] {
         let (descriptor, _peer) = UnixStream::pair().unwrap();
         let polling = Arc::new(descriptor.as_fd().try_clone_to_owned().unwrap());
+        let budget = Arc::new(ProcessInputBudget::new(
+            PASTE.len() + REPLY.len(),
+            REPLY.len(),
+        ));
         let transport = Arc::new(Mutex::new(ShortWriter {
+            budget: Arc::clone(&budget),
             descriptor,
             calls: 0,
             written: Vec::new(),
             block_closer,
         }));
-        let mut queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+        let mut queue =
+            WriteQueue::with_process_budget(WriteQueueLimits::PRODUCTION, Arc::clone(&budget));
         queue.timing = Some(Box::new(timing::InputTiming::new()));
         let queue = Arc::new(queue);
         queue
-            .try_enqueue_input(
-                WriteOrigin::Paste,
-                b"\x1b[200~example\x1b[201~".as_slice().into(),
-            )
+            .try_enqueue_input(WriteOrigin::Paste, PASTE.into())
             .unwrap();
         queue
-            .try_enqueue_input(WriteOrigin::Reply, b"later reply".as_slice().into())
+            .try_enqueue_input(WriteOrigin::Reply, REPLY.into())
             .unwrap();
+        let other = WriteQueue::with_process_budget(WriteQueueLimits::PRODUCTION, budget);
+        let (admission, observed) = bounded(1);
+        assert!(matches!(
+            other.try_enqueue(vec![1]),
+            Err(WriteError::Full { .. })
+        ));
         let (tx, rx) = bounded(1);
         let (_stop, stop) = bounded(0);
         SessionActor::<ShortWriter>::writer_loop(
@@ -710,7 +727,11 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
             WorkerEvents {
                 tx,
                 stop,
-                wake: WakeSink::new(|| {}),
+                wake: WakeSink::new(move || {
+                    // A synchronous error callback can submit input to
+                    // another session before this writer returns.
+                    let _ = admission.try_send(other.try_enqueue(PASTE.to_vec()));
+                }),
                 output_progress: Arc::clone(&queue.output_progress),
                 input: Arc::downgrade(&queue),
                 disconnect: None,
@@ -718,6 +739,7 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
             polling,
             queue.clone(),
         );
+        assert_eq!(observed.try_recv().unwrap(), Ok(()));
         let (expected_bytes, expected_message) = if block_closer {
             (
                 b"\x1b[200~ex".as_slice(),
@@ -738,7 +760,7 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
         assert_eq!(timing.written_bytes, 8);
         assert_eq!(timing.partial_writes, 1);
         assert_eq!(timing.write_errors, 1);
-        assert_eq!(timing.discarded_queued_bytes, b"later reply".len() as u64);
+        assert_eq!(timing.discarded_queued_bytes, REPLY.len() as u64);
         assert_eq!(timing.transport_lock_wait.count, 2);
         assert_eq!(timing.transport_write_critical_section.count, 2);
         assert_eq!(timing.queue_wait.count, 1);
