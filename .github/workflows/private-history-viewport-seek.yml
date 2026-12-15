@@ -20,8 +20,9 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 4d2d9a2305a4f89846793be3165bf974854146de
-          test "$(git rev-parse HEAD^^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git rev-parse HEAD^)" = 9e6cc7d57980f53df073d0bb449fd7224f6e4908
+          git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
+          test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           profile="$RUNNER_TEMP/history-viewport"
           mkdir "$profile"
@@ -41,7 +42,7 @@ jobs:
                   let expected=line(first+j);
                   let got:String=row.cells.iter().take(expected.len()).map(|c|c.character).collect();
                   assert_eq!(got,expected);
-                  assert_ne!(row.cells[0].foreground,row.cells[expected.len()].foreground);
+                  assert_ne!(row.cells[0].foreground,row.cells[11].foreground);
               }
           }
           fn stats(xs: &mut [u128]) -> [u128;2] {
@@ -57,7 +58,9 @@ jobs:
               t.set_history_row_limit(depth);
               let mut bytes=Vec::new();
               for i in 0..(depth+rows-1) {
-                  write!(bytes,"\x1b[31m{}\x1b[0m\r\n",line(i)).unwrap();
+                  let text=line(i);
+                  let (head, tail)=text.split_at(10);
+                  write!(bytes,"\x1b[31m{head}\x1b[32m{tail}\x1b[0m\r\n").unwrap();
               }
               t.feed(&bytes).unwrap();
               let extent=t.history_extent();
