@@ -1519,6 +1519,32 @@ fn output_capacity_transport(
 }
 
 #[test]
+fn first_small_output_uses_the_same_storage_as_subsequent_batches() {
+    use std::io::Write;
+
+    let (transport, mut peer) = output_capacity_transport(Some(1));
+    let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+    let mut capacities = Vec::new();
+    for (sequence, byte) in [(1, b'a'), (2, b'b')] {
+        let sent = Instant::now();
+        peer.write_all(&[byte]).unwrap();
+        let SessionEvent::Output(batch) =
+            actor.events().recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!("expected reader output");
+        };
+        assert_eq!(batch.as_bytes(), &[byte]);
+        let origin = batch.fragments().next().unwrap().origin.unwrap();
+        assert_eq!(origin.sequence, sequence);
+        assert_eq!(Some(origin.source), actor.output_source());
+        assert!(origin.read_at >= sent);
+        capacities.push(batch.into_bytes().capacity());
+    }
+    assert_eq!(capacities[0], capacities[1]);
+    assert!(capacities[0] < 1024);
+}
+
+#[test]
 fn invalid_transport_read_preserves_prior_bytes_and_retires_input() {
     use std::io::Write;
     for count in [0, usize::MAX] {

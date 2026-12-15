@@ -237,6 +237,29 @@ pub enum PtyReadEvent {
     Error(io::Error),
 }
 
+/// A reader may remain idle until shutdown. Allocate its reusable scratch
+/// area only when the first normal read or exit drain needs it.
+pub(crate) struct ReadScratch {
+    bytes: Vec<u8>,
+    size: usize,
+}
+
+impl ReadScratch {
+    pub(crate) fn new(batch_bytes: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            size: batch_bytes.clamp(1, 64 * 1024),
+        }
+    }
+
+    pub(crate) fn get(&mut self) -> &mut [u8] {
+        if self.bytes.is_empty() {
+            self.bytes = vec![0; self.size];
+        }
+        &mut self.bytes
+    }
+}
+
 const BATCH_CAP: usize = 1024 * 1024;
 pub(crate) const EXIT_TAIL_BYTES: usize = 1024 * 1024;
 const PROBE_MS: i32 = 200;
@@ -362,7 +385,7 @@ pub(crate) fn run_observed(
     } = child;
     let reply_owner = limits.reply_owner;
     let batch_bytes = limits.batch_bytes.unwrap_or(BATCH_CAP).clamp(1, BATCH_CAP);
-    let mut buffer = vec![0; batch_bytes.min(65536)];
+    let mut scratch = ReadScratch::new(batch_bytes);
     let mut probe_at = Instant::now();
     let mut child_ready = false;
     let mut hangup_delay = None;
@@ -383,7 +406,7 @@ pub(crate) fn run_observed(
             if let Some(exit) = observed_exit(child_pid) {
                 retire_input();
                 let tail = drain_exit_tail(
-                    &mut buffer,
+                    scratch.get(),
                     |buffer| {
                         crate::reply_owner::observed_read(
                             master,
@@ -462,7 +485,7 @@ pub(crate) fn run_observed(
 
         match publish_ready(
             master,
-            &mut buffer,
+            scratch.get(),
             batch_bytes,
             &mut take_output,
             &mut send,
@@ -540,6 +563,18 @@ mod reader_poll_tests {
     use std::cell::Cell;
     use std::io::Write;
     use std::os::fd::AsFd;
+
+    #[test]
+    fn read_scratch_stays_unallocated_until_needed_and_obeys_batch_limits() {
+        for (budget, size) in [(1, 1), (4096, 4096), (BATCH_CAP, 65536)] {
+            let mut scratch = ReadScratch::new(budget);
+            assert_eq!(scratch.bytes.capacity(), 0);
+            let first = scratch.get();
+            assert_eq!(first.len(), size);
+            let address = first.as_ptr();
+            assert_eq!(scratch.get().as_ptr(), address);
+        }
+    }
 
     #[test]
     fn ready_batches_reuse_checked_out_storage_and_skip_empty_reads() {

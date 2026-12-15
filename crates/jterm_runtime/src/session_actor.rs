@@ -13,7 +13,7 @@ use crate::{
     pty_io::PtyWriteAttempt,
     pty_reader::{
         drain_exit_tail, poll_reader, run_observed, shutdown_pipe, ObservedChild, PtyReadEvent,
-        ReaderPoll,
+        ReadScratch, ReaderPoll,
     },
     runtime_wake::WakeSink,
 };
@@ -1374,14 +1374,15 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         write_queue: Arc<WriteQueue>,
         mut source: OutputSource,
     ) {
-        const BUFFER_SIZE: usize = 65536;
         const BATCH_SIZE_THRESHOLD: usize = 131072;
         const BATCH_TIMEOUT_MS: u64 = 2;
         const ALIVE_CHECK_MS: u64 = 250;
 
         let _close_writer = CloseWriterOnReaderExit(&write_queue);
-        let mut buf = vec![0u8; BUFFER_SIZE];
-        let mut accumulated = Vec::with_capacity(BATCH_SIZE_THRESHOLD);
+        let mut scratch = ReadScratch::new(BATCH_SIZE_THRESHOLD);
+        // The threshold controls dispatch. Let the first batch grow on
+        // demand just like every batch after mem::take.
+        let mut accumulated = Vec::new();
         let mut first_read_at = None;
         let mut last_alive_check = std::time::Instant::now();
         let mut last_batch_time = std::time::Instant::now();
@@ -1441,7 +1442,8 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 // Hangup can be transient: a live child may later reopen
                 // /dev/tty. Probe non-blockingly before reaping so that Data or
                 // WouldBlock returns the loop to normal poll-based reading.
-                let recovery_probe = read(&mut pty.lock(), &mut buf);
+                let buf = scratch.get();
+                let recovery_probe = read(&mut pty.lock(), buf);
                 match recovery_probe {
                     Ok(ReadOutcome::Data(n)) => {
                         first_read_at = Some(std::time::Instant::now());
@@ -1485,7 +1487,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         &pty,
                         &events,
                         &shutdown,
-                        &mut buf,
+                        buf,
                         &mut source,
                         SessionEvent::Exit(exit_code),
                     );
@@ -1537,6 +1539,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             ) {
                 Ok(ReaderPoll::Shutdown) => return,
                 Ok(ReaderPoll::Data) => {
+                    let buf = scratch.get();
                     // 锁内仅读取/累积数据并捕获终止动作;所有 send 移到锁外,
                     // 避免有界 channel 满时持锁阻塞,与 UI 线程 write() 形成死锁。
                     enum After {
@@ -1550,7 +1553,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         let mut pty_guard = pty.lock();
                         let mut after = After::Continue;
                         loop {
-                            match read(&mut pty_guard, &mut buf) {
+                            match read(&mut pty_guard, buf) {
                                 Ok(ReadOutcome::Data(n)) => {
                                     read_error_reported = false;
                                     if accumulated.is_empty() {
@@ -1628,7 +1631,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                                 &pty,
                                 &events,
                                 &shutdown,
-                                &mut buf,
+                                buf,
                                 &mut source,
                                 ev,
                             );
@@ -1692,7 +1695,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         &pty,
                         &events,
                         &shutdown,
-                        &mut buf,
+                        scratch.get(),
                         &mut source,
                         exit_event,
                     );

@@ -197,17 +197,19 @@ impl SessionSearchIndex {
             project_link_ends,
         }
     }
-    /// Library facts for every catalog row, in catalog order.
+    /// Facts in catalog order. An empty slice represents all-default facts,
+    /// so a catalog without local organization needs no per-row allocation.
     fn library_facts<'a>(&self, library: &'a SessionLibrarySnapshot) -> Vec<LibraryFacts<'a>> {
-        let mut facts = vec![LibraryFacts::default(); self.entries.len()];
-        if !library.is_empty() {
-            library.resolve_sorted(
-                self.library_order
-                    .iter()
-                    .map(|&index| (index, self.entries[index].library_key.as_str())),
-                &mut facts,
-            );
+        if library.is_empty() {
+            return Vec::new();
         }
+        let mut facts = vec![LibraryFacts::default(); self.entries.len()];
+        library.resolve_sorted(
+            self.library_order
+                .iter()
+                .map(|&index| (index, self.entries[index].library_key.as_str())),
+            &mut facts,
+        );
         facts
     }
     pub fn query_with_library(
@@ -216,31 +218,7 @@ impl SessionSearchIndex {
         library: &SessionLibrarySnapshot,
         filter: SessionLibraryFilter,
     ) -> Vec<usize> {
-        let mut ranked = self.query_filtered(query, Some(library), filter);
-        let pinned_first = filter.pinned_first
-            && query.text.trim().is_empty()
-            && query.sort == SessionSort::Relevance;
-        let resumed_first = query.sort == SessionSort::RecentlyResumed;
-        if pinned_first || resumed_first {
-            // Stable sort preserves relevance/recency and identity tie-breaks
-            // from the base projection when preference metadata ties. Library
-            // facts were resolved once per row while filtering.
-            ranked.sort_by(|left, right| {
-                let pins = if pinned_first {
-                    right.pinned.cmp(&left.pinned)
-                } else {
-                    std::cmp::Ordering::Equal
-                };
-                pins.then_with(|| {
-                    if resumed_first {
-                        right.last_resumed_ms.cmp(&left.last_resumed_ms)
-                    } else {
-                        std::cmp::Ordering::Equal
-                    }
-                })
-            });
-        }
-        ranked.into_iter().map(|row| row.index).collect()
+        self.query_filtered(query, Some(library), filter)
     }
     pub fn len(&self) -> usize {
         self.entries.len()
@@ -265,7 +243,8 @@ impl SessionSearchIndex {
             .collect::<Vec<_>>();
         let facts = self.library_facts(library);
         let mut start = 0;
-        for ((entry, facts), &end) in self.entries.iter().zip(&facts).zip(&self.project_link_ends) {
+        for (index, (entry, &end)) in self.entries.iter().zip(&self.project_link_ends).enumerate() {
+            let facts = facts.get(index).copied().unwrap_or_default();
             let end = end as usize;
             for &slot in &self.project_links[start..end] {
                 let project = &mut projects[slot as usize];
@@ -295,16 +274,13 @@ impl SessionSearchIndex {
                 ..Default::default()
             },
         )
-        .into_iter()
-        .map(|row| row.index)
-        .collect()
     }
     fn query_filtered(
         &self,
         query: &SessionQuery<'_>,
         library: Option<&SessionLibrarySnapshot>,
         filter: SessionLibraryFilter,
-    ) -> Vec<RankedRow> {
+    ) -> Vec<usize> {
         let Ok(terms) = parse_query(query.text) else {
             return Vec::new();
         };
@@ -326,7 +302,10 @@ impl SessionSearchIndex {
             },
             None => None,
         };
-        let facts = library.map(|library| self.library_facts(library));
+        let pinned_first = filter.pinned_first && normalized.is_empty();
+        let facts = library
+            .map(|library| self.library_facts(library))
+            .unwrap_or_default();
         let mut ranked = self
             .entries
             .iter()
@@ -348,53 +327,48 @@ impl SessionSearchIndex {
                     return None;
                 }
                 // Without a library every organization fact is absent.
-                let facts = facts
-                    .as_ref()
-                    .map_or_else(LibraryFacts::default, |facts| facts[index]);
+                let facts = facts.get(index).copied().unwrap_or_default();
                 if !archive.matches(facts.archived)
                     || (filter.pinned_only && !facts.pinned)
                     || (filter.recent_only && facts.last_resumed_ms.is_none())
                 {
                     return None;
                 }
-                entry
-                    .score_terms(&normalized, &terms, &facts)
-                    .map(|score| RankedRow {
-                        index,
-                        score,
-                        pinned: facts.pinned,
-                        last_resumed_ms: facts.last_resumed_ms,
-                    })
+                let score = entry.score_terms(&normalized, &terms, &facts)?;
+                // The empty-query score is always zero. A pin can replace
+                // it when browsing, but never override a nonempty search.
+                let priority = match query.sort {
+                    SessionSort::Relevance if pinned_first => Some(u64::from(facts.pinned)),
+                    SessionSort::Relevance | SessionSort::LiveFirst => Some(score),
+                    SessionSort::Recent => None,
+                    SessionSort::RecentlyResumed => facts.last_resumed_ms,
+                };
+                Some(RankedRow { index, priority })
             })
             .collect::<Vec<_>>();
+        // A single total order also handles equal resume times, repeated
+        // identities and unpinned rows without a second stable sort.
         ranked.sort_unstable_by(|left, right| {
             let a = &self.entries[left.index];
             let b = &self.entries[right.index];
-            let priority = match query.sort {
-                SessionSort::Recent | SessionSort::RecentlyResumed => std::cmp::Ordering::Equal,
-                SessionSort::Relevance => right.score.cmp(&left.score),
-                SessionSort::LiveFirst => b
-                    .live
-                    .cmp(&a.live)
-                    .then_with(|| right.score.cmp(&left.score)),
+            let live = if query.sort == SessionSort::LiveFirst {
+                b.live.cmp(&a.live)
+            } else {
+                std::cmp::Ordering::Equal
             };
-            priority
+            live.then_with(|| right.priority.cmp(&left.priority))
                 .then_with(|| b.updated_at_ms.cmp(&a.updated_at_ms))
                 .then_with(|| provider_order(a.provider).cmp(&provider_order(b.provider)))
                 .then_with(|| a.key.cmp(&b.key))
                 .then_with(|| left.index.cmp(&right.index))
         });
-        ranked
+        ranked.into_iter().map(|row| row.index).collect()
     }
 }
 
-/// One matching catalog row with the library facts its final order may need.
-#[derive(Clone, Copy, Debug)]
 struct RankedRow {
     index: usize,
-    score: u64,
-    pinned: bool,
-    last_resumed_ms: Option<u64>,
+    priority: Option<u64>,
 }
 impl SessionCatalog {
     /// Convenient one-shot projection. Native event loops should cache a
@@ -989,6 +963,78 @@ mod tests {
         assert!(!index.is_empty());
         assert!(SessionSearchIndex::default().is_empty());
     }
+    #[test]
+    fn empty_library_keeps_project_counts_and_uses_catalog_order_for_ties() {
+        let sessions = catalog(vec![
+            session("b", "older", "/repo", "", 10),
+            session("a", "newer", "/repo/sub", "", 20),
+            session("a", "other", "/repo", "", 20),
+        ]);
+        let index = SessionSearchIndex::new(&sessions);
+        let empty = SessionLibrarySnapshot::default();
+        assert!(index.library_facts(&empty).is_empty());
+        let projects = index.projects(&empty);
+        assert_eq!((projects[0].total, projects[1].total), (3, 1));
+        for sort in SessionSort::ALL {
+            let query = SessionQuery {
+                sort,
+                ..Default::default()
+            };
+            let filter = SessionLibraryFilter {
+                pinned_first: true,
+                ..Default::default()
+            };
+            assert_eq!(index.query_with_library(&query, &empty, filter), [1, 2, 0]);
+            assert_eq!(index.query(&query), [1, 2, 0]);
+        }
+    }
+
+    #[test]
+    fn resume_and_pin_ties_use_recency_then_identity_even_with_repeated_entries() {
+        use crate::agent_sessions::SessionLibraryEntry;
+        let a = "11111111-1111-4111-8111-111111111111";
+        let b = "22222222-2222-4222-8222-222222222222";
+        let c = "33333333-3333-4333-8333-333333333333";
+        let sessions = catalog(vec![
+            session(b, "match", "/repo", "", 100),
+            session(c, "match", "/repo", "", 300),
+            session(a, "match", "/repo", "", 100),
+            session(a, "other", "/repo", "match", 100),
+            session(b, "other", "/repo", "match", 200),
+        ]);
+        let library = SessionLibrarySnapshot::from_entries(
+            [a, b]
+                .into_iter()
+                .map(|id| SessionLibraryEntry {
+                    id: id.into(),
+                    provider: SessionProvider::Codex,
+                    pinned: true,
+                    last_resumed_ms: Some(42),
+                })
+                .collect(),
+        )
+        .unwrap();
+        let index = SessionSearchIndex::new(&sessions);
+        let filter = SessionLibraryFilter {
+            pinned_first: true,
+            ..Default::default()
+        };
+        for (text, sort) in [
+            (" ", SessionSort::Relevance),
+            ("match", SessionSort::RecentlyResumed),
+        ] {
+            let query = SessionQuery {
+                text,
+                sort,
+                ..Default::default()
+            };
+            assert_eq!(
+                index.query_with_library(&query, &library, filter),
+                [4, 2, 3, 0, 1]
+            );
+        }
+    }
+
     #[test]
     fn library_filters_sort_receipts_and_never_override_nonempty_search() {
         use crate::agent_sessions::SessionLibraryEntry;

@@ -3059,6 +3059,61 @@ fn primary_history_captures_scroll_and_snapshot_is_immutable() {
 }
 
 #[test]
+fn raw_history_repeats_share_only_cells_and_preserve_row_metadata() {
+    let mut terminal = Terminal::new(2, 16).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    let accents = ["e\u{301}", "e\u{300}", "e\u{302}"];
+    for (i, text) in accents.iter().enumerate() {
+        terminal
+            .feed(format!("\x1b[4;58;5;{}m{text}\x1b[m\r\n", 32 + i).as_bytes())
+            .unwrap();
+    }
+    terminal.feed(b"tail\r\n").unwrap();
+    let page = terminal.history_page(0, 3).unwrap();
+    let first = &page.row(0).unwrap().cells;
+    for (i, text) in accents.iter().enumerate() {
+        assert!(Arc::ptr_eq(first, &page.row(i).unwrap().cells));
+        assert_eq!(page.cluster_text(i, 0), Some(*text));
+        assert_eq!(
+            page.underline_color(i, 0),
+            Some(Color::Indexed(32 + i as u8))
+        );
+    }
+    assert!(terminal
+        .history_page_with_text_limit(0, 3, page.text.len() - 1)
+        .unwrap()
+        .is_none());
+    terminal.set_history_row_limit(0);
+    assert_eq!(page.text, accents.join("\n"));
+    assert_eq!(page.selection_text(0, 0, 3, 0).unwrap(), page.text);
+}
+
+#[test]
+fn raw_history_repeats_recheck_occupancy_rendition_and_page_edges() {
+    let mut terminal = Terminal::new(2, 8).unwrap();
+    terminal.track_printed_spaces();
+    terminal
+        .feed(b"A B\r\nA B\r\nA\x1b[CB\r\n\x1b[31mA B\x1b[m\r\n\x1b[31mA B\x1b[m\r\nend\r\n")
+        .unwrap();
+    let page = terminal.history_page(0, 5).unwrap();
+    let cells = |i| &page.row(i).unwrap().cells;
+    assert!(Arc::ptr_eq(cells(0), cells(1)));
+    assert!(Arc::ptr_eq(cells(3), cells(4)));
+    assert!(cells(1)[1].is_written_space());
+    assert!(!cells(2)[1].is_written_space());
+    assert_eq!(cells(2)[0].foreground, Color::Default);
+    assert_eq!(cells(3)[0].foreground, Color::Red);
+    let middle = terminal.history_page(1, 3).unwrap();
+    for i in 0..3 {
+        assert_eq!(
+            middle.row(i).unwrap().cells.as_ref(),
+            terminal.history[i + 1].decompress()
+        );
+    }
+}
+
+#[test]
 fn inline_transcript_scrolls_into_history_above_a_fixed_composer() {
     let mut terminal = Terminal::new(5, 12).unwrap();
     terminal

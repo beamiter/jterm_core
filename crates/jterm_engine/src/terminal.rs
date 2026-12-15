@@ -3156,12 +3156,21 @@ impl Terminal {
         let end = total_rows - offset;
         let start = end.saturating_sub(limit);
         let mut decoded = Vec::new();
-        let rows = self
-            .history
-            .iter()
-            .skip(start)
-            .take(end - start)
-            .map(|line| HistoryCopyRow::from_line(line, &mut decoded))
+        // Repeated output can share cells without sharing per-line text
+        // metadata. Look ahead within this page only, retaining no cache.
+        let mut repeated = None;
+        let rows = (start..end)
+            .map(|index| {
+                let line = &self.history[index];
+                let row = match repeated.take() {
+                    Some(cells) => HistoryCopyRow::from_cells(line, cells),
+                    None => HistoryCopyRow::from_line(line, &mut decoded),
+                };
+                if index + 1 < end && line.same_cell_payload(&self.history[index + 1]) {
+                    repeated = Some(Arc::clone(&row.row.cells));
+                }
+                row
+            })
             .collect();
         self.make_history_page::<true>(
             offset,

@@ -119,9 +119,15 @@ preview, original project directory, branch when available, modification time,
 source file, and last recorded transcript state. Codex custom names from each
 store’s bounded `session_index.jsonl` override inferred first-prompt titles;
 newer physical entries win for the exact UUID and source store.
-`matches_query` requires all
-whitespace-separated search terms to match this metadata. This is metadata
-and preview search, not an exhaustive full-transcript search.
+
+Message previews use a budget of 2,048 UTF-8 bytes and always end on a
+character boundary. Controls and invisible formatting characters are replaced
+with spaces, and whitespace runs collapse to a single space. In a multipart
+message, only text blocks with visible content that fits the budget contribute
+a separator. Empty blocks never leave a trailing space.
+
+`matches_query` requires all whitespace-separated search terms to match this
+metadata. Search covers metadata and recent previews.
 
 Status deliberately distinguishes historical evidence from process liveness:
 
@@ -156,8 +162,8 @@ an optional absolute project directory, and `SessionSort`. Every whitespace-
 separated term must match an indexed field. Relevance gives exact session IDs
 first priority, followed by ID/title matches, project/branch matches, then
 recent-message previews. It is not a full-transcript or fuzzy semantic search.
-Search text uses Unicode lowercase matching; stable provider/ID keys break
-remaining timestamp ties independently of catalog row order.
+Search text uses Unicode lowercase matching. Provider and ID break timestamp
+ties. Rows that also share a provider and ID retain their catalog order.
 
 `Relevance` is the default; an empty query retains recent-first ordering.
 `Recent` always orders matches by their modification timestamp. `LiveFirst`

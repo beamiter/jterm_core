@@ -6986,6 +6986,23 @@ impl ScrollbackLine {
         }
     }
 
+    /// Sufficient proof that decompress_into produces identical physical cells.
+    /// Compare the encoded input, including the separate drawn-space bitmap.
+    /// Wrapping, row identity and decorations are published independently.
+    pub(crate) fn same_cell_payload(&self, other: &Self) -> bool {
+        self.cols == other.cols
+            && self.archive_flags == other.archive_flags
+            && self.reflow_wide_count == other.reflow_wide_count
+            && self.reflow_wide_continuations == other.reflow_wide_continuations
+            && match (self.content(), other.content()) {
+                (ScrollbackContent::Plain(a, left), ScrollbackContent::Plain(b, right)) => {
+                    left == right && a == b
+                }
+                (ScrollbackContent::Encoded(a), ScrollbackContent::Encoded(b)) => a == b,
+                _ => false,
+            }
+    }
+
     /// Replace scratch cells with this row while retaining reusable capacity.
     pub(crate) fn decompress_into(&self, cells: &mut Vec<TerminalCell>) {
         cells.clear();

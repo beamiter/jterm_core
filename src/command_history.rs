@@ -6,7 +6,7 @@
 //! box without persisting command output.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::collections::{hash_map::Entry, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -936,10 +936,13 @@ fn read_recent_from<R: Read + Seek>(
     let mut offset = file_len;
     let mut read_size = READ_RECENT_INITIAL_BYTES;
     let mut buffer = Vec::new();
-    let mut seen = HashSet::new();
+    // Let the index own each decoded command until the scan ends. A boxed
+    // str plus its output slot takes the same space as a String, without a
+    // second copy of every command or a clone for every duplicate.
+    let mut seen = HashMap::new();
     let mut records = Vec::with_capacity(max_entries.min(256));
 
-    while offset > lower_bound {
+    'scan: while offset > lower_bound {
         let count = read_size.min((offset - lower_bound) as usize);
         offset -= count as u64;
         input.seek(SeekFrom::Start(offset))?;
@@ -959,13 +962,15 @@ fn read_recent_from<R: Read + Seek>(
         {
             let line = &buffer[start..end];
             end = start;
-            let Some(record) = decode_record(line) else {
+            let Some(mut record) = decode_record(line) else {
                 continue;
             };
-            if seen.insert(record.command.clone()) {
+            let command = std::mem::take(&mut record.command).into_boxed_str();
+            if let Entry::Vacant(slot) = seen.entry(command) {
+                slot.insert(records.len());
                 records.push(record);
                 if records.len() == max_entries {
-                    return Ok(records);
+                    break 'scan;
                 }
             }
         }
@@ -975,6 +980,10 @@ fn read_recent_from<R: Read + Seek>(
         if buffer.len() > MAX_RECORD_BYTES || !buffer.ends_with(b"\n") {
             buffer.clear();
         }
+    }
+    // The slots preserve newest-first order regardless of hash iteration.
+    for (command, index) in seen {
+        records[index].command = command.into_string();
     }
     Ok(records)
 }
@@ -1293,6 +1302,44 @@ mod tests {
         );
         assert_eq!(records[0].exit_code, 0);
         cleanup(&path);
+    }
+
+    #[test]
+    fn recent_dedup_keeps_exact_text_and_newest_valid_metadata_across_reads() {
+        let mut contents = Vec::new();
+        let command = "echo 界";
+        writeln!(contents, r#"{{"command":"{command}","exit_code":1}}"#).unwrap();
+        let mut expected = Vec::new();
+        for index in 0..512 {
+            let record = CommandHistoryRecord {
+                command: format!("run {index}"),
+                cwd: Some(format!("/project/{index}")),
+                exit_code: index,
+                end_time_ms: Some(index as u64),
+            };
+            contents.extend(encode_prepared_record(&record).unwrap());
+            expected.push(record);
+        }
+        assert!(contents.len() > READ_RECENT_INITIAL_BYTES);
+        contents.extend_from_slice(
+            br#"{"command":"echo \u754c","cwd":"/new","exit_code":7,"end_time_ms":900}
+{"command":"echo \u754c","cwd":"bad\npath","exit_code":8}
+"#,
+        );
+        expected.push(CommandHistoryRecord {
+            command: command.into(),
+            cwd: Some("/new".into()),
+            exit_code: 7,
+            end_time_ms: Some(900),
+        });
+        expected.reverse();
+
+        for limit in [1, 12, 400, usize::MAX] {
+            let result =
+                read_recent_from(&mut Cursor::new(&contents), contents.len() as u64, limit)
+                    .unwrap();
+            assert_eq!(result, expected[..limit.min(expected.len())]);
+        }
     }
 
     #[test]
@@ -1896,7 +1943,7 @@ mod tests {
 
         let contents = fs::read(&path).unwrap();
         assert!(contents.ends_with(b"\n"));
-        let mut commands = HashSet::new();
+        let mut commands = std::collections::HashSet::new();
         for line in contents.split(|byte| *byte == b'\n') {
             if line.is_empty() {
                 continue;

@@ -414,6 +414,29 @@ fn sgr_carries_across_rows_and_diffs_minimally() {
 }
 
 #[test]
+fn sgr_per_cell_colours_keep_exact_decimal_parameters() {
+    let mut ansi = String::new();
+    for n in 0..=u8::MAX {
+        write!(ansi, "\x1b[38;5;{n};48;2;{n};{};{n};58;5;{n}mX", 255 - n).unwrap();
+    }
+    ansi.push_str("\x1b[0m");
+    let out = replay(256, 2, ansi.as_bytes());
+    assert_eq!(out.to_ansi(), ansi);
+    assert!(out.to_ansi_with_budget(ansi.len() - 1).is_none());
+}
+
+#[test]
+fn sgr_resets_keep_relative_ties_and_use_shorter_restarts() {
+    // "39;49" ties "0;1;2". Clearing intensity and adding italic, on the
+    // other hand, takes fewer bytes with "0;3" than with "22;3".
+    let input = b"\x1b[1;2;97;107mA\x1b[39;49mB\x1b[22;3mC\x1b[4:5mD";
+    assert_eq!(
+        replay(8, 2, input).to_ansi(),
+        "\x1b[1;2;97;107mA\x1b[39;49mB\x1b[0;3mC\x1b[4:5mD\x1b[0m"
+    );
+}
+
+#[test]
 fn osc8_hyperlinks_survive_per_cell_in_to_ansi() {
     let out = replay(
         40,

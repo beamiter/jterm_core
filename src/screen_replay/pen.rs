@@ -2,7 +2,6 @@
 //! carries, plus the SGR/OSC 8 serialisation `to_ansi` needs.
 
 use super::parser::Params;
-use std::fmt::Write as _;
 
 /// A colour exactly as the stream selected it. `Legacy` (SGR 30-37/90-97,
 /// 40-47/100-107) is kept apart from `Indexed` (`38;5;n`) because VTE keeps
@@ -278,11 +277,19 @@ impl SgrCodes {
         self.buf.clear();
     }
 
-    fn push(&mut self, code: std::fmt::Arguments<'_>) {
+    /// Colour parameters are always in 0..=255. Emit their one to three
+    /// decimal digits directly, even for per-cell truecolour changes.
+    fn push_number(&mut self, n: u8) {
         if !self.buf.is_empty() {
             self.buf.push(';');
         }
-        let _ = self.buf.write_fmt(code);
+        if n >= 100 {
+            self.buf.push(char::from(b'0' + n / 100));
+        }
+        if n >= 10 {
+            self.buf.push(char::from(b'0' + n / 10 % 10));
+        }
+        self.buf.push(char::from(b'0' + n % 10));
     }
 
     fn push_str(&mut self, code: &str) {
@@ -292,21 +299,25 @@ impl SgrCodes {
         self.buf.push_str(code);
     }
 
-    fn len(&self) -> usize {
-        self.buf.len()
-    }
-
     /// `base` is 30 (foreground), 40 (background) or 50 (underline colour,
     /// which only has the 58/59 forms).
     fn push_color(&mut self, color: Color, base: u8) {
         match color {
-            Color::Default => self.push(format_args!("{}", base + 9)),
-            Color::Legacy(n) if n < 8 && base != 50 => self.push(format_args!("{}", base + n)),
-            Color::Legacy(n) if n < 16 && base != 50 => {
-                self.push(format_args!("{}", base + 60 + n - 8))
+            Color::Default => self.push_number(base + 9),
+            Color::Legacy(n) if n < 8 && base != 50 => self.push_number(base + n),
+            Color::Legacy(n) if n < 16 && base != 50 => self.push_number(base + 60 + n - 8),
+            Color::Legacy(n) | Color::Indexed(n) => {
+                self.push_number(base + 8);
+                self.push_str("5");
+                self.push_number(n);
             }
-            Color::Legacy(n) | Color::Indexed(n) => self.push(format_args!("{};5;{n}", base + 8)),
-            Color::Rgb(r, g, b) => self.push(format_args!("{};2;{r};{g};{b}", base + 8)),
+            Color::Rgb(r, g, b) => {
+                self.push_number(base + 8);
+                self.push_str("2");
+                self.push_number(r);
+                self.push_number(g);
+                self.push_number(b);
+            }
         }
     }
 
@@ -314,7 +325,11 @@ impl SgrCodes {
         match style {
             0 => self.push_str("24"),
             1 => self.push_str("4"),
-            n => self.push(format_args!("4:{n}")),
+            n => {
+                self.push_str("4:");
+                // Underline styles occupy three bits.
+                self.buf.push(char::from(b'0' + n as u8));
+            }
         }
     }
 
@@ -341,8 +356,9 @@ impl SgrCodes {
         }
     }
 
-    /// Only the codes that change `from` into `to`.
-    fn relative(&mut self, from: &Pen, to: &Pen) {
+    /// Emit only the changes. Return whether any attribute may need a
+    /// reset, in which case a restart from plain could be shorter.
+    fn relative(&mut self, from: &Pen, to: &Pen) -> bool {
         self.clear();
         let intensity = BOLD | DIM;
         if from.flags & intensity != to.flags & intensity {
@@ -372,15 +388,20 @@ impl SgrCodes {
         if from.underline() != to.underline() {
             self.push_underline(to.underline());
         }
+        let mut resets = from.flags & !to.flags != 0;
         if from.fg != to.fg {
+            resets |= to.fg == Color::Default;
             self.push_color(to.fg, 30);
         }
         if from.bg != to.bg {
+            resets |= to.bg == Color::Default;
             self.push_color(to.bg, 40);
         }
         if from.ul != to.ul {
+            resets |= to.ul == Color::Default;
             self.push_color(to.ul, 50);
         }
+        resets
     }
 }
 
@@ -420,13 +441,16 @@ pub(super) fn write_sgr_transition(
         out.push_str("\x1b[0m");
         return;
     }
-    scratch.relative.relative(from, to);
-    scratch.absolute.absolute(to);
-    let codes = if scratch.relative.len() <= scratch.absolute.len() {
-        &scratch.relative.buf
-    } else {
-        &scratch.absolute.buf
-    };
+    // With no resets the diff is a subsequence of the absolute codes,
+    // which additionally start with "0;". Only build both when needed.
+    let resets = scratch.relative.relative(from, to);
+    let mut codes = &scratch.relative.buf;
+    if resets {
+        scratch.absolute.absolute(to);
+        if scratch.absolute.buf.len() < codes.len() {
+            codes = &scratch.absolute.buf;
+        }
+    }
     out.push_str("\x1b[");
     out.push_str(codes);
     out.push('m');

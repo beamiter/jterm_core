@@ -38,13 +38,26 @@ pub struct Vim9ProjectSnapshot {
     pub error: Option<String>,
 }
 
+// Skim's ignore_case accepts an ordered subsequence with ASCII case folding.
+// The filename bonus only needs that predicate, so avoid a second score matrix.
+fn filename_matches(filename: &str, query: &str) -> bool {
+    let mut chars = filename.chars();
+    query.len() <= filename.len()
+        && query
+            .chars()
+            .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
+}
+
 impl Vim9ProjectSnapshot {
     /// Case-insensitive fuzzy ranking with a filename bonus and deterministic
     /// ties. Both input and output are bounded; this never touches the disk.
     pub fn matches(&self, query: &str, limit: usize) -> Vec<Vim9ProjectFile> {
         let limit = limit.min(256);
+        if limit == 0 {
+            return Vec::new();
+        }
         let query = query.trim();
-        if limit == 0 || query.chars().count() > 256 {
+        if query.chars().nth(256).is_some() {
             return Vec::new();
         }
         if query.is_empty() {
@@ -57,9 +70,9 @@ impl Vim9ProjectSnapshot {
             .filter_map(|file| {
                 let score = matcher.fuzzy_match(&file.relative, query)?;
                 let filename = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                let filename_score = matcher.fuzzy_match(filename, query);
                 let exact = filename.eq_ignore_ascii_case(query);
-                Some((file, exact, filename_score.is_some(), score))
+                let in_filename = exact || filename_matches(filename, query);
+                Some((file, exact, in_filename, score))
             })
             .collect::<Vec<_>>();
         let compare = |a: &(&Vim9ProjectFile, bool, bool, i64),
@@ -437,6 +450,46 @@ mod tests {
             indexed_file(root, b"./-literal $file").unwrap().relative,
             "-literal $file"
         );
+    }
+
+    #[test]
+    fn filename_bonus_agrees_with_skim_for_unicode_repetitions_and_long_names() {
+        let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
+        let long = format!("{}aB.rs", "界".repeat(2048));
+        for filename in [
+            "",
+            "aBaa.rs",
+            "数据组.rs",
+            "é",
+            "êΩ",
+            "e\u{301}",
+            "👩‍💻",
+            &long,
+        ] {
+            for query in [
+                "", "Ab", "aaa", "aaaa", "Rs", "数组", "é", "É", "\u{301}", "💻", "界b",
+            ] {
+                assert_eq!(
+                    filename_matches(filename, query),
+                    matcher.fuzzy_match(filename, query).is_some(),
+                    "{filename:?} / {query:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn picker_limits_trimmed_queries_by_character_count() {
+        let name = "界".repeat(257);
+        let snapshot = Vim9ProjectSnapshot {
+            files: Arc::new(vec![
+                indexed_file(Path::new("/project"), name.as_bytes()).unwrap()
+            ]),
+            ..Default::default()
+        };
+        let at_limit = format!("  {}  ", "界".repeat(256));
+        assert_eq!(snapshot.matches(&at_limit, 1)[0].relative, name);
+        assert!(snapshot.matches(&name, 1).is_empty());
     }
 
     #[test]

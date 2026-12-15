@@ -1026,9 +1026,14 @@ pub(crate) struct HistoryCopyRow {
 impl HistoryCopyRow {
     pub(crate) fn from_line(line: &ScrollbackLine, decoded: &mut Vec<TerminalCell>) -> Self {
         line.decompress_into(decoded);
+        Self::from_cells(line, Arc::from(decoded.as_slice()))
+    }
+
+    pub(crate) fn from_cells(line: &ScrollbackLine, cells: Arc<[TerminalCell]>) -> Self {
+        debug_assert_eq!(line.columns(), cells.len());
         Self {
             row: Row {
-                cells: Arc::from(decoded.as_slice()),
+                cells,
                 wrapped: line.is_wrapped,
             },
             underline_colors: (!line.underline_color_runs().is_empty())

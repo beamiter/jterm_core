@@ -849,25 +849,50 @@ fn valid_id(id: &str) -> bool {
         && id.len() == 36
         && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
 }
+const PREVIEW_BYTES: usize = 2048;
+
 fn safe_text(text: &str, limit: usize) -> String {
-    let mut output = String::new();
+    let mut output = String::with_capacity(text.len().min(limit));
+    append_safe_text(&mut output, text, limit);
+    output
+}
+
+// Append a complete text block, deferring its separator until the first
+// printable scalar fits. Charge the sanitized bytes before collapsing
+// whitespace, matching the existing clipping boundary for a single block.
+fn append_safe_text(output: &mut String, text: &str, limit: usize) {
+    let mut separator = !output.is_empty();
+    let mut remaining = limit.saturating_sub(output.len() + usize::from(separator));
+    let mut last_space = false;
     for ch in text.chars() {
-        if output.len() + ch.len_utf8() > limit {
+        if ch.len_utf8() > remaining {
             break;
         }
-        if ch.is_control() || crate::review_input::is_visual_spoofing_character(ch) {
-            if !output.ends_with(' ') {
-                output.push(' ');
+        let ch = if ch.is_control() || crate::review_input::is_visual_spoofing_character(ch) {
+            if last_space {
+                continue;
             }
+            ' '
         } else {
+            ch
+        };
+        remaining -= ch.len_utf8();
+        last_space = ch == ' ';
+        if ch.is_whitespace() {
+            separator = !output.is_empty();
+        } else {
+            if separator {
+                output.push(' ');
+                separator = false;
+            }
             output.push(ch);
         }
     }
-    output.split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
 fn content_text(value: &Value) -> String {
     if let Some(s) = value.as_str() {
-        return safe_text(s, 2048);
+        return safe_text(s, PREVIEW_BYTES);
     }
     let mut output = String::new();
     if let Some(items) = value.as_array() {
@@ -875,19 +900,17 @@ fn content_text(value: &Value) -> String {
             let kind = item.get("type").and_then(Value::as_str).unwrap_or("");
             if matches!(kind, "text" | "input_text" | "output_text") {
                 if let Some(text) = item.get("text").and_then(Value::as_str) {
-                    if !output.is_empty() {
-                        output.push(' ');
-                    }
-                    output.push_str(&safe_text(text, 2048usize.saturating_sub(output.len())));
+                    append_safe_text(&mut output, text, PREVIEW_BYTES);
                 }
             }
-            if output.len() >= 2048 {
+            if output.len() >= PREVIEW_BYTES {
                 break;
             }
         }
     }
     output
 }
+
 fn parse_file(
     candidate: &Candidate,
     bytes_left: &mut usize,
@@ -1102,13 +1125,13 @@ impl Parsed {
                 "event_msg" => match payload.get("type").and_then(Value::as_str).unwrap_or("") {
                     "user_message" => {
                         if let Some(text) = payload.get("message").and_then(Value::as_str) {
-                            self.user_text(text);
+                            self.user_text(safe_text(text, PREVIEW_BYTES));
                         }
                         self.status = Some(SessionStatus::Working);
                     }
                     "agent_message" => {
                         if let Some(text) = payload.get("message").and_then(Value::as_str) {
-                            self.preview = safe_text(text, 2048);
+                            self.preview = safe_text(text, PREVIEW_BYTES);
                         }
                     }
                     "task_started" | "turn_started" => self.status = Some(SessionStatus::Working),
@@ -1124,10 +1147,14 @@ impl Parsed {
                 "response_item"
                     if payload.get("type").and_then(Value::as_str) == Some("message") =>
                 {
-                    let text = content_text(&payload["content"]);
                     match payload.get("role").and_then(Value::as_str) {
-                        Some("user") => self.user_text(&text),
-                        Some("assistant") if !text.is_empty() => self.preview = text,
+                        Some("user") => self.user_text(content_text(&payload["content"])),
+                        Some("assistant") => {
+                            let text = content_text(&payload["content"]);
+                            if !text.is_empty() {
+                                self.preview = text;
+                            }
+                        }
                         _ => {}
                     }
                 }
@@ -1168,7 +1195,7 @@ impl Parsed {
                 "user" => {
                     if value.get("isMeta").and_then(Value::as_bool) != Some(true) {
                         let text = content_text(&value["message"]["content"]);
-                        self.user_text(&text);
+                        self.user_text(text);
                         self.status = Some(SessionStatus::Working);
                     }
                 }
@@ -1192,8 +1219,7 @@ impl Parsed {
             }
         }
     }
-    fn user_text(&mut self, text: &str) {
-        let text = safe_text(text, 2048);
+    fn user_text(&mut self, text: String) {
         if text.is_empty()
             || text.starts_with("<environment_context>")
             || text.starts_with("# AGENTS.md")
@@ -1266,6 +1292,46 @@ mod tests {
         }
     }
     const ID: &str = "11111111-1111-4111-8111-111111111111";
+    #[test]
+    fn normalized_previews_keep_the_original_utf8_clipping_boundary() {
+        // A run of regular spaces consumes its bytes before normalization.
+        assert_eq!(safe_text("  a  界", 7), "a");
+        assert_eq!(safe_text("  a  界", 8), "a 界");
+        // Adjacent controls contribute one replacement, and a multibyte
+        // formatting character must fit before it can be replaced.
+        assert_eq!(safe_text("a\t\r\nb", 3), "a b");
+        assert_eq!(safe_text("a\u{202e}b", 3), "a");
+        assert_eq!(safe_text("a\u{202e}b", 4), "a b");
+        assert_eq!(safe_text("\u{3000}a\u{3000}b\u{3000}", 16), "a b");
+    }
+
+    #[test]
+    fn multipart_previews_only_separate_visible_text_that_fits() {
+        let parts = json!([
+            {"type":"text","text":" 甲 "},
+            {"type":"text","text":"\t\n"},
+            {"type":"tool_use","text":"ignored"},
+            {"type":"output_text","text":" 乙  \n丙"},
+            {"type":"input_text","text":""}
+        ]);
+        assert_eq!(content_text(&parts), "甲 乙 丙");
+        let first = "x".repeat(PREVIEW_BYTES - 3);
+        let parts = json!([
+            {"type":"text","text":first},
+            {"type":"input_text","text":"界"}
+        ]);
+        assert_eq!(content_text(&parts), first);
+        let mut parsed = Parsed::default();
+        parsed.observe(
+            &json!({"type":"user","message":{"content":[
+                {"type":"text", "text":" <environment_context> "},
+                {"type":"text", "text":"ignored"}
+            ]}}),
+            SessionProvider::Claude,
+        );
+        assert!(parsed.title.is_none() && parsed.preview.is_empty());
+    }
+
     #[test]
     fn codex_transcript_search_and_exact_resume_identity() {
         let f = Fixture::new();

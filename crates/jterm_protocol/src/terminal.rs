@@ -1,6 +1,7 @@
 //! Terminal wire version 3 as used by the native bridge and browser receiver.
 
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
 
 pub const VERSION: u8 = 3;
 pub const MAX_ROWS: usize = 128;
@@ -122,8 +123,10 @@ pub struct WireCell {
 // the complete head through the additive grapheme field, without changing the
 // public Rust cell representation or the scalar-only JSON shape.
 #[derive(Serialize, Deserialize)]
-struct EncodedCell<T> {
-    text: T,
+struct EncodedCell<'a, T> {
+    // For extended cells this compatibility scalar is only compared, never retained.
+    #[serde(borrow)]
+    text: Cow<'a, str>,
     foreground: T,
     background: T,
     width: u8,
@@ -134,27 +137,25 @@ struct EncodedCell<T> {
     grapheme: Option<T>,
 }
 
-fn valid_cell_text(text: &str) -> bool {
-    !text.is_empty() && text.len() <= 64 && !text.chars().any(char::is_control)
+fn grapheme_head(text: &str, width: u8) -> Option<&str> {
+    if !(2..=64).contains(&text.len()) || !matches!(width, 1 | 2) {
+        return None;
+    }
+    let first = text.chars().next()?.len_utf8();
+    (first < text.len() && !text.chars().any(char::is_control)).then_some(&text[..first])
 }
 
 impl Serialize for WireCell {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let first = self.text.chars().next().map_or(0, char::len_utf8);
-        let extended =
-            first < self.text.len() && valid_cell_text(&self.text) && matches!(self.width, 1 | 2);
+        let head = grapheme_head(&self.text, self.width);
         EncodedCell {
-            text: if extended {
-                &self.text[..first]
-            } else {
-                &self.text
-            },
+            text: Cow::Borrowed(head.unwrap_or(&self.text)),
             foreground: self.foreground.as_str(),
             background: self.background.as_str(),
             width: self.width,
             style: self.style,
             rendition: self.rendition,
-            grapheme: extended.then_some(self.text.as_str()),
+            grapheme: head.map(|_| self.text.as_str()),
         }
         .serialize(serializer)
     }
@@ -164,18 +165,12 @@ impl<'de> Deserialize<'de> for WireCell {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let cell = EncodedCell::<String>::deserialize(deserializer)?;
         let text = if let Some(grapheme) = cell.grapheme {
-            if !matches!(cell.width, 1 | 2)
-                || !valid_cell_text(&cell.text)
-                || cell.text.chars().count() != 1
-                || !valid_cell_text(&grapheme)
-                || grapheme.chars().count() < 2
-                || !grapheme.starts_with(&cell.text)
-            {
+            if grapheme_head(&grapheme, cell.width) != Some(cell.text.as_ref()) {
                 return Err(de::Error::custom("invalid terminal cell grapheme"));
             }
             grapheme
         } else {
-            cell.text
+            cell.text.into_owned()
         };
         Ok(Self {
             text,
@@ -409,6 +404,36 @@ mod tests {
         let encoded = serde_json::to_value(&cell).unwrap();
         assert!(encoded.get("grapheme").is_none());
         assert_eq!(serde_json::from_value::<WireCell>(encoded).unwrap(), cell);
+    }
+
+    #[test]
+    fn v3_grapheme_heads_borrow_when_possible_and_require_an_exact_scalar() {
+        let grapheme = format!("👩{}", "\u{301}".repeat(30));
+        assert_eq!(grapheme.len(), 64);
+        let mut wire = json!({
+            "text":"👩","foreground":"#ffffff","background":"#000000",
+            "width":2,"style":0,"grapheme":grapheme
+        });
+        let json = wire.to_string();
+        let encoded: EncodedCell<String> = serde_json::from_str(&json).unwrap();
+        assert!(matches!(encoded.text, Cow::Borrowed("👩")));
+        let cell: WireCell = serde_json::from_str(&json).unwrap();
+        assert_eq!(cell.text, grapheme);
+        assert_eq!(serde_json::to_value(&cell).unwrap(), wire);
+        let escaped = json.replace('👩', r"\ud83d\udc69");
+        assert_eq!(serde_json::from_str::<WireCell>(&escaped).unwrap(), cell);
+        assert_eq!(
+            serde_json::from_reader::<_, WireCell>(json.as_bytes()).unwrap(),
+            cell
+        );
+
+        for text in ["", "👩\u{301}", "👨"] {
+            wire["text"] = json!(text);
+            assert!(serde_json::from_value::<WireCell>(wire.clone()).is_err());
+        }
+        wire["text"] = json!("👩");
+        wire["grapheme"] = json!(format!("{grapheme}x"));
+        assert!(serde_json::from_value::<WireCell>(wire).is_err());
     }
 
     #[test]
