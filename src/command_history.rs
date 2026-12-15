@@ -29,6 +29,13 @@ const MAX_COMMAND_BYTES: usize = crate::review_input::MAX_REVIEW_INPUT_BYTES;
 /// A cwd is display/context metadata, not a bulk payload. This is generous
 /// compared with platform path limits while bounding JSON and UI allocation.
 const MAX_CWD_BYTES: usize = 16 * 1024;
+// Validated strings have no controls. serde_json writes UTF-8 verbatim
+// except for quotes and backslashes, which take two bytes each. Reserve
+// space for all keys, punctuation, widest integers and the final newline.
+// This proves queue admission does not need to serialize the record first.
+const RECORD_OVERHEAD: usize = 128;
+const _: () =
+    assert!(2 * (MAX_COMMAND_BYTES + MAX_CWD_BYTES) + RECORD_OVERHEAD <= MAX_RECORD_BYTES);
 const MAX_HISTORY_PATH_BYTES: usize = 16 * 1024;
 /// Interactive history consumers only need a recent working set. Keep their
 /// synchronous read bounded even when the on-disk history has reached its
@@ -658,9 +665,33 @@ fn validate_record_fields(command: &str, cwd: Option<&str>) -> io::Result<()> {
     Ok(())
 }
 
-fn encode_record(record: &CommandHistoryRecord) -> io::Result<Vec<u8>> {
-    validate_record_fields(&record.command, record.cwd.as_deref())?;
-    let mut encoded = serde_json::to_vec(record).map_err(io::Error::other)?;
+/// Shared admission for the synchronous and background paths. Validate
+/// borrowed input before allocating the strings that cross the thread boundary.
+fn prepare_record(
+    path: &Path,
+    command: &str,
+    cwd: Option<&str>,
+    exit_code: i32,
+    end_time_ms: Option<u64>,
+) -> io::Result<Option<CommandHistoryRecord>> {
+    if command.trim().is_empty() {
+        return Ok(None);
+    }
+    validate_history_path(path)?;
+    validate_record_fields(command, cwd)?;
+    Ok(Some(CommandHistoryRecord {
+        command: command.to_owned(),
+        cwd: cwd.map(str::to_owned),
+        exit_code,
+        end_time_ms,
+    }))
+}
+
+fn encode_prepared_record(record: &CommandHistoryRecord) -> io::Result<Vec<u8>> {
+    let mut encoded = Vec::with_capacity(
+        record.command.len() + record.cwd.as_ref().map_or(0, String::len) + RECORD_OVERHEAD,
+    );
+    serde_json::to_writer(&mut encoded, record).map_err(io::Error::other)?;
     if encoded
         .len()
         .checked_add(1)
@@ -678,10 +709,7 @@ fn encode_record(record: &CommandHistoryRecord) -> io::Result<Vec<u8>> {
 struct AppendRequest {
     path: PathBuf,
     max_entries: usize,
-    command: String,
-    cwd: Option<String>,
-    exit_code: i32,
-    end_time_ms: Option<u64>,
+    record: CommandHistoryRecord,
 }
 
 enum WriterMessage {
@@ -694,14 +722,9 @@ fn run_history_writer(receiver: mpsc::Receiver<WriterMessage>) {
     while let Ok(message) = receiver.recv() {
         match message {
             WriterMessage::Append(request) => {
-                if let Err(error) = append(
-                    &request.path,
-                    request.max_entries,
-                    &request.command,
-                    request.cwd.as_deref(),
-                    request.exit_code,
-                    request.end_time_ms,
-                ) {
+                if let Err(error) =
+                    append_prepared(&request.path, request.max_entries, &request.record)
+                {
                     log::warn!("command history: {error}");
                     // Preserve the first failure in this flush generation: it
                     // is normally the most useful root cause, while retaining
@@ -747,29 +770,13 @@ pub fn enqueue(
     exit_code: i32,
     end_time_ms: Option<u64>,
 ) -> io::Result<()> {
-    if command.trim().is_empty() {
+    let Some(record) = prepare_record(path, command, cwd, exit_code, end_time_ms)? else {
         return Ok(());
-    }
-    validate_history_path(path)?;
-    validate_record_fields(command, cwd)?;
-
-    let record = CommandHistoryRecord {
-        command: command.to_string(),
-        cwd: cwd.map(str::to_string),
-        exit_code,
-        end_time_ms,
     };
-    // Reject records that can never be persisted before they consume a slot in
-    // the bounded worker queue. `append` repeats this at the filesystem boundary
-    // so direct callers and future request producers get the identical check.
-    encode_record(&record)?;
     let request = AppendRequest {
         path: path.to_path_buf(),
         max_entries,
-        command: record.command,
-        cwd: record.cwd,
-        exit_code: record.exit_code,
-        end_time_ms: record.end_time_ms,
+        record,
     };
     history_writer()?
         .try_send(WriterMessage::Append(request))
@@ -840,21 +847,21 @@ pub fn append(
     exit_code: i32,
     end_time_ms: Option<u64>,
 ) -> io::Result<()> {
-    if command.trim().is_empty() {
+    let Some(record) = prepare_record(path, command, cwd, exit_code, end_time_ms)? else {
         return Ok(());
-    }
-    validate_history_path(path)?;
-    validate_record_fields(command, cwd)?;
-    let record = CommandHistoryRecord {
-        command: command.to_string(),
-        cwd: cwd.map(str::to_string),
-        exit_code,
-        end_time_ms,
     };
+    append_prepared(path, max_entries, &record)
+}
+
+fn append_prepared(
+    path: &Path,
+    max_entries: usize,
+    record: &CommandHistoryRecord,
+) -> io::Result<()> {
     // Keep one physical JSONL record in one write_all call. The flock below is
     // the cross-process consistency boundary; combining the newline also keeps
     // readers safe if a future caller writes without sharing this process.
-    let mut encoded = encode_record(&record)?;
+    let mut encoded = encode_prepared_record(record)?;
 
     if let Some(parent) = path
         .parent()
@@ -1148,7 +1155,7 @@ mod tests {
     #[test]
     fn append_separates_a_crash_tail_and_preserves_the_next_command() {
         let path = temp_path("append-crash-tail");
-        let mut original = encode_record(&CommandHistoryRecord {
+        let mut original = encode_prepared_record(&CommandHistoryRecord {
             command: "before crash".into(),
             cwd: None,
             exit_code: 0,
@@ -1178,7 +1185,7 @@ mod tests {
     #[test]
     fn append_preserves_a_complete_record_missing_only_its_newline() {
         let path = temp_path("append-missing-newline");
-        let mut original = encode_record(&CommandHistoryRecord {
+        let mut original = encode_prepared_record(&CommandHistoryRecord {
             command: "complete before crash".into(),
             cwd: Some("/tmp/project".into()),
             exit_code: 7,
@@ -1225,35 +1232,48 @@ mod tests {
     }
 
     #[test]
-    fn field_limits_round_trip_with_headroom_under_the_physical_record_limit() {
-        let record = CommandHistoryRecord {
-            command: "x".repeat(MAX_COMMAND_BYTES),
-            cwd: Some("y".repeat(MAX_CWD_BYTES)),
-            exit_code: 0,
-            end_time_ms: None,
-        };
-        let encoded = encode_record(&record).expect("records at every field limit are valid");
-        assert!(encoded.len() < MAX_RECORD_BYTES);
+    fn worst_case_escaping_fits_the_queue_admission_bound_and_round_trips() {
+        let path = temp_path("max-record");
+        let command = "\"".repeat(MAX_COMMAND_BYTES);
+        let cwd = "\\".repeat(MAX_CWD_BYTES);
+        let record = prepare_record(&path, &command, Some(&cwd), i32::MIN, Some(u64::MAX))
+            .unwrap()
+            .unwrap();
+        let encoded = encode_prepared_record(&record).unwrap();
+        assert!(encoded.len() <= 2 * (MAX_COMMAND_BYTES + MAX_CWD_BYTES) + RECORD_OVERHEAD);
         assert_eq!(encoded.last(), Some(&b'\n'));
-
-        let mut input = Cursor::new(encoded.clone());
+        let mut input = Cursor::new(&encoded);
         assert_eq!(
             read_recent_from(&mut input, encoded.len() as u64, 1).unwrap(),
-            vec![record.clone()]
+            vec![record]
         );
 
-        let mut oversized_command = record.clone();
-        oversized_command.command.push('x');
-        assert_eq!(
-            encode_record(&oversized_command).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
-        let mut oversized_cwd = record;
-        oversized_cwd.cwd.as_mut().unwrap().push('y');
-        assert_eq!(
-            encode_record(&oversized_cwd).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
+        enqueue(&path, 10, &command, Some(&cwd), i32::MIN, Some(u64::MAX)).unwrap();
+        flush_pending(Duration::from_secs(5)).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), encoded);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn both_write_paths_reject_unsafe_or_oversized_fields_before_io() {
+        let path = temp_path("admission");
+        let long_command = "x".repeat(MAX_COMMAND_BYTES + 1);
+        let long_cwd = "x".repeat(MAX_CWD_BYTES + 1);
+        for write in [append, enqueue] {
+            for (command, cwd) in [
+                (long_command.as_str(), None),
+                ("ok", Some(long_cwd.as_str())),
+                ("echo\nunsafe", None),
+                ("ok", Some("bad\u{202e}path")),
+            ] {
+                let error = write(&path, 10, command, cwd, 0, None).unwrap_err();
+                assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            }
+            write(&path, 10, "   ", None, 0, None).unwrap();
+        }
+        assert!(!path.exists());
+        assert!(!lock_path_for(&path).unwrap().exists());
+        cleanup(&path);
     }
 
     #[test]
@@ -1508,7 +1528,7 @@ mod tests {
         let path = temp_path("compact-byte-budget");
         let records: Vec<Vec<u8>> = (0..8)
             .map(|index| {
-                encode_record(&CommandHistoryRecord {
+                encode_prepared_record(&CommandHistoryRecord {
                     command: format!("record-{index}-{}", "x".repeat(index * 17 + 31)),
                     cwd: None,
                     exit_code: index as i32,
@@ -1789,10 +1809,9 @@ mod tests {
             .send(WriterMessage::Append(AppendRequest {
                 path: path.clone(),
                 max_entries: 100,
-                command: "blocked".to_string(),
-                cwd: None,
-                exit_code: 0,
-                end_time_ms: None,
+                record: prepare_record(&path, "blocked", None, 0, None)
+                    .unwrap()
+                    .unwrap(),
             }))
             .unwrap();
 

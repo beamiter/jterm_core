@@ -109,7 +109,9 @@ v2 is selected only for a peer that has already advertised v2 support.
 - PTY input guarding, review-only command insertion, child environments,
   process-group lifecycle management, and restorable-command quoting.
   Splitting small frames from a large PTY batch reuses the unread storage
-  while preserving capture times and source offsets. Invalid read lengths
+  while preserving capture times and source offsets. Parking a small tail
+  releases excess byte and source-tracking storage when a buffer is at most
+  one quarter full and can reclaim at least 16 KiB. Invalid read lengths
   stop the session reader and close the input queue.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
   context between widely separated edits in long command outputs. It marks
@@ -123,11 +125,15 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Private atomic snapshots, command history, jsh execution journals, pane
   layouts, Git metadata, notifications, and host/Flatpak command routing.
   Command-history appends leave already-private file modes untouched while
-  retaining their file-data and parent-directory durability barriers. Recent
-  lookups start at the last 16 KiB, expanding backwards up to the existing
-  4 MiB window until enough distinct commands are found. Reads and compaction
-  skip malformed physical records, including invalid UTF-8. A timed-out flush
+  retaining their file-data and parent-directory durability barriers. Queued
+  writes validate borrowed fields before admission and encode JSON once on
+  the worker. Recent lookups start at the last 16 KiB and expand backwards
+  through the 4 MiB window until enough distinct commands are found. Reads and
+  compaction skip malformed records, including invalid UTF-8. A timed-out flush
   leaves any unacknowledged write error for the next caller.
+  Journal lookups retain the global order of the latest 2,000 Starts.
+  Other sessions occupy ID slots without retaining their command or output
+  payloads. Delayed Finish, Output and conflict events never refresh a slot.
   The journal v1 version and byte/event/record ceilings are public, and its reader
   keeps jsh's JSON-escaped multiline commands plus the pre-rename version alias
   so migrated shell history and live OSC metadata resolve identically. Every

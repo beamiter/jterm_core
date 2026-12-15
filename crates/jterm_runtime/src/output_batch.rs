@@ -99,8 +99,8 @@ struct OriginSpan {
 #[derive(Clone, Debug, Default)]
 pub struct OutputBuffer {
     // A deque lets a small frame take a prefix without copying the unread
-    // suffix. Only append can wrap the bytes; it restores contiguity before
-    // returning so as_bytes() always exposes a single slice.
+    // suffix. Both append and compaction restore contiguity before returning
+    // so as_bytes() always exposes a single slice.
     bytes: VecDeque<u8>,
     spans: VecDeque<OriginSpan>,
 }
@@ -222,6 +222,20 @@ impl OutputBuffer {
         }
     }
     pub fn quarantine(&mut self) {
+        // A parked tail can outlive many frames. Reclaim substantial slack
+        // only at a quarter full or less, keeping ordinary splits cheap.
+        fn compact_parked<T>(storage: &mut VecDeque<T>) {
+            const MIN_RECLAIM_BYTES: usize = 16 * 1024;
+            let unused = storage.capacity() - storage.len();
+            if storage.len() <= storage.capacity() / 4
+                && unused * std::mem::size_of::<T>() >= MIN_RECLAIM_BYTES
+            {
+                storage.shrink_to_fit();
+                storage.make_contiguous();
+            }
+        }
+        compact_parked(&mut self.bytes);
+        compact_parked(&mut self.spans);
         for span in &mut self.spans {
             span.quarantined = true;
         }
@@ -334,6 +348,59 @@ mod tests {
             batch = tail;
         }
         assert_eq!(offset, bytes.len());
+    }
+
+    #[test]
+    fn parking_a_small_tail_releases_the_reader_allocation_once() {
+        const BATCH: usize = 1024 * 1024;
+        const FRAME: usize = 4096;
+        let mut source = OutputSource::default();
+        let mut batch = source.batch(vec![42; BATCH], Instant::now());
+        let origin = batch.fragments().next().unwrap().origin;
+        let original = batch.as_bytes().as_ptr();
+        while batch.len() > FRAME {
+            batch = batch.split_off(FRAME);
+        }
+        // Ordinary delivery has not moved or compacted the unread tail.
+        assert_eq!(
+            batch.as_bytes().as_ptr(),
+            original.wrapping_add(BATCH - FRAME)
+        );
+        batch.quarantine();
+        assert!(batch.bytes.capacity() <= FRAME * 2);
+        let compact = batch.as_bytes().as_ptr();
+        batch.quarantine();
+        assert_eq!(batch.as_bytes().as_ptr(), compact);
+        batch.extend(source.batch(b"new".to_vec(), Instant::now()));
+        let fragments: Vec<_> = batch.fragments().collect();
+        assert_eq!(fragments.len(), 2);
+        assert_eq!(fragments[0].bytes, &[42; FRAME]);
+        assert_eq!(fragments[0].offset, BATCH - FRAME);
+        assert_eq!(fragments[0].origin, origin);
+        assert!(fragments[0].quarantined);
+        assert_eq!(fragments[1].bytes, b"new");
+        assert!(!fragments[1].quarantined);
+    }
+
+    #[test]
+    fn parking_trims_sparse_origin_storage_independently_of_bytes() {
+        let mut source = OutputSource::default();
+        let mut batch = OutputBuffer::default();
+        for _ in 0..MAX_ORIGIN_SPANS - 1 {
+            batch.extend(source.batch(vec![1], Instant::now()));
+        }
+        batch.extend(source.batch(vec![2; 65536], Instant::now()));
+        let mut tail = batch.split_off(MAX_ORIGIN_SPANS - 1);
+        let bytes = tail.as_bytes().as_ptr();
+        let origin = tail.fragments().next().unwrap().origin;
+        assert!(tail.spans.capacity() >= MAX_ORIGIN_SPANS);
+        tail.quarantine();
+        assert!(tail.spans.capacity() < MAX_ORIGIN_SPANS / 4);
+        assert_eq!(tail.as_bytes().as_ptr(), bytes);
+        let kept = tail.fragments().next().unwrap();
+        assert_eq!(kept.origin, origin);
+        assert_eq!(kept.bytes.len(), 65536);
+        assert!(kept.quarantined);
     }
 
     #[test]

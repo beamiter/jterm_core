@@ -20,9 +20,10 @@ use organism_contracts::EventEnvelope;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
 use std::fs::{self, File, OpenOptions};
+use std::hash::RandomState;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::num::NonZeroUsize;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -199,7 +200,6 @@ pub struct PersistedExecution {
 }
 
 struct FoldedExecution {
-    session_id: Option<String>,
     record: PersistedExecution,
     finish_conflicted: bool,
     output_conflicted: bool,
@@ -1358,17 +1358,18 @@ fn read_session_history_file_with_line_limit(
         ));
     }
 
-    let mut records = HashMap::<String, FoldedExecution>::new();
-    // Keep the working set bounded while folding a journal containing many
-    // tiny start records. The file byte cap alone does not bound HashMap
-    // overhead. jsh applies this limit globally before filtering one terminal
-    // session, and its compactor permanently discards the same global oldest
-    // records. Retention authority follows physical Start order rather than
-    // untrusted or reset-prone event timestamps and sequence numbers. Keep the
-    // presentation sort separate below. The two indexes make replacement and
-    // eviction logarithmic without storing the ordinal in the public record.
-    let mut record_order = BTreeMap::<usize, String>::new();
-    let mut record_positions = HashMap::<String, usize>::new();
+    // Only Starts change recency. peek_mut on every other event keeps both
+    // eviction and presentation in physical Start order, even after clock
+    // resets or late terminal output. A foreign Start occupies a global slot
+    // just as in jsh's compactor, but its ID alone suffices for this session.
+    // Cap the empty map before insertion so tiny journals grow lazily while
+    // retaining randomized hashing for terminal-controlled IDs.
+    let mut records = lru::LruCache::<String, Option<FoldedExecution>, _>::unbounded_with_hasher(
+        RandomState::new(),
+    );
+    records.resize(
+        NonZeroUsize::new(MAX_RETAINED_EXECUTIONS).expect("nonempty journal retention window"),
+    );
     let read_limit = MAX_JOURNAL_READ_BYTES.saturating_add(1);
     let mut reader = BufReader::new(file.take(read_limit));
     let mut line = Vec::new();
@@ -1400,11 +1401,7 @@ fn read_session_history_file_with_line_limit(
         // strict decoding of its remaining metadata fails. Clear the old
         // lifecycle first so later Finish/Output events cannot bind to it.
         if let Some(id) = recognized_v1_start_id(&line) {
-            if records.remove(id.as_ref()).is_some() {
-                if let Some(position) = record_positions.remove(id.as_ref()) {
-                    record_order.remove(&position);
-                }
-            }
+            records.pop(id.as_ref());
         }
         let Ok(event) = serde_json::from_slice::<PersistedEvent>(&line) else {
             continue;
@@ -1432,6 +1429,10 @@ fn read_session_history_file_with_line_limit(
                 {
                     continue;
                 }
+                if event_session_id.as_deref() != Some(session_id) {
+                    records.put(id, None);
+                    continue;
+                }
                 let record = PersistedExecution {
                     id: id.clone(),
                     seq,
@@ -1445,24 +1446,14 @@ fn read_session_history_file_with_line_limit(
                     ended_at_ms: None,
                     output: None,
                 };
-                record_order.insert(event_lines, id.clone());
-                record_positions.insert(id.clone(), event_lines);
-                records.insert(
+                records.put(
                     id,
-                    FoldedExecution {
-                        session_id: event_session_id,
+                    Some(FoldedExecution {
                         record,
                         finish_conflicted: false,
                         output_conflicted: false,
-                    },
+                    }),
                 );
-                while records.len() > MAX_RETAINED_EXECUTIONS {
-                    let Some((_, oldest_id)) = record_order.pop_first() else {
-                        break;
-                    };
-                    record_positions.remove(&oldest_id);
-                    records.remove(&oldest_id);
-                }
             }
             PersistedEvent::Finish {
                 id,
@@ -1475,7 +1466,7 @@ fn read_session_history_file_with_line_limit(
                 if !is_valid_jsh_execution_id(&id) || !is_valid_jsh_cwd(&cwd_after) {
                     continue;
                 }
-                if let Some(folded) = records.get_mut(&id) {
+                if let Some(Some(folded)) = records.peek_mut(&id) {
                     if folded.finish_conflicted {
                         continue;
                     }
@@ -1509,7 +1500,7 @@ fn read_session_history_file_with_line_limit(
                 if !is_valid_jsh_execution_id(&id) || text.len() > MAX_OUTPUT_BYTES {
                     continue;
                 }
-                if let Some(folded) = records.get_mut(&id) {
+                if let Some(Some(folded)) = records.peek_mut(&id) {
                     let (truncated, total_bytes) =
                         normalize_output_metadata(text.len(), truncated, total_bytes);
                     let output = PersistedExecutionOutput {
@@ -1535,7 +1526,7 @@ fn read_session_history_file_with_line_limit(
                 if !is_valid_jsh_execution_id(&event.id) {
                     continue;
                 }
-                if let Some(folded) = records.get_mut(&event.id) {
+                if let Some(Some(folded)) = records.peek_mut(&event.id) {
                     match event.slot {
                         ConflictSlot::Finish => {
                             folded.record.exit_code = None;
@@ -1562,24 +1553,13 @@ fn read_session_history_file_with_line_limit(
         ));
     }
 
-    let mut ordered_records = Vec::with_capacity(records.len());
-    for entry in records.into_values() {
-        let Some(position) = record_positions.remove(&entry.record.id) else {
-            return Err(io::Error::other(
-                "jsh execution journal retention index became inconsistent",
-            ));
-        };
-        if entry.session_id.as_deref() == Some(session_id) {
-            ordered_records.push((position, entry.record));
+    let mut history = Vec::new();
+    while let Some((_, entry)) = records.pop_lru() {
+        if let Some(folded) = entry {
+            history.push(folded.record);
         }
     }
-    ordered_records.sort_by(|left, right| (left.0, &left.1.id).cmp(&(right.0, &right.1.id)));
-    let mut records = ordered_records
-        .into_iter()
-        .map(|(_, record)| record)
-        .collect::<Vec<_>>();
-    let keep_from = records.len().saturating_sub(MAX_RETAINED_EXECUTIONS);
-    Ok(records.split_off(keep_from))
+    Ok(history)
 }
 
 /// Read and, when necessary, discard one JSONL event without allocating more
@@ -4113,6 +4093,67 @@ mod tests {
         assert!(records.iter().any(|record| record.id == "zz-newest"));
         assert!(!records.iter().any(|record| record.id == "other-1"));
         assert!(records.iter().any(|record| record.id == "other-2"));
+    }
+
+    #[test]
+    fn late_slot_updates_never_refresh_the_oldest_start() {
+        let directory = TestDir::new("late-slots");
+        let path = directory.0.join("executions.jsonl");
+        let mut journal = lifecycle_start_line(&lifecycle("oldest"));
+        journal.extend(lifecycle_start_line(&lifecycle("second")));
+        for seq in 2..MAX_RETAINED_EXECUTIONS {
+            journal.extend(lifecycle_start_line(&ExecutionLifecycle {
+                session_id: "other".into(),
+                ..lifecycle(&format!("foreign-{seq}"))
+            }));
+        }
+        journal.extend_from_slice(
+            br#"{"jsh_execution_version":1,"event":"finish","id":"oldest","exit_code":0,"duration_ms":1,"cwd_after":"/tmp","ended_at_ms":2}
+{"jsh_execution_version":1,"event":"output","id":"oldest","text":"ok","truncated":false,"total_bytes":2,"captured_at_ms":2}
+{"jsh_execution_version":1,"event":"conflict","id":"oldest","slot":"finish"}
+"#,
+        );
+        journal.extend(lifecycle_start_line(&lifecycle("newest")));
+        write_temporary_journal(&path, journal);
+
+        let records = read_session_history_file(&path, "wanted").unwrap();
+        assert_eq!(
+            records
+                .iter()
+                .map(|record| record.id.as_str())
+                .collect::<Vec<_>>(),
+            ["second", "newest"]
+        );
+    }
+
+    #[test]
+    fn reused_id_moves_between_sessions_without_carrying_output() {
+        let directory = TestDir::new("foreign-replacement");
+        let path = directory.0.join("executions.jsonl");
+        let mut journal = lifecycle_start_line(&lifecycle("shared"));
+        let other = ExecutionLifecycle {
+            session_id: "other".into(),
+            ..lifecycle("shared")
+        };
+        journal.extend(lifecycle_start_line(&other));
+        journal.extend(encoded_bound_output(other, "private").1);
+        write_temporary_journal(&path, &journal);
+        assert!(read_session_history_file(&path, "wanted")
+            .unwrap()
+            .is_empty());
+
+        journal.extend(lifecycle_start_line(&ExecutionLifecycle {
+            seq: 2,
+            ..lifecycle("shared")
+        }));
+        write_temporary_journal(&path, journal);
+        let records = read_session_history_file(&path, "wanted").unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].seq, 2);
+        assert_eq!(records[0].output, None);
+        assert!(read_session_history_file(&path, "other")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
