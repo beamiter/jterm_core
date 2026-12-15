@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 9e6cc7d57980f53df073d0bb449fd7224f6e4908
+          test "$(git rev-parse HEAD^)" = fb9e0c928bafb92b926695dc27afdab51d6f8966
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
@@ -110,7 +110,7 @@ jobs:
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
           for depth in 104 247 10000 50000; do
             JTERM_BENCH_HISTORY_DEPTH="$depth" taskset -c "$cpu" "$bin" --nocapture --test-threads=1 | tee "$profile/depth-$depth.log"
-            test "$(grep -c '^HISTORY_SEEK ' "$profile/depth-$depth.log")" -eq 3
+            test "$(grep -Ec '(^|[[:space:]])HISTORY_SEEK depth=[0-9]+ index=[0-9]+ samples=64 ' "$profile/depth-$depth.log")" -eq 3
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
