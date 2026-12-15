@@ -21,8 +21,8 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/anvil-x11-history-scroll-receipt
-          test "$(git rev-parse HEAD^)" = 849ff8f062ff8aa515db2e17855e820a21e18646
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/anvil-x11-history-scroll-receipt.yml
+          git merge-base --is-ancestor 849ff8f062ff8aa515db2e17855e820a21e18646 HEAD
+          test "$(git diff --name-only 849ff8f062ff8aa515db2e17855e820a21e18646 HEAD)" = .github/workflows/anvil-x11-history-scroll-receipt.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: beamiter/anvil
@@ -78,17 +78,20 @@ jobs:
                            "focus":widget.get_name() if widget else None,"rect":rect}
                   # A scrollbar value is a witness only when exposed by the actual accessibility tree.
                   receipt["scrollbars"]=[]
-                  ancestor=widget
-                  for _ in range(4):
-                      if not ancestor: break
-                      for i in range(min(ancestor.get_child_count(),32)):
-                          obj=ancestor.get_child_at_index(i)
-                          if not obj or obj.get_role_name()!="scroll bar": continue
-                          value=obj.get_value_iface()
-                          if value:
-                              receipt["scrollbars"].append({"name":obj.get_name(),"current":value.get_current_value(),
-                                                            "min":value.get_minimum_value(),"max":value.get_maximum_value()})
-                      ancestor=ancestor.get_parent()
+                  try:
+                      ancestor=widget
+                      for _ in range(4):
+                          if not ancestor: break
+                          for i in range(min(ancestor.get_child_count(),32)):
+                              obj=ancestor.get_child_at_index(i)
+                              if not obj or obj.get_role()!=Atspi.Role.SCROLL_BAR: continue
+                              value=obj.get_value_iface()
+                              if value:
+                                  receipt["scrollbars"].append({"name":obj.get_name(),"current":value.get_current_value(),
+                                                                "min":value.get_minimum_value(),"max":value.get_maximum_value()})
+                          ancestor=ancestor.get_parent()
+                  except Exception as unavailable:
+                      receipt["scrollbar_probe_error"]=repr(unavailable)
                   print("x11_scroll_receipt "+__import__("json").dumps(receipt),flush=True)
                   return bounds
               scroll_receipt("oldest-before-key")
@@ -126,6 +129,9 @@ jobs:
           for png in "$proof"/*.png; do
             if test -f "$png"; then
               tesseract "$png" stdout --psm 6 > "${png%.png}.ocr.txt" 2>/dev/null || true
+              printf "pixel capture %s\n" "$(basename "$png")"
+              sha256sum "$png"
+              grep -i -m 4 "scroll.row" "${png%.png}.ocr.txt" || true
             fi
           done
           exit "${rc[0]}"
