@@ -1,4 +1,4 @@
-name: Compare native GTK width return with and without previous selection
+name: Verify native GTK reflows after releasing a retained selection
 on:
   push:
     branches: ['diag/native-gtk-width-return']
@@ -24,8 +24,9 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(git rev-parse HEAD^)" = fbf03699cc637252b2f6ae0a466204acc3a4cc0c
-          test "$(git rev-parse HEAD^^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git rev-parse HEAD^)" = cd4ed970b94bfaf730992038fec1be34a676cba9
+          git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
+          test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/private-native-gtk-width-return.yml'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-native-gtk-width-return.yml'
           dir="$RUNNER_TEMP/width-roundtrip"
           mkdir -p "$dir"
@@ -151,6 +152,7 @@ jobs:
                   let mut observed_wide = false;
                   let mut observed_narrow = false;
                   let mut expansion_first: Option<std::time::Instant> = None;
+                  let mut expansion_second = false;
                   glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                       let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
                       let width = window.width();
@@ -171,9 +173,14 @@ jobs:
                           if expansion_first.is_none() && width_receipt(&probe, &private, &window, width, false, true) {
                               std::fs::rename(private.join("reflow-expanded.txt"), private.join("reflow-expanded-first.txt")).unwrap();
                               expansion_first = Some(now);
-                          } else if expansion_first.is_some_and(|first| now.duration_since(first).as_millis() >= 850)
+                          } else if !expansion_second && expansion_first.is_some_and(|first| now.duration_since(first).as_millis() >= 850)
                               && width_receipt(&probe, &private, &window, width, false, true) {
-                              return glib::ControlFlow::Break;
+                              expansion_second = true;
+                          } else if expansion_second && private.join("clear-request").is_file() && !probe.has_selection() {
+                              if width_receipt(&probe, &private, &window, width, false, false) {
+                                  std::fs::rename(private.join("reflow-wide.txt"), private.join("reflow-after-clear.txt")).unwrap();
+                                  return glib::ControlFlow::Break;
+                              }
                           }
                       }
                       glib::ControlFlow::Continue
@@ -315,7 +322,7 @@ jobs:
                               subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
                                               str(x1), str(y1), "mousedown", "1", "sleep", ".08",
                                               "mousemove", "--window", window, str(x2), str(y2),
-                                              "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
+                                              "sleep", ".08", "mouseup", "1"],
                                              check=True, timeout=6)
 
                               def pasted():
@@ -324,7 +331,9 @@ jobs:
                                   (evidence / "clipboard.bin").write_bytes(result.stdout)
                                   return result.stdout if result.stdout == source else None
 
-                              copy = wait("cross-line clipboard did not match", pasted, seconds=3)
+                              if os.environ["JTERM_REFLOW_COPY"] == "1":
+                                  subprocess.run(["xdotool","key","ctrl+shift+c"],check=True,timeout=4)
+                                  copy = wait("cross-line clipboard did not match", pasted, seconds=3)
                           (root/"expand-request").touch()
                           subprocess.run(["xdotool","windowsize","--sync",window,"1000","550"],check=True,timeout=4)
                           expanded_file=root/"reflow-expanded.txt"
@@ -348,6 +357,17 @@ jobs:
                                     "selected_before_expand": selected, "first_rows_hex": [row.hex() for row in first_body.split(b"\n")],
                                     "first_equals_settled": first == expanded_raw,
                                     "case": case, "source_hex": source.hex(), "clipboard_hex": copy.hex() if copy is not None else None}
+                          (root/"clear-request").touch()
+                          subprocess.run(["xdotool","mousemove","--window",window,"12","48","click","1"],check=True,timeout=4)
+                          clear_path = root / "reflow-after-clear.txt"
+                          def correct_after_clear():
+                              if not clear_path.is_file():
+                                  return False
+                              return clear_path.read_bytes().split(b"\n",1)[1] == source
+                          wait("exact logical line was not restored after native clear",correct_after_clear,seconds=5)
+                          (evidence/"reflow-after-clear.txt").write_bytes(clear_path.read_bytes())
+                          assert exp_rows != [source], "expected source-frozen selection before click"
+                          result["reflowed_after_native_selection_clear"] = True
                           print(json.dumps(result))
                           (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                       finally:
@@ -370,10 +390,10 @@ jobs:
           test -z "$(git diff --name-only)"
           cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --target-dir "$RUNNER_TEMP/width-target" --release --example native_width_roundtrip
           for scenario in control wide-pair-boundary; do
-            for selection in 0 1; do
-              evidence="$dir/$scenario-selection-$selection"
+            for copying in 0 1; do
+              evidence="$dir/$scenario-select-only-or-copy-$copying"
               mkdir -p "$evidence"
-              JTERM_REFLOW_CASE="$scenario" JTERM_REFLOW_SELECT="$selection" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+              JTERM_REFLOW_CASE="$scenario" JTERM_REFLOW_SELECT=1 JTERM_REFLOW_COPY="$copying" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
                 timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
                 python3 "$dir/roundtrip.py" "$RUNNER_TEMP/width-target/release/examples/native_width_roundtrip" "$evidence" 2>&1 | tee "$evidence/test.log"
             done
