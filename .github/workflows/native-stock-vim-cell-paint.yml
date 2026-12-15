@@ -1,4 +1,4 @@
-name: Calibrate a real stock Vim cell-paint witness
+name: Measure stock Vim input-to-drawable with same-build controls
 on:
   push:
     branches: ['diag/native-stock-vim-cell-paint']
@@ -15,12 +15,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
-      - name: Verify parity between the terminal cell and stable drawable pixels
+      - name: Measure guarded X11 input-to-drawable without the text observer
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(git rev-parse HEAD^)" = d1c73ef43b3abe2c3db5732e94ae1bde37fcab7f
+          test "$(git rev-parse HEAD^)" = a27931b7a4eefa07f48b6e93ae3b93c8866c9d30
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/native-stock-vim-cell-paint.yml'
           sudo apt-get update -qq
@@ -76,6 +76,10 @@ jobs:
                   let dir=root.clone();
                   let mut previous=None;
                   glib::timeout_add_local(std::time::Duration::from_millis(25),move||{
+                      if dir.join("timing").is_file() {
+                          std::fs::write(dir.join("observer-stopped"),"").unwrap();
+                          return glib::ControlFlow::Break;
+                      }
                       let b=observed.screen().buffer();
                       let full=b.text(&b.start_iter(),&b.end_iter(),true);
                       let current=["a","b"].into_iter().find(|c|full.contains(&format!("JTERM-PIXEL-{c}-SAME")));
@@ -127,9 +131,11 @@ jobs:
                       assert ac.id==w.id,"private Vim window lost keyboard focus"
                       code=d.keysym_to_keycode(XK.string_to_keysym(name))
                       assert code
+                      launch=time.perf_counter_ns()
                       xtest.fake_input(d,X.KeyPress,code)
                       xtest.fake_input(d,X.KeyRelease,code)
                       d.sync()
+                      return launch
                   def cell():
                       f=root/"cell"
                       return f.read_text() if f.exists() else ""
@@ -161,8 +167,62 @@ jobs:
                   changed=[(i%stride,i//stride) for i,(a,b) in enumerate(zip(base,other)) if a!=b]
                   assert 0<len(changed)<1500
                   assert len(set(y for _,y in changed))<=35
+                  root.joinpath("timing").touch()
+                  wait(lambda:root.joinpath("observer-stopped").is_file(),"buffer observer not paused")
+                  import math,statistics
+                  assert stride==350*4
+                  bounds=(min(x//4 for x,y in changed),min(y for x,y in changed),
+                          max(x//4 for x,y in changed)+1,max(y for x,y in changed)+1)
+                  assert bounds[2]-bounds[0]<=30 and bounds[3]-bounds[1]<=35,bounds
+                  x0,y0,x1,y1=bounds
+                  def pixels_region():
+                      return bytes(w.get_image(x0,y0,x1-x0,y1-y0,X.ZPixmap,0xffffffff).data)
+                  def region(buf):
+                      return b"".join(buf[y*stride+x0*4:y*stride+x1*4] for y in range(y0,y1))
+                  target={"a":region(base),"b":region(other)}
+                  assert pixels_region()==target["a"] and target["a"]!=target["b"]
+                  negative=[]
+                  for _ in range(5):
+                      negative.append(pixels_region()==target["a"])
+                      time.sleep(.012)
+                  assert all(negative),"spontaneous change with no key input"
+                  samples=[]
+                  for i,char in enumerate("ba"*34):
+                      previous=target["a" if char=="b" else "b"]
+                      assert pixels_region()==previous
+                      key("r")
+                      started=key(char)
+                      last_seen_old=started
+                      observed=False
+                      for polls in range(1,600):
+                          t0=time.perf_counter_ns()
+                          frame=pixels_region()
+                          t1=time.perf_counter_ns()
+                          if frame==target[char]:
+                              observed=True
+                              break
+                          if frame==previous:
+                              last_seen_old=t0
+                          if t1-started>750_000_000:
+                              break
+                          time.sleep(.001)
+                      assert observed,(i,char,polls)
+                      assert pixels_region()==target[char],"expected ROI did not remain stable"
+                      if i>=4:
+                          samples.append({"sample":i-4,"cell":char,"lower_us":(last_seen_old-started)/1000,
+                                          "upper_us":(t1-started)/1000,"exact_read_us":(t1-t0)/1000,
+                                          "polls":polls,"verified":True})
+                      time.sleep(.018+(i*7%19)/1000)
+                  assert len(samples)==64
+                  def stats(key):
+                      arr=sorted(s[key] for s in samples)
+                      return {"p50":statistics.median(arr),"p95":arr[math.ceil(.95*len(arr))-1],"max":arr[-1]}
+                  (root/"samples.jsonl").write_text("".join(json.dumps(row)+"\n" for row in samples))
                   report={"synthetic_stock_vim":True,"native_x11_input":True,"capture":"X11 drawable, not scanout",
-                          "timed":False,"changed_bytes":len(changed),"observations":records}
+                          "timed":True,"changed_bytes":len(changed),"calibration":records,"roi":bounds,
+                          "negative_controls":len(negative),"samples":len(samples),
+                          "last_old_lower_us":stats("lower_us"),"first_exact_upper_us":stats("upper_us"),
+                          "x11_read_duration_us":stats("exact_read_us")}
                   (root/"report.json").write_text(json.dumps(report,indent=2)+"\n")
                   print(json.dumps(report,sort_keys=True))
               finally:
@@ -173,11 +233,29 @@ jobs:
           cp "$example" "$root/probe.rs"
           cargo build --locked --release --manifest-path crates/jterm_gtk_view/Cargo.toml --target-dir "$RUNNER_TEMP/native-vim-cell-target" --example native_stock_vim_cell_paint 2>&1 | tee "$root/build.log"
           test -z "$(git diff --name-only)"
-          env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS GDK_BACKEND=x11             dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp'             /usr/bin/python3 "$root/driver.py" "$RUNNER_TEMP/native-vim-cell-target/release/examples/native_stock_vim_cell_paint" "$root"             2>&1 | tee "$root/result.log"
+          for control in a a-repeat; do
+            mkdir "$root/$control"
+            env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS -u XAUTHORITY GDK_BACKEND=x11 \
+              dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' \
+              /usr/bin/python3 "$root/driver.py" "$RUNNER_TEMP/native-vim-cell-target/release/examples/native_stock_vim_cell_paint" "$root/$control" \
+              2>&1 | tee "$root/$control/result.log"
+          done
+          sha256sum "$RUNNER_TEMP/native-vim-cell-target/release/examples/native_stock_vim_cell_paint" > "$root/binary.sha256"
+          /usr/bin/python3 - "$root" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          a=json.loads((p/"a/report.json").read_text())
+          b=json.loads((p/"a-repeat/report.json").read_text())
+          assert a["calibration"]==b["calibration"]
+          assert a["roi"]==b["roi"] and a["negative_controls"]==b["negative_controls"]==5
+          assert a["samples"]==b["samples"]==64
+          print("same-build A/A verified 128")
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: native-vim-cell-paint-calibration-x11
+          name: native-vim-cell-paint-aa-x11
           path: ${{ runner.temp }}/native-vim-cell-paint/
           if-no-files-found: error
           retention-days: 5
