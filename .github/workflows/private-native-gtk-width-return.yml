@@ -1,0 +1,367 @@
+name: Observe GTK width roundtrip after verified native copy
+on:
+  push:
+    branches: ['diag/native-gtk-width-return']
+    paths: ['.github/workflows/private-native-gtk-width-return.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install private native GTK dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev libwayland-dev xvfb xauth dbus-x11 fonts-dejavu-core xdotool xclip
+      - name: Verify retained line and native clipboard across a real width change
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-native-gtk-width-return.yml'
+          dir="$RUNNER_TEMP/width-roundtrip"
+          mkdir -p "$dir"
+          ex=crates/jterm_gtk_view/examples/native_width_roundtrip.rs
+          test ! -e "$ex"
+          cat > "$ex" <<'RUST'
+          //! Native width-reflow regression using the normal GTK terminal widget.
+          use gtk4::glib;
+          use gtk4::prelude::*;
+          use gtk4::{gdk, pango};
+          use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+          use std::{ffi::CString, path::PathBuf, rc::Rc};
+
+          struct RuntimeOnly;
+          impl jterm_gtk_view::Pty for RuntimeOnly {
+              fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+              fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+              fn stop(&self) { unreachable!() }
+              fn start_reader(
+                  &self,
+                  _: impl FnMut(Vec<u8>) + 'static,
+                  _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+              ) -> Result<(), String> {
+                  unreachable!()
+              }
+          }
+
+          fn width_receipt(pane: &TerminalPane<RuntimeOnly>, root: &std::path::Path,
+                           window: &gtk4::ApplicationWindow, width: i32, narrow: bool, expanded: bool) -> bool {
+              if (narrow && width != 520) || (!narrow && width != 1000) || !pane.grid_matches_allocation() {
+                  return false;
+              }
+              let screen = pane.screen();
+              let buffer = screen.buffer();
+              let full = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+              let Some(start) = full.find("JTERM-REFLOW-HEAD:") else { return false };
+              let text = &full[start..];
+              let Some(end) = text.find(":JTERM-REFLOW-END") else { return false };
+              let text = &text[..end + ":JTERM-REFLOW-END".len()];
+              let physical_lines = text.lines().count();
+              if !expanded && physical_lines != if narrow { 2 } else { 1 } {
+                  return false;
+              }
+              let (cols, rows) = pane.grid_size();
+              if narrow {
+                  let start_offset = full[..start].chars().count() as i32;
+                  let end_offset = start_offset + text.chars().count() as i32;
+                  let point = |offset| {
+                      let iter = buffer.iter_at_offset(offset);
+                      let bounds = screen.iter_location(&iter);
+                      let (x, y) = screen.buffer_to_window_coords(
+                          gtk4::TextWindowType::Widget,
+                          bounds.x(),
+                          bounds.y() + bounds.height() / 2,
+                      );
+                      screen.compute_point(window, &gtk4::graphene::Point::new(x as f32, y as f32))
+                  };
+                  let (Some(a), Some(b)) = (point(start_offset), point(end_offset)) else { return false };
+                  if b.y() <= a.y() {
+                      return false;
+                  }
+                  std::fs::write(root.join("reflow-pointer.txt"), format!("{} {} {} {}\n",
+                      a.x().round(), a.y().round(), b.x().round(), b.y().round())).unwrap();
+              }
+              let name = if expanded { "reflow-expanded.txt" } else if narrow { "reflow-narrow.txt" } else { "reflow-wide.txt" };
+              let pending = root.join("reflow-receipt.tmp");
+              std::fs::write(&pending, format!("{cols} {rows} {width} {physical_lines}\n{text}")).unwrap();
+              std::fs::rename(pending, root.join(name)).unwrap();
+              true
+          }
+
+
+          fn main() {
+              let args: Vec<_> = std::env::args().skip(1).collect();
+              assert_eq!(args.len(), 2, "synthetic producer plus private root");
+              let root = PathBuf::from(&args[1]);
+              let app = gtk4::Application::builder()
+                  .application_id("io.github.beamiter.NativeWidthCopyProbe")
+                  .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+                  .build();
+              app.connect_activate(move |app| {
+                  let argv = vec!["/usr/bin/python3".into(), args[0].clone(), args[1].clone()];
+                  let runtime = RuntimeShell::spawn_program(
+                      &argv, &root, vec![CString::new(format!("HOME={}", root.display())).unwrap()],
+                  ).unwrap();
+                  let (widget, pane): (_, Rc<TerminalPane<RuntimeOnly>>) = TerminalPane::<RuntimeOnly>::with_runtime(
+                      runtime,
+                      Theme {
+                          font: pango::FontDescription::from_string("Monospace 10"),
+                          foreground: gdk::RGBA::WHITE,
+                          background: gdk::RGBA::BLACK,
+                          palette: default_ansi_palette(),
+                          cursor: None,
+                      },
+                      |s, _| s.into(),
+                      LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+                      |_| {},
+                  ).unwrap();
+                  let window = gtk4::ApplicationWindow::builder()
+                      .application(app)
+                      .title("Native width copy probe")
+                      .default_width(1000)
+                      .default_height(550)
+                      .child(&widget)
+                      .build();
+                  let keys = gtk4::EventControllerKey::new();
+                  keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+                  let copied = pane.clone();
+                  keys.connect_key_pressed(move |_, key, _, mods| {
+                      if mods.contains(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
+                          && matches!(key, gdk::Key::c | gdk::Key::C)
+                      {
+                          copied.copy();
+                          glib::Propagation::Stop
+                      } else {
+                          glib::Propagation::Proceed
+                      }
+                  });
+                  window.add_controller(keys);
+                  let probe = pane.clone();
+                  let private = root.clone();
+                  let native = window.downgrade();
+                  let mut observed_wide = false;
+                  let mut observed_narrow = false;
+                  glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                      let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
+                      let width = window.width();
+                      if !observed_wide {
+                          if width == 1000 && probe.grid_matches_allocation() {
+                              let (cols, rows) = probe.grid_size();
+                              if cols == 121 && rows == 29 && !private.join("ready").is_file() {
+                                  std::fs::write(private.join("ready"), "").unwrap();
+                              }
+                          }
+                          observed_wide = width_receipt(&probe, &private, &window, width, false, false);
+                      } else if !observed_narrow {
+                          if private.join("width-request").is_file() {
+                              observed_narrow = width_receipt(&probe, &private, &window, width, true, false);
+                          }
+                      } else if private.join("expanded-tty.json").is_file()
+                          && width_receipt(&probe, &private, &window, width, false, true)
+                      {
+                          return glib::ControlFlow::Break;
+                      }
+                      glib::ControlFlow::Continue
+                  });
+                  window.connect_close_request(move |_| {
+                      pane.stop();
+                      glib::Propagation::Proceed
+                  });
+                  window.present();
+              });
+              app.run_with_args(&["native-width-copy-probe"]);
+          }
+          RUST
+          cat > "$dir/roundtrip.py" <<'PY'
+          #!/usr/bin/env python3
+          """Native GTK reflow with one source write and a real two-row clipboard selection."""
+          import fcntl
+          import json
+          import os
+          from pathlib import Path
+          import struct
+          import subprocess
+          import sys
+          import tempfile
+          import termios
+          import time
+
+          PREFIX = "JTERM-REFLOW-HEAD:"
+          TAIL = "界e\u0301-尾:JTERM-REFLOW-END"
+
+
+          def source_for(case):
+              if case == "control":
+                  left = PREFIX + "A" * 66
+              elif case == "wide-pair-boundary":
+                  # At width 61 there is one column left, too little for the next glyph.
+                  left = PREFIX + "A" * (60 - len(PREFIX))
+              else:
+                  raise ValueError(case)
+              return left.encode(), TAIL.encode()
+
+
+          def wait(label, check, seconds=10):
+              deadline = time.monotonic() + seconds
+              while time.monotonic() < deadline:
+                  if result := check():
+                      return result
+                  time.sleep(.025)
+              raise RuntimeError(label)
+
+
+          def winsize():
+              rows, cols, xpixels, ypixels = struct.unpack("HHHH", fcntl.ioctl(
+                  1, termios.TIOCGWINSZ, b"\0" * 8))
+              return {"rows": rows, "cols": cols, "xpixels": xpixels, "ypixels": ypixels}
+
+
+          def producer(root):
+              wait("GTK grid was not ready", (root / "ready").is_file)
+              assert os.isatty(1)
+              before = winsize()
+              assert (before["cols"], before["rows"]) == (121, 29), before
+              (root / "wide-tty.json").write_text(json.dumps(before))
+              source = (root / "source.bin").read_bytes()
+              with os.fdopen(os.dup(1), "wb") as stream:
+                  stream.write(b"\x1b[2J\x1b[H" + source)
+                  stream.flush()
+              wait("no width change", (root / "width-request").is_file)
+
+              def narrowed():
+                  now = winsize()
+                  return now if now["cols"] < before["cols"] and now["rows"] == before["rows"] else None
+
+              (root / "narrow-tty.json").write_text(json.dumps(wait("PTY did not shrink", narrowed)))
+              wait("no expansion request",(root/"expand-request").is_file)
+              def expanded():
+                  now=winsize()
+                  return now if (now["cols"],now["rows"])==(121,29) else None
+              value=wait("live PTY did not return to 121 columns",expanded)
+              time.sleep(.5)  # keep the first post-resize witness out of the publication race
+              (root/"expanded-tty.pending").write_text(json.dumps(value))
+              (root/"expanded-tty.pending").replace(root/"expanded-tty.json")
+              # Only the original one-time write supplied the marker.
+              time.sleep(10)
+
+
+          def exercise(binary, evidence):
+              with tempfile.TemporaryDirectory(prefix="jterm-native-width-") as tmp:
+                  root = Path(tmp)
+                  case = os.environ.get("JTERM_REFLOW_CASE", "control")
+                  left, tail = source_for(case)
+                  source = left + tail
+                  (root / "source.bin").write_bytes(source)
+                  env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
+                  with (evidence / "gtk.log").open("wb") as log:
+                      process = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
+                                                 env=env, stdout=log, stderr=subprocess.STDOUT)
+                      try:
+                          def live_window():
+                              assert process.poll() is None
+                              found = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid",
+                                                      str(process.pid), "--name", "^Native width copy probe$"],
+                                                     text=True, capture_output=True, timeout=2)
+                              return found.stdout.strip() if found.returncode == 0 else None
+
+                          def frame(name):
+                              path = root / name
+                              wait(name + " missing", path.is_file)
+                              data = path.read_bytes()
+                              (evidence / name).write_bytes(data)
+                              header, body = data.split(b"\n", 1)
+                              rows = body.split(b"\n")
+                              if name == "reflow-narrow.txt" and case == "wide-pair-boundary":
+                                  # Only a single visual spacer in the last unused cell
+                                  # of row one is allowed; it must not enter clipboard text.
+                                  assert len(rows) == 2 and rows[0] in (left, left + b" "), rows
+                                  assert rows[1] == tail, rows
+                              else:
+                                  assert b"".join(rows) == source, body
+                              return list(map(int, header.split()))
+
+                          window = wait("no visible window", live_window)
+                          wide = frame("reflow-wide.txt")
+                          assert wide == [121, 29, 1000, 1], wide
+                          (root / "width-request").touch()
+                          subprocess.run(["xdotool", "windowsize", "--sync", window, "520", "550"],
+                                         check=True, timeout=4)
+                          narrow = frame("reflow-narrow.txt")
+                          wait("missing PTY receipt", (root / "narrow-tty.json").is_file)
+                          tty = json.loads((root / "narrow-tty.json").read_text())
+                          assert narrow == [61, 29, 520, 2] and (tty["cols"], tty["rows"]) == (61, 29)
+                          pointer = list(map(int, (root / "reflow-pointer.txt").read_text().split()))
+                          x1, y1, x2, y2 = pointer
+                          assert 0 <= x1 < 520 and 0 <= x2 < 520 and 0 <= y1 < y2 < 550
+                          subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
+                                          str(x1), str(y1), "mousedown", "1", "sleep", ".08",
+                                          "mousemove", "--window", window, str(x2), str(y2),
+                                          "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
+                                         check=True, timeout=6)
+
+                          def pasted():
+                              result = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
+                                                      capture_output=True, timeout=2)
+                              (evidence / "clipboard.bin").write_bytes(result.stdout)
+                              return result.stdout if result.stdout == source else None
+
+                          copy = wait("cross-line clipboard did not match", pasted, seconds=3)
+                          (root/"expand-request").touch()
+                          subprocess.run(["xdotool","windowsize","--sync",window,"1000","550"],check=True,timeout=4)
+                          expanded_file=root/"reflow-expanded.txt"
+                          wait("no GTK expansion witness following exact PTY size change",expanded_file.is_file)
+                          exp_pty=json.loads((root/"expanded-tty.json").read_text())
+                          assert (exp_pty["cols"],exp_pty["rows"])==(121,29),exp_pty
+                          expanded_raw=expanded_file.read_bytes()
+                          (evidence/"reflow-expanded.txt").write_bytes(expanded_raw)
+                          header,body=expanded_raw.split(b"\n",1)
+                          exp_shape=list(map(int,header.split()))
+                          assert exp_shape[:3]==[121,29,1000],exp_shape
+                          exp_rows=body.split(b"\n")
+                          result = {"expanded_pty":exp_pty,"expanded_shape":exp_shape,
+                                    "expanded_rows_hex":[row.hex() for row in exp_rows],
+                                    "expanded_exact_single_row":exp_rows==[source],
+                                    "wide": wide, "narrow": narrow, "pty": tty, "pointer": pointer,
+                                    "case": case, "source_hex": source.hex(), "clipboard_hex": copy.hex()}
+                          print(json.dumps(result))
+                          (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+                      finally:
+                          for name in ("wide-tty.json", "narrow-tty.json", "reflow-pointer.txt","expanded-tty.json"):
+                              path = root / name
+                              if path.is_file():
+                                  (evidence / name).write_bytes(path.read_bytes())
+                          if process.poll() is None:
+                              process.terminate()
+                              process.wait(timeout=5)
+
+
+          if __name__ == "__main__":
+              if len(sys.argv) == 2:
+                  producer(Path(sys.argv[1]))
+              else:
+                  exercise(*(Path(s).resolve(strict=True) for s in sys.argv[1:]))
+          PY
+          cp "$ex" "$dir/probe.rs"
+          test -z "$(git diff --name-only)"
+          cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --target-dir "$RUNNER_TEMP/width-target" --release --example native_width_roundtrip
+          for scenario in control wide-pair-boundary; do
+            evidence="$dir/$scenario"
+            mkdir -p "$evidence"
+            JTERM_REFLOW_CASE="$scenario" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+              timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+              python3 "$dir/roundtrip.py" "$RUNNER_TEMP/width-target/release/examples/native_width_roundtrip" "$evidence" 2>&1 | tee "$evidence/test.log"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: width-roundtrip
+          path: ${{ runner.temp }}/width-roundtrip
+          if-no-files-found: warn
