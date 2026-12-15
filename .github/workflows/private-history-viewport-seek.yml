@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = f0d550d4894506cbc50ca2c3f442b8bac10d85a5
+          test "$(git rev-parse HEAD^)" = 1d6c78e9c8aa57af33efb18b1618ac0779867261
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
@@ -51,6 +51,7 @@ jobs:
           }
           #[test]
           fn measure_verified_history_seek_capture_only() {
+              let pinned=std::env::var("JTERM_BENCH_PIN_LAYOUT").unwrap()=="1";
               let depth:usize=std::env::var("JTERM_BENCH_HISTORY_DEPTH").unwrap().parse().unwrap();
               assert!([104,247,10_000,50_000].contains(&depth));
               let (rows,cols)=(40,120);
@@ -72,6 +73,7 @@ jobs:
               let first_layout_ns=fit.elapsed().as_nanos();
               assert_eq!(oldest.first,0);
               verify(oldest.page.as_ref().unwrap(),0,rows,false);
+              let held_layout=pinned.then(||std::sync::Arc::clone(&oldest.layout));
               drop(oldest);
           
               let case=[0,depth/2,depth-rows];
@@ -89,6 +91,9 @@ jobs:
                           assert_eq!(v.extent,extent);
                           let history=v.history.unwrap();
                           assert_eq!(history.first,first);
+                      if let Some(layout)=held_layout.as_ref() {
+                          assert!(std::sync::Arc::ptr_eq(layout,&history.layout),"GTK rail-style layout was unexpectedly rebuilt without output");
+                      }
                           verify(black_box(history.page.as_ref().unwrap()),first,rows,mode);
                           if mode {copy[i].push(ns)} else {paint[i].push(ns)}
                       }
@@ -97,10 +102,10 @@ jobs:
               let mem=std::fs::read_to_string("/proc/self/status").unwrap_or_default();
               let rss=mem.lines().find(|x|x.starts_with("VmRSS:")).unwrap_or("VmRSS unknown");
               for i in 0..3 {
-                  println!("HISTORY_SEEK depth={depth} index={} samples={} paint_p50_p95_ns={:?} text_p50_p95_ns={:?}",
+                  println!("HISTORY_SEEK depth={depth} pinned={pinned} index={} samples={} paint_p50_p95_ns={:?} text_p50_p95_ns={:?}",
                       case[i],paint[i].len(),stats(&mut paint[i]),stats(&mut copy[i]));
               }
-              println!("HISTORY_BUILD depth={depth} first_oldest_ns={first_layout_ns} charged_bytes={} {}",t.history_retained_bytes(),rss);
+              println!("HISTORY_BUILD depth={depth} pinned={pinned} first_oldest_ns={first_layout_ns} charged_bytes={} {}",t.history_retained_bytes(),rss);
           }
           RUST
           cargo test --locked --release --manifest-path crates/jterm_runtime/Cargo.toml --features terminal --test private_history_viewport_seek --no-run --message-format=json-render-diagnostics >"$profile/build.json"
@@ -109,8 +114,14 @@ jobs:
           sha256sum "$bin" > "$profile/binary.sha256"
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
           for depth in 104 247 10000 50000; do
-            JTERM_BENCH_HISTORY_DEPTH="$depth" taskset -c "$cpu" "$bin" --nocapture --test-threads=1 | tee "$profile/depth-$depth.log"
-            test "$(grep -Ec '(^|[[:space:]])HISTORY_SEEK depth=[0-9]+ index=[0-9]+ samples=64 ' "$profile/depth-$depth.log")" -eq 3
+            for replicate in 0 1 2 3; do
+              for step in 0 1; do
+                pin=$(( (replicate + step) % 2 ))
+                log="$profile/depth-$depth-pin-$pin-rep-$replicate.log"
+                JTERM_BENCH_HISTORY_DEPTH="$depth" JTERM_BENCH_PIN_LAYOUT="$pin" taskset -c "$cpu" "$bin" --nocapture --test-threads=1 | tee "$log"
+                test "$(grep -Ec '(^|[[:space:]])HISTORY_SEEK depth=[0-9]+ pinned=(true|false) index=[0-9]+ samples=64 ' "$log")" -eq 3
+              done
+            done
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
