@@ -1,0 +1,158 @@
+name: Verify stock Vim cell pixels in the shipped Anvil and Forge builds
+on:
+  push:
+    branches: ['diag/pinned-frontend-vim-cell-oracle']
+    paths: ['.github/workflows/pinned-frontend-vim-cell-oracle.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: anvil
+            pin: 95add8ea759687b1f8820ccb4947d4232f0e659d
+          - app: forge
+            pin: 43281e4f5b44a7d901e761151daa393180e99ccf
+    env:
+      APP: ${{ matrix.app }}
+      PRODUCT_PIN: ${{ matrix.pin }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Assert isolated workflow and exact base
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/diag/pinned-frontend-vim-cell-oracle
+          git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
+          test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = .github/workflows/pinned-frontend-vim-cell-oracle.yml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/${{ matrix.app }}
+          ref: ${{ matrix.pin }}
+          path: product
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install exact native test facilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libpcre2-dev libxkbcommon-dev libx11-dev xvfb xauth xdotool xclip x11-utils dbus-x11 at-spi2-core gir1.2-atspi-2.0 python3-gi python3-xlib vim imagemagick tesseract-ocr fonts-dejavu-core fonts-noto-color-emoji
+      - name: Build exact frontend pin and verify visible Vim cell and saved file
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/pinned-vim-cell-proof"
+          mkdir "$proof"
+                  test "$(git rev-parse HEAD)" = "$PRODUCT_PIN"
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          rev="66080996d42cf3ef9ea005e9aa93e4ba47185434"
+          locked=tomllib.loads(Path("Cargo.lock").read_text())
+          linked=[p for p in locked["package"] if "github.com/beamiter/jterm_core" in p.get("source","")]
+          assert {"jterm_engine","jterm_gtk_view","jterm_runtime","jterm_core"} <= {p["name"] for p in linked}
+          assert all(p["source"]==f"git+https://github.com/beamiter/jterm_core.git?rev={rev}#{rev}" for p in linked)
+          PY
+          cargo build --release --locked --features shared-terminal --bin "$APP" 2>&1 | tee "$proof/build.log"
+          core="$(python3 scripts/shared-core-path.py)"
+          test "$(git -C "$core" rev-parse HEAD)" = 66080996d42cf3ef9ea005e9aa93e4ba47185434
+          cat > "$proof/driver.py" <<'PY'
+          import argparse,hashlib,json,os,shlex,subprocess,sys,time
+          from pathlib import Path
+          from Xlib import X,display
+          source=Path(sys.argv[1]);sys.path.insert(0,str(source))
+          import native as h
+          app,binary,proof=sys.argv[2],Path(sys.argv[3]),Path(sys.argv[4])
+          root=proof/"private"
+          root.mkdir(mode=0o700)
+          def verify(app,pid,where,_underline,_links,shared):
+              assert shared
+              def cmd(*args):
+                  return subprocess.check_output(["xdotool",*args],text=True,timeout=6).strip()
+              def send(text):
+                  cmd("type","--clearmodifiers","--delay","0",text)
+                  cmd("key","Return")
+              xid=h.wait_for("single mapped frontend window",lambda:cmd("search","--onlyvisible","--pid",str(pid)).split())
+              assert len(xid)==1,xid
+              xid=xid[0]
+              cmd("windowfocus","--sync",xid)
+              assert cmd("getwindowfocus")==xid
+              view=lambda:h.first_named(pid,"Shared terminal screen",h.Atspi.StateType.FOCUSED)
+              action=h.wait_for("shared PTY action",lambda:h.first_named(pid,"New shared terminal tab"))
+              previous=view()
+              assert action.get_action_iface().do_action(0)
+              def new_view():
+                  current=view()
+                  return current if current and current!=previous else None
+              target=h.wait_for("new shared PTY view",new_view)
+              assert target.get_description()=="Shared runtime session",target.get_description()
+              f=where/"vim-one-cell.txt"
+              f.write_text("JTERM-PIXEL-a-SAME\n",encoding="ascii")
+              send("TERM=xterm-256color /usr/bin/vim -Nu NONE -i NONE -n -N '+normal! 13|' "+shlex.quote(str(f)))
+              def wait_cell(c):
+                  h.wait_for(f"native Vim cell {c}",lambda:h.live_line_visible(pid,f"JTERM-PIXEL-{c}-SAME"))
+              wait_cell("a")
+              rect=view().get_component_iface().get_extents(h.Atspi.CoordType.WINDOW)
+              assert rect.x>=0 and rect.y>=0 and rect.width>300 and rect.height>110,(rect.x,rect.y,rect.width,rect.height)
+              d=display.Display()
+              w=d.create_resource_object("window",int(xid))
+              def pixels():
+                  assert cmd("getwindowfocus")==xid
+                  return bytes(w.get_image(rect.x,rect.y,300,110,X.ZPixmap,0xffffffff).data)
+              def stable():
+                  old=pixels()
+                  for _ in range(20):
+                      time.sleep(.045)
+                      current=pixels()
+                      if current==old:return current
+                      old=current
+                  raise AssertionError("frontend drawable crop never settled")
+              images={"a":stable()}
+              observed=[]
+              for char in "bababab":
+                  cmd("key","--clearmodifiers","r",char)
+                  wait_cell(char)
+                  captured=stable()
+                  if char not in images:
+                      assert captured!=images["a"]
+                      images[char]=captured
+                  assert captured==images[char]
+                  observed.append({"cell":char,"sha256":hashlib.sha256(captured).hexdigest()})
+              delta=[(i % (300*4)//4,i//(300*4)) for i,(a,b) in enumerate(zip(images["a"],images["b"])) if a!=b]
+              assert delta and len(images["a"])==len(images["b"])==300*110*4
+              bounds=[min(x for x,y in delta),min(y for x,y in delta),max(x for x,y in delta),max(y for x,y in delta)]
+              assert bounds[2]-bounds[0]<30 and bounds[3]-bounds[1]<35,bounds
+              send(":wq")
+              h.wait_for("saved exact stock Vim edit",lambda:f.read_bytes()==b"JTERM-PIXEL-b-SAME\n")
+              report={"app":app,"window":int(xid),"shared_runtime":shared,"real_vim_save":True,
+                      "stable_pixels":observed,"crop_bounds":bounds,"timed":False}
+              (proof/"vim-cell.json").write_text(json.dumps(report,indent=2)+"\n")
+              print(json.dumps(report,sort_keys=True))
+              print(f"{app}: pinned shared terminal native Vim cell and exact saved bytes verified")
+          h.exercise=verify
+          h.start_accessibility()
+          h.run(argparse.Namespace(app=app,binary=binary,shell="sh",scrollback_policy=False,
+               shared_runtime=True,osc8_links=False,ordinary_panes=False,underline_colors=False),root)
+          PY
+          src="$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests"
+          sha256sum "$src/native.py" "target/release/$APP" > "$proof/identity.sha256"
+          env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
+            dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp -noreset' \
+            /usr/bin/python3 -B "$proof/driver.py" "$src" "$APP" "$PWD/target/release/$APP" "$proof" 2>&1 | tee "$proof/test.log"
+          grep -F "$APP: pinned shared terminal native Vim cell and exact saved bytes verified" "$proof/test.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pinned-frontend-vim-cell-${{ matrix.app }}
+          path: ${{ runner.temp }}/pinned-vim-cell-proof
+          if-no-files-found: warn
+          retention-days: 5
