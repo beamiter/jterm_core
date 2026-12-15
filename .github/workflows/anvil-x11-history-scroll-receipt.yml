@@ -120,6 +120,8 @@ jobs:
               viewport("wheel up returned to original scrollback",lambda offset,rows:(offset,rows)==page)
               command("key","shift+End")
               viewport("returned to live viewport",lambda offset,rows:(offset,rows)==live)
+              # Later pinned-output assertions compare against the original scalar line number.
+              oldest=oldest[1][0]
 
           '''
           patch=s[:i]+replacement+s[j:]
