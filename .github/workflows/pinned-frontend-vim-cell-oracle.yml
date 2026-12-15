@@ -1,4 +1,4 @@
-name: Verify stock Vim cell pixels in the shipped Anvil and Forge builds
+name: Localize Forge’s stock Vim drawable changes
 on:
   push:
     branches: ['diag/pinned-frontend-vim-cell-oracle']
@@ -15,8 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - app: anvil
-            pin: 95add8ea759687b1f8820ccb4947d4232f0e659d
           - app: forge
             pin: 43281e4f5b44a7d901e761151daa393180e99ccf
     env:
@@ -32,6 +30,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/pinned-frontend-vim-cell-oracle
+          test "$(git rev-parse HEAD^)" = 94b2d6f736d971f5c6597feb48fb4663a003af70
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = .github/workflows/pinned-frontend-vim-cell-oracle.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,7 +43,7 @@ jobs:
       - name: Install exact native test facilities
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libpcre2-dev libxkbcommon-dev libx11-dev xvfb xauth xdotool xclip x11-utils dbus-x11 at-spi2-core gir1.2-atspi-2.0 python3-gi python3-xlib vim imagemagick tesseract-ocr fonts-dejavu-core fonts-noto-color-emoji
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libpcre2-dev libxkbcommon-dev libx11-dev xvfb xauth xdotool xclip x11-utils dbus-x11 at-spi2-core gir1.2-atspi-2.0 python3-gi python3-xlib python3-pil vim imagemagick tesseract-ocr fonts-dejavu-core fonts-noto-color-emoji
       - name: Build exact frontend pin and verify visible Vim cell and saved file
         working-directory: product
         shell: bash
@@ -69,6 +68,7 @@ jobs:
           import argparse,hashlib,json,os,shlex,subprocess,sys,time
           from pathlib import Path
           from Xlib import X,display
+          from PIL import Image
           source=Path(sys.argv[1]);sys.path.insert(0,str(source))
           import native as h
           app,binary,proof=sys.argv[2],Path(sys.argv[3]),Path(sys.argv[4])
@@ -130,12 +130,34 @@ jobs:
               delta=[(i % (300*4)//4,i//(300*4)) for i,(a,b) in enumerate(zip(images["a"],images["b"])) if a!=b]
               assert delta and len(images["a"])==len(images["b"])==300*110*4
               bounds=[min(x for x,y in delta),min(y for x,y in delta),max(x for x,y in delta),max(y for x,y in delta)]
-              assert bounds[2]-bounds[0]<30 and bounds[3]-bounds[1]<35,bounds
+              for char,snapshot in images.items():
+                  Image.frombytes("RGB",(300,110),snapshot,"raw","BGRX",0,1).save(proof/f"cell-{char}.png")
+              txt=view().get_text_iface()
+              target_string="JTERM-PIXEL-b-SAME"
+              all_text=h.accessible_text(view())
+              assert target_string in all_text
+              offset=all_text.index(target_string)+len("JTERM-PIXEL-")
+              glyph=h.Atspi.Text.get_character_extents(txt,offset,h.Atspi.CoordType.WINDOW)
+              cols=sorted({x for x,_ in delta})
+              spans=[]
+              for x in cols:
+                  if not spans or x>spans[-1][1]+1:
+                      spans.append([x,x])
+                  else:
+                      spans[-1][1]=x
+              extent=[glyph.x-rect.x,glyph.y-rect.y,glyph.width,glyph.height]
+              result={"app":app,"window":int(xid),"shared_runtime":shared,"stable_pixels":observed,
+                      "crop_bounds":bounds,"changed_column_spans":spans,"atspi_character_extent":extent,
+                      "atspi_caret":h.Atspi.Text.get_caret_offset(txt),"text_offset":offset,"timed":False}
+              (proof/"vim-cell-before-save.json").write_text(json.dumps(result,indent=2)+"\n")
+              print(json.dumps(result,sort_keys=True))
               send(":wq")
               h.wait_for("saved exact stock Vim edit",lambda:f.read_bytes()==b"JTERM-PIXEL-b-SAME\n")
-              report={"app":app,"window":int(xid),"shared_runtime":shared,"real_vim_save":True,
-                      "stable_pixels":observed,"crop_bounds":bounds,"timed":False}
-              (proof/"vim-cell.json").write_text(json.dumps(report,indent=2)+"\n")
+              result["real_vim_save"]=True
+              result["changed_cell_overlap"]=any(extent[0]<=x<extent[0]+extent[2] and extent[1]<=y<extent[1]+extent[3] for x,y in delta)
+              (proof/"vim-cell.json").write_text(json.dumps(result,indent=2)+"\n")
+              report=result
+              assert report["changed_cell_overlap"],("AT-SPI target cell not in changed region",bounds,extent,spans)
               print(json.dumps(report,sort_keys=True))
               print(f"{app}: pinned shared terminal native Vim cell and exact saved bytes verified")
           h.exercise=verify
