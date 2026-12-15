@@ -1,4 +1,4 @@
-name: Anvil pinned X11 history navigation observation
+name: Anvil exact X11 scrollback oracle verification
 on:
   push:
     branches: ['diag/anvil-x11-history-scroll-receipt']
@@ -63,59 +63,66 @@ jobs:
           import sys
           from pathlib import Path
           p=Path(sys.argv[1]);s=p.read_text()
-          needle='    command("key", "shift+Page_Down")\n    page = history_index("next scrollback page", lambda row: oldest < row < live)\n'
-          assert s.count(needle)==1
-          replacement=r'''    def scroll_receipt(label):
-                  directory=Path(os.environ["SCROLL_PROOF"])
-                  widget=focused_screen()
-                  bounds=screen_extents()
-                  screen=read_screen()
-                  rows=[int(n) for n in re.findall(r"(?m)^scroll-row-(\d+)",screen)]
-                  image=directory/(label+".png")
-                  subprocess.run(["import","-window",window,str(image)],check=True,timeout=5)
-                  rect=[bounds.x,bounds.y,bounds.width,bounds.height] if bounds else None
-                  receipt={"label":label,"oldest":oldest,"live":live,"atspi_rows":rows[:30],
-                           "focus":widget.get_name() if widget else None,"rect":rect}
-                  # A scrollbar value is a witness only when exposed by the actual accessibility tree.
-                  receipt["scrollbars"]=[]
-                  try:
-                      ancestor=widget
-                      for _ in range(4):
-                          if not ancestor: break
-                          for i in range(min(ancestor.get_child_count(),32)):
-                              obj=ancestor.get_child_at_index(i)
-                              if not obj or obj.get_role()!=Atspi.Role.SCROLL_BAR: continue
-                              value=obj.get_value_iface()
-                              if value:
-                                  receipt["scrollbars"].append({"name":obj.get_name(),"current":value.get_current_value(),
-                                                                "min":value.get_minimum_value(),"max":value.get_maximum_value()})
-                          ancestor=ancestor.get_parent()
-                  except Exception as unavailable:
-                      receipt["scrollbar_probe_error"]=repr(unavailable)
-                  print("x11_scroll_receipt "+__import__("json").dumps(receipt),flush=True)
-                  return bounds
-              scroll_receipt("oldest-before-key")
-              command("key", "shift+Page_Down")
-              try:
-                  page = history_index("next scrollback page", lambda row: oldest < row < live)
-              except RuntimeError:
-                  scroll_receipt("after-key-timeout")
-                  try:
-                      command("key","shift+Home")
-                      history_index("wheel control oldest page", lambda row: row==oldest)
-                      bounds=scroll_receipt("before-wheel")
-                      if bounds:
-                          command("mousemove","--window",window,str(bounds.x+bounds.width//2),
-                                  str(bounds.y+bounds.height//2),"click","5")
-                          time.sleep(.5)
-                          scroll_receipt("after-wheel")
-                  except Exception as diagnostic:
-                      print("wheel control unavailable: "+repr(diagnostic),flush=True)
-                  raise
-              else:
-                  scroll_receipt("after-key-passed")
+          start='    live = first_history_row()\n'
+          end='    if shared_runtime:\n        # This is a real foreground executable'
+          i=s.index(start); j=s.index(end,i)
+          original=s[i:j]
+          assert original.count('history_index(')==6 and 'shift+End' in original,original
+          replacement=r'''    def viewport_snapshot():
+                  screen=focused_screen()
+                  if not screen:
+                      return None
+                  rows=tuple(int(n) for n in re.findall(r"(?m)^scroll-row-(\d+)[ \t]*$",accessible_text(screen)))
+                  found=[]
+                  parents=[screen]
+                  ancestor=screen
+                  for _ in range(4):
+                      ancestor=ancestor.get_parent()
+                      if not ancestor:
+                          break
+                      parents.append(ancestor)
+                  for parent in parents:
+                      for idx in range(min(parent.get_child_count(),64)):
+                          x=parent.get_child_at_index(idx)
+                          if x and x.get_role()==Atspi.Role.SCROLL_BAR and x.get_name()=="Terminal scrollback":
+                              interface=x.get_value_iface()
+                              if interface:
+                                  found.append(interface.get_current_value())
+                  # The test needs the scrollback adjustment, not the outer pane scrollbar.
+                  if len(found)!=1 or not rows or any(b!=a+1 for a,b in zip(rows,rows[1:])):
+                      return None
+                  return found[0],rows
+
+              def viewport(description, matches):
+                  def verified():
+                      shot=viewport_snapshot()
+                      return shot if shot and matches(*shot) else None
+                  result=wait_for(description,verified)
+                  print("paging_witness "+__import__("json").dumps(dict(step=description,offset=result[0],numbered_rows=result[1])),flush=True)
+                  return result
+
+              live=viewport("live viewport",lambda offset,rows:offset>0 and rows[-1]==120)
+              command("key","shift+Home")
+              oldest=viewport("oldest viewport",lambda offset,rows:offset==0 and rows[0]==1 and rows!=live[1])
+              command("key","shift+Page_Down")
+              page_rows=int(after.split()[0])
+              page=viewport("next scrollback page",lambda offset,rows:offset==oldest[0]+page_rows-1
+                            and offset<live[0] and rows[-1]>oldest[1][-1] and rows[-1]<120)
+              command("key","shift+Page_Up")
+              viewport("previous scrollback page",lambda offset,rows:(offset,rows)==oldest)
+              command("key","shift+Page_Down")
+              viewport("wheel starting page",lambda offset,rows:(offset,rows)==page)
+              bounds=wait_for("terminal screen coordinates",screen_extents)
+              command("mousemove","--window",window,str(bounds.x+bounds.width//2),
+                      str(bounds.y+bounds.height//2),"click","5")
+              viewport("wheel down moved scrollback",lambda offset,rows:page[0]<offset<live[0] and rows[-1]>page[1][-1])
+              command("click","4")
+              viewport("wheel up returned to original scrollback",lambda offset,rows:(offset,rows)==page)
+              command("key","shift+End")
+              viewport("returned to live viewport",lambda offset,rows:(offset,rows)==live)
+
           '''
-          patch=s.replace(needle,replacement)
+          patch=s[:i]+replacement+s[j:]
           compile(patch,str(p),"exec")
           p.write_text(patch)
           PATCH
@@ -125,7 +132,7 @@ jobs:
           rc=("${PIPESTATUS[@]}")
           set -e
           test "${rc[1]}" -eq 0
-          printf '%s\n' "${rc[0]}" > "$proof/original-oracle-exit.txt"
+          printf '%s\n' "${rc[0]}" > "$proof/adjustment-oracle-exit.txt"
           for png in "$proof"/*.png; do
             if test -f "$png"; then
               tesseract "$png" stdout --psm 6 > "${png%.png}.ocr.txt" 2>/dev/null || true
