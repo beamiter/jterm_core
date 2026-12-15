@@ -1,0 +1,182 @@
+name: Calibrate a real stock Vim cell-paint witness
+on:
+  push:
+    branches: ['diag/native-stock-vim-cell-paint']
+    paths: ['.github/workflows/native-stock-vim-cell-paint.yml']
+permissions:
+  contents: read
+jobs:
+  x11:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Verify parity between the terminal cell and stable drawable pixels
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/native-stock-vim-cell-paint.yml'
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libxkbcommon-dev xvfb xauth vim dbus-x11 python3-xlib fonts-dejavu-core
+          root="$RUNNER_TEMP/native-vim-cell-paint"
+          mkdir -p "$root"
+          uname -a > "$root/versions.txt"
+          printf '%s\n' "$GITHUB_SHA" >> "$root/versions.txt"
+          pkg-config --modversion gtk4 >> "$root/versions.txt"
+          vim --version >> "$root/versions.txt"
+          example=crates/jterm_gtk_view/examples/native_stock_vim_cell_paint.rs
+          test ! -e "$example"
+          cat > "$example" <<'RUST'
+          use gtk4::glib;
+          use gtk4::prelude::*;
+          use gtk4::{gdk, pango};
+          use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+          use std::{ffi::CString, path::PathBuf, rc::Rc};
+
+          struct RuntimeOnly;
+          impl jterm_gtk_view::Pty for RuntimeOnly {
+              fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+              fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+              fn stop(&self) { unreachable!() }
+              fn start_reader(
+                  &self,
+                  _: impl FnMut(Vec<u8>) + 'static,
+                  _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+              ) -> Result<(), String> {
+                  unreachable!()
+              }
+          }
+
+          fn main() {
+              let root=PathBuf::from(std::env::args().nth(1).unwrap());
+              let app=gtk4::Application::builder()
+                  .application_id("io.github.beamiter.NativeVimCellPaint")
+                  .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE).build();
+              app.connect_activate(move |app| {
+                  let argv=vec!["/usr/bin/vim".into(), "-Nu".into(), "NONE".into(), "-i".into(), "NONE".into(),
+                    "-n".into(), "-N".into(), "+normal! 13|".into(), root.join("fixture.txt").to_str().unwrap().to_owned()];
+                  let env=["TERM=xterm-256color".into(), "PATH=/usr/bin:/bin".into(), "LANG=C.UTF-8".into(),
+                      format!("HOME={}",root.display())].into_iter().map(|s|CString::new(s).unwrap()).collect();
+                  let runtime=RuntimeShell::spawn_program(&argv,&root,env).unwrap();
+                  let (widget,pane):(_,Rc<TerminalPane<RuntimeOnly>>)=TerminalPane::<RuntimeOnly>::with_runtime(
+                      runtime, Theme{font:pango::FontDescription::from_string("Monospace 12"),
+                        foreground:gdk::RGBA::WHITE,background:gdk::RGBA::BLACK,
+                        palette:default_ansi_palette(),cursor:None}, |s,_|s.into(),
+                      LinkActions{admit:|_,_|false,find_plain:None,attach_opener:|_|Box::new(|_|{})}, |_|{}).unwrap();
+                  let window=gtk4::ApplicationWindow::builder().application(app).decorated(false)
+                    .title("Native Vim cell paint").default_width(800).default_height(480).child(&widget).build();
+                  let observed=pane.clone();
+                  let dir=root.clone();
+                  let mut previous=None;
+                  glib::timeout_add_local(std::time::Duration::from_millis(25),move||{
+                      let b=observed.screen().buffer();
+                      let full=b.text(&b.start_iter(),&b.end_iter(),true);
+                      let current=["a","b"].into_iter().find(|c|full.contains(&format!("JTERM-PIXEL-{c}-SAME")));
+                      if let Some(c)=current {
+                          if Some(c)!=previous {
+                              std::fs::write(dir.join("cell.pending"),c).unwrap();
+                              std::fs::rename(dir.join("cell.pending"),dir.join("cell")).unwrap();
+                              previous=Some(c);
+                          }
+                      }
+                      glib::ControlFlow::Continue
+                  });
+                  window.present();
+                  assert!(pane.screen().grab_focus());
+                  window.connect_close_request(move |_|{pane.stop();glib::Propagation::Proceed});
+              });
+              app.run_with_args(&["native-stock-vim-cell-paint"]);
+          }
+          RUST
+          cat > "$root/driver.py" <<'PY'
+          import hashlib,json,os,subprocess,sys,time
+          from pathlib import Path
+          from Xlib import X, XK, display
+          from Xlib.ext import xtest
+          root=Path(sys.argv[2])
+          root.joinpath("fixture.txt").write_text("JTERM-PIXEL-a-SAME\n",encoding="ascii")
+          with (root/"probe.log").open("wb") as log:
+              p=subprocess.Popen([sys.argv[1],str(root)],stdout=log,stderr=subprocess.STDOUT)
+              try:
+                  d=display.Display()
+                  def wait(fn,what):
+                      deadline=time.monotonic()+8
+                      while time.monotonic()<deadline:
+                          if (v:=fn()): return v
+                          if p.poll() is not None: raise AssertionError(f"exited early: {p.returncode}")
+                          time.sleep(.015)
+                      raise AssertionError(what)
+                  def screen_window():
+                      for w in d.screen().root.query_tree().children:
+                          if w.get_wm_name()=="Native Vim cell paint" and w.get_attributes().map_state==X.IsViewable:
+                              return w
+                  w=wait(screen_window,"mapped native GTK window")
+                  w.set_input_focus(X.RevertToParent,X.CurrentTime)
+                  d.sync()
+                  def key(name):
+                      ac=d.get_input_focus().focus
+                      while ac.id!=d.screen().root.id and ac.id!=w.id:
+                          ac=ac.query_tree().parent
+                      assert ac.id==w.id,"private Vim window lost keyboard focus"
+                      code=d.keysym_to_keycode(XK.string_to_keysym(name))
+                      assert code
+                      xtest.fake_input(d,X.KeyPress,code)
+                      xtest.fake_input(d,X.KeyRelease,code)
+                      d.sync()
+                  def cell():
+                      f=root/"cell"
+                      return f.read_text() if f.exists() else ""
+                  def pixels():
+                      return bytes(w.get_image(0,0,350,72,X.ZPixmap,0xffffffff).data)
+                  def stable():
+                      old=pixels()
+                      for _ in range(20):
+                          time.sleep(.04)
+                          new=pixels()
+                          if old==new: return new
+                          old=new
+                      raise AssertionError("calibration crop did not stabilize")
+                  wait(lambda:cell()=="a","stock Vim initial character did not arrive")
+                  base=stable(); other=None
+                  assert len(base)>350*72,"unexpected crop format"
+                  records=[]
+                  for char in "babababa":
+                      key("r"); key(char)
+                      wait(lambda:cell()==char,f"Vim cursor did not replace character with {char}")
+                      picture=stable()
+                      if other is None:
+                          other=picture
+                          assert base!=other,"text buffer changed without corresponding pixels"
+                      assert (picture==base) if char=="a" else (picture==other)
+                      records.append({"cell":char,"rgb_sha256":hashlib.sha256(picture).hexdigest()})
+                  # Changes must stay inside a tiny band, rather than startup, scroll or blink-only pixels.
+                  stride=len(base)//72
+                  changed=[(i%stride,i//stride) for i,(a,b) in enumerate(zip(base,other)) if a!=b]
+                  assert 0<len(changed)<1500
+                  assert len(set(y for _,y in changed))<=35
+                  report={"synthetic_stock_vim":True,"native_x11_input":True,"capture":"X11 drawable, not scanout",
+                          "timed":False,"changed_bytes":len(changed),"observations":records}
+                  (root/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+                  print(json.dumps(report,sort_keys=True))
+              finally:
+                  p.terminate()
+                  try: p.wait(timeout=5)
+                  except subprocess.TimeoutExpired: p.kill();p.wait()
+          PY
+          cp "$example" "$root/probe.rs"
+          cargo build --locked --release -p jterm_gtk_view --example native_stock_vim_cell_paint 2>&1 | tee "$root/build.log"
+          test -z "$(git diff --name-only)"
+          env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS GDK_BACKEND=x11             dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp'             /usr/bin/python3 "$root/driver.py" "$PWD/target/release/examples/native_stock_vim_cell_paint" "$root"             2>&1 | tee "$root/result.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-vim-cell-paint-calibration-x11
+          path: ${{ runner.temp }}/native-vim-cell-paint/
+          if-no-files-found: error
+          retention-days: 5
