@@ -35,12 +35,16 @@ private-file, redaction, and bounded-snapshot behavior.
 
 Each input is examined up to 256 KiB and 4096 physical lines. UTF-8 prefixes never
 split a scalar. Exact common prefixes and suffixes are retained without building
-an alignment matrix. The changed middle uses a longest-common-subsequence matrix
-only if it has at most 1,048,576 cells (2 MiB of `u16` storage).
+an alignment matrix. Up to 1,048,576 logical cells, a bit-parallel
+longest-common-subsequence search updates 64 old-line positions at a time.
+Matching lines take priority and ties prefer deletion. The packed columns
+use at most 160 KiB including word padding. For middle regions of at least
+64 earlier and 32 later lines, an additional index maps each distinct later
+line to its first column. Repeated lines share the same match mask.
 
 For larger middles, a bounded Myers search tries up to 128 insertions and
 deletions combined, with at most 1,048,576 line comparisons. It stores one
-`usize` per pair of edit counts in a 129 × 129 table. A replacement counts as
+`u16` per pair of edit counts in a 129 × 129 table. A replacement counts as
 one deletion and one insertion. For example, changing just the first and last
 lines of a 4096-line capture keeps all 4094 intervening lines as context.
 If the search runs out of budget, it discards the partial path and shows

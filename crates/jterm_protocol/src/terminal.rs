@@ -44,19 +44,24 @@ pub enum CursorShape {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RgbColor(pub u8, pub u8, pub u8);
 
+// Share the component lookup with the owned CSS strings used by v3.
+pub(crate) static HEX_PAIRS: [[u8; 2]; 256] = {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut pairs = [[0; 2]; 256];
+    let mut index = 0;
+    while index < pairs.len() {
+        pairs[index] = [HEX[index >> 4], HEX[index & 15]];
+        index += 1;
+    }
+    pairs
+};
+
 impl RgbColor {
     pub(crate) const fn hex_bytes(self) -> [u8; 7] {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let Self(red, green, blue) = self;
-        [
-            b'#',
-            HEX[(red >> 4) as usize],
-            HEX[(red & 15) as usize],
-            HEX[(green >> 4) as usize],
-            HEX[(green & 15) as usize],
-            HEX[(blue >> 4) as usize],
-            HEX[(blue & 15) as usize],
-        ]
+        let [r1, r2] = HEX_PAIRS[self.0 as usize];
+        let [g1, g2] = HEX_PAIRS[self.1 as usize];
+        let [b1, b2] = HEX_PAIRS[self.2 as usize];
+        [b'#', r1, r2, g1, g2, b1, b2]
     }
 }
 

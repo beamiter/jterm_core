@@ -4,6 +4,9 @@
 
 use serde::{Deserialize, Serialize};
 
+const MAX_SCREEN_ROWS: usize = 4096;
+const MAX_PAINT_RUNS: usize = 24_000;
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Vim9RenderStyle {
@@ -489,7 +492,7 @@ impl Vim9RenderFrame {
                     })
             };
         self.rows > 0
-            && self.rows <= 4096
+            && self.rows <= MAX_SCREEN_ROWS
             && self.columns > 0
             && self.columns <= 4096
             && (!self.supported
@@ -504,7 +507,7 @@ impl Vim9RenderFrame {
                     .flat_map(|window| &window.overscan)
                     .map(|row| row.runs.len())
                     .sum::<usize>()
-                <= 24_000
+                <= MAX_PAINT_RUNS
             && self.windows.len() <= 16
             && style_valid(&self.default_style)
             && self.completion.as_ref().is_none_or(|menu| {
@@ -693,6 +696,8 @@ impl RenderDelta {
     /// Apply atomically to the exact prior paint revision. A missing base,
     /// changed layout or invalid patch requests a fresh keyframe instead.
     pub(super) fn apply(self, previous: &Vim9RenderFrame) -> Option<Vim9RenderFrame> {
+        use std::borrow::Cow;
+
         let mut frame = self.frame;
         if self.base_revision != previous.revision
             || frame.revision <= self.base_revision
@@ -713,30 +718,44 @@ impl RenderDelta {
                 .any(|(next, old)| {
                     next.window != old.window || next.buffer != old.buffer || next.view != old.view
                 })
+            || frame.rows > MAX_SCREEN_ROWS
             || self.row_updates.len() > frame.rows
         {
             return None;
         }
-        let mut replacements = std::collections::BTreeMap::new();
+        // Sort row slices to keep large paint runs in place. A split-major frame
+        // can visit the same screen row several times, so keep the sort stable.
+        let mut replaced = vec![false; frame.rows];
+        let mut rows = Vec::new();
         for row in self.row_updates {
             if row.row >= frame.rows
+                || replaced[row.row]
                 || row.runs.iter().any(|run| run.row != row.row)
-                || replacements.insert(row.row, row.runs).is_some()
             {
                 return None;
             }
+            replaced[row.row] = true;
+            if !row.runs.is_empty() {
+                rows.push(Cow::Owned(row.runs));
+            }
         }
-        let mut runs: Vec<_> = previous
-            .runs
-            .iter()
-            .filter(|run| !replacements.contains_key(&run.row))
-            .cloned()
-            .collect();
-        runs.extend(replacements.into_values().flatten());
-        // Stable sort preserves background/text/decoration layering within a
-        // screen row while making a recovered keyframe and delta identical.
-        runs.sort_by_key(|run| run.row);
-        frame.runs = runs;
+        for row in previous.runs.chunk_by(|a, b| a.row == b.row) {
+            if !*replaced.get(row[0].row)? {
+                rows.push(Cow::Borrowed(row));
+            }
+        }
+        let count = rows.iter().map(|runs| runs.len()).sum::<usize>();
+        if count > MAX_PAINT_RUNS {
+            return None;
+        }
+        rows.sort_by_key(|runs| runs[0].row);
+        frame.runs.reserve_exact(count);
+        for row in rows {
+            match row {
+                Cow::Borrowed(runs) => frame.runs.extend_from_slice(runs),
+                Cow::Owned(runs) => frame.runs.extend(runs),
+            }
+        }
         frame.valid().then_some(frame)
     }
 }
@@ -1483,6 +1502,40 @@ mod tests {
             previous.runs.len(),
             3,
             "prior immutable paint frame survives"
+        );
+    }
+
+    #[test]
+    fn row_delta_orders_split_major_paint_and_preserves_layer_order() {
+        let original = split_frame();
+        let mut previous: Vim9RenderFrame = serde_json::from_value(original.clone()).unwrap();
+        // A keyframe can paint the left split before the right, revisiting
+        // row zero. An empty update must still clear every chunk of row one.
+        previous.runs.swap(1, 2);
+        let mut peer = previous.runs[2].clone();
+        peer.row = 1;
+        previous.runs.push(peer);
+        assert!(previous.valid());
+
+        let layer = |row, text| json!({"window":100,"row":row,"column":0,"text":text,"cells":1});
+        let delta: RenderDelta = serde_json::from_value(patch(
+            &original,
+            json!([
+                {"row":5,"runs":[layer(5,"z"),layer(5,"a")]},
+                {"row":1,"runs":[]},
+                {"row":3,"runs":[layer(3,"x")]}
+            ]),
+        ))
+        .unwrap();
+        let next = delta.apply(&previous).unwrap();
+        let layers: Vec<_> = next
+            .runs
+            .iter()
+            .map(|run| (run.row, run.text.as_str()))
+            .collect();
+        assert_eq!(
+            layers,
+            [(0, "中文"), (0, "peer"), (3, "x"), (5, "z"), (5, "a")]
         );
     }
 

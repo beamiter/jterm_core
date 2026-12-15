@@ -158,7 +158,7 @@ impl Emulator {
     }
 
     pub(super) fn snapshot_ansi_with_limit(&self, limit: usize) -> Option<String> {
-        use super::pen::{write_sgr_transition, SgrScratch};
+        use super::pen::SgrScratch;
         use std::fmt::Write as _;
         let mut out = String::from("\x1b[?2026l\x1bc\x1b[?7l\x1b[?6l\x1b[4l");
         let mut scratch = SgrScratch::default();
@@ -170,24 +170,13 @@ impl Emulator {
             let screen = &self.screens[index];
             for (line, row) in screen.lines.iter().skip(screen.history_len()).enumerate() {
                 let _ = write!(out, "\x1b[{};1H\x1b[0m", line + 1);
-                let mut pen = Pen::default();
+                let mut style = super::RowPen::new(Pen::default());
                 let end = super::visible_len(&self.tables, row).min(self.cols);
                 for &cell in row.cells.iter().take(end) {
                     if cell.is_fragment() && !cell.is_tab_head_fragment() {
                         continue;
                     }
-                    let next = *self.tables.pen(cell.pen);
-                    if pen.link != next.link {
-                        out.push_str("\x1b]8;");
-                        out.push_str(if next.link == 0 {
-                            ";"
-                        } else {
-                            self.tables.link(next.link)
-                        });
-                        out.push_str("\x1b\\");
-                    }
-                    write_sgr_transition(&mut out, &mut scratch, &pen, &next);
-                    pen = next;
+                    style.select(&mut out, &mut scratch, &self.tables, cell.pen);
                     if cell.is_tab_head() || cell.is_tab_head_fragment() {
                         out.push(' ');
                     } else {

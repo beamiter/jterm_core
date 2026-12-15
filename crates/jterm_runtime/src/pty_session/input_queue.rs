@@ -131,18 +131,35 @@ impl InputQueue {
             .partial_remaining()
             .ok_or("missing partial input head")?;
         let prefix = NonZeroU16::new(self.head_written).unwrap();
-        self.flush(|offer| write(&offer[..offer.len().min(remaining)], prefix, remaining))
+        self.flush_prefix(remaining, |offer| write(offer, prefix, remaining))
     }
 
     pub(super) fn flush(
         &mut self,
         write: impl FnOnce(&[u8]) -> Result<usize, String>,
     ) -> Result<(), String> {
-        if self.is_empty() {
+        self.flush_prefix(self.len(), write)
+    }
+
+    fn flush_prefix(
+        &mut self,
+        available: usize,
+        write: impl FnOnce(&[u8]) -> Result<usize, String>,
+    ) -> Result<(), String> {
+        let limit = WRITE_BATCH.min(available);
+        if limit == 0 {
             return Ok(());
         }
-        let limit = WRITE_BATCH.min(self.len());
-        let written = write(&self.bytes.make_contiguous()[..limit])?;
+        // A wrapped tail does not require moving the queue when the entire
+        // offered prefix (possibly only one partial event) is contiguous.
+        let (front, _) = self.bytes.as_slices();
+        let offer = if front.len() >= limit {
+            &front[..limit]
+        } else {
+            &self.bytes.make_contiguous()[..limit]
+        };
+        let written = write(offer)?;
+        assert!(written <= limit, "writer exceeded offered input prefix");
         self.bytes.drain(..written);
         self.charge.release(written);
         let mut remaining = written;
@@ -322,6 +339,71 @@ mod tests {
         let mut queue = InputQueue::default();
         queue.enqueue(vec![1]).unwrap();
         let _ = queue.flush(|_| Ok(2));
+    }
+
+    #[test]
+    #[should_panic(expected = "writer exceeded offered input prefix")]
+    fn invalid_partial_count_cannot_consume_the_next_event() {
+        let mut queue = InputQueue::default();
+        queue.enqueue(b"ab".to_vec()).unwrap();
+        queue.enqueue(b"c".to_vec()).unwrap();
+        queue.flush(|_| Ok(1)).unwrap();
+        let _ = queue.flush_partial(|offer, _, _| Ok(offer.len() + 1));
+    }
+
+    #[test]
+    fn short_writes_keep_a_contiguous_front_batch_in_place() {
+        let budget = Arc::new(Budget::new(INPUT_LIMIT, 0));
+        let mut queue = InputQueue::with_charge(budget.empty_charge());
+        let data: Vec<_> = (0..INPUT_LIMIT).map(|i| (i % 251) as u8).collect();
+        queue.enqueue(data.clone()).unwrap();
+        for offset in 0..128 {
+            let start = queue.bytes.as_slices().0.as_ptr();
+            queue
+                .flush(|offer| {
+                    assert_eq!(offer, &data[offset..offset + WRITE_BATCH]);
+                    assert_eq!(offer.as_ptr(), start);
+                    Ok(1)
+                })
+                .unwrap();
+            assert_eq!(budget.usage().reserved_bytes, INPUT_LIMIT - 1);
+            queue.enqueue(vec![42]).unwrap();
+        }
+        assert_eq!(queue.bytes.as_slices().1.len(), 128);
+        assert_eq!(queue.partial_remaining(), Some(INPUT_LIMIT - 128));
+        assert_eq!(budget.usage().reserved_bytes, INPUT_LIMIT);
+    }
+
+    #[test]
+    fn partial_offer_stays_in_place_until_a_write_crosses_the_wrap() {
+        let mut queue = InputQueue::default();
+        queue.enqueue(vec![1; INPUT_LIMIT]).unwrap();
+        for _ in 0..3 {
+            queue.flush(|batch| Ok(batch.len())).unwrap();
+        }
+        queue.flush(|_| Ok(11)).unwrap();
+        queue.enqueue(vec![2; WRITE_BATCH]).unwrap();
+        let start = queue.bytes.as_slices().0.as_ptr();
+        queue
+            .flush_partial(|offer, prefix, remaining| {
+                assert_eq!(usize::from(prefix.get()), INPUT_LIMIT - WRITE_BATCH + 11);
+                assert_eq!(remaining, WRITE_BATCH - 11);
+                assert_eq!(offer, &[1; WRITE_BATCH - 11]);
+                assert_eq!(offer.as_ptr(), start);
+                Ok(0)
+            })
+            .unwrap();
+
+        queue
+            .flush(|offer| {
+                assert_eq!(offer.len(), WRITE_BATCH);
+                assert_eq!(&offer[..WRITE_BATCH - 11], &[1; WRITE_BATCH - 11]);
+                assert_eq!(&offer[WRITE_BATCH - 11..], &[2; 11]);
+                Ok(offer.len())
+            })
+            .unwrap();
+        assert_eq!(queue.head_written, 11);
+        assert_eq!(queue.bytes, VecDeque::from([2; WRITE_BATCH - 11]));
     }
 
     #[test]

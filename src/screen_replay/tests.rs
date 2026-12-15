@@ -429,6 +429,26 @@ fn osc8_hyperlinks_survive_per_cell_in_to_ansi() {
 }
 
 #[test]
+fn same_pen_reopens_links_and_background_after_soft_and_hard_wraps() {
+    let open = "\x1b]8;;https://a.test\x1b\\";
+    let other = "\x1b]8;;https://b.test\x1b\\";
+    let close = "\x1b]8;;\x1b\\";
+    let mut live = ScreenReplay::new(4, 3);
+    live.feed(format!("\x1b[44m{open}abcdef\r\ngh{other}ij{close}\x1b[m").as_bytes());
+    let snapshot = String::from_utf8(live.snapshot_ansi()).unwrap();
+    let first = format!("{open}\x1b[44mabcd{close}");
+    let second = format!("{open}\x1b[44mef{close}");
+    let third = format!("{open}\x1b[44mgh{other}ij{close}");
+    for run in [&first, &second, &third] {
+        assert!(snapshot.contains(run));
+    }
+    assert_eq!(
+        live.finish().to_ansi(),
+        format!("{first}\x1b[0m{second}\x1b[0m\r\n{third}\x1b[0m")
+    );
+}
+
+#[test]
 fn unknown_and_string_sequences_print_nothing() {
     let bytes = b"a\x1b]0;title\x07b\x1bP1$r0m\x1b\\c\x1b_apc\x1b\\d\x1b[?1049;2004h\x1b[>4;1m\x1b[?1l\x1b=\x1b[5 qe\x1b[38;5m";
     let out = replay(40, 5, bytes);

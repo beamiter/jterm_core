@@ -387,27 +387,13 @@ impl Replay {
         let mut out = String::new();
         let mut scratch = SgrScratch::default();
         let mut pen = Pen::default();
-        let mut link = 0u32;
         for (index, (row, end, continued)) in self.painted_rows().enumerate() {
             if index > 0 && !continued {
                 out.push_str("\r\n");
             }
+            let mut style = RowPen::new(pen);
             for (cell, tab) in Self::painted_cells(row, end, continued) {
-                let cell_pen = *self.tables.pen(cell.pen);
-                if cell_pen.link != link {
-                    out.push_str("\x1b]8;");
-                    out.push_str(if cell_pen.link == 0 {
-                        ";"
-                    } else {
-                        self.tables.link(cell_pen.link)
-                    });
-                    out.push_str("\x1b\\");
-                    link = cell_pen.link;
-                }
-                if !pen.same_style(&cell_pen) {
-                    write_sgr_transition(&mut out, &mut scratch, &pen, &cell_pen);
-                    pen = cell_pen;
-                }
+                style.select(&mut out, &mut scratch, &self.tables, cell.pen);
                 if tab {
                     out.push('\t');
                 } else if cell.is_tab_head() || cell.is_tab_head_fragment() {
@@ -419,9 +405,10 @@ impl Replay {
                     return None;
                 }
             }
-            if link != 0 {
+            pen = style.current;
+            if pen.link != 0 {
                 out.push_str("\x1b]8;;\x1b\\");
-                link = 0;
+                pen.link = 0;
             }
             if pen.bg != pen::Color::Default || pen.flags & pen::REVERSE != 0 {
                 // A line feed that scrolls the target terminal paints the new
@@ -439,6 +426,40 @@ impl Replay {
             out.push_str("\x1b[0m");
         }
         (out.len() <= max_bytes).then_some(out)
+    }
+}
+
+/// Consecutive cells with the same interned pen need no table lookup or
+/// colour comparison. Only cache the id within a row: links close and a
+/// background may reset between rows even when both sides use the same id.
+struct RowPen {
+    current: Pen,
+    id: Option<u32>,
+}
+
+impl RowPen {
+    fn new(current: Pen) -> Self {
+        Self { current, id: None }
+    }
+
+    #[inline]
+    fn select(&mut self, out: &mut String, scratch: &mut SgrScratch, tables: &Tables, id: u32) {
+        if self.id == Some(id) {
+            return;
+        }
+        let next = tables.pen(id);
+        if self.current.link != next.link {
+            out.push_str("\x1b]8;");
+            out.push_str(if next.link == 0 {
+                ";"
+            } else {
+                tables.link(next.link)
+            });
+            out.push_str("\x1b\\");
+        }
+        write_sgr_transition(out, scratch, &self.current, next);
+        self.current = *next;
+        self.id = Some(id);
     }
 }
 

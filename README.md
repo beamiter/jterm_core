@@ -107,8 +107,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   canonical encoded cwd channel. The engine retains a split UTF-8 scalar
   inline and preserves the distinct Ember and Frost recovery rules.
   Adjacent frame rows with identical underline color runs share an immutable
-  slice. Screen replay reuses a buffer for combining characters and borrows
-  the stored clusters when exporting plain text or ANSI.
+  slice. A full scan of up to 128 rows sizes the frame delta from the actual
+  changes. Screen replay reuses a buffer for combining characters and skips
+  repeated style lookups for adjacent cells when exporting ANSI.
 - PTY input guarding, review-only command insertion, child environments,
   process-group lifecycle management, and restorable-command quoting.
   Splitting small frames from a large PTY batch reuses the unread storage
@@ -124,9 +125,11 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.
-  Picker searches bound dynamic-programming work for long queries, reuse one
-  text buffer across candidates and sort only the displayed best matches;
-  ordinary short-query scores and library-order ties remain unchanged.
+  Picker searches bound dynamic-programming work for long queries and sort
+  only the displayed best matches. Extending a query rescores all previous
+  hits, including hidden rows that may enter the top results. Backspacing
+  or replacing the query considers the whole library again. Pasted text
+  stops at the 4 KiB query limit on a UTF-8 boundary.
 - Private atomic snapshots, command history, jsh execution journals, pane
   layouts, Git metadata, notifications, and host/Flatpak command routing.
   Command-history appends leave already-private file modes untouched while

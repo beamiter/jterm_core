@@ -195,20 +195,10 @@ fn palette_index(c: Color) -> u8 {
 
 fn rgb_color((red, green, blue): Rgb) -> String {
     static PAIRS: [&str; 256] = {
-        static BYTES: [[u8; 2]; 256] = {
-            let mut pairs = [[0; 2]; 256];
-            let mut index = 0;
-            while index < 256 {
-                let hex = RgbColor(index as u8, 0, 0).hex_bytes();
-                pairs[index] = [hex[1], hex[2]];
-                index += 1;
-            }
-            pairs
-        };
         let mut pairs = [""; 256];
         let mut index = 0;
         while index < 256 {
-            pairs[index] = match std::str::from_utf8(&BYTES[index]) {
+            pairs[index] = match std::str::from_utf8(&protocol::HEX_PAIRS[index]) {
                 Ok(pair) => pair,
                 Err(_) => panic!("hex pairs must be ASCII"),
             };
@@ -621,7 +611,10 @@ mod tests {
                 for green in [0, 1, 15, 16, 127, 128, 254, 255] {
                     for blue in [0, 1, 15, 16, 127, 128, 254, 255] {
                         let entry = Rgb(red, green, blue);
-                        assert_eq!(color(entry, foreground), original_color(entry, foreground));
+                        let expected = original_color(entry, foreground);
+                        assert_eq!(color(entry, foreground), expected);
+                        let rgb = paint_rgb(entry, foreground, None);
+                        assert_eq!(rgb.hex_bytes().as_slice(), expected.as_bytes());
                     }
                 }
             }

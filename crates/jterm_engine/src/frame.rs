@@ -455,15 +455,21 @@ impl Delta {
         }
     }
 
-    #[cold]
-    fn reserve_following_rows(&mut self, remaining: usize) {
-        let prefix = self.rows.len();
-        self.rows.reserve_exact(remaining);
-        // The same prefix provides a density estimate for row metadata.
+    fn reserve_changed_rows(&mut self, frame: &CellFrame, indices: &[u8]) {
+        fn count<T: ?Sized>(table: &Option<RowMetadata<T>>, indices: &[u8]) -> usize {
+            table.as_ref().map_or(0, |rows| {
+                indices
+                    .iter()
+                    .filter(|&&i| rows[usize::from(i)].is_some())
+                    .count()
+            })
+        }
+
+        self.rows.reserve_exact(indices.len());
         self.underline_colors
-            .reserve_exact(remaining * self.underline_colors.len() / prefix);
+            .reserve_exact(count(&frame.underline_colors, indices));
         self.annotations
-            .reserve_exact(remaining * self.annotations.len() / prefix);
+            .reserve_exact(count(&frame.annotations, indices));
     }
 
     fn push_row(&mut self, frame: &CellFrame, index: usize, row: &Row) {
@@ -882,17 +888,16 @@ impl CellFrame {
                 .eq(delta.rows.iter().map(|(index, _)| *index)));
             return Ok(delta);
         }
-        const DENSE_ROW_PREFIX: usize = 8;
-        for (index, after) in self.changed_rows(next) {
-            if delta.rows.len() == DENSE_ROW_PREFIX
-                && next.rows.len() <= 128
-                && index == delta.rows[0].0 + DENSE_ROW_PREFIX
-            {
-                // A contiguous run often continues through a redraw or a scroll.
-                // Bound speculative allocation to the hosted terminal's grid.
-                delta.reserve_following_rows(next.rows.len() - index);
+        if let Some(indices) = self.scan_into(next, &mut [0; 128]) {
+            delta.reserve_changed_rows(next, indices);
+            for &index in indices {
+                let index = usize::from(index);
+                delta.push_row(next, index, &next.rows[index]);
             }
-            delta.push_row(next, index, after);
+        } else {
+            for (index, after) in self.changed_rows(next) {
+                delta.push_row(next, index, after);
+            }
         }
         Ok(delta)
     }
@@ -949,7 +954,25 @@ impl CellFrame {
     // Keep the complete scan out of the inlined sparse path.
     #[inline(never)]
     fn scan_changed_row_indices(&self, next: &Self) -> Vec<usize> {
+        if let Some(indices) = self.scan_into(next, &mut [0; 128]) {
+            return indices.iter().copied().map(usize::from).collect();
+        }
         self.changed_rows(next).map(|(index, _)| index).collect()
+    }
+
+    // A hosted viewport fits in 128 bytes of row indices. Compare each
+    // row once and size the output from actual changes, even for a redraw
+    // with gaps. Taller public frames keep the unrestricted iterator.
+    fn scan_into<'a>(&self, next: &Self, indices: &'a mut [u8; 128]) -> Option<&'a [u8]> {
+        if self.rows.len() > indices.len() {
+            return None;
+        }
+        let mut count = 0;
+        for (index, _) in self.changed_rows(next) {
+            indices[count] = index as u8;
+            count += 1;
+        }
+        Some(&indices[..count])
     }
 
     /// Check whether a row can use the same paint and resource references in

@@ -8,7 +8,7 @@
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 /// Maximum physical lines examined from either snapshot.
 pub const MAX_INPUT_LINES: usize = 4096;
-/// Maximum cells allocated and visited for exact middle-region alignment.
+/// Maximum logical cells for exact middle-region alignment.
 pub const MAX_ALIGNMENT_CELLS: usize = 1024 * 1024;
 /// Maximum insertions plus deletions tried when the full matrix would be too large.
 const MAX_SPARSE_EDITS: usize = 128;
@@ -92,12 +92,14 @@ enum Kind {
     Added,
 }
 
+// The sparse search can never match more than one bounded input.
+const _: () = assert!(MAX_INPUT_LINES <= u16::MAX as usize);
 const SPARSE_WIDTH: usize = MAX_SPARSE_EDITS + 1;
 
 /// Search for a short exact edit script (Myers). A frontier entry (removed,
 /// added) stores the most matching lines reached on that diagonal. Starting
 /// at the end lets us reconstruct in display order.
-fn sparse_distance(old: &[&str], new: &[&str], matches: &mut [usize]) -> Option<(usize, usize)> {
+fn sparse_distance(old: &[&str], new: &[&str], matches: &mut [u16]) -> Option<(usize, usize)> {
     let mut budget = MAX_ALIGNMENT_CELLS;
     for distance in 0..=MAX_SPARSE_EDITS {
         for removed in 0..=distance {
@@ -105,10 +107,10 @@ fn sparse_distance(old: &[&str], new: &[&str], matches: &mut [usize]) -> Option<
             let cell = removed * SPARSE_WIDTH + added;
             let mut same = 0;
             if removed > 0 {
-                same = matches[cell - SPARSE_WIDTH];
+                same = usize::from(matches[cell - SPARSE_WIDTH]);
             }
             if added > 0 {
-                same = same.max(matches[cell - 1]);
+                same = same.max(usize::from(matches[cell - 1]));
             }
             while removed + same < old.len() && added + same < new.len() {
                 if budget == 0 {
@@ -120,7 +122,7 @@ fn sparse_distance(old: &[&str], new: &[&str], matches: &mut [usize]) -> Option<
                 }
                 same += 1;
             }
-            matches[cell] = same;
+            matches[cell] = same as u16;
             if removed + same == old.len() && added + same == new.len() {
                 return Some((removed, added));
             }
@@ -135,7 +137,7 @@ fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a
     if old.len().abs_diff(new.len()) > MAX_SPARSE_EDITS {
         return false;
     }
-    let mut matches = vec![0usize; SPARSE_WIDTH * SPARSE_WIDTH];
+    let mut matches = vec![0u16; SPARSE_WIDTH * SPARSE_WIDTH];
     let Some((mut removed, mut added)) = sparse_distance(old, new, &mut matches) else {
         return false;
     };
@@ -169,6 +171,76 @@ fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a
     true
 }
 
+/// Bit-parallel suffix LCS. In column j, bit k records whether including
+/// old[old.len() - 1 - k] increases the LCS with new[j..] by one. At a
+/// mismatch that means inserting is strictly better than deleting. A clear
+/// bit preserves the existing deletion-first tie break.
+fn align_dense<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a str)>) {
+    let words = old.len().div_ceil(64);
+    let mut bits = vec![0u64; (new.len() + 1) * words];
+
+    // Build exact line-match masks in the first column for each line.
+    // Processing columns right to left consumes every duplicate before
+    // overwriting its mask. For less than a word of old lines, a table
+    // of distinct new lines can cost more than the original LCS matrix.
+    // Also skip hashing when only a few new columns will use the index.
+    let mut first = std::collections::HashMap::new();
+    if old.len() >= 64 && new.len() >= 32 {
+        for (j, &line) in new.iter().enumerate() {
+            first.entry(line).or_insert(j);
+        }
+        for (k, line) in old.iter().rev().enumerate() {
+            if let Some(&j) = first.get(line) {
+                bits[j * words + k / 64] |= 1 << (k % 64);
+            }
+        }
+    }
+    for (j, &line) in new.iter().enumerate().rev() {
+        let column = j * words;
+        let mask = if first.is_empty() {
+            for (k, &other) in old.iter().rev().enumerate() {
+                bits[column + k / 64] |= u64::from(line == other) << (k % 64);
+            }
+            column
+        } else {
+            first[line] * words
+        };
+        // Allison-Dix recurrence for all 64 positions in a word. Subtracting
+        // (previous << 1 | 1) selects the first possible match after each
+        // previous increase. Carry both the shift and subtraction across words.
+        let mut shift = 1;
+        let mut borrow = false;
+        for w in 0..words {
+            let previous = bits[column + words + w];
+            let x = previous | bits[mask + w];
+            let y = (previous << 1) | shift;
+            shift = previous >> 63;
+            let (diff, b1) = x.overflowing_sub(y);
+            let (diff, b2) = diff.overflowing_sub(u64::from(borrow));
+            borrow = b1 || b2;
+            bits[column + w] = x & !diff;
+        }
+    }
+
+    let (mut i, mut j) = (0, 0);
+    while i < old.len() && j < new.len() {
+        let k = old.len() - 1 - i;
+        if old[i] == new[j] {
+            edits.push((Kind::Same, old[i]));
+            i += 1;
+            j += 1;
+        } else if bits[j * words + k / 64] & (1 << (k % 64)) != 0 {
+            edits.push((Kind::Added, new[j]));
+            j += 1;
+        } else {
+            edits.push((Kind::Removed, old[i]));
+            i += 1;
+        }
+    }
+    edits.extend(old[i..].iter().map(|line| (Kind::Removed, *line)));
+    edits.extend(new[j..].iter().map(|line| (Kind::Added, *line)));
+}
+
 fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bool) {
     let common = before.len().min(after.len());
     let mut prefix = 0;
@@ -181,7 +253,8 @@ fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bo
     {
         suffix += 1;
     }
-    let mut edits = Vec::with_capacity(before.len().saturating_add(after.len()));
+    // A shared line occupies only one entry in the edit script.
+    let mut edits = Vec::with_capacity(before.len() + after.len() - prefix - suffix);
     edits.extend(before[..prefix].iter().map(|line| (Kind::Same, *line)));
     let old = &before[prefix..before.len() - suffix];
     let new = &after[prefix..after.len() - suffix];
@@ -191,39 +264,8 @@ fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bo
         edits.extend(new.iter().map(|line| (Kind::Added, *line)));
     } else if new.is_empty() {
         edits.extend(old.iter().map(|line| (Kind::Removed, *line)));
-    } else if let Some(cells) = (old.len() + 1)
-        .checked_mul(new.len() + 1)
-        .filter(|cells| *cells <= MAX_ALIGNMENT_CELLS)
-    {
-        // Each LCS length is at most MAX_INPUT_LINES (4096), well below u16::MAX.
-        // At most 2 MiB is allocated; input size cannot trigger a quadratic blowup.
-        let width = new.len() + 1;
-        let mut lengths = vec![0_u16; cells];
-        for i in (0..old.len()).rev() {
-            for j in (0..new.len()).rev() {
-                lengths[i * width + j] = if old[i] == new[j] {
-                    lengths[(i + 1) * width + j + 1] + 1
-                } else {
-                    lengths[(i + 1) * width + j].max(lengths[i * width + j + 1])
-                };
-            }
-        }
-        let (mut i, mut j) = (0, 0);
-        while i < old.len() && j < new.len() {
-            if old[i] == new[j] {
-                edits.push((Kind::Same, old[i]));
-                i += 1;
-                j += 1;
-            } else if lengths[(i + 1) * width + j] >= lengths[i * width + j + 1] {
-                edits.push((Kind::Removed, old[i]));
-                i += 1;
-            } else {
-                edits.push((Kind::Added, new[j]));
-                j += 1;
-            }
-        }
-        edits.extend(old[i..].iter().map(|line| (Kind::Removed, *line)));
-        edits.extend(new[j..].iter().map(|line| (Kind::Added, *line)));
+    } else if (old.len() + 1) * (new.len() + 1) <= MAX_ALIGNMENT_CELLS {
+        align_dense(old, new, &mut edits);
     } else if !align_sparse(old, new, &mut edits) {
         // Preserve every bounded line, with an explicit non-minimal alignment
         // notice. Common prefix/suffix still provide useful surrounding context.
@@ -399,6 +441,40 @@ mod tests {
         assert_eq!((report.added_lines, report.removed_lines), (1, 0));
         assert_eq!(report.unchanged_lines, 3);
         assert!(report.text.contains("+inserted\n b\n"));
+    }
+
+    #[test]
+    fn dense_insertions_preserve_deletion_first_tie_order() {
+        for padding in [1, 31, 32, 63, 64, 65, 127, 128, 129] {
+            let first = "first\n".repeat(padding);
+            let second = "second\n".repeat(padding);
+            let later = format!("{first}a\n{second}b\ny\nx\n");
+            let report = compare(snapshot("a\nb\nx\ny\n"), snapshot(&later));
+            // Both x and y can extend the LCS. The earlier deletion wins.
+            let expected = format!(
+                "{} a\n{} b\n-x\n y\n+x\n",
+                "+first\n".repeat(padding),
+                "+second\n".repeat(padding)
+            );
+            assert!(report.is_complete());
+            assert!(report.text.ends_with(&expected), "padding = {padding}");
+        }
+    }
+
+    #[test]
+    fn dense_repeated_lines_carry_matches_across_words_and_reuse_masks() {
+        // Cover the direct and indexed masks, then exercise borrow and shift
+        // propagation across adjacent words and a partly filled last word.
+        for length in [31, 32, 63, 64, 65, 127, 128, 129, 257, 1023] {
+            let body = "界\n".repeat(length - 3);
+            let before = format!("old\n{body}x\ny\n");
+            let after = format!("new\n{body}y\nx\n");
+            let report = compare(snapshot(&before), snapshot(&after));
+            assert!(report.is_complete());
+            assert_eq!(report.unchanged_lines, length - 2);
+            let expected = format!("-old\n+new\n{}-x\n y\n+x\n", " 界\n".repeat(length - 3));
+            assert!(report.text.ends_with(&expected), "length = {length}");
+        }
     }
 
     #[test]

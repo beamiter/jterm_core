@@ -371,3 +371,47 @@ fn captured_row_differences_require_adjacent_paint_from_the_same_terminal() {
     assert_eq!(applied, first);
     assert_eq!(applied.changed_row_indices(&second).unwrap(), [2]);
 }
+
+#[test]
+fn changed_indices_and_delta_agree_at_and_above_the_hosted_row_limit() {
+    let sample = frame(1);
+    for count in [128, 129, 257] {
+        let limits = Limits {
+            max_rows: count,
+            max_cols: sample.cols(),
+            max_cells: count * sample.cols(),
+        };
+        let base = CellFrame::new(
+            sample.stamp(),
+            sample.cols(),
+            vec![sample.rows()[0].clone(); count].into(),
+            sample.cursor(),
+            limits,
+        )
+        .unwrap();
+        for stride in [1, 2, 13] {
+            let mut rows = base.rows().to_vec();
+            let expected: Vec<_> = (0..count)
+                .filter(|i| i % stride == 0 || i + 1 == count)
+                .collect();
+            for &index in &expected {
+                rows[index].wrapped = true;
+            }
+            let next = CellFrame::new(
+                Stamp {
+                    revision: 2,
+                    ..base.stamp()
+                },
+                base.cols(),
+                rows.into(),
+                base.cursor(),
+                limits,
+            )
+            .unwrap();
+            let delta = base.delta_to(&next).unwrap();
+            assert_eq!(base.changed_row_indices(&next).unwrap(), expected);
+            assert!(delta.rows.iter().map(|(i, _)| *i).eq(expected));
+            assert_eq!(base.apply(&delta, limits).unwrap(), next);
+        }
+    }
+}

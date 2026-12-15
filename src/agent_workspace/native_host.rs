@@ -2218,6 +2218,27 @@ fn original_validation_evidence(task: &crate::agent_task::AgentTask) -> bool {
 }
 
 #[cfg(test)]
+fn reopen_fixture_store(paths: &Paths) -> Store {
+    // A parallel test can fork just before our first Store drops. Its
+    // inherited CLOEXEC descriptor can briefly keep the advisory lock
+    // alive until that child execs. The directory is unique to this test;
+    // wait only for this transient lock conflict, never another error.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        match Store::open(paths) {
+            Ok(store) => return store,
+            Err(error)
+                if error == "This session already has a live input owner"
+                    && std::time::Instant::now() < deadline =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            Err(error) => panic!("failed to reopen private fixture store: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod historical_projection_tests {
     use super::*;
 
@@ -2300,7 +2321,7 @@ mod historical_projection_tests {
             .unwrap();
         assert_eq!(version, 7);
         drop(db);
-        let store = Store::open(&paths).unwrap();
+        let store = reopen_fixture_store(&paths);
         let db = rusqlite::Connection::open_with_flags(
             paths.state.join("workspace.sqlite3"),
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -2709,23 +2730,7 @@ mod prepared_goal_evidence_tests {
             let store = Store::open(&paths).unwrap();
             store.save_native(&saved).unwrap();
         }
-        // A parallel test can fork just before our first Store drops. Its
-        // inherited CLOEXEC descriptor can briefly keep the advisory lock
-        // alive until that child execs. The directory is unique to this test;
-        // wait only for this transient lock conflict, never another error.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        let mut store = loop {
-            match Store::open(&paths) {
-                Ok(store) => break store,
-                Err(error)
-                    if error == "This session already has a live input owner"
-                        && std::time::Instant::now() < deadline =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                Err(error) => panic!("failed to reopen private fixture store: {error}"),
-            }
-        };
+        let mut store = reopen_fixture_store(&paths);
         let mut manager = NativeManager::new(paths);
         let result = manager.handle(
             WorkspaceCommand::InspectEvaHandoffWithPreparedGoal { binding: binding() },
