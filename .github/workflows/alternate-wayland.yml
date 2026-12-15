@@ -133,8 +133,7 @@ jobs:
               --keyboard-client "$RUNNER_TEMP/clients/native-keyboard" \
               2>&1 | tee "$RUNNER_TEMP/wayland-stdout/$output.log"
           }
-          keyboard_driver=()
-          if [[ "$LANE" == frozen-fullscreen ]]; then
+          exercise_application_journeys() {
             in_native_wayland ordinary --ordinary-pane --shared-runtime --fullscreen-apps
             in_native_wayland scale-2 --ordinary-pane --shared-runtime --scale 2
             in_native_wayland vim9 --vim9 native
@@ -143,6 +142,10 @@ jobs:
             for entry in keyboard toolbar; do
               in_native_wayland "paste-pressure-$entry" --ordinary-pane --shared-runtime --paste-pressure --paste-entry "$entry"
             done
+          }
+          keyboard_driver=()
+          if [[ "$LANE" == frozen-fullscreen ]]; then
+            exercise_application_journeys
           else
             keyboard_driver=(--physical-modifier-keys)
           fi
@@ -151,6 +154,10 @@ jobs:
           for mode in block chat unified; do
             in_native_wayland "keyboard-$mode" --structured-pane "$mode" --keyboard-protocol "${keyboard_driver[@]}"
           done
+          if [[ "$LANE" == current-pin-keyboard ]]; then
+            # Keep the keyboard proof even if a later application journey fails.
+            exercise_application_journeys
+          fi
       - name: Retain compositor and product observations
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
