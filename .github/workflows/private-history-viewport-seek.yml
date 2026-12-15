@@ -20,7 +20,8 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git rev-parse HEAD^)" = 4d2d9a2305a4f89846793be3165bf974854146de
+          test "$(git rev-parse HEAD^^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           profile="$RUNNER_TEMP/history-viewport"
           mkdir "$profile"
@@ -99,7 +100,7 @@ jobs:
               println!("HISTORY_BUILD depth={depth} first_oldest_ns={first_layout_ns} charged_bytes={} {}",t.history_retained_bytes(),rss);
           }
           RUST
-          cargo test --locked --release --manifest-path crates/jterm_runtime/Cargo.toml --test private_history_viewport_seek --no-run --message-format=json-render-diagnostics >"$profile/build.json"
+          cargo test --locked --release --manifest-path crates/jterm_runtime/Cargo.toml --features terminal --test private_history_viewport_seek --no-run --message-format=json-render-diagnostics >"$profile/build.json"
           bin=$(python3 -c 'import json,sys; v=[r["executable"] for s in open(sys.argv[1]) if (r:=json.loads(s)).get("reason")=="compiler-artifact" and r.get("executable") and r["target"]["name"]=="private_history_viewport_seek"]; assert len(v)==1,v; print(v[0])' "$profile/build.json")
           lscpu > "$profile/host.txt"
           sha256sum "$bin" > "$profile/binary.sha256"
