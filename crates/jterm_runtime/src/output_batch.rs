@@ -1,5 +1,6 @@
 //! Bytes retain their native reader identity through frame slicing and parking.
 pub use crate::reply_owner::ReplyOwner;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -97,8 +98,11 @@ struct OriginSpan {
 
 #[derive(Clone, Debug, Default)]
 pub struct OutputBuffer {
-    bytes: Vec<u8>,
-    spans: Vec<OriginSpan>,
+    // A deque lets a small frame take a prefix without copying the unread
+    // suffix. Only append can wrap the bytes; it restores contiguity before
+    // returning so as_bytes() always exposes a single slice.
+    bytes: VecDeque<u8>,
+    spans: VecDeque<OriginSpan>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -112,16 +116,19 @@ pub struct OutputFragment<'a> {
 impl OutputBuffer {
     pub fn from_parts(bytes: Vec<u8>, origin: Option<OutputOrigin>) -> Self {
         let spans = if bytes.is_empty() {
-            Vec::new()
+            VecDeque::new()
         } else {
-            vec![OriginSpan {
+            VecDeque::from([OriginSpan {
                 len: bytes.len(),
                 origin,
                 offset: 0,
                 quarantined: false,
-            }]
+            }])
         };
-        Self { bytes, spans }
+        Self {
+            bytes: bytes.into(),
+            spans,
+        }
     }
     pub fn len(&self) -> usize {
         self.bytes.len()
@@ -130,10 +137,12 @@ impl OutputBuffer {
         self.bytes.is_empty()
     }
     pub fn as_bytes(&self) -> &[u8] {
-        &self.bytes
+        let (bytes, wrapped) = self.bytes.as_slices();
+        debug_assert!(wrapped.is_empty());
+        bytes
     }
     pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
+        self.bytes.into()
     }
     pub fn extend(&mut self, mut other: Self) {
         // The first reader batch can retain its allocation. Multiple spans
@@ -146,8 +155,9 @@ impl OutputBuffer {
     }
     pub fn append(&mut self, other: &mut Self) {
         self.bytes.append(&mut other.bytes);
+        self.bytes.make_contiguous();
         for span in other.spans.drain(..) {
-            if let Some(last) = self.spans.last_mut() {
+            if let Some(last) = self.spans.back_mut() {
                 if last.origin == span.origin
                     && last.quarantined == span.quarantined
                     && (last.origin.is_none()
@@ -157,10 +167,10 @@ impl OutputBuffer {
                     continue;
                 }
             }
-            self.spans.push(span);
+            self.spans.push_back(span);
             if self.spans.len() > MAX_ORIGIN_SPANS {
                 self.spans.clear();
-                self.spans.push(OriginSpan {
+                self.spans.push_back(OriginSpan {
                     len: self.bytes.len(),
                     origin: None,
                     offset: 0,
@@ -172,34 +182,43 @@ impl OutputBuffer {
     }
     pub fn split_off(&mut self, at: usize) -> Self {
         assert!(at <= self.len());
-        let bytes = self.bytes.split_off(at);
-        let mut left = Vec::new();
-        let mut right = Vec::new();
-        let mut start = 0;
-        for span in self.spans.drain(..) {
-            let end = start + span.len;
-            if end <= at {
-                left.push(span);
-            } else if start >= at {
-                right.push(span);
-            } else {
-                let left_len = at - start;
-                left.push(OriginSpan {
-                    len: left_len,
-                    ..span
-                });
-                right.push(OriginSpan {
-                    len: span.len - left_len,
-                    offset: span.offset + left_len,
-                    ..span
-                });
-            }
-            start = end;
+        if at == 0 {
+            return std::mem::take(self);
         }
-        self.spans = left;
+        if at == self.len() {
+            return Self::default();
+        }
+        // Move at most the smaller side of the split. Ordered output can
+        // consume one large reader batch over hundreds of small frame polls.
+        let bytes = if at <= self.len() / 2 {
+            let prefix = self.as_bytes()[..at].to_vec();
+            self.bytes.drain(..at);
+            std::mem::replace(&mut self.bytes, prefix.into())
+        } else {
+            let mut suffix = self.bytes.split_off(at);
+            suffix.make_contiguous();
+            suffix
+        };
+        let mut left = VecDeque::new();
+        let mut remaining = at;
+        while remaining > 0 {
+            let span = self.spans.front_mut().unwrap();
+            if span.len <= remaining {
+                remaining -= span.len;
+                left.push_back(self.spans.pop_front().unwrap());
+            } else {
+                left.push_back(OriginSpan {
+                    len: remaining,
+                    ..*span
+                });
+                span.offset += remaining;
+                span.len -= remaining;
+                break;
+            }
+        }
         Self {
             bytes,
-            spans: right,
+            spans: std::mem::replace(&mut self.spans, left),
         }
     }
     pub fn quarantine(&mut self) {
@@ -209,8 +228,9 @@ impl OutputBuffer {
     }
     pub fn fragments(&self) -> impl Iterator<Item = OutputFragment<'_>> {
         let mut start = 0;
+        let bytes = self.as_bytes();
         self.spans.iter().map(move |span| {
-            let bytes = &self.bytes[start..start + span.len];
+            let bytes = &bytes[start..start + span.len];
             start += span.len;
             OutputFragment {
                 bytes,
@@ -291,6 +311,51 @@ mod tests {
         }
     }
     #[test]
+    fn repeated_small_polls_retain_the_unread_allocation_and_offsets() {
+        let mut source = OutputSource::default();
+        let bytes: Vec<_> = (0..65536).map(|n| (n % 251) as u8).collect();
+        let mut batch = source.batch(bytes.clone(), Instant::now());
+        let original = batch.as_bytes().as_ptr();
+        let origin = batch.fragments().next().unwrap().origin;
+        batch.quarantine();
+        let mut offset = 0;
+        while !batch.is_empty() {
+            let at = 257.min(batch.len());
+            let tail = batch.split_off(at);
+            let fragment = batch.fragments().next().unwrap();
+            assert_eq!(fragment.bytes, &bytes[offset..offset + at]);
+            assert_eq!(fragment.offset, offset);
+            assert_eq!(fragment.origin, origin);
+            assert!(fragment.quarantined);
+            offset += at;
+            if tail.len() >= at {
+                assert_eq!(tail.as_bytes().as_ptr(), original.wrapping_add(offset));
+            }
+            batch = tail;
+        }
+        assert_eq!(offset, bytes.len());
+    }
+
+    #[test]
+    fn appending_across_a_consumed_prefix_keeps_fragments_contiguous() {
+        let mut source = OutputSource::default();
+        let mut batch = source.batch(b"abcdefgh".to_vec(), Instant::now());
+        let mut tail = batch.split_off(3);
+        tail.quarantine();
+        tail.extend(source.batch(b"ijk".to_vec(), Instant::now()));
+        assert_eq!(tail.as_bytes(), b"defghijk");
+        let fragments: Vec<_> = tail.fragments().collect();
+        assert_eq!(fragments.len(), 2);
+        assert_eq!(fragments[0].bytes, b"defgh");
+        assert_eq!(fragments[0].offset, 3);
+        assert!(fragments[0].quarantined);
+        assert_eq!(fragments[1].bytes, b"ijk");
+        assert_eq!(fragments[1].offset, 0);
+        assert!(!fragments[1].quarantined);
+        assert_eq!(tail.into_bytes(), b"defghijk");
+    }
+
+    #[test]
     fn missing_reader_time_never_becomes_a_fresh_delivery_timestamp() {
         let mut source = OutputSource::default();
         let data = source.coalesced(b"retained".to_vec(), None);
@@ -326,14 +391,14 @@ mod tests {
             if quarantined {
                 tail.quarantine();
             }
-            let bytes = tail.bytes.as_ptr();
-            let spans = tail.spans.as_ptr();
+            let bytes = tail.as_bytes().as_ptr();
+            let spans = tail.spans.as_slices().0.as_ptr();
             let expected = tail.spans.clone();
             let mut delivered = OutputBuffer::default();
             delivered.extend(tail);
             assert_eq!(delivered.as_bytes(), b"payload");
-            assert_eq!(delivered.bytes.as_ptr(), bytes);
-            assert_eq!(delivered.spans.as_ptr(), spans);
+            assert_eq!(delivered.as_bytes().as_ptr(), bytes);
+            assert_eq!(delivered.spans.as_slices().0.as_ptr(), spans);
             assert_eq!(delivered.spans, expected);
             assert_eq!(
                 delivered

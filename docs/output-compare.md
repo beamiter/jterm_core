@@ -36,9 +36,17 @@ private-file, redaction, and bounded-snapshot behavior.
 Each input is examined up to 256 KiB and 4096 physical lines. UTF-8 prefixes never
 split a scalar. Exact common prefixes and suffixes are retained without building
 an alignment matrix. The changed middle uses a longest-common-subsequence matrix
-only if it has at most 1,048,576 cells (2 MiB of `u16` storage). A larger middle is
-shown as removed/added regions with an explicit coarse-alignment notice; the
-result is not presented as a minimal edit distance. Expanded display text is
+only if it has at most 1,048,576 cells (2 MiB of `u16` storage).
+
+For larger middles, a bounded Myers search tries up to 128 insertions and
+deletions combined, with at most 1,048,576 line comparisons. It stores one
+`usize` per pair of edit counts in a 129 × 129 table. A replacement counts as
+one deletion and one insertion. For example, changing just the first and last
+lines of a 4096-line capture keeps all 4094 intervening lines as context.
+If the search runs out of budget, it discards the partial path and shows
+the entire middle as removed and added with a coarse-alignment notice.
+
+Expanded display text is
 capped at 512 KiB, including its clipping notice. These bounds limit individual
 work, but do not establish measured desktop latency on every machine; hosts may
 use an existing bounded worker when appropriate.
@@ -52,3 +60,5 @@ cargo test --locked --lib output_compare
 Coverage includes inserted lines, repeated/reordered content, reconstruction of
 both sources, empty output, CRLF/final-newline differences, Unicode, upstream
 truncation, input limits, coarse fallback, and expansion by control characters.
+The sparse path is checked against dense LCS lengths and both source texts
+for every pair of binary line sequences through length five.

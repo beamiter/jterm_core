@@ -104,9 +104,16 @@ v2 is selected only for a peer that has already advertised v2 support.
   renderers can invalidate row authority without rescanning arbitrary output.
   Raw iTerm2 `OSC 1337;CurrentDir` compatibility values reach the terminal only
   when the exact path is bounded and visually unambiguous; OSC 7 remains the
-  canonical encoded cwd channel.
+  canonical encoded cwd channel. The engine retains a split UTF-8 scalar
+  inline and preserves the distinct Ember and Frost recovery rules.
 - PTY input guarding, review-only command insertion, child environments,
   process-group lifecycle management, and restorable-command quoting.
+  Splitting small frames from a large PTY batch reuses the unread storage
+  while preserving capture times and source offsets. Invalid read lengths
+  stop the session reader and close the input queue.
+- [Retained output comparison](docs/output-compare.md) preserves unchanged
+  context between widely separated edits in long command outputs. It marks
+  coarse results when exact alignment exceeds the work budget.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.
@@ -116,8 +123,12 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Private atomic snapshots, command history, jsh execution journals, pane
   layouts, Git metadata, notifications, and host/Flatpak command routing.
   Command-history appends leave already-private file modes untouched while
-  retaining their file-data and parent-directory durability barriers. The
-  journal v1 version and byte/event/record ceilings are public, and its reader
+  retaining their file-data and parent-directory durability barriers. Recent
+  lookups start at the last 16 KiB, expanding backwards up to the existing
+  4 MiB window until enough distinct commands are found. Reads and compaction
+  skip malformed physical records, including invalid UTF-8. A timed-out flush
+  leaves any unacknowledged write error for the next caller.
+  The journal v1 version and byte/event/record ceilings are public, and its reader
   keeps jsh's JSON-escaped multiline commands plus the pre-rename version alias
   so migrated shell history and live OSC metadata resolve identically. Every
   physical line, including future-version and unknown additive events, is

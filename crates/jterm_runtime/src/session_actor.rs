@@ -1338,6 +1338,34 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         // 非 hangup 的重复读取错误只报告一次，直到再次读到数据。
         let mut read_error_reported = false;
 
+        enum ReadFailure {
+            Transport(String),
+            InvalidCount(String),
+        }
+        // Both the normal drain and hangup recovery run under the transport
+        // lock. Reject a broken read contract before granting reply authority,
+        // spinning on zero progress or indexing beyond the supplied buffer.
+        let read = |transport: &mut T, buf: &mut [u8]| {
+            observed_read(
+                descriptor.as_fd(),
+                write_queue.reply_authority.as_ref(),
+                || {
+                    let outcome = transport.read(buf).map_err(ReadFailure::Transport)?;
+                    if let ReadOutcome::Data(n) = outcome {
+                        if !(1..=buf.len()).contains(&n) {
+                            write_queue.close();
+                            return Err(ReadFailure::InvalidCount(format!(
+                                "PTY reader stopped: invalid read count {n} for a {}-byte buffer",
+                                buf.len()
+                            )));
+                        }
+                    }
+                    Ok(outcome)
+                },
+                |outcome| *outcome,
+            )
+        };
+
         loop {
             // 检查 shutdown 标志
             if shutdown.load(Ordering::Relaxed) {
@@ -1358,20 +1386,10 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 // Hangup can be transient: a live child may later reopen
                 // /dev/tty. Probe non-blockingly before reaping so that Data or
                 // WouldBlock returns the loop to normal poll-based reading.
-                let recovery_probe = {
-                    let mut pty_guard = pty.lock();
-                    observed_read(
-                        descriptor.as_fd(),
-                        write_queue.reply_authority.as_ref(),
-                        || pty_guard.read(&mut buf),
-                        |outcome| *outcome,
-                    )
-                };
+                let recovery_probe = read(&mut pty.lock(), &mut buf);
                 match recovery_probe {
                     Ok(ReadOutcome::Data(n)) => {
-                        if n > 0 && accumulated.is_empty() {
-                            first_read_at = Some(std::time::Instant::now());
-                        }
+                        first_read_at = Some(std::time::Instant::now());
                         accumulated.extend_from_slice(&buf[..n]);
                         read_error_reported = false;
                         read_closed = false;
@@ -1385,7 +1403,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         continue;
                     }
                     Ok(ReadOutcome::Eof | ReadOutcome::Hangup) => {}
-                    Err(error) if !read_error_reported => {
+                    Err(ReadFailure::InvalidCount(error)) => {
+                        events.send(SessionEvent::Error(error));
+                        return;
+                    }
+                    Err(ReadFailure::Transport(error)) if !read_error_reported => {
                         read_error_reported = true;
                         if !events.send(SessionEvent::Error(format!(
                             "Read error while waiting for PTY recovery: {error}"
@@ -1471,15 +1493,10 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         let mut pty_guard = pty.lock();
                         let mut after = After::Continue;
                         loop {
-                            match observed_read(
-                                descriptor.as_fd(),
-                                write_queue.reply_authority.as_ref(),
-                                || pty_guard.read(&mut buf),
-                                |outcome| *outcome,
-                            ) {
+                            match read(&mut pty_guard, &mut buf) {
                                 Ok(ReadOutcome::Data(n)) => {
                                     read_error_reported = false;
-                                    if n > 0 && accumulated.is_empty() {
+                                    if accumulated.is_empty() {
                                         first_read_at = Some(std::time::Instant::now());
                                     }
                                     accumulated.extend_from_slice(&buf[..n]);
@@ -1498,7 +1515,11 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                                     after = After::ReadClosed;
                                     break;
                                 }
-                                Err(e) => {
+                                Err(ReadFailure::InvalidCount(error)) => {
+                                    after = After::Stop(SessionEvent::Error(error));
+                                    break;
+                                }
+                                Err(ReadFailure::Transport(e)) => {
                                     if !pty_guard.is_alive() {
                                         write_queue.close();
                                         after = After::Stop(match pty_guard.wait_timeout(0) {

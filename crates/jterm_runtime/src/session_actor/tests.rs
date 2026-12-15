@@ -1433,6 +1433,7 @@ fn captured_extent_orders_derived_reply_before_the_user_intent() {
 }
 
 struct OutputCapacityTransport {
+    scripted_reads: VecDeque<ReadOutcome>,
     descriptor: std::os::unix::net::UnixStream,
     capacity: Option<std::num::NonZeroUsize>,
     alive: Arc<AtomicBool>,
@@ -1447,6 +1448,10 @@ impl AsFd for OutputCapacityTransport {
 impl SessionTransport for OutputCapacityTransport {
     fn read(&mut self, buffer: &mut [u8]) -> Result<ReadOutcome, String> {
         use std::io::Read;
+        if let Some(outcome) = self.scripted_reads.pop_front() {
+            buffer[0] = b'x';
+            return Ok(outcome);
+        }
         match self.descriptor.read(buffer) {
             Ok(0) => Ok(ReadOutcome::Eof),
             Ok(count) => Ok(ReadOutcome::Data(count)),
@@ -1500,12 +1505,39 @@ fn output_capacity_transport(
     descriptor.set_nonblocking(true).unwrap();
     (
         OutputCapacityTransport {
+            scripted_reads: VecDeque::new(),
             descriptor,
             capacity: capacity.map(|value| std::num::NonZeroUsize::new(value).unwrap()),
             alive: Arc::new(AtomicBool::new(true)),
         },
         peer,
     )
+}
+
+#[test]
+fn invalid_transport_read_preserves_prior_bytes_and_retires_input() {
+    use std::io::Write;
+    for count in [0, usize::MAX] {
+        for recovering in [false, true] {
+            let (mut transport, mut peer) = output_capacity_transport(Some(1));
+            transport.scripted_reads.push_back(ReadOutcome::Data(1));
+            if recovering {
+                transport.scripted_reads.push_back(ReadOutcome::Hangup);
+            }
+            transport.scripted_reads.push_back(ReadOutcome::Data(count));
+            let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+            peer.write_all(b"ready").unwrap();
+            let next = || actor.events().recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(matches!(next(), SessionEvent::Output(batch) if batch.as_bytes() == b"x"));
+            assert!(matches!(next(), SessionEvent::Error(error)
+                if error.contains(&format!("invalid read count {count} "))));
+            assert_eq!(actor.write(b"after failure"), Err(WriteError::Closed));
+            assert!(matches!(
+                actor.events().recv_timeout(Duration::from_secs(2)),
+                Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+            ));
+        }
+    }
 }
 
 #[test]

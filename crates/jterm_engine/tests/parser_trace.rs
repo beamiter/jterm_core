@@ -103,6 +103,57 @@ fn utf8_matches_standard_library_at_all_splits() {
 }
 
 #[test]
+fn fragmented_utf8_first_continuations_preserve_profile_grouping_and_exact_carry() {
+    for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+        for mut parser in [
+            Parser::with_profile(limits(), profile),
+            Parser::with_bounded_profile(limits(), profile).unwrap(),
+        ] {
+            for lead in 0xc2..=0xf4 {
+                let width = match lead {
+                    0xc2..=0xdf => 2,
+                    0xe0..=0xef => 3,
+                    _ => 4,
+                };
+                for second in 0x80..=0xbf {
+                    let bytes = [lead, second, 0x80, 0x80];
+                    let scalar = std::str::from_utf8(&bytes[..width]);
+                    let mut out = Vec::new();
+                    for end in 1..=width {
+                        parser.begin_feed();
+                        feed(&mut parser, &bytes[end - 1..end], &mut out);
+                        let pending = end < width
+                            && (end == 1
+                                || scalar.is_ok()
+                                || profile == ParserProfile::FrostLegacyV1);
+                        let snapshot = parser.snapshot();
+                        let mut expected = [0; 4];
+                        if pending {
+                            expected[..end].copy_from_slice(&bytes[..end]);
+                        }
+                        assert_eq!(snapshot.utf8_buf, expected);
+                        assert_eq!(snapshot.utf8_len as usize, if pending { end } else { 0 });
+                        assert_eq!(
+                            snapshot.utf8_expected as usize,
+                            if pending { width } else { 0 }
+                        );
+                        assert_eq!(parser.retained_bytes(), snapshot.utf8_len as usize);
+                    }
+                    out.retain(|token| token != "Boundary");
+                    match scalar {
+                        Ok(text) => assert_eq!(out, [format!("P{text}")]),
+                        Err(_) if profile == ParserProfile::EmberV1 => {
+                            assert_eq!(out, vec!["P�"; width]);
+                        }
+                        Err(_) => assert_eq!(out, ["P�"]),
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn no_input_preserves_partial_state_and_ris_allows_same_batch_suffix() {
     let mut p = Parser::new(limits());
     let mut out = Vec::new();

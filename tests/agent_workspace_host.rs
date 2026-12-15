@@ -1572,7 +1572,16 @@ fn api_worker_starts_after_the_running_hosts_executable_was_unlinked() {
     h.host.kill().unwrap();
     h.host.wait().unwrap();
     let executable = h.root.join("bin/private-session-host");
-    std::fs::copy(host_executable(), &executable).unwrap();
+    // Keep the writable executable descriptor out of this parallel test
+    // process. A sibling fork can otherwise inherit it until exec and make
+    // the immediate launch below fail with ETXTBSY, even with CLOEXEC.
+    let copied = Command::new("/bin/cp")
+        .arg("--")
+        .arg(host_executable())
+        .arg(&executable)
+        .status()
+        .unwrap();
+    assert!(copied.success(), "copying the private session host failed");
     h.host = Command::new(&executable)
         .arg("--jterm-session-host")
         .env("JTERM_WORKSPACE_STATE_DIR", &h.state)

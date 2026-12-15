@@ -34,6 +34,7 @@ const MAX_HISTORY_PATH_BYTES: usize = 16 * 1024;
 /// synchronous read bounded even when the on-disk history has reached its
 /// 32 MiB compaction threshold.
 const READ_RECENT_TAIL_BYTES: u64 = 4 * 1024 * 1024;
+const READ_RECENT_INITIAL_BYTES: usize = 16 * 1024;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const TEMP_FILE_ATTEMPTS: usize = 128;
@@ -709,10 +710,14 @@ fn run_history_writer(receiver: mpsc::Receiver<WriterMessage>) {
                 }
             }
             WriterMessage::Flush(acknowledge) => {
-                let result = pending_error
-                    .take()
-                    .map_or(Ok(()), |(kind, message)| Err(io::Error::new(kind, message)));
-                let _ = acknowledge.send(result);
+                // Only a delivered acknowledgement starts a new generation.
+                // A timed-out receiver may have gone away while we were writing.
+                let result = pending_error.as_ref().map_or(Ok(()), |(kind, message)| {
+                    Err(io::Error::new(*kind, message.clone()))
+                });
+                if acknowledge.send(result).is_ok() {
+                    pending_error = None;
+                }
             }
         }
     }
@@ -897,6 +902,18 @@ pub fn append(
     Ok(())
 }
 
+/// Both the palette and compaction accept only complete physical JSONL lines.
+/// Decode after framing so a damaged UTF-8 sequence cannot abort the scan.
+fn decode_record(line: &[u8]) -> Option<CommandHistoryRecord> {
+    if line.len() > MAX_RECORD_BYTES || !line.ends_with(b"\n") {
+        return None;
+    }
+    let record: CommandHistoryRecord =
+        serde_json::from_str(std::str::from_utf8(line).ok()?).ok()?;
+    validate_record_fields(&record.command, record.cwd.as_deref()).ok()?;
+    Some(record)
+}
+
 fn read_recent_from<R: Read + Seek>(
     input: &mut R,
     file_len: u64,
@@ -906,64 +923,50 @@ fn read_recent_from<R: Read + Seek>(
         return Ok(Vec::new());
     }
 
-    let start = file_len.saturating_sub(READ_RECENT_TAIL_BYTES);
-    let starts_at_line_boundary = if start == 0 {
-        true
-    } else {
-        input.seek(SeekFrom::Start(start - 1))?;
-        let mut previous = [0_u8; 1];
-        input.read(&mut previous)? == 1 && previous[0] == b'\n'
-    };
-
-    input.seek(SeekFrom::Start(start))?;
-    let tail_len = file_len - start;
-    let mut tail = Vec::with_capacity(tail_len as usize);
-    input.take(tail_len).read_to_end(&mut tail)?;
-    if tail.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    // A bounded tail normally starts in the middle of a physical JSONL line.
-    // Drop that fragment unless the byte immediately before the window was a
-    // newline. Likewise, ignore an unterminated final line: another process
-    // may still be appending it.
-    let first_complete = if starts_at_line_boundary {
-        0
-    } else {
-        let Some(newline) = tail.iter().position(|byte| *byte == b'\n') else {
-            return Ok(Vec::new());
-        };
-        newline + 1
-    };
-    let Some(last_newline) = tail.iter().rposition(|byte| *byte == b'\n') else {
-        return Ok(Vec::new());
-    };
-    if first_complete >= last_newline {
-        return Ok(Vec::new());
-    }
-
+    // Include one byte before the window solely as a possible separator.
+    // Only the actual beginning of the file can start a line without one.
+    let lower_bound = file_len.saturating_sub(READ_RECENT_TAIL_BYTES + 1);
+    let mut offset = file_len;
+    let mut read_size = READ_RECENT_INITIAL_BYTES;
+    let mut buffer = Vec::new();
     let mut seen = HashSet::new();
     let mut records = Vec::with_capacity(max_entries.min(256));
-    for line in tail[first_complete..last_newline]
-        .rsplit(|byte| *byte == b'\n')
-        .filter(|line| !line.is_empty())
-    {
-        // Match append/read's physical-record limit, including the newline
-        // excluded by `rsplit`.
-        if line.len().saturating_add(1) > MAX_RECORD_BYTES {
-            continue;
-        }
-        let Ok(record) = serde_json::from_slice::<CommandHistoryRecord>(line) else {
-            continue;
-        };
-        if validate_record_fields(&record.command, record.cwd.as_deref()).is_err()
-            || !seen.insert(record.command.clone())
+
+    while offset > lower_bound {
+        let count = read_size.min((offset - lower_bound) as usize);
+        offset -= count as u64;
+        input.seek(SeekFrom::Start(offset))?;
+
+        // Prepend older bytes to the one unfinished line. Doubling each read
+        // keeps the total copying linear even for a long line without breaks.
+        let carry = buffer.len();
+        buffer.resize(count + carry, 0);
+        buffer.copy_within(..carry, count);
+        input.read_exact(&mut buffer[..count])?;
+        read_size *= 2;
+
+        let mut end = buffer.len();
+        for start in memchr::memrchr_iter(b'\n', &buffer[..count])
+            .map(|index| index + 1)
+            .chain((offset == 0 && file_len <= READ_RECENT_TAIL_BYTES).then_some(0))
         {
-            continue;
+            let line = &buffer[start..end];
+            end = start;
+            let Some(record) = decode_record(line) else {
+                continue;
+            };
+            if seen.insert(record.command.clone()) {
+                records.push(record);
+                if records.len() == max_entries {
+                    return Ok(records);
+                }
+            }
         }
-        records.push(record);
-        if records.len() == max_entries {
-            break;
+        buffer.truncate(end);
+        // Discard an incomplete final write or an oversized suffix. Earlier
+        // fragments without a trailing newline will also fail framing.
+        if buffer.len() > MAX_RECORD_BYTES || !buffer.ends_with(b"\n") {
+            buffer.clear();
         }
     }
     Ok(records)
@@ -1006,25 +1009,6 @@ fn compact(path: &Path, max_entries: usize) -> io::Result<()> {
     compact_locked(path, max_entries.max(1))
 }
 
-/// Consume the remainder of one physical line without allocating storage
-/// proportional to its length. `BufRead::read_until` appends every skipped byte
-/// to its output buffer, so using it for a corrupt multi-gigabyte line could
-/// exhaust the process even though command-history records are size-bounded.
-fn discard_through_newline<R: BufRead>(reader: &mut R) -> io::Result<()> {
-    loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            return Ok(());
-        }
-        let newline = available.iter().position(|byte| *byte == b'\n');
-        let consumed = newline.map_or(available.len(), |index| index + 1);
-        reader.consume(consumed);
-        if newline.is_some() {
-            return Ok(());
-        }
-    }
-}
-
 /// Compact while the caller owns the history sidecar lock. Keeping append,
 /// scan, temp write, and rename in one critical section prevents a second
 /// anvil process from appending to an inode that is about to be replaced.
@@ -1041,28 +1025,22 @@ fn compact_locked_with_budget(
     let mut reader = BufReader::new(input);
     let mut recent = VecDeque::with_capacity(max_entries.min(16_384));
     let mut recent_bytes = 0usize;
-    let mut line = String::new();
+    let mut line = Vec::new();
     loop {
         line.clear();
         let bytes = reader
             .by_ref()
             .take((MAX_RECORD_BYTES + 1) as u64)
-            .read_line(&mut line)?;
+            .read_until(b'\n', &mut line)?;
         if bytes == 0 {
             break;
         }
-        if bytes > MAX_RECORD_BYTES || !line.ends_with('\n') {
-            // Finish consuming a corrupt/oversized physical line before
-            // looking for the next valid record.
-            if !line.ends_with('\n') {
-                discard_through_newline(&mut reader)?;
-            }
+        if !line.ends_with(b"\n") {
+            // Never allocate the remainder of a corrupt oversized line.
+            reader.skip_until(b'\n')?;
             continue;
         }
-        let Ok(record) = serde_json::from_str::<CommandHistoryRecord>(line.trim_end()) else {
-            continue;
-        };
-        if validate_record_fields(&record.command, record.cwd.as_deref()).is_err() {
+        if decode_record(&line).is_none() {
             continue;
         }
         recent_bytes = recent_bytes.saturating_add(line.len());
@@ -1084,7 +1062,7 @@ fn compact_locked_with_budget(
         {
             let mut writer = BufWriter::new(output);
             for record in recent {
-                writer.write_all(record.as_bytes())?;
+                writer.write_all(&record)?;
             }
             writer.flush()?;
             writer.get_ref().sync_all()?;
@@ -1298,6 +1276,62 @@ mod tests {
     }
 
     #[test]
+    fn short_recent_queries_stop_after_one_small_read() {
+        let mut contents = vec![b'x'; READ_RECENT_TAIL_BYTES as usize];
+        contents.extend_from_slice(
+            b"\n{\"command\":\"new\",\"exit_code\":0}\n{\"command\":\"new\",\"exit_code\":1}\n",
+        );
+        let file_len = contents.len() as u64;
+        let mut input = CountingCursor {
+            inner: Cursor::new(contents),
+            bytes_read: 0,
+        };
+        let records = read_recent_from(&mut input, file_len, 1).unwrap();
+        assert_eq!(records[0].exit_code, 1);
+        assert!(
+            input.bytes_read <= READ_RECENT_INITIAL_BYTES,
+            "read {} bytes",
+            input.bytes_read
+        );
+    }
+
+    #[test]
+    fn recent_records_cross_read_boundaries_without_losing_utf8_or_metadata() {
+        let mut contents = b"{\"command\":\"old\",\"exit_code\":1}\n".to_vec();
+        let command = format!(
+            "{}界{}",
+            "a".repeat(4 * READ_RECENT_INITIAL_BYTES),
+            "b".repeat(READ_RECENT_INITIAL_BYTES - b"xx\",\"exit_code\":2}\n".len())
+        );
+        contents.extend_from_slice(
+            format!("{{\"command\":\"{command}\",\"exit_code\":2}}\n").as_bytes(),
+        );
+        // The first read starts inside the three-byte character.
+        assert_eq!(
+            contents[contents.len() - READ_RECENT_INITIAL_BYTES],
+            "界".as_bytes()[1]
+        );
+        let len = contents.len() as u64;
+        let records = read_recent_from(&mut Cursor::new(contents), len, 10).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].command, command);
+        assert_eq!(records[0].exit_code, 2);
+        assert_eq!(records[1].command, "old");
+    }
+
+    #[test]
+    fn recent_tail_only_accepts_a_line_at_the_limit_after_a_separator() {
+        for &separator in b"x\n" {
+            let mut contents = vec![separator];
+            contents.extend_from_slice(b"{\"command\":\"first\",\"exit_code\":0}\n");
+            contents.resize(READ_RECENT_TAIL_BYTES as usize + 1, b'x');
+            let len = contents.len() as u64;
+            let records = read_recent_from(&mut Cursor::new(contents), len, 1).unwrap();
+            assert_eq!(records.len(), usize::from(separator == b'\n'));
+        }
+    }
+
+    #[test]
     fn read_recent_reads_only_the_bounded_tail() {
         let mut contents = vec![b'x'; READ_RECENT_TAIL_BYTES as usize + 64 * 1024];
         contents.extend_from_slice(
@@ -1427,6 +1461,26 @@ mod tests {
                 .map(|record| record.command.as_str())
                 .collect::<Vec<_>>(),
             vec!["safe"]
+        );
+        cleanup(&path);
+    }
+
+    #[test]
+    fn compaction_recovers_after_invalid_utf8_and_split_oversized_lines() {
+        let path = temp_path("compact-invalid-utf8");
+        let first = b"{\"command\":\"first\",\"exit_code\":0}\r\n";
+        let last = b"{\"command\":\"last\",\"exit_code\":1}\n";
+        let mut contents = first.to_vec();
+        contents.extend_from_slice(b"\xff\n");
+        contents.extend(std::iter::repeat_n(b'x', MAX_RECORD_BYTES));
+        contents.extend_from_slice("界".as_bytes());
+        contents.extend_from_slice(first);
+        contents.extend_from_slice(last);
+        write_test_history(&path, contents);
+        compact(&path, 10).unwrap();
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            [first.as_slice(), last.as_slice()].concat()
         );
         cleanup(&path);
     }
@@ -1747,6 +1801,11 @@ mod tests {
             sender.send(WriterMessage::Flush(acknowledge)).unwrap();
             received.recv_timeout(Duration::from_secs(1)).unwrap()
         };
+        // A caller whose deadline elapsed before delivery never received
+        // the error. The next live caller still needs that failure.
+        let (expired, abandoned) = mpsc::sync_channel(0);
+        drop(abandoned);
+        sender.send(WriterMessage::Flush(expired)).unwrap();
         assert!(flush(&sender).is_err());
         assert!(flush(&sender).is_ok(), "the next generation starts clean");
         assert_eq!(fs::read(&victim).unwrap(), b"keep me");

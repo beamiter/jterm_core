@@ -151,18 +151,21 @@ impl FindScanBudget {
     }
 
     pub fn exhausted(&self) -> bool {
-        self.time_exhausted() || self.remaining_bytes == 0
+        self.remaining_bytes == 0 || self.time_exhausted()
     }
 
+    /// Charges only the bytes returned. If `incomplete` is set, yield before
+    /// retrying the suffix. The next code point may not fit even if
+    /// [`Self::exhausted`] is false.
     pub fn take_prefix<'a>(&mut self, text: &'a str) -> ScanPrefix<'a> {
-        if self.time_exhausted() || self.remaining_bytes == 0 {
+        if text.is_empty() || self.exhausted() {
             return ScanPrefix {
-                text: "",
+                text: &text[..0],
                 incomplete: !text.is_empty(),
             };
         }
         let prefix = utf8_prefix(text, self.remaining_bytes);
-        self.remaining_bytes = self.remaining_bytes.saturating_sub(prefix.len());
+        self.remaining_bytes -= prefix.len();
         ScanPrefix {
             text: prefix,
             incomplete: prefix.len() < text.len(),
@@ -194,7 +197,7 @@ pub fn utf8_prefix(text: &str, max_bytes: usize) -> &str {
     if text.len() <= max_bytes {
         return text;
     }
-    let mut end = max_bytes.min(text.len());
+    let mut end = max_bytes;
     while end > 0 && !text.is_char_boundary(end) {
         end -= 1;
     }
@@ -251,489 +254,22 @@ mod tests {
     /// with a resume still in hand — both edges cancel the pending source.
     #[test]
     fn continue_idle_resume_edges_drop_stale_or_finished_walks() {
-        // Matching generation + resume: keep walking.
-        assert!(cross_block_search_continue_is_current(0, 0, true));
-        assert!(cross_block_search_continue_is_current(
-            u64::MAX,
-            u64::MAX,
-            true
-        ));
-        // wrapping_add bump (dialog schedule_rebuild) invalidates the slice.
-        let scheduled = 0_u64;
-        let live = scheduled.wrapping_add(1);
-        assert!(!cross_block_search_continue_is_current(
-            scheduled, live, true
-        ));
-        // Same wrapping schedule bump at the u64 boundary (MAX→0).
-        assert!(!cross_block_search_continue_is_current(u64::MAX, 0, true));
-        // Finished last slice cleared the cursor before Break.
-        assert!(!cross_block_search_continue_is_current(3, 3, false));
-        // Stale generation without a resume is still not current.
-        assert!(!cross_block_search_continue_is_current(1, 2, false));
-        // Scheduled ahead of live (speculative gen / rewound live) must cancel
-        // even with a resume still in hand — close bumps generation first, and
-        // a slice captured after the bump must not walk against an older live.
-        assert!(!cross_block_search_continue_is_current(5, 4, true));
-        // Gen-0 finished walk (no resume) cancels the same way as any other
-        // matching-generation empty cursor.
-        assert!(!cross_block_search_continue_is_current(0, 0, false));
-        // Wrapping MAX→0 bump with a finished cursor cancels like any empty resume.
-        assert!(!cross_block_search_continue_is_current(u64::MAX, 0, false));
-        // Finished walk at the wrap generation itself (MAX,MAX,no resume).
-        assert!(!cross_block_search_continue_is_current(
-            u64::MAX,
-            u64::MAX,
-            false
-        ));
-        // Live wrapping ahead of scheduled (0 vs MAX) cancels even with a
-        // resume still in hand — the reverse of the MAX→0 schedule bump.
-        assert!(!cross_block_search_continue_is_current(0, u64::MAX, true));
-        // Same reverse-wrap cancel without a resume still drops the idle slice.
-        assert!(!cross_block_search_continue_is_current(0, u64::MAX, false));
-        // Near-wrap bump (MAX-1→MAX) cancels with a resume still in hand — the
-        // non-wrapping sibling of the MAX→0 schedule bump at the u64 boundary.
-        let near_wrap = u64::MAX.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_wrap, near_wrap, true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_wrap,
-            u64::MAX,
-            true
-        ));
-        // Same near-wrap bump with a finished cursor still drops the idle slice.
-        assert!(!cross_block_search_continue_is_current(
-            near_wrap,
-            u64::MAX,
-            false
-        ));
-        // Matching generation at MAX itself still keeps a live resume.
-        assert!(cross_block_search_continue_is_current(
-            u64::MAX,
-            u64::MAX,
-            true
-        ));
-        // Scheduled ahead at the near-wrap boundary (MAX vs MAX-1) cancels with
-        // a resume — speculative gen / rewound live beside the MAX-1→MAX bump.
-        assert!(!cross_block_search_continue_is_current(
-            u64::MAX,
-            near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            u64::MAX,
-            near_wrap,
-            false
-        ));
-        // Finished walk at the near-wrap generation itself (MAX-1,MAX-1,no
-        // resume) cancels like MAX,MAX finished — beside the MAX-1→MAX bump.
-        assert!(!cross_block_search_continue_is_current(
-            near_wrap, near_wrap, false
-        ));
-        // Near-near-wrap bump (MAX-2→MAX-1) cancels with a resume — one step
-        // earlier than the MAX-1→MAX sibling, still away from the wrap.
-        let near_near_wrap = near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_wrap,
-            near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_wrap,
-            near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_wrap,
-            near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-wrap boundary (MAX-1 vs MAX-2).
-        assert!(!cross_block_search_continue_is_current(
-            near_wrap,
-            near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_wrap,
-            near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_wrap,
-            near_near_wrap,
-            false
-        ));
-
-        // Near-near-near-wrap bump (MAX-3→MAX-2) cancels with a resume — one
-        // step earlier than the MAX-2→MAX-1 sibling.
-        let near_near_near_wrap = near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_wrap,
-            near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_wrap,
-            near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_wrap,
-            near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-wrap boundary (MAX-2 vs MAX-3).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_wrap,
-            near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_wrap,
-            near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_wrap,
-            near_near_near_wrap,
-            false
-        ));
-        // Near-near-near-near-wrap bump (MAX-4→MAX-3) cancels with a resume —
-        // one step earlier than the MAX-3→MAX-2 sibling.
-        let near_near_near_near_wrap = near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_wrap,
-            near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_wrap,
-            near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_wrap,
-            near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-wrap boundary (MAX-3 vs MAX-4).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_wrap,
-            near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_wrap,
-            near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_wrap,
-            near_near_near_near_wrap,
-            false
-        ));
-        // Near-near-near-near-near-wrap bump (MAX-5→MAX-4) cancels with a
-        // resume — one step earlier than the MAX-4→MAX-3 sibling.
-        let near_near_near_near_near_wrap = near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_wrap,
-            near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_wrap,
-            near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_wrap,
-            near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-wrap boundary
-        // (MAX-4 vs MAX-5).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_wrap,
-            near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_wrap,
-            near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_wrap,
-            near_near_near_near_near_wrap,
-            false
-        ));
-        // Near-near-near-near-near-near-wrap bump (MAX-6→MAX-5) cancels with a
-        // resume — one step earlier than the MAX-5→MAX-4 sibling.
-        let near_near_near_near_near_near_wrap = near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_wrap,
-            near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_wrap,
-            near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-wrap boundary
-        // (MAX-5 vs MAX-6).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_wrap,
-            near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_wrap,
-            near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_wrap,
-            false
-        ));
-
-        // Near-near-near-near-near-near-near-wrap bump (MAX-7→MAX-6) cancels with a
-        // resume — one step earlier than the MAX-6→MAX-5 sibling.
-        let near_near_near_near_near_near_near_wrap =
-            near_near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-near-wrap boundary
-        // (MAX-6 vs MAX-7).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_wrap,
-            false
-        ));
-
-        // Near-near-near-near-near-near-near-near-wrap bump (MAX-8→MAX-7) cancels with a
-        // resume — one step earlier than the MAX-7→MAX-6 sibling.
-        let near_near_near_near_near_near_near_near_wrap =
-            near_near_near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-near-near-wrap boundary
-        // (MAX-7 vs MAX-8).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-
-        // Near-near-near-near-near-near-near-near-near-wrap bump (MAX-9→MAX-8) cancels with a
-        // resume — one step earlier than the MAX-8→MAX-7 sibling.
-        let near_near_near_near_near_near_near_near_near_wrap =
-            near_near_near_near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-near-near-near-wrap boundary
-        // (MAX-8 vs MAX-9).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-
-        // Near-near-near-near-near-near-near-near-near-near-wrap bump (MAX-10→MAX-9) cancels with a
-        // resume — one step earlier than the MAX-9→MAX-8 sibling.
-        let near_near_near_near_near_near_near_near_near_near_wrap =
-            near_near_near_near_near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-near-near-near-near-wrap boundary
-        // (MAX-9 vs MAX-10).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Near-near-near-near-near-near-near-near-near-near-near-wrap bump (MAX-11→MAX-10) cancels with a
-        // resume — one step earlier than the MAX-10→MAX-9 sibling.
-        let near_near_near_near_near_near_near_near_near_near_near_wrap =
-            near_near_near_near_near_near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-near-near-near-near-near-wrap boundary
-        // (MAX-10 vs MAX-11).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Near-near-near-near-near-near-near-near-near-near-near-near-wrap bump (MAX-12→MAX-11) cancels with a
-        // resume — one step earlier than the MAX-11→MAX-10 sibling.
-        let near_near_near_near_near_near_near_near_near_near_near_near_wrap =
-            near_near_near_near_near_near_near_near_near_near_near_wrap.wrapping_sub(1);
-        assert!(cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Scheduled ahead at the near-near-near-near-near-near-near-near-near-near-near-near-wrap boundary
-        // (MAX-11 vs MAX-12).
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            true
-        ));
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
-        // Finished walk at the near-near-near-near-near-near-near-near-near-near-near-near-wrap generation itself.
-        assert!(!cross_block_search_continue_is_current(
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            near_near_near_near_near_near_near_near_near_near_near_near_wrap,
-            false
-        ));
+        // Exercise both directions across the wrapping_add boundary. Equality
+        // is the only valid comparison even when an idle callback is ahead.
+        let generations = (u64::MAX - 12..=u64::MAX).chain(0..=12);
+        for scheduled in generations.clone() {
+            for live in generations.clone() {
+                assert_eq!(
+                    cross_block_search_continue_is_current(scheduled, live, true),
+                    scheduled == live,
+                    "scheduled {scheduled}, live {live}"
+                );
+                assert!(
+                    !cross_block_search_continue_is_current(scheduled, live, false),
+                    "finished walk with scheduled {scheduled}, live {live}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -821,6 +357,57 @@ mod tests {
         assert_eq!(second.text, "");
         assert!(second.incomplete);
         assert_eq!(budget.remaining_bytes(), 2);
+    }
+
+    #[test]
+    fn fragmented_utf8_scan_matches_a_single_prefix_at_every_byte_limit() {
+        let fragments = ["", "aé", "界", "", "🦀z"];
+        let text = fragments.concat();
+        for limit in 0..=text.len() + 1 {
+            let mut budget = FindScanBudget {
+                remaining_bytes: limit,
+                started: Instant::now(),
+                time_limit: Duration::MAX,
+            };
+            let mut scanned = String::new();
+            for fragment in fragments {
+                let prefix = budget.take_prefix(fragment);
+                scanned.push_str(prefix.text);
+                if prefix.incomplete {
+                    break;
+                }
+            }
+
+            assert_eq!(scanned, utf8_prefix(&text, limit));
+            assert_eq!(budget.remaining_bytes(), limit - scanned.len());
+            let suffix = &text[scanned.len()..];
+            if let Some(next) = suffix.chars().next() {
+                assert!(budget.remaining_bytes() < next.len_utf8());
+                assert_eq!(budget.take_prefix(suffix).text, "");
+            }
+
+            let mut resumed = FindScanBudget::for_cross_block();
+            resumed.time_limit = Duration::MAX;
+            scanned.push_str(resumed.take_prefix(suffix).text);
+            assert_eq!(scanned, text);
+        }
+    }
+
+    #[test]
+    fn expired_or_depleted_budget_only_marks_nonempty_fragments_incomplete() {
+        for (remaining_bytes, time_limit) in [(5, Duration::ZERO), (0, Duration::MAX)] {
+            let mut budget = FindScanBudget {
+                remaining_bytes,
+                started: Instant::now(),
+                time_limit,
+            };
+            assert!(budget.exhausted());
+            assert!(!budget.take_prefix("").incomplete);
+            let prefix = budget.take_prefix("界");
+            assert!(prefix.incomplete);
+            assert!(prefix.text.is_empty());
+            assert_eq!(budget.remaining_bytes(), remaining_bytes);
+        }
     }
 
     #[test]

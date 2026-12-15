@@ -419,14 +419,61 @@ impl CsiBuffers {
     }
 }
 
+/// At most one scalar can straddle a feed boundary. Keep its incomplete
+/// prefix inline and validate the scalar just once, when it is complete.
+#[derive(Debug, Default)]
+struct Utf8Carry {
+    bytes: [u8; 4],
+    len: u8,
+    expected: u8,
+}
+
+impl Utf8Carry {
+    fn start(lead: u8, expected: u8) -> Self {
+        Self {
+            bytes: [lead, 0, 0, 0],
+            len: 1,
+            expected,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    // After an admitted lead, only the first continuation can make a
+    // prefix invalid (overlong, surrogate or > U+10FFFF).
+    fn invalid_pair(&self, byte: u8) -> bool {
+        self.len == 1
+            && matches!(
+                (self.bytes[0], byte),
+                (0xe0, 0x80..=0x9f)
+                    | (0xed, 0xa0..=0xbf)
+                    | (0xf0, 0x80..=0x8f)
+                    | (0xf4, 0x90..=0xbf)
+            )
+    }
+
+    fn push_continuation(&mut self, byte: u8) -> Option<char> {
+        debug_assert!(self.len < self.expected && (0x80..=0xbf).contains(&byte));
+        self.bytes[self.len as usize] = byte;
+        self.len += 1;
+        if self.len != self.expected {
+            return None;
+        }
+        let scalar = complete_utf8_scalar(&self.bytes[..self.len as usize]).unwrap_or('\u{fffd}');
+        *self = Self::default();
+        Some(scalar)
+    }
+}
+
 #[derive(Debug)]
 pub struct Parser {
     limits: ParserLimits,
     state: State,
-    utf8: Vec<u8>,
-    replacements: usize,
+    utf8: Utf8Carry,
+    replacement_pending: bool,
     profile: ParserProfile,
-    utf8_expected: u8,
     feed_start: bool,
     feed_offset: usize,
     string_carried: bool,
@@ -468,10 +515,9 @@ impl Parser {
         Self {
             limits,
             state: State::Ground,
-            utf8: Vec::with_capacity(4),
-            replacements: 0,
+            utf8: Utf8Carry::default(),
+            replacement_pending: false,
             profile,
-            utf8_expected: 0,
             feed_start: false,
             feed_offset: 0,
             string_carried: false,
@@ -523,6 +569,11 @@ impl Parser {
 
     pub(crate) fn set_hosted_c1(&mut self, enabled: bool) {
         self.hosted_c1 = enabled;
+    }
+
+    // Frost keeps decoded C1 scalars as text, even with raw C1 enabled.
+    fn decodes_hosted_c1(&self, ch: char) -> bool {
+        self.hosted_c1 && !self.frost() && ch <= '\u{9e}' && admitted_hosted_c1(ch as u8)
     }
 
     #[inline(never)]
@@ -653,7 +704,7 @@ impl Parser {
             || !self.ascii_batching
             || !matches!(self.state, State::Ground)
             || !self.utf8.is_empty()
-            || self.replacements != 0
+            || self.replacement_pending
         {
             return (0, 0);
         }
@@ -772,7 +823,7 @@ impl Parser {
             && self.ascii_batching
             && matches!(self.state, State::Ground)
             && self.utf8.is_empty()
-            && self.replacements == 0
+            && !self.replacement_pending
     }
 
     pub(crate) fn admits_hosted_utf8_replay(&self) -> bool {
@@ -835,7 +886,7 @@ impl Parser {
             || self.frost()
             || !matches!(self.state, State::Ground)
             || !self.utf8.is_empty()
-            || self.replacements != 0
+            || self.replacement_pending
         {
             return None;
         }
@@ -856,7 +907,7 @@ impl Parser {
             || self.frost()
             || !matches!(self.state, State::Ground)
             || !self.utf8.is_empty()
-            || self.replacements != 0
+            || self.replacement_pending
         {
             return None;
         }
@@ -993,13 +1044,11 @@ impl Parser {
         (started || end.is_some()).then_some(CaptureStep { started, end })
     }
     pub fn snapshot(&self) -> ParserSnapshot {
-        let mut result = ParserSnapshot::default();
-        result.utf8_buf[..self.utf8.len()].copy_from_slice(&self.utf8);
-        result.utf8_len = self.utf8.len() as u8;
-        result.utf8_expected = if self.utf8.is_empty() {
-            0
-        } else {
-            self.utf8_expected
+        let mut result = ParserSnapshot {
+            utf8_buf: self.utf8.bytes,
+            utf8_len: self.utf8.len,
+            utf8_expected: self.utf8.expected,
+            ..ParserSnapshot::default()
         };
         match &self.state {
             State::Ground | State::RawC1(_) => {}
@@ -1042,9 +1091,8 @@ impl Parser {
     pub fn reset(&mut self) {
         self.state = State::Ground;
         self.repeat_source = false;
-        self.utf8.clear();
-        self.replacements = 0;
-        self.utf8_expected = 0;
+        self.utf8 = Utf8Carry::default();
+        self.replacement_pending = false;
         self.capture = None;
         self.string_carried = false;
     }
@@ -1063,7 +1111,7 @@ impl Parser {
     /// Bytes retained as scanner carry, excluding returned events/capture spans.
     /// Frost's legacy OSC/DCS policy can retain an over-limit crossing feed.
     pub fn retained_bytes(&self) -> usize {
-        self.utf8.len()
+        usize::from(self.utf8.len)
             + match &self.state {
                 State::Escape(v) => v.len() + 1,
                 State::Charset(_) => 2,
@@ -1133,8 +1181,8 @@ impl Parser {
                 step!($e, Some(false))
             };
         }
-        if self.replacements > 0 {
-            self.replacements -= 1;
+        if self.replacement_pending {
+            self.replacement_pending = false;
             emit!(Event::Print('\u{fffd}'));
         }
         loop {
@@ -1165,44 +1213,30 @@ impl Parser {
                     };
                     if !self.utf8.is_empty() {
                         if byte & 0xc0 != 0x80 {
-                            self.utf8.clear();
+                            self.utf8 = Utf8Carry::default();
                             emit_open!(Event::Print('\u{fffd}'));
                         }
-                        self.utf8.push(byte);
                         at += 1;
-                        if self.frost() {
-                            if self.utf8.len() == self.utf8_expected as usize {
-                                let ch = std::str::from_utf8(&self.utf8)
-                                    .ok()
-                                    .and_then(|s| s.chars().next())
-                                    .unwrap_or('\u{fffd}');
-                                self.utf8.clear();
-                                emit!(Event::Print(ch));
-                            }
-                            emit!(Event::Boundary);
+                        // Ember replaces each byte of an invalid pair immediately.
+                        // Frost groups the entire sequence into one replacement.
+                        if !self.frost() && self.utf8.invalid_pair(byte) {
+                            self.utf8 = Utf8Carry::default();
+                            self.replacement_pending = true;
+                            emit!(Event::Print('\u{fffd}'));
                         }
-                        match std::str::from_utf8(&self.utf8) {
-                            Ok(text) => {
-                                let ch = text.chars().next().unwrap();
-                                self.utf8.clear();
-                                if self.hosted_c1 && ch <= '\u{9e}' && admitted_hosted_c1(ch as u8)
-                                {
-                                    if let Some(event) = self.hosted_c1(ch as u8) {
-                                        emit!(event);
-                                    }
-                                    continue;
-                                }
-                                emit!(Event::Print(ch));
+                        let Some(ch) = self.utf8.push_continuation(byte) else {
+                            if self.frost() {
+                                emit!(Event::Boundary);
                             }
-                            Err(error) => {
-                                if let Some(invalid) = error.error_len() {
-                                    self.replacements = self.utf8.len() - invalid;
-                                    self.utf8.clear();
-                                    emit!(Event::Print('\u{fffd}'));
-                                }
+                            continue;
+                        };
+                        if self.decodes_hosted_c1(ch) {
+                            if let Some(event) = self.hosted_c1(ch as u8) {
+                                emit!(event);
                             }
+                            continue;
                         }
-                        continue;
+                        emit!(Event::Print(ch));
                     }
                     at += 1;
                     match byte {
@@ -1271,15 +1305,10 @@ impl Parser {
                             } else {
                                 4
                             };
-                            self.utf8_expected = expected;
-                            if !self.frost() && at - 1 + expected as usize <= input.len() {
-                                let bytes = &input[at - 1..at - 1 + expected as usize];
+                            if let Some(bytes) = input[at - 1..].get(..usize::from(expected)) {
                                 if let Some(ch) = complete_utf8_scalar(bytes) {
                                     at += expected as usize - 1;
-                                    if self.hosted_c1
-                                        && ch <= '\u{9e}'
-                                        && admitted_hosted_c1(ch as u8)
-                                    {
+                                    if self.decodes_hosted_c1(ch) {
                                         if let Some(event) = self.hosted_c1(ch as u8) {
                                             emit!(event);
                                         }
@@ -1287,31 +1316,21 @@ impl Parser {
                                     }
                                     emit!(Event::Print(ch));
                                 }
-                            }
-                            if self.frost() {
-                                if at - 1 + expected as usize <= input.len() {
-                                    let bytes = &input[at - 1..at - 1 + expected as usize];
+                                if self.frost() {
                                     let continuation =
                                         bytes[1..].iter().take_while(|&b| b & 0xc0 == 0x80).count();
-                                    if continuation == bytes.len() - 1 {
-                                        at += continuation;
-                                        let ch = std::str::from_utf8(bytes)
-                                            .ok()
-                                            .and_then(|s| s.chars().next())
-                                            .unwrap_or('\u{fffd}');
-                                        emit!(Event::Print(ch));
-                                    }
-                                    // Keep the continuation prefix together in
-                                    // bounded feeds, as the carry path does.
-                                    if self.bounded {
+                                    // Frost groups a complete invalid scalar. Only
+                                    // bounded mode also groups interrupted prefixes.
+                                    if self.bounded || continuation == bytes.len() - 1 {
                                         at += continuation;
                                     }
                                     emit!(Event::Print('\u{fffd}'));
                                 }
-                                self.utf8.push(byte);
+                            }
+                            self.utf8 = Utf8Carry::start(byte, expected);
+                            if self.frost() {
                                 emit!(Event::Boundary);
                             }
-                            self.utf8.push(byte);
                         }
                         0x80..=0x9e if self.hosted_c1 && admitted_hosted_c1(byte) => {
                             self.state = State::RawC1(byte);
@@ -1850,8 +1869,8 @@ impl Parser {
                         0x30..=0x7e => {
                             at += 1;
                             if intermediates.is_empty() && byte == b'c' {
-                                self.utf8.clear();
-                                self.replacements = 0;
+                                self.utf8 = Utf8Carry::default();
+                                self.replacement_pending = false;
                             }
                             emit!(Event::Escape {
                                 intermediates,
@@ -2411,6 +2430,31 @@ mod hot_path_parity {
                 assert_eq!(reused.pending_kind(), ordinary.pending_kind());
                 assert_eq!(reused.rejected_count(), ordinary.rejected_count());
             }
+        }
+    }
+
+    #[test]
+    fn frost_keeps_encoded_csi_as_text_even_with_raw_c1_enabled() {
+        let limits = ParserLimits {
+            pending_bytes: 128,
+            kitty_recovery_bytes: 32,
+        };
+        for chunk in [1, 2] {
+            let mut parser =
+                Parser::with_bounded_profile(limits, ParserProfile::FrostLegacyV1).unwrap();
+            parser.set_hosted_c1(true);
+            for bytes in b"\xc2\x9b".chunks(chunk) {
+                parser.begin_feed();
+                let step = parser.next(bytes);
+                assert_eq!(step.consumed, bytes.len());
+                if bytes == b"\xc2" {
+                    assert_eq!(step.event, Some(Event::Boundary));
+                } else {
+                    assert_eq!(step.event, Some(Event::Print('\u{9b}')));
+                }
+                assert!(parser.next(&[]).event.is_none());
+            }
+            assert_eq!(parser.pending_kind(), PendingKind::None);
         }
     }
 

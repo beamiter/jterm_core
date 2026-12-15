@@ -10,6 +10,8 @@ pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 pub const MAX_INPUT_LINES: usize = 4096;
 /// Maximum cells allocated and visited for exact middle-region alignment.
 pub const MAX_ALIGNMENT_CELLS: usize = 1024 * 1024;
+/// Maximum insertions plus deletions tried when the full matrix would be too large.
+const MAX_SPARSE_EDITS: usize = 128;
 /// Maximum bytes in the rendered comparison, including its limitation notice.
 pub const MAX_RENDER_BYTES: usize = 512 * 1024;
 
@@ -83,11 +85,88 @@ fn bounded_lines(snapshot: OutputSnapshot<'_>) -> BoundedLines<'_> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     Same,
     Removed,
     Added,
+}
+
+const SPARSE_WIDTH: usize = MAX_SPARSE_EDITS + 1;
+
+/// Search for a short exact edit script (Myers). A frontier entry (removed,
+/// added) stores the most matching lines reached on that diagonal. Starting
+/// at the end lets us reconstruct in display order.
+fn sparse_distance(old: &[&str], new: &[&str], matches: &mut [usize]) -> Option<(usize, usize)> {
+    let mut budget = MAX_ALIGNMENT_CELLS;
+    for distance in 0..=MAX_SPARSE_EDITS {
+        for removed in 0..=distance {
+            let added = distance - removed;
+            let cell = removed * SPARSE_WIDTH + added;
+            let mut same = 0;
+            if removed > 0 {
+                same = matches[cell - SPARSE_WIDTH];
+            }
+            if added > 0 {
+                same = same.max(matches[cell - 1]);
+            }
+            while removed + same < old.len() && added + same < new.len() {
+                if budget == 0 {
+                    return None;
+                }
+                budget -= 1;
+                if old[old.len() - 1 - removed - same] != new[new.len() - 1 - added - same] {
+                    break;
+                }
+                same += 1;
+            }
+            matches[cell] = same;
+            if removed + same == old.len() && added + same == new.len() {
+                return Some((removed, added));
+            }
+        }
+    }
+    None
+}
+
+/// Append only a complete shortest path. On exhaustion the caller can safely
+/// fall back to a single coarse replacement without undoing partial edits.
+fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a str)>) -> bool {
+    if old.len().abs_diff(new.len()) > MAX_SPARSE_EDITS {
+        return false;
+    }
+    let mut matches = vec![0usize; SPARSE_WIDTH * SPARSE_WIDTH];
+    let Some((mut removed, mut added)) = sparse_distance(old, new, &mut matches) else {
+        return false;
+    };
+    let (mut i, mut j) = (0, 0);
+    while removed + added > 0 {
+        let cell = removed * SPARSE_WIDTH + added;
+        // Prefer deletions on ties, as in the dense alignment.
+        let delete =
+            added == 0 || (removed > 0 && matches[cell - SPARSE_WIDTH] >= matches[cell - 1]);
+        let previous_cell = if delete {
+            cell - SPARSE_WIDTH
+        } else {
+            cell - 1
+        };
+        for _ in matches[previous_cell]..matches[cell] {
+            edits.push((Kind::Same, old[i]));
+            i += 1;
+            j += 1;
+        }
+        if delete {
+            edits.push((Kind::Removed, old[i]));
+            i += 1;
+            removed -= 1;
+        } else {
+            edits.push((Kind::Added, new[j]));
+            j += 1;
+            added -= 1;
+        }
+    }
+    edits.extend(old[i..].iter().map(|line| (Kind::Same, *line)));
+    true
 }
 
 fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bool) {
@@ -145,7 +224,7 @@ fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bo
         }
         edits.extend(old[i..].iter().map(|line| (Kind::Removed, *line)));
         edits.extend(new[j..].iter().map(|line| (Kind::Added, *line)));
-    } else {
+    } else if !align_sparse(old, new, &mut edits) {
         // Preserve every bounded line, with an explicit non-minimal alignment
         // notice. Common prefix/suffix still provide useful surrounding context.
         alignment_limited = true;
@@ -197,25 +276,28 @@ impl ReportWriter {
             Kind::Added => "+",
         });
         let contents = line.strip_suffix('\n').unwrap_or(line);
-        for character in contents.chars() {
-            if self.clipped {
-                break;
-            }
+        // Copy ordinary UTF-8 runs together, keeping escaping and the
+        // display cap at the same boundary as individual control characters.
+        let mut start = 0;
+        for (offset, character) in contents.char_indices() {
             if character == '\\'
                 || character.is_control()
                 || crate::review_input::is_terminal_visual_spoofing_character(character)
             {
+                self.push(&contents[start..offset]);
+                start = offset + character.len_utf8();
                 // escape_default is bounded (at most ten ASCII bytes). Unicode
                 // letters remain readable; control/bidi text cannot hide edits.
                 for escaped in character.escape_default() {
                     let mut buffer = [0_u8; 4];
                     self.push(escaped.encode_utf8(&mut buffer));
                 }
-            } else {
-                let mut buffer = [0_u8; 4];
-                self.push(character.encode_utf8(&mut buffer));
+                if self.clipped {
+                    return;
+                }
             }
         }
+        self.push(&contents[start..]);
         self.push("\n");
         if !line.ends_with('\n') {
             self.push("\\ No newline at end of compared text\n");
@@ -234,7 +316,8 @@ impl ReportWriter {
 /// CR is shown as an escape and a missing final newline is explicitly marked.
 ///
 /// The common prefix/suffix is found in linear time. The middle is aligned by
-/// LCS only within a fixed cell budget; larger middles use marked coarse edits.
+/// LCS within a fixed cell budget. Larger middles get a bounded shortest-edit
+/// search before falling back to marked coarse edits.
 /// All limits apply before expensive alignment or expanded display allocation.
 pub fn compare(before: OutputSnapshot<'_>, after: OutputSnapshot<'_>) -> OutputComparison {
     let before = bounded_lines(before);
@@ -400,6 +483,67 @@ mod tests {
         assert!(report.before_limited && report.after_limited);
         assert!(!report.alignment_limited);
         assert!(!report.text.contains("are identical"));
+    }
+
+    #[test]
+    fn distant_edits_in_a_full_terminal_capture_retain_context() {
+        let body = "编译成功\n".repeat(MAX_INPUT_LINES - 3);
+        let before = format!("old\n{body}end\n");
+        let after = format!("new\ninserted\n{body}finish\n");
+        let report = compare(snapshot(&before), snapshot(&after));
+        assert!(report.is_complete());
+        assert_eq!((report.added_lines, report.removed_lines), (3, 2));
+        assert_eq!(report.unchanged_lines, MAX_INPUT_LINES - 3);
+        assert!(report.text.contains("-old\n+new\n+inserted\n 编译成功\n"));
+        assert!(report.text.ends_with("-end\n+finish\n"));
+    }
+
+    #[test]
+    fn sparse_search_honours_the_edit_limit_without_leaking_partial_results() {
+        let old = vec!["old\n"; MAX_SPARSE_EDITS / 2];
+        for extra in [0, 1] {
+            let new = vec!["new\n"; MAX_SPARSE_EDITS / 2 + extra];
+            let mut edits = vec![(Kind::Same, "prefix\n")];
+            assert_eq!(align_sparse(&old, &new, &mut edits), extra == 0);
+            assert_eq!(
+                edits.len(),
+                if extra == 0 { MAX_SPARSE_EDITS + 1 } else { 1 }
+            );
+        }
+    }
+
+    #[test]
+    fn sparse_alignment_matches_dense_lcs_and_reconstructs_both_inputs() {
+        // All binary sequences through length five, including repeated,
+        // shifted and reordered lines. Optimal scripts need not be unique.
+        let inputs: Vec<Vec<_>> = (1..64u32)
+            .map(|n| {
+                (0..n.ilog2())
+                    .map(|bit| if n & (1 << bit) == 0 { "a" } else { "b" })
+                    .collect()
+            })
+            .collect();
+        for old in &inputs {
+            for new in &inputs {
+                let mut sparse = Vec::new();
+                assert!(align_sparse(old, new, &mut sparse));
+                let (dense, _) = align(old, new);
+                let matches = |edits: &[(Kind, &str)]| {
+                    edits
+                        .iter()
+                        .filter(|(kind, _)| matches!(kind, Kind::Same))
+                        .count()
+                };
+                assert_eq!(matches(&sparse), matches(&dense));
+                for (source, omitted) in [(old, Kind::Added), (new, Kind::Removed)] {
+                    let recovered: Vec<_> = sparse
+                        .iter()
+                        .filter_map(|(kind, line)| (*kind != omitted).then_some(*line))
+                        .collect();
+                    assert_eq!(&recovered, source);
+                }
+            }
+        }
     }
 
     #[test]
