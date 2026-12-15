@@ -1,4 +1,4 @@
-name: Diagnostic native GTK terminal Find depth
+name: Diagnostic native GTK terminal Find safety at the dense history budget
 on:
   push:
     branches: [diag/native-gtk-find-depth]
@@ -44,7 +44,7 @@ jobs:
                       "-c".into(),
                       format!(r#"import sys, time
           time.sleep(0.25)
-          out = [f"fixture {{n:08d}}\n" for n in range({depth} + 80)]
+          out = [f"fixture {{n:08d}} " + ("\x1b[31m界é\x1b[32mβe\u0301\x1b[0m" * 7) + "\n" for n in range({depth} + 80)]
           out[{depth} + 80 - {depth} + 40] = "old-only-needle\n"
           out[-5] = "recent-only-needle\n"
           out.append("live only sentinel\n")
@@ -96,7 +96,7 @@ jobs:
                   };
                   if depth == 128 { assert_eq!(deep, "exact"); }
                   times.sort_unstable();
-                  println!("NATIVE_FIND depth={depth} samples={} p50_ns={} p95_ns={} max_ns={} truncated_recent={truncated} archived={deep}",
+                  println!("NATIVE_FIND depth={depth} samples={} p50_ns={} p95_ns={} max_ns={} truncated_recent={truncated} archived={deep} corpus=dense-styled-utf8",
                       times.len(), times[15], times[30], times[31]);
                   find.clear();
           ''' + s[end:]
