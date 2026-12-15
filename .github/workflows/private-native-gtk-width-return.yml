@@ -1,4 +1,4 @@
-name: Observe GTK width roundtrip after verified native copy
+name: Compare native GTK width return with and without previous selection
 on:
   push:
     branches: ['diag/native-gtk-width-return']
@@ -24,7 +24,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(git rev-parse HEAD^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git rev-parse HEAD^)" = fbf03699cc637252b2f6ae0a466204acc3a4cc0c
+          test "$(git rev-parse HEAD^^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-native-gtk-width-return.yml'
           dir="$RUNNER_TEMP/width-roundtrip"
           mkdir -p "$dir"
@@ -149,6 +150,7 @@ jobs:
                   let native = window.downgrade();
                   let mut observed_wide = false;
                   let mut observed_narrow = false;
+                  let mut expansion_first: Option<std::time::Instant> = None;
                   glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
                       let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
                       let width = window.width();
@@ -164,10 +166,15 @@ jobs:
                           if private.join("width-request").is_file() {
                               observed_narrow = width_receipt(&probe, &private, &window, width, true, false);
                           }
-                      } else if private.join("expanded-tty.json").is_file()
-                          && width_receipt(&probe, &private, &window, width, false, true)
-                      {
-                          return glib::ControlFlow::Break;
+                      } else if private.join("expanded-tty.json").is_file() {
+                          let now = std::time::Instant::now();
+                          if expansion_first.is_none() && width_receipt(&probe, &private, &window, width, false, true) {
+                              std::fs::rename(private.join("reflow-expanded.txt"), private.join("reflow-expanded-first.txt")).unwrap();
+                              expansion_first = Some(now);
+                          } else if expansion_first.is_some_and(|first| now.duration_since(first).as_millis() >= 850)
+                              && width_receipt(&probe, &private, &window, width, false, true) {
+                              return glib::ControlFlow::Break;
+                          }
                       }
                       glib::ControlFlow::Continue
                   });
@@ -257,6 +264,7 @@ jobs:
               with tempfile.TemporaryDirectory(prefix="jterm-native-width-") as tmp:
                   root = Path(tmp)
                   case = os.environ.get("JTERM_REFLOW_CASE", "control")
+                  selected = os.environ["JTERM_REFLOW_SELECT"] == "1"
                   left, tail = source_for(case)
                   source = left + tail
                   (root / "source.bin").write_bytes(source)
@@ -298,22 +306,25 @@ jobs:
                           wait("missing PTY receipt", (root / "narrow-tty.json").is_file)
                           tty = json.loads((root / "narrow-tty.json").read_text())
                           assert narrow == [61, 29, 520, 2] and (tty["cols"], tty["rows"]) == (61, 29)
-                          pointer = list(map(int, (root / "reflow-pointer.txt").read_text().split()))
-                          x1, y1, x2, y2 = pointer
-                          assert 0 <= x1 < 520 and 0 <= x2 < 520 and 0 <= y1 < y2 < 550
-                          subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
-                                          str(x1), str(y1), "mousedown", "1", "sleep", ".08",
-                                          "mousemove", "--window", window, str(x2), str(y2),
-                                          "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
-                                         check=True, timeout=6)
+                          pointer = None
+                          copy = None
+                          if selected:
+                              pointer = list(map(int, (root / "reflow-pointer.txt").read_text().split()))
+                              x1, y1, x2, y2 = pointer
+                              assert 0 <= x1 < 520 and 0 <= x2 < 520 and 0 <= y1 < y2 < 550
+                              subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
+                                              str(x1), str(y1), "mousedown", "1", "sleep", ".08",
+                                              "mousemove", "--window", window, str(x2), str(y2),
+                                              "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
+                                             check=True, timeout=6)
 
-                          def pasted():
-                              result = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
-                                                      capture_output=True, timeout=2)
-                              (evidence / "clipboard.bin").write_bytes(result.stdout)
-                              return result.stdout if result.stdout == source else None
+                              def pasted():
+                                  result = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
+                                                          capture_output=True, timeout=2)
+                                  (evidence / "clipboard.bin").write_bytes(result.stdout)
+                                  return result.stdout if result.stdout == source else None
 
-                          copy = wait("cross-line clipboard did not match", pasted, seconds=3)
+                              copy = wait("cross-line clipboard did not match", pasted, seconds=3)
                           (root/"expand-request").touch()
                           subprocess.run(["xdotool","windowsize","--sync",window,"1000","550"],check=True,timeout=4)
                           expanded_file=root/"reflow-expanded.txt"
@@ -321,6 +332,10 @@ jobs:
                           exp_pty=json.loads((root/"expanded-tty.json").read_text())
                           assert (exp_pty["cols"],exp_pty["rows"])==(121,29),exp_pty
                           expanded_raw=expanded_file.read_bytes()
+                          first = (root / "reflow-expanded-first.txt").read_bytes()
+                          (evidence / "reflow-expanded-first.txt").write_bytes(first)
+                          first_header, first_body = first.split(b"\n", 1)
+                          assert list(map(int,first_header.split()))[:3]==[121,29,1000]
                           (evidence/"reflow-expanded.txt").write_bytes(expanded_raw)
                           header,body=expanded_raw.split(b"\n",1)
                           exp_shape=list(map(int,header.split()))
@@ -330,7 +345,9 @@ jobs:
                                     "expanded_rows_hex":[row.hex() for row in exp_rows],
                                     "expanded_exact_single_row":exp_rows==[source],
                                     "wide": wide, "narrow": narrow, "pty": tty, "pointer": pointer,
-                                    "case": case, "source_hex": source.hex(), "clipboard_hex": copy.hex()}
+                                    "selected_before_expand": selected, "first_rows_hex": [row.hex() for row in first_body.split(b"\n")],
+                                    "first_equals_settled": first == expanded_raw,
+                                    "case": case, "source_hex": source.hex(), "clipboard_hex": copy.hex() if copy is not None else None}
                           print(json.dumps(result))
                           (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                       finally:
@@ -353,11 +370,13 @@ jobs:
           test -z "$(git diff --name-only)"
           cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --target-dir "$RUNNER_TEMP/width-target" --release --example native_width_roundtrip
           for scenario in control wide-pair-boundary; do
-            evidence="$dir/$scenario"
-            mkdir -p "$evidence"
-            JTERM_REFLOW_CASE="$scenario" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
-              timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
-              python3 "$dir/roundtrip.py" "$RUNNER_TEMP/width-target/release/examples/native_width_roundtrip" "$evidence" 2>&1 | tee "$evidence/test.log"
+            for selection in 0 1; do
+              evidence="$dir/$scenario-selection-$selection"
+              mkdir -p "$evidence"
+              JTERM_REFLOW_CASE="$scenario" JTERM_REFLOW_SELECT="$selection" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+                timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+                python3 "$dir/roundtrip.py" "$RUNNER_TEMP/width-target/release/examples/native_width_roundtrip" "$evidence" 2>&1 | tee "$evidence/test.log"
+            done
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
