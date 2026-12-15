@@ -1,0 +1,116 @@
+name: Measure exact retained history viewport seek
+on:
+  push:
+    branches: ['diag/runtime-history-viewport-seek']
+    paths: ['.github/workflows/private-history-viewport-seek.yml']
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Isolate historical paint and copy projections
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
+          profile="$RUNNER_TEMP/history-viewport"
+          mkdir "$profile"
+          target=crates/jterm_runtime/tests/private_history_viewport_seek.rs
+          test ! -e "$target"
+          cat >"$target" <<'RUST'
+          use jterm_engine::terminal::{HistoryPage, Terminal};
+          use jterm_runtime::viewport::{ScrollTarget, ViewportRequest};
+          use std::{hint::black_box, io::Write as _, time::Instant};
+          
+          fn line(i: usize) -> String { format!("row-{i:06} mixed stable") }
+          fn verify(page: &HistoryPage, first: usize, count: usize, text: bool) {
+              assert_eq!(page.row_count,count);
+              assert_eq!(!page.text.is_empty(),text);
+              for j in [0,count-1] {
+                  let row=page.row(j).unwrap();
+                  let expected=line(first+j);
+                  let got:String=row.cells.iter().take(expected.len()).map(|c|c.character).collect();
+                  assert_eq!(got,expected);
+                  assert_ne!(row.cells[0].foreground,row.cells[expected.len()].foreground);
+              }
+          }
+          fn stats(xs: &mut [u128]) -> [u128;2] {
+              xs.sort_unstable();
+              [xs[xs.len()/2],xs[(xs.len()*95).div_ceil(100)-1]]
+          }
+          #[test]
+          fn measure_verified_history_seek_capture_only() {
+              let depth:usize=std::env::var("JTERM_BENCH_HISTORY_DEPTH").unwrap().parse().unwrap();
+              assert!([104,247,10_000,50_000].contains(&depth));
+              let (rows,cols)=(40,120);
+              let mut t=Terminal::new(rows,cols).unwrap();
+              t.set_history_row_limit(depth);
+              let mut bytes=Vec::new();
+              for i in 0..(depth+rows-1) {
+                  write!(bytes,"\x1b[31m{}\x1b[0m\r\n",line(i)).unwrap();
+              }
+              t.feed(&bytes).unwrap();
+              let extent=t.history_extent();
+              assert_eq!(t.history_rows(),depth,"actual physical retained depth");
+              assert_eq!(extent.end-extent.start,depth as u64);
+              let fit=Instant::now();
+              let oldest=ViewportRequest {top:Some(ScrollTarget::FromTail(depth as u64)),painted_history:None}
+                  .capture_for_paint(&t,false).unwrap().unwrap().history.unwrap();
+              let first_layout_ns=fit.elapsed().as_nanos();
+              assert_eq!(oldest.first,0);
+              verify(oldest.page.as_ref().unwrap(),0,rows,false);
+              drop(oldest);
+          
+              let case=[0,depth/2,depth-rows];
+              let mut paint:[Vec<u128>;3]=std::array::from_fn(|_|Vec::new());
+              let mut copy:[Vec<u128>;3]=std::array::from_fn(|_|Vec::new());
+              for trial in 0..64 {
+                  for slot in 0..3 {
+                      let i=(slot+trial)%3;
+                      let first=case[i];
+                      let q=ViewportRequest {top:Some(ScrollTarget::FromTail((depth-first) as u64)),painted_history:None};
+                      for mode in [trial%2==0,trial%2!=0] {
+                          let begin=Instant::now();
+                          let v=if mode {q.capture(&t,false)} else {q.capture_for_paint(&t,false)}.unwrap().unwrap();
+                          let ns=begin.elapsed().as_nanos();
+                          assert_eq!(v.extent,extent);
+                          let history=v.history.unwrap();
+                          assert_eq!(history.first,first);
+                          verify(black_box(history.page.as_ref().unwrap()),first,rows,mode);
+                          if mode {copy[i].push(ns)} else {paint[i].push(ns)}
+                      }
+                  }
+              }
+              let mem=std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+              let rss=mem.lines().find(|x|x.starts_with("VmRSS:")).unwrap_or("VmRSS unknown");
+              for i in 0..3 {
+                  println!("HISTORY_SEEK depth={depth} index={} samples={} paint_p50_p95_ns={:?} text_p50_p95_ns={:?}",
+                      case[i],paint[i].len(),stats(&mut paint[i]),stats(&mut copy[i]));
+              }
+              println!("HISTORY_BUILD depth={depth} first_oldest_ns={first_layout_ns} charged_bytes={} {}",t.history_retained_bytes(),rss);
+          }
+          RUST
+          cargo test --locked --release --manifest-path crates/jterm_runtime/Cargo.toml --test private_history_viewport_seek --no-run --message-format=json-render-diagnostics >"$profile/build.json"
+          bin=$(python3 -c 'import json,sys; v=[r["executable"] for s in open(sys.argv[1]) if (r:=json.loads(s)).get("reason")=="compiler-artifact" and r.get("executable") and r["target"]["name"]=="private_history_viewport_seek"]; assert len(v)==1,v; print(v[0])' "$profile/build.json")
+          lscpu > "$profile/host.txt"
+          sha256sum "$bin" > "$profile/binary.sha256"
+          cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+          for depth in 104 247 10000 50000; do
+            JTERM_BENCH_HISTORY_DEPTH="$depth" taskset -c "$cpu" "$bin" --nocapture --test-threads=1 | tee "$profile/depth-$depth.log"
+            test "$(grep -c '^HISTORY_SEEK ' "$profile/depth-$depth.log")" -eq 3
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: verified-history-viewport
+          path: ${{ runner.temp }}/history-viewport
+          if-no-files-found: warn
