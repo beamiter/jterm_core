@@ -1,4 +1,4 @@
-name: Diagnostic terminal history retained charge components
+name: Diagnostic terminal archive compact-capacity pilot
 on:
   push:
     branches: [diag/history-charge-factorial]
@@ -83,7 +83,7 @@ jobs:
 
           fn main() {
               let rows=40;
-              let requested=50_000;
+              let requested=std::env::var("JTERM_PACK_DEPTH").ok().map_or(50_000, |n| n.parse().unwrap());
               let written=requested+rows-1;
               for shape in ["ascii", "narrow-utf8", "wide-only", "wide-emoji", "combining-only", "wide-and-combining"] {
                       let plain=body(shape);
@@ -119,8 +119,46 @@ jobs:
               }
           }
           RS
-          cargo run --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example private_history_charge_factorial 2>&1 | tee "$out/stock.log"
-          test "$(grep -c '^HISTORY_CHARGE' "$out/stock.log")" -eq 6
+          build=(cargo build --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example private_history_charge_factorial --target-dir "$RUNNER_TEMP/history-pack-target")
+          "${build[@]}"
+          install -m755 "$RUNNER_TEMP/history-pack-target/release/examples/private_history_charge_factorial" "$out/reference"
+          python3 - <<'PY'
+          from pathlib import Path
+          annot=Path("crates/jterm_engine/src/row_annotations.rs")
+          s=annot.read_text()
+          mark="    // Keep the archived byte charge and avoid sharing the live row Arc."
+          assert s.count(mark)==1
+          s=s.replace(mark, """    pub(crate) fn diagnostic_archive_snapshot(owner: &Arc<Self>) -> Arc<Self> {
+                  if owner.cells.spilled() && owner.cells.capacity() >= owner.cells.len() + 2 {
+                      Arc::new((**owner).clone())
+                  } else {
+                      Arc::clone(owner)
+                  }
+              }
+
+          """+mark)
+          annot.write_text(s)
+          grid=Path("crates/jterm_engine/src/grid.rs")
+          s=grid.read_text()
+          mark="            self.row_annotations(row).cloned(),"
+          assert s.count(mark)==1
+          grid.write_text(s.replace(mark,"            self.row_annotations(row).map(RowAnnotations::diagnostic_archive_snapshot),"))
+          PY
+          git diff --check
+          git diff -- crates/jterm_engine/src > "$out/test-only.patch"
+          "${build[@]}"
+          install -m755 "$RUNNER_TEMP/history-pack-target/release/examples/private_history_charge_factorial" "$out/packed"
+          sha256sum "$out/reference" "$out/packed" > "$out/binaries.sha256"
+          "$out/reference" | tee "$out/reference-density.log"
+          "$out/packed" | tee "$out/packed-density.log"
+          test "$(grep -c '^HISTORY_CHARGE' "$out/reference-density.log")" -eq 6
+          test "$(grep -c '^HISTORY_CHARGE' "$out/packed-density.log")" -eq 6
+          for arm in reference packed packed reference packed reference reference packed; do
+            n=$(find "$out" -maxdepth 1 -name 'cpu-*.log' | wc -l)
+            JTERM_PACK_DEPTH=4000 "$out/$arm" > "$out/cpu-$n-$arm.log"
+          done
+          grep '^HISTORY_CHARGE' "$out"/cpu-* | grep -E 'shape=(ascii|combining-only|wide-and-combining)'
+          rm "$out/reference" "$out/packed"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
