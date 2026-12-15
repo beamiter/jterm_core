@@ -1,4 +1,4 @@
-name: Isolate Forge’s stock Vim suffix movement by font
+name: Test the existing terminal font resolver on Forge’s direct shared-tab path
 on:
   push:
     branches: ['diag/pinned-frontend-vim-cell-oracle']
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/pinned-frontend-vim-cell-oracle
-          test "$(git rev-parse HEAD^)" = d4778293a264e75b3f8c0c991886728ba32fdfd4
+          test "$(git rev-parse HEAD^)" = b0323c81e1e1bb4638ec7b9465ca318f595fd4be
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = .github/workflows/pinned-frontend-vim-cell-oracle.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -73,9 +73,8 @@ jobs:
           import native as h
           app,binary,proof=sys.argv[2],Path(sys.argv[3]),Path(sys.argv[4])
           profile=sys.argv[5]
-          assert profile in ("default","installed-mono")
+          assert profile in ("stock","resolver")
           os.environ.pop("FORGE_FONT",None)
-          if profile=="installed-mono": os.environ["FORGE_FONT"]="DejaVu Sans Mono 12px"
           root=proof/"private"
           root.mkdir(mode=0o700)
           def verify(app,pid,where,_underline,_links,shared):
@@ -181,14 +180,46 @@ jobs:
           fc-match --format='defaults:%{family}\n' 'JetBrainsMono Nerd Font Mono' > "$proof/fontconfig.txt"
           fc-match --format='pinned:%{family}\n' 'DejaVu Sans Mono' >> "$proof/fontconfig.txt"
           grep -Fxq 'pinned:DejaVu Sans Mono' "$proof/fontconfig.txt"
-          for draw in default installed-mono; do
+          private_bins="$RUNNER_TEMP/forge-resolver-prototypes"
+          mkdir "$private_bins"
+          cp target/release/forge "$private_bins/stock"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("src/ui/shared_terminal.rs")
+          s=p.read_text()
+          start=s.index("    pub(crate) fn open(")
+          end=s.index("        let links = Self::links();",start)
+          orig=s[start:end]
+          needle="pango::FontDescription::from_string(&config.font_desc)"
+          assert orig.count(needle)==1
+          p.write_text(s[:start]+orig.replace(needle,"crate::font::terminal_font_description(&config.font_desc, config)")+s[end:])
+          PY
+          git diff --check
+          test "$(git diff --name-only)" = src/ui/shared_terminal.rs
+          git diff -- src/ui/shared_terminal.rs > "$proof/temporary-prototype.diff"
+          cargo build --release --locked --features shared-terminal --bin "$APP" 2>&1 | tee "$proof/prototype-build.log"
+          cp target/release/forge "$private_bins/resolver"
+          sha256sum "$private_bins/stock" "$private_bins/resolver" >> "$proof/identity.sha256"
+          for draw in stock resolver; do
             mkdir "$proof/$draw"
             env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
               dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp -noreset' \
-              /usr/bin/python3 -B "$proof/driver.py" "$src" "$APP" "$PWD/target/release/$APP" "$proof/$draw" "$draw" \
+              /usr/bin/python3 -B "$proof/driver.py" "$src" "$APP" "$private_bins/$draw" "$proof/$draw" "$draw" \
               2>&1 | tee "$proof/$draw/test.log"
             grep -F "$APP: pinned shared terminal native Vim cell and exact saved bytes verified" "$proof/$draw/test.log"
           done
+          python3 - "$proof" <<'PY'
+          import json,sys
+          from pathlib import Path
+          p=Path(sys.argv[1])
+          a=json.loads((p/"stock/vim-cell.json").read_text())
+          b=json.loads((p/"resolver/vim-cell.json").read_text())
+          assert a["real_vim_save"] and b["real_vim_save"]
+          assert a["suffix_shift_cost"]["1"]==0 and a["suffix_shift_cost"]["0"]>0,a
+          assert b["suffix_shift_cost"]["0"]==0 and b["suffix_shift_cost"]["1"]>0,b
+          assert len(b["changed_column_spans"])==1,b
+          print("existing font resolver fixes default-font suffix movement without changing saved text")
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
