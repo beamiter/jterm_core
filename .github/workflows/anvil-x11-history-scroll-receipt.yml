@@ -1,0 +1,138 @@
+name: Anvil pinned X11 history navigation observation
+on:
+  push:
+    branches: ['diag/anvil-x11-history-scroll-receipt']
+    paths: ['.github/workflows/anvil-x11-history-scroll-receipt.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  observe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Assert isolated workflow and exact base
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/diag/anvil-x11-history-scroll-receipt
+          test "$(git rev-parse HEAD^)" = 849ff8f062ff8aa515db2e17855e820a21e18646
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/anvil-x11-history-scroll-receipt.yml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/anvil
+          ref: 9a8811db99292144faf998ae97fc3276567e3b04
+          path: product
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install exact native test facilities
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libpcre2-dev libxkbcommon-dev libx11-dev xvfb xauth xdotool xclip x11-utils dbus-x11 at-spi2-core gir1.2-atspi-2.0 python3-gi imagemagick tesseract-ocr fonts-dejavu-core fonts-noto-color-emoji
+      - name: Verify pin, build and record both native observers
+        working-directory: product
+        shell: bash
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/anvil-x11-history-proof"
+          mkdir "$proof"
+          export SCROLL_PROOF="$proof"
+          test "$(git rev-parse HEAD)" = 9a8811db99292144faf998ae97fc3276567e3b04
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          rev="66080996d42cf3ef9ea005e9aa93e4ba47185434"
+          locked=tomllib.loads(Path("Cargo.lock").read_text())
+          linked=[p for p in locked["package"] if "github.com/beamiter/jterm_core" in p.get("source","")]
+          assert {"jterm_engine","jterm_gtk_view","jterm_runtime","jterm_core"} <= {p["name"] for p in linked}
+          assert all(p["source"]==f"git+https://github.com/beamiter/jterm_core.git?rev={rev}#{rev}" for p in linked)
+          PY
+          cargo build --release --locked --features shared-terminal --bin anvil 2>&1 | tee "$proof/build.log"
+          core="$(python3 scripts/shared-core-path.py)"
+          test "$(git -C "$core" rev-parse HEAD)" = 66080996d42cf3ef9ea005e9aa93e4ba47185434
+          mkdir -p "$RUNNER_TEMP/observer"
+          cp -a "$core/crates/jterm_gtk_view/tests/." "$RUNNER_TEMP/observer/"
+          src="$RUNNER_TEMP/observer/native.py"
+          sha256sum "$src" target/release/anvil | tee "$proof/identity.sha256"
+          python3 - "$src" <<'PATCH'
+          import sys
+          from pathlib import Path
+          p=Path(sys.argv[1]);s=p.read_text()
+          needle='    command("key", "shift+Page_Down")\n    page = history_index("next scrollback page", lambda row: oldest < row < live)\n'
+          assert s.count(needle)==1
+          replacement=r'''    def scroll_receipt(label):
+                  directory=Path(os.environ["SCROLL_PROOF"])
+                  widget=focused_screen()
+                  bounds=screen_extents()
+                  screen=read_screen()
+                  rows=[int(n) for n in re.findall(r"(?m)^scroll-row-(\d+)",screen)]
+                  image=directory/(label+".png")
+                  subprocess.run(["import","-window",window,str(image)],check=True,timeout=5)
+                  rect=[bounds.x,bounds.y,bounds.width,bounds.height] if bounds else None
+                  receipt={"label":label,"oldest":oldest,"live":live,"atspi_rows":rows[:30],
+                           "focus":widget.get_name() if widget else None,"rect":rect}
+                  # A scrollbar value is a witness only when exposed by the actual accessibility tree.
+                  receipt["scrollbars"]=[]
+                  ancestor=widget
+                  for _ in range(4):
+                      if not ancestor: break
+                      for i in range(min(ancestor.get_child_count(),32)):
+                          obj=ancestor.get_child_at_index(i)
+                          if not obj or obj.get_role_name()!="scroll bar": continue
+                          value=obj.get_value_iface()
+                          if value:
+                              receipt["scrollbars"].append({"name":obj.get_name(),"current":value.get_current_value(),
+                                                            "min":value.get_minimum_value(),"max":value.get_maximum_value()})
+                      ancestor=ancestor.get_parent()
+                  print("x11_scroll_receipt "+__import__("json").dumps(receipt),flush=True)
+                  return bounds
+              scroll_receipt("oldest-before-key")
+              command("key", "shift+Page_Down")
+              try:
+                  page = history_index("next scrollback page", lambda row: oldest < row < live)
+              except RuntimeError:
+                  scroll_receipt("after-key-timeout")
+                  try:
+                      command("key","shift+Home")
+                      history_index("wheel control oldest page", lambda row: row==oldest)
+                      bounds=scroll_receipt("before-wheel")
+                      if bounds:
+                          command("mousemove","--window",window,str(bounds.x+bounds.width//2),
+                                  str(bounds.y+bounds.height//2),"click","5")
+                          time.sleep(.5)
+                          scroll_receipt("after-wheel")
+                  except Exception as diagnostic:
+                      print("wheel control unavailable: "+repr(diagnostic),flush=True)
+                  raise
+              else:
+                  scroll_receipt("after-key-passed")
+          '''
+          patch=s.replace(needle,replacement)
+          compile(patch,str(p),"exec")
+          p.write_text(patch)
+          PATCH
+          set +e
+          dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp' \
+            /usr/bin/python3 -B "$src" anvil "$PWD/target/release/anvil" --shared-runtime --underline-colors --osc8-links 2>&1 | tee "$proof/test.log"
+          rc=("${PIPESTATUS[@]}")
+          set -e
+          test "${rc[1]}" -eq 0
+          printf '%s\n' "${rc[0]}" > "$proof/original-oracle-exit.txt"
+          for png in "$proof"/*.png; do
+            if test -f "$png"; then
+              tesseract "$png" stdout --psm 6 > "${png%.png}.ocr.txt" 2>/dev/null || true
+            fi
+          done
+          exit "${rc[0]}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: anvil-x11-history-scroll-receipt
+          path: ${{ runner.temp }}/anvil-x11-history-proof
+          if-no-files-found: warn
+          retention-days: 5
