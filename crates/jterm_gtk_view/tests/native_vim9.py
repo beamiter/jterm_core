@@ -44,7 +44,11 @@ def run(app, binary, root, native_buffer, embedded=False):
     document = project / "edit.txt"
     document.write_text("vim9-original\nsecond line\n", encoding="utf-8")
     config = root / f"{app}.toml"
+    # Exercise the default in the embedded and standalone grids, and a
+    # user override in the standalone compatibility view.
+    override = "" if native_buffer else '[keybindings]\npaste = "Ctrl+Shift+Y"\n'
     config.write_text('shell = "/bin/sh"\nterminal_mode = "vte"\n'
+                      f"{override}"
                       f"[vim9]\nnative_buffer = {str(native_buffer).lower()}\nstatus_bar = true\nauto_gui = true\n")
     config.chmod(0o600)
     environment = os.environ.copy()
@@ -125,6 +129,13 @@ def exercise(app, process, document, native_buffer, embedded):
     wait_for("Vim executed its command-line input", lambda: "vim9-command-line-witness" in accessible_text(focus()))
     tool("key", "Escape", "g", "g", "0", "i")
     tool("type", "--clearmodifiers", "--delay", "12", "shared-")
+    # The parent shell has a separate PTY and its own Paste binding. Check
+    # focus routing and ordering with the actual clipboard and a trailing key.
+    payload = "粘贴\n  second-"
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=payload.encode(),
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
+    tool("key", "--clearmodifiers", "ctrl+shift+v" if native_buffer else "ctrl+shift+y", "x")
+    wait_for("paste and subsequent key reached Vim", lambda: "second-xvim9-original" in accessible_text(focus()))
     tool("key", "Escape")
     command(":wq")
     if embedded:
@@ -133,9 +144,9 @@ def exercise(app, process, document, native_buffer, embedded):
         assert process.poll() is None
     else:
         assert process.wait(timeout=10) == 0
-    assert document.read_text(encoding="utf-8") == "shared-vim9-original\nsecond line\n"
+    assert document.read_text(encoding="utf-8") == f"shared-{payload}xvim9-original\nsecond line\n"
     route = "embedded" if embedded else "standalone"
-    return f"{app} {route} Vim9 {display} passed: shared PTY, Vim command line, special keys, edit and save"
+    return f"{app} {route} Vim9 {display} passed: shared PTY, Vim command line, special keys, paste, edit and save"
 
 
 def main():
