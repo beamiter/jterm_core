@@ -1,6 +1,6 @@
 //! Cached, deterministic session search shared by every native frontend.
 //! Build once after a changed catalog; queries never inspect the filesystem.
-use super::library::{key as library_key, SessionLibraryFacts as LibraryFacts};
+use super::library::{key as library_key, LibraryMatch, SessionLibraryFacts as LibraryFacts};
 use super::{AgentSession, SessionCatalog, SessionLibrarySnapshot, SessionProvider, SessionStatus};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
@@ -119,9 +119,9 @@ pub struct SessionSearchIndex {
     /// Cataloged project directories in component order.
     project_roots: Vec<PathBuf>,
     /// Flattened project slots per entry: its own directory and every
-    /// cataloged ancestor. `project_link_ends[i]` closes entry `i`'s range.
+    /// cataloged ancestor. Each row's start and end are consecutive offsets.
     project_links: Vec<u32>,
-    project_link_ends: Vec<u32>,
+    project_link_offsets: Vec<u32>,
 }
 #[derive(Clone, Debug)]
 struct SearchEntry {
@@ -177,7 +177,8 @@ impl SessionSearchIndex {
             .map(|(slot, root)| (*root, slot as u32))
             .collect::<HashMap<_, _>>();
         let mut project_links = Vec::new();
-        let mut project_link_ends = Vec::with_capacity(entries.len());
+        let mut project_link_offsets = Vec::with_capacity(entries.len() + 1);
+        project_link_offsets.push(0);
         for entry in &entries {
             if let Some(directory) = &entry.directory {
                 project_links.extend(
@@ -186,7 +187,7 @@ impl SessionSearchIndex {
                         .filter_map(|ancestor| slots.get(ancestor).copied()),
                 );
             }
-            project_link_ends.push(project_links.len() as u32);
+            project_link_offsets.push(project_links.len() as u32);
         }
         let project_roots = roots.into_iter().map(Path::to_path_buf).collect();
         Self {
@@ -194,23 +195,31 @@ impl SessionSearchIndex {
             library_order,
             project_roots,
             project_links,
-            project_link_ends,
+            project_link_offsets,
         }
     }
-    /// Facts in catalog order. An empty slice represents all-default facts,
-    /// so a catalog without local organization needs no per-row allocation.
-    fn library_facts<'a>(&self, library: &'a SessionLibrarySnapshot) -> Vec<LibraryFacts<'a>> {
-        if library.is_empty() {
-            return Vec::new();
-        }
-        let mut facts = vec![LibraryFacts::default(); self.entries.len()];
-        library.resolve_sorted(
+    /// Visit in identity order so one merge resolves both library maps.
+    fn visit_library<'a>(
+        &self,
+        library: &'a SessionLibrarySnapshot,
+        visit: impl FnMut(usize, LibraryMatch<'a>),
+    ) {
+        library.visit_sorted(
             self.library_order
                 .iter()
                 .map(|&index| (index, self.entries[index].library_key.as_str())),
-            &mut facts,
+            visit,
         );
-        facts
+    }
+    /// Keep the catalog's sequential access pattern when scanning text.
+    /// An empty vector represents all-default facts.
+    fn library_matches<'a>(&self, library: &'a SessionLibrarySnapshot) -> Vec<LibraryMatch<'a>> {
+        if library.is_empty() {
+            return Vec::new();
+        }
+        let mut matches = vec![LibraryMatch::default(); self.entries.len()];
+        self.visit_library(library, |index, matched| matches[index] = matched);
+        matches
     }
     pub fn query_with_library(
         &self,
@@ -241,11 +250,13 @@ impl SessionSearchIndex {
                 ..Default::default()
             })
             .collect::<Vec<_>>();
-        let facts = self.library_facts(library);
-        let mut start = 0;
-        for (index, (entry, &end)) in self.entries.iter().zip(&self.project_link_ends).enumerate() {
-            let facts = facts.get(index).copied().unwrap_or_default();
-            let end = end as usize;
+        // Aggregation is order-independent. Use each library match directly
+        // instead of allocating a catalog-sized lookup table.
+        let mut accumulate = |index: usize, matched: LibraryMatch<'_>| {
+            let entry = &self.entries[index];
+            let facts = matched.facts();
+            let start = self.project_link_offsets[index] as usize;
+            let end = self.project_link_offsets[index + 1] as usize;
             for &slot in &self.project_links[start..end] {
                 let project = &mut projects[slot as usize];
                 project.updated_at_ms = project.updated_at_ms.max(entry.updated_at_ms);
@@ -258,7 +269,13 @@ impl SessionSearchIndex {
                     project.pinned += usize::from(facts.pinned);
                 }
             }
-            start = end;
+        };
+        if library.is_empty() {
+            for index in 0..self.entries.len() {
+                accumulate(index, LibraryMatch::default());
+            }
+        } else {
+            self.visit_library(library, accumulate);
         }
         projects
     }
@@ -303,8 +320,8 @@ impl SessionSearchIndex {
             None => None,
         };
         let pinned_first = filter.pinned_first && normalized.is_empty();
-        let facts = library
-            .map(|library| self.library_facts(library))
+        let matches = library
+            .map(|library| self.library_matches(library))
             .unwrap_or_default();
         let mut ranked = self
             .entries
@@ -327,7 +344,7 @@ impl SessionSearchIndex {
                     return None;
                 }
                 // Without a library every organization fact is absent.
-                let facts = facts.get(index).copied().unwrap_or_default();
+                let facts = matches.get(index).copied().unwrap_or_default().facts();
                 if !archive.matches(facts.archived)
                     || (filter.pinned_only && !facts.pinned)
                     || (filter.recent_only && facts.last_resumed_ms.is_none())
@@ -338,10 +355,12 @@ impl SessionSearchIndex {
                 // The empty-query score is always zero. A pin can replace
                 // it when browsing, but never override a nonempty search.
                 let priority = match query.sort {
-                    SessionSort::Relevance if pinned_first => Some(u64::from(facts.pinned)),
-                    SessionSort::Relevance | SessionSort::LiveFirst => Some(score),
-                    SessionSort::Recent => None,
-                    SessionSort::RecentlyResumed => facts.last_resumed_ms,
+                    SessionSort::Relevance if pinned_first => u64::from(facts.pinned),
+                    SessionSort::Relevance | SessionSort::LiveFirst => score,
+                    SessionSort::Recent => 0,
+                    // The library normalizes zero to a missing receipt.
+                    // Positive timestamps, including u64::MAX, sort above it.
+                    SessionSort::RecentlyResumed => facts.last_resumed_ms.unwrap_or(0),
                 };
                 Some(RankedRow { index, priority })
             })
@@ -368,7 +387,7 @@ impl SessionSearchIndex {
 
 struct RankedRow {
     index: usize,
-    priority: Option<u64>,
+    priority: u64,
 }
 impl SessionCatalog {
     /// Convenient one-shot projection. Native event loops should cache a
@@ -972,7 +991,7 @@ mod tests {
         ]);
         let index = SessionSearchIndex::new(&sessions);
         let empty = SessionLibrarySnapshot::default();
-        assert!(index.library_facts(&empty).is_empty());
+        assert!(index.library_matches(&empty).is_empty());
         let projects = index.projects(&empty);
         assert_eq!((projects[0].total, projects[1].total), (3, 1));
         for sort in SessionSort::ALL {
@@ -986,6 +1005,74 @@ mod tests {
             };
             assert_eq!(index.query_with_library(&query, &empty, filter), [1, 2, 0]);
             assert_eq!(index.query(&query), [1, 2, 0]);
+        }
+    }
+
+    #[test]
+    fn library_merge_preserves_original_rows_across_receipts_and_nested_projects() {
+        use crate::agent_sessions::{SessionLibraryEntry, SessionOrganization};
+        let a = "aaaaaaaa-1111-4111-8111-111111111111";
+        let b = "bbbbbbbb-2222-4222-8222-222222222222";
+        let c = "cccccccc-3333-4333-8333-333333333333";
+        let catalog = catalog(vec![
+            session(c, "outside", "relative", "", 50),
+            session(b, "sub", "/work/sub", "", 40),
+            session(a, "main", "/work", "", 30),
+            session(&b.to_uppercase(), "other", "/work/other", "", 20),
+            session("unknown", "missing", "/work", "", 60),
+        ]);
+        let library = SessionLibrarySnapshot::from_entries(
+            [(a, 1), (b, u64::MAX), (c, 0)]
+                .into_iter()
+                .map(|(id, stamp)| SessionLibraryEntry {
+                    id: id.into(),
+                    provider: SessionProvider::Codex,
+                    pinned: true,
+                    last_resumed_ms: Some(stamp),
+                })
+                .collect(),
+        )
+        .unwrap()
+        .with_organization(
+            SessionProvider::Codex,
+            b,
+            SessionOrganization {
+                alias: Some("Local name".into()),
+                tags: vec!["test".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let index = SessionSearchIndex::new(&catalog);
+        for (matched, row) in index
+            .library_matches(&library)
+            .iter()
+            .zip(&catalog.sessions)
+        {
+            assert_eq!(matched.facts(), library.facts(row.provider, &row.id));
+        }
+        let projects = index.projects(&library);
+        assert_eq!(
+            projects
+                .iter()
+                .map(|p| (p.total, p.pinned))
+                .collect::<Vec<_>>(),
+            [(4, 3), (1, 1), (1, 1)]
+        );
+        for (text, expected) in [
+            ("", &[1, 3, 2, 4, 0][..]),
+            ("title:local tag:test", &[1, 3][..]),
+            ("-is:resumed", &[4, 0][..]),
+        ] {
+            let query = SessionQuery {
+                text,
+                sort: SessionSort::RecentlyResumed,
+                ..Default::default()
+            };
+            assert_eq!(
+                index.query_with_library(&query, &library, SessionLibraryFilter::default()),
+                expected
+            );
         }
     }
 

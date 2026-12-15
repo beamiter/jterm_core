@@ -6,7 +6,8 @@
 //! box without persisting command output.
 
 use serde::{Deserialize, Serialize};
-use std::collections::{hash_map::Entry, HashMap, VecDeque};
+use std::borrow::Cow;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
@@ -909,15 +910,43 @@ fn append_prepared(
     Ok(())
 }
 
+// Mirror CommandHistoryRecord on the read path. serde_json lends unescaped
+// text directly from the line and owns only strings that need unescaping.
+// The newtype lets serde borrow a Cow nested inside Option.
+#[derive(Deserialize)]
+struct HistoryText<'a>(#[serde(borrow)] Cow<'a, str>);
+
+#[derive(Deserialize)]
+struct DecodedRecord<'a> {
+    #[serde(borrow)]
+    command: Cow<'a, str>,
+    #[serde(default, borrow)]
+    cwd: Option<HistoryText<'a>>,
+    exit_code: i32,
+    #[serde(default)]
+    end_time_ms: Option<u64>,
+}
+
 /// Both the palette and compaction accept only complete physical JSONL lines.
 /// Decode after framing so a damaged UTF-8 sequence cannot abort the scan.
-fn decode_record(line: &[u8]) -> Option<CommandHistoryRecord> {
+fn decode_record(
+    line: &[u8],
+    already_seen: impl FnOnce(&str) -> bool,
+) -> Option<DecodedRecord<'_>> {
     if line.len() > MAX_RECORD_BYTES || !line.ends_with(b"\n") {
         return None;
     }
-    let record: CommandHistoryRecord =
-        serde_json::from_str(std::str::from_utf8(line).ok()?).ok()?;
-    validate_record_fields(&record.command, record.cwd.as_deref()).ok()?;
+    let record: DecodedRecord<'_> = serde_json::from_str(std::str::from_utf8(line).ok()?).ok()?;
+    // An older duplicate cannot replace a newer, already validated record.
+    // Compaction retains duplicates and always validates each line.
+    if already_seen(&record.command) {
+        return None;
+    }
+    validate_record_fields(
+        &record.command,
+        record.cwd.as_ref().map(|cwd| cwd.0.as_ref()),
+    )
+    .ok()?;
     Some(record)
 }
 
@@ -939,7 +968,7 @@ fn read_recent_from<R: Read + Seek>(
     // Let the index own each decoded command until the scan ends. A boxed
     // str plus its output slot takes the same space as a String, without a
     // second copy of every command or a clone for every duplicate.
-    let mut seen = HashMap::new();
+    let mut seen = HashMap::<Box<str>, usize>::new();
     let mut records = Vec::with_capacity(max_entries.min(256));
 
     'scan: while offset > lower_bound {
@@ -962,16 +991,18 @@ fn read_recent_from<R: Read + Seek>(
         {
             let line = &buffer[start..end];
             end = start;
-            let Some(mut record) = decode_record(line) else {
+            let Some(record) = decode_record(line, |command| seen.contains_key(command)) else {
                 continue;
             };
-            let command = std::mem::take(&mut record.command).into_boxed_str();
-            if let Entry::Vacant(slot) = seen.entry(command) {
-                slot.insert(records.len());
-                records.push(record);
-                if records.len() == max_entries {
-                    break 'scan;
-                }
+            seen.insert(record.command.into(), records.len());
+            records.push(CommandHistoryRecord {
+                command: String::new(),
+                cwd: record.cwd.map(|cwd| cwd.0.into_owned()),
+                exit_code: record.exit_code,
+                end_time_ms: record.end_time_ms,
+            });
+            if records.len() == max_entries {
+                break 'scan;
             }
         }
         buffer.truncate(end);
@@ -1056,7 +1087,7 @@ fn compact_locked_with_budget(
             reader.skip_until(b'\n')?;
             continue;
         }
-        if decode_record(&line).is_none() {
+        if decode_record(&line, |_| false).is_none() {
             continue;
         }
         recent_bytes = recent_bytes.saturating_add(line.len());
@@ -1301,6 +1332,44 @@ mod tests {
             vec!["one", "two"]
         );
         assert_eq!(records[0].exit_code, 0);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn decoding_borrows_plain_text_and_unescapes_json_when_needed() {
+        let plain = "{\"command\":\"echo 界\",\"cwd\":\"/项目\",\"exit_code\":1}\n";
+        let record = decode_record(plain.as_bytes(), |_| false).unwrap();
+        assert!(matches!(record.command, Cow::Borrowed("echo 界")));
+        assert!(matches!(
+            record.cwd,
+            Some(HistoryText(Cow::Borrowed("/项目")))
+        ));
+
+        let escaped = br#"{"command":"echo \u754c","cwd":"\/\u9879\u76ee","exit_code":2}
+"#;
+        let record = decode_record(escaped, |_| false).unwrap();
+        assert_eq!(record.command, "echo 界");
+        assert_eq!(record.cwd.unwrap().0, "/项目");
+    }
+
+    #[test]
+    fn compaction_keeps_valid_duplicates_verbatim_while_reads_keep_newest_metadata() {
+        let path = temp_path("duplicate-encoding");
+        let original = "{\"command\":\"echo 界\",\"cwd\":null,\"exit_code\":1}\r\n";
+        let newer = r#"{"command":"echo \u754c","cwd":"\/new","exit_code":2,"end_time_ms":7,"extra":true}
+"#;
+        let invalid = r#"{"command":"echo \u754c","cwd":"bad\npath","exit_code":3}
+{"command":"echo \u754c","exit_code":4,"exit_code":5}
+{"command":"echo \u754c","cwd":false,"exit_code":6}
+"#;
+        write_test_history(&path, [original, newer, invalid].concat());
+        let expected: CommandHistoryRecord = serde_json::from_str(newer).unwrap();
+        assert_eq!(read_recent(&path, 10).unwrap(), vec![expected]);
+        compact(&path, 10).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            [original, newer].concat()
+        );
         cleanup(&path);
     }
 

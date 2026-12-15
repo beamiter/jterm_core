@@ -263,14 +263,18 @@ impl Replay {
         let mut out = String::new();
         let mut line_start = 0;
         for (index, row) in self.rows.iter().enumerate() {
-            for &cell in &row.cells {
-                if cell.is_fragment() {
-                    continue;
-                }
-                if cell.is_tab_head() {
-                    out.push('\t');
-                } else {
-                    push_cell_text(&mut out, &self.tables, cell);
+            if is_ascii_row(&row.cells, None) {
+                push_ascii(&mut out, &row.cells);
+            } else {
+                for &cell in &row.cells {
+                    if cell.is_fragment() {
+                        continue;
+                    }
+                    if cell.is_tab_head() {
+                        out.push('\t');
+                    } else {
+                        push_cell_text(&mut out, &self.tables, cell);
+                    }
                 }
             }
             if row.wrapped && index + 1 < self.rows.len() {
@@ -392,19 +396,14 @@ impl Replay {
                 out.push_str("\r\n");
             }
             let mut style = RowPen::new(pen);
-            for (cell, tab) in Self::painted_cells(row, end, continued) {
-                style.select(&mut out, &mut scratch, &self.tables, cell.pen);
-                if tab {
-                    out.push('\t');
-                } else if cell.is_tab_head() || cell.is_tab_head_fragment() {
-                    out.push(' ');
-                } else {
-                    push_cell_text(&mut out, &self.tables, cell);
-                }
-                if out.len() > max_bytes {
-                    return None;
-                }
-            }
+            style.write_cells(
+                &mut out,
+                &mut scratch,
+                &self.tables,
+                &row.cells[..end],
+                Self::painted_cells(row, end, continued),
+                max_bytes,
+            )?;
             pen = style.current;
             if pen.link != 0 {
                 out.push_str("\x1b]8;;\x1b\\");
@@ -442,6 +441,44 @@ impl RowPen {
         Self { current, id: None }
     }
 
+    /// Ordinary ASCII rows need just one style change and one budget
+    /// check. Other rows use the caller's tab and fragment handling.
+    fn write_cells(
+        &mut self,
+        out: &mut String,
+        scratch: &mut SgrScratch,
+        tables: &Tables,
+        cells: &[grid::Cell],
+        painted: impl Iterator<Item = (grid::Cell, bool)>,
+        limit: usize,
+    ) -> Option<()> {
+        let Some(first) = cells.first() else {
+            return Some(());
+        };
+        if is_ascii_row(cells, Some(first.pen)) {
+            self.select(out, scratch, tables, first.pen);
+            if cells.len() > limit.saturating_sub(out.len()) {
+                return None;
+            }
+            push_ascii(out, cells);
+            return Some(());
+        }
+        for (cell, tab) in painted {
+            self.select(out, scratch, tables, cell.pen);
+            if tab {
+                out.push('\t');
+            } else if cell.is_tab_head() || cell.is_tab_head_fragment() {
+                out.push(' ');
+            } else {
+                push_cell_text(out, tables, cell);
+            }
+            if out.len() > limit {
+                return None;
+            }
+        }
+        Some(())
+    }
+
     #[inline]
     fn select(&mut self, out: &mut String, scratch: &mut SgrScratch, tables: &Tables, id: u32) {
         if self.id == Some(id) {
@@ -461,6 +498,28 @@ impl RowPen {
         self.current = *next;
         self.id = Some(id);
     }
+}
+
+/// Test the full code to exclude tabs, fragments, clusters and wide heads.
+/// Probe the last cell first to catch a suffix with a different colour or
+/// width without scanning the whole prefix twice.
+fn is_ascii_row(cells: &[grid::Cell], pen: Option<u32>) -> bool {
+    let fits = |cell: &grid::Cell| {
+        (0x20..=0x7e).contains(&cell.code) && pen.is_none_or(|id| cell.pen == id)
+    };
+    cells
+        .split_last()
+        .is_none_or(|(last, rest)| fits(last) && rest.iter().all(fits))
+}
+
+fn push_ascii(out: &mut String, cells: &[grid::Cell]) {
+    // The caller checked every code. The mask tells the encoder each
+    // character occupies just one byte, and extend reserves the whole row.
+    out.extend(
+        cells
+            .iter()
+            .map(|cell| char::from((cell.code & 0x7f) as u8)),
+    );
 }
 
 /// Appends what a (non-fragment) cell displays; never-written cells read as

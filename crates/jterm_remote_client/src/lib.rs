@@ -852,29 +852,30 @@ impl RemoteDesktop {
                     _ => "Disconnected",
                 },
             );
-            if self.catalog != snapshot.catalog {
-                self.sources.clear();
-                if let Some(catalog) = &snapshot.catalog {
-                    self.sources.extend(
-                        catalog
-                            .entries
-                            .iter()
-                            .filter(|source| {
-                                snapshot.wayland_input.is_none()
-                                    || snapshot.wayland_source_control
-                                    || source.source_id == catalog.source_id
-                            })
-                            .map(|source| SourceChoice {
-                                selection: Selection {
-                                    session_id: catalog.session_id.clone(),
-                                    source_epoch: catalog.source_epoch.clone(),
-                                    source_id: source.source_id,
-                                },
-                                label: source.label.clone(),
-                            }),
-                    );
+            // Source control can change without a new catalog or epoch. Cache
+            // only the choices this snapshot allows select_source() to use.
+            let catalog = snapshot.catalog.map(|mut catalog| {
+                if snapshot.wayland_input.is_some() && !snapshot.wayland_source_control {
+                    catalog
+                        .entries
+                        .retain(|source| source.source_id == catalog.source_id);
                 }
-                self.catalog = snapshot.catalog;
+                catalog
+            });
+            if self.catalog != catalog {
+                self.sources.clear();
+                if let Some(catalog) = &catalog {
+                    self.sources
+                        .extend(catalog.entries.iter().map(|source| SourceChoice {
+                            selection: Selection {
+                                session_id: catalog.session_id.clone(),
+                                source_epoch: catalog.source_epoch.clone(),
+                                source_id: source.source_id,
+                            },
+                            label: source.label.clone(),
+                        }));
+                }
+                self.catalog = catalog;
             }
             self.metrics = format_metrics(snapshot.metrics, self.catalog.as_ref());
             self.clipboard = if self.clipboard_requested
@@ -1133,6 +1134,49 @@ while IFS= read -r request; do :; done
         line.push(b'\n');
         read_helper(&line[..], updates).unwrap();
         session.refresh();
+    }
+
+    #[test]
+    fn source_choices_follow_wayland_control_even_with_the_same_catalog() {
+        let (commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        let event = |input: Option<&str>, control| {
+            json!({
+                "protocol":1, "event":"snapshot", "state":"viewing",
+                "wayland_input":input, "wayland_source_control":control,
+                "catalog":{"session_id":"session","source_epoch":"7","source_id":2,
+                    "entries":[{"source_id":1,"label":"Other"},{"source_id":2,"label":"Current"}]}
+            })
+        };
+        snapshot(&mut session, &updates, event(Some("active"), true));
+        assert_eq!(session.sources().len(), 2);
+        let other = session.sources()[0].clone();
+        let current = session.current_source().unwrap().clone();
+        for (input, control) in [(Some("active"), true), (None, false)] {
+            snapshot(&mut session, &updates, event(Some("active"), false));
+            assert_eq!(session.sources(), std::slice::from_ref(&current));
+            session.select_source(&other);
+            assert!(matches!(
+                receiver.try_recv(),
+                Err(mpsc::TryRecvError::Empty)
+            ));
+
+            snapshot(&mut session, &updates, event(input, control));
+            assert_eq!(session.sources().len(), 2);
+            assert_eq!(session.current_source(), Some(&current));
+            session.select_source(&other);
+            assert!(matches!(
+                receiver.try_recv(),
+                Ok(Request::SelectSource { selection, .. }) if selection == other.selection
+            ));
+        }
     }
 
     #[test]

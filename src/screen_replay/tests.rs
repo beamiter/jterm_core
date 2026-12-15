@@ -452,6 +452,44 @@ fn osc8_hyperlinks_survive_per_cell_in_to_ansi() {
 }
 
 #[test]
+fn uniform_ascii_rows_obey_byte_budgets_and_preserve_wrap_spaces() {
+    let row = "AZ~ ".repeat(64);
+    let text = format!("{row}{}!", "x".repeat(255));
+    let ansi = format!("\x1b[31m{text}\x1b[0m");
+    let mut live = ScreenReplay::new(256, 2);
+    live.feed(ansi.as_bytes());
+    let snapshot = live.snapshot_ansi();
+    assert_eq!(
+        live.snapshot_ansi_bounded(snapshot.len()).unwrap(),
+        snapshot
+    );
+    assert!(live.snapshot_ansi_bounded(row.len()).is_err());
+
+    let output = live.finish();
+    assert_eq!(output.to_plain(), text);
+    assert_eq!(output.to_ansi_with_budget(ansi.len()).unwrap(), ansi);
+    for limit in [0, row.len(), text.len(), ansi.len() - 1] {
+        assert!(output.to_ansi_with_budget(limit).is_none());
+    }
+}
+
+#[test]
+fn ascii_prefix_does_not_hide_a_style_change_or_multibyte_tail() {
+    let prefix = "a".repeat(118);
+    let ansi = format!("{prefix}\x1b[32m!\r\n\x1b[0m{prefix}Ł\r\n{prefix}界");
+    let mut live = ScreenReplay::new(120, 3);
+    live.feed(ansi.as_bytes());
+    let restored = replay(120, 3, &live.snapshot_ansi());
+    for output in [live.finish(), restored] {
+        assert_eq!(output.to_ansi(), ansi);
+        assert_eq!(
+            output.to_plain(),
+            format!("{prefix}!\n{prefix}Ł\n{prefix}界")
+        );
+    }
+}
+
+#[test]
 fn same_pen_reopens_links_and_background_after_soft_and_hard_wraps() {
     let open = "\x1b]8;;https://a.test\x1b\\";
     let other = "\x1b]8;;https://b.test\x1b\\";

@@ -281,36 +281,32 @@ impl SessionLibrarySnapshot {
     /// alias, tag and resume queries, which each rebuild the identity key.
     pub fn facts(&self, provider: SessionProvider, id: &str) -> SessionLibraryFacts<'_> {
         let identity = key(provider, id);
-        let entry = self.entries.get(&identity);
-        let organization = self.organization.get(&identity);
-        SessionLibraryFacts {
-            pinned: entry.is_some_and(|entry| entry.pinned),
-            last_resumed_ms: entry.and_then(|entry| entry.last_resumed_ms),
-            archived: organization.is_some_and(|organization| organization.archived),
-            alias: organization.and_then(|organization| organization.alias.as_deref()),
-            tags: organization.map_or(&[], |organization| organization.tags.as_slice()),
+        LibraryMatch {
+            entry: self.entries.get(&identity),
+            organization: self.organization.get(&identity),
         }
+        .facts()
     }
     /// Resolve library facts for identities prepared by [`key`] and supplied
     /// in ascending key order. One linear merge with both ordered maps
     /// replaces a tree lookup per pin, archive, alias and tag question.
     /// Repeated identities receive the same facts.
-    pub(super) fn resolve_sorted<'a, 'k>(
+    pub(super) fn visit_sorted<'a, 'k>(
         &'a self,
         sorted: impl Iterator<Item = (usize, &'k str)>,
-        facts: &mut [SessionLibraryFacts<'a>],
+        mut visit: impl FnMut(usize, LibraryMatch<'a>),
     ) {
         let mut entries = self.entries.iter().peekable();
         let mut organization = self.organization.iter().peekable();
         for (index, identity) in sorted {
+            let mut matched = LibraryMatch::default();
             while entries
                 .next_if(|(key, _)| key.as_str() < identity)
                 .is_some()
             {}
             if let Some(&(key, entry)) = entries.peek() {
                 if key == identity {
-                    facts[index].pinned = entry.pinned;
-                    facts[index].last_resumed_ms = entry.last_resumed_ms;
+                    matched.entry = Some(entry);
                 }
             }
             while organization
@@ -319,11 +315,34 @@ impl SessionLibrarySnapshot {
             {}
             if let Some(&(key, details)) = organization.peek() {
                 if key == identity {
-                    facts[index].archived = details.archived;
-                    facts[index].alias = details.alias.as_deref();
-                    facts[index].tags = details.tags.as_slice();
+                    matched.organization = Some(details);
                 }
             }
+            visit(index, matched);
+        }
+    }
+}
+
+/// Keep just the two source references when restoring catalog order.
+/// Materialize presentation fields only for rows that need them.
+#[derive(Clone, Copy, Default)]
+pub(super) struct LibraryMatch<'a> {
+    entry: Option<&'a SessionLibraryEntry>,
+    organization: Option<&'a SessionOrganization>,
+}
+
+impl<'a> LibraryMatch<'a> {
+    pub(super) fn facts(self) -> SessionLibraryFacts<'a> {
+        SessionLibraryFacts {
+            pinned: self.entry.is_some_and(|entry| entry.pinned),
+            last_resumed_ms: self.entry.and_then(|entry| entry.last_resumed_ms),
+            archived: self.organization.is_some_and(|details| details.archived),
+            alias: self
+                .organization
+                .and_then(|details| details.alias.as_deref()),
+            tags: self
+                .organization
+                .map_or(&[], |details| details.tags.as_slice()),
         }
     }
 }
@@ -350,7 +369,13 @@ impl<'a> SessionLibraryFacts<'a> {
 
 /// Stable library identity: provider label plus the ASCII-lowercased UUID.
 pub(super) fn key(provider: SessionProvider, id: &str) -> String {
-    format!("{}:{}", provider.label(), id.to_ascii_lowercase())
+    let label = provider.label();
+    let mut identity = String::with_capacity(label.len() + 1 + id.len());
+    identity.push_str(label);
+    identity.push(':');
+    identity.push_str(id);
+    identity[label.len() + 1..].make_ascii_lowercase();
+    identity
 }
 
 /// One worker and a bounded, coalesced queue per store. `new`, `poll`, and

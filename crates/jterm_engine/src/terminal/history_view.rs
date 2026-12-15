@@ -975,6 +975,15 @@ impl SelectionRows for PrimarySelectionRows<'_> {
     }
 }
 
+/// Reflow and text visitors consume cells before the reader advances.
+/// Only a retained page needs an immutable copy of the projected slice.
+#[derive(Default)]
+pub(super) struct ProjectedCells<'a> {
+    pub(super) cells: &'a [TerminalCell],
+    pub(super) underline: Vec<UnderlineColorRun>,
+    pub(super) annotations: Option<Arc<RowAnnotations>>,
+}
+
 pub(super) struct HistoryReader<'a> {
     raw: &'a VecDeque<ScrollbackLine>,
     cached: Option<usize>,
@@ -1043,20 +1052,16 @@ impl<'a> HistoryReader<'a> {
                 });
             }
         }
-        let source = self.read(row);
+        let source = self.project(row);
         visit(RowText {
-            cells: &source.row.cells,
-            wrapped: source.row.wrapped,
+            cells: source.cells,
+            wrapped: row.wrapped,
             clusters: source
                 .annotations
                 .as_deref()
                 .map_or_else(RowClusters::default, RowAnnotations::texts),
-            synthetic_gap: source.synthetic_gap,
-            synthetic_copy_suffix: source
-                .row
-                .wrapped
-                .then_some(source.synthetic_copy_suffix)
-                .flatten(),
+            synthetic_gap: None,
+            synthetic_copy_suffix: None,
         })
     }
 
@@ -1109,20 +1114,29 @@ impl<'a> HistoryReader<'a> {
         self.read(row)
     }
 
-    pub(super) fn read(&mut self, row: ProjectedHistoryRow) -> HistoryCopyRow {
+    fn read(&mut self, row: ProjectedHistoryRow) -> HistoryCopyRow {
+        let source = self.project(row);
+        HistoryCopyRow {
+            row: Row {
+                cells: if source.cells.is_empty() {
+                    empty_projected_cells()
+                } else {
+                    Arc::from(source.cells)
+                },
+                wrapped: row.wrapped,
+            },
+            underline_colors: (!source.underline.is_empty()).then(|| source.underline.into()),
+            annotations: source.annotations,
+            hyperlink_ids: None,
+            synthetic_gap: None,
+            synthetic_copy_suffix: None,
+        }
+    }
+
+    pub(super) fn project(&mut self, row: ProjectedHistoryRow) -> ProjectedCells<'_> {
         let width = usize::from(row.cells);
         if width == 0 {
-            return HistoryCopyRow {
-                row: Row {
-                    cells: empty_projected_cells(),
-                    wrapped: row.wrapped,
-                },
-                underline_colors: None,
-                annotations: None,
-                hyperlink_ids: None,
-                synthetic_gap: None,
-                synthetic_copy_suffix: None,
-            };
+            return ProjectedCells::default();
         }
         let cells = &mut self.projected;
         cells.clear();
@@ -1152,21 +1166,8 @@ impl<'a> HistoryReader<'a> {
                 let target_start = cells.len();
                 let end = source_start + count;
                 let one_source = target_start == 0 && count == width;
-                if one_source && source_annotations.is_none() && source_underline.is_empty() {
-                    return HistoryCopyRow {
-                        row: Row {
-                            cells: Arc::from(&source[source_start..end]),
-                            wrapped: row.wrapped,
-                        },
-                        underline_colors: None,
-                        annotations: None,
-                        hyperlink_ids: None,
-                        synthetic_gap: None,
-                        synthetic_copy_suffix: None,
-                    };
-                }
                 if one_source {
-                    direct_cells = Some(Arc::from(&source[source_start..end]));
+                    direct_cells = Some(source_start..end);
                 } else {
                     if target_start == 0 {
                         cells.reserve(width);
@@ -1250,16 +1251,10 @@ impl<'a> HistoryReader<'a> {
             column = 0;
             index += 1;
         }
-        HistoryCopyRow {
-            row: Row {
-                cells: direct_cells.unwrap_or_else(|| Arc::from(cells.as_slice())),
-                wrapped: row.wrapped,
-            },
-            underline_colors: (!underline.is_empty()).then(|| underline.into()),
+        ProjectedCells {
+            cells: direct_cells.map_or(cells.as_slice(), |range| &self.decoded[range]),
+            underline,
             annotations: (!annotations.is_empty()).then(|| Arc::new(annotations)),
-            hyperlink_ids: None,
-            synthetic_gap: None,
-            synthetic_copy_suffix: None,
         }
     }
 }
@@ -1890,6 +1885,57 @@ mod underline_projection_tests {
         assert_eq!(reader.projected.capacity(), 0);
         reader.decoded.fill(TerminalCell::default());
         assert_eq!(first.row.cells.as_ref(), &cells[1..4]);
+    }
+
+    #[test]
+    fn synchronous_reflow_borrows_decoded_and_joined_cells_with_live_protection() {
+        let raw = history();
+        let layout = HistoryLayout::new(&raw, 0..2, 3);
+        let protection = [
+            ProtectedColumns::from_slice(&[3]),
+            ProtectedColumns::from_slice(&[1]),
+        ];
+        let mut reader = HistoryReader::new(&raw, &layout).with_live_protection(&protection);
+
+        let first = reader.project(layout.projected_row(0).unwrap());
+        assert_eq!(first.annotations.unwrap().text(2), Some("C\u{301}"));
+        let start = first.cells.as_ptr();
+        assert_eq!(start, reader.decoded.as_ptr());
+        assert_eq!(reader.projected.capacity(), 0);
+
+        let joined = reader.project(layout.projected_row(1).unwrap());
+        assert_eq!(
+            joined
+                .cells
+                .iter()
+                .map(|cell| cell.character)
+                .collect::<String>(),
+            "DEF"
+        );
+        assert_eq!(
+            joined
+                .cells
+                .iter()
+                .map(|cell| cell.flags.protected())
+                .collect::<Vec<_>>(),
+            [true, false, true]
+        );
+        assert_eq!(joined.annotations.unwrap().text(2), Some("F\u{301}"));
+        assert_eq!(
+            joined.underline,
+            [UnderlineColorRun {
+                start: 0,
+                end: 3,
+                color: Color::Red
+            }]
+        );
+        let start = joined.cells.as_ptr();
+        assert_eq!(start, reader.projected.as_ptr());
+
+        let last = reader.project(layout.projected_row(2).unwrap());
+        assert!(last.annotations.is_none());
+        let start = last.cells.as_ptr();
+        assert_eq!(start, reader.decoded[2..].as_ptr());
     }
 
     #[test]

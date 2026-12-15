@@ -1545,6 +1545,39 @@ fn first_small_output_uses_the_same_storage_as_subsequent_batches() {
 }
 
 #[test]
+fn short_reads_crossing_the_dispatch_threshold_keep_the_whole_last_read() {
+    use std::io::Write;
+
+    // 32 short reads leave 32 bytes until dispatch. The next read belongs
+    // entirely to this batch, without doubling storage just before sending.
+    let (mut transport, mut peer) = output_capacity_transport(Some(1));
+    transport.scripted_reads = [ReadOutcome::Data(4095); 66].into();
+    let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+    peer.write_all(b"!").unwrap();
+    for sequence in 1..=2 {
+        let SessionEvent::Output(batch) =
+            actor.events().recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!("expected reader output");
+        };
+        assert_eq!(
+            batch.fragments().next().unwrap().origin.unwrap().sequence,
+            sequence
+        );
+        let bytes = batch.into_bytes();
+        assert_eq!(bytes.len(), 33 * 4095);
+        assert!(bytes.iter().step_by(4095).all(|&byte| byte == b'x'));
+        assert_eq!(bytes.capacity(), bytes.len());
+    }
+    let SessionEvent::Output(tail) = actor.events().recv_timeout(Duration::from_secs(2)).unwrap()
+    else {
+        panic!("expected trailing byte");
+    };
+    assert_eq!(tail.as_bytes(), b"!");
+    assert!(tail.into_bytes().capacity() < 1024);
+}
+
+#[test]
 fn invalid_transport_read_preserves_prior_bytes_and_retires_input() {
     use std::io::Write;
     for count in [0, usize::MAX] {

@@ -172,20 +172,14 @@ impl Emulator {
                 let _ = write!(out, "\x1b[{};1H\x1b[0m", line + 1);
                 let mut style = super::RowPen::new(Pen::default());
                 let end = super::visible_len(&self.tables, row).min(self.cols);
-                for &cell in row.cells.iter().take(end) {
-                    if cell.is_fragment() && !cell.is_tab_head_fragment() {
-                        continue;
-                    }
-                    style.select(&mut out, &mut scratch, &self.tables, cell.pen);
-                    if cell.is_tab_head() || cell.is_tab_head_fragment() {
-                        out.push(' ');
-                    } else {
-                        super::push_cell_text(&mut out, &self.tables, cell);
-                    }
-                    if out.len() > limit {
-                        return None;
-                    }
-                }
+                let cells = &row.cells[..end];
+                // Snapshots paint tab columns literally before restoring stops.
+                let painted = cells
+                    .iter()
+                    .copied()
+                    .filter(|cell| !cell.is_fragment() || cell.is_tab_head_fragment())
+                    .map(|cell| (cell, false));
+                style.write_cells(&mut out, &mut scratch, &self.tables, cells, painted, limit)?;
                 out.push_str("\x1b]8;;\x1b\\");
                 if out.len() > limit {
                     return None;

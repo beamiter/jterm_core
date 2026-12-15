@@ -532,6 +532,12 @@ fn publish_ready(
                     bytes = take_output();
                     debug_assert!(bytes.is_empty());
                 }
+                // A short read can leave a few bytes to fill the batch.
+                // Cap the last growth instead of doubling a nearly full
+                // buffer that may then stay in the recycle queue.
+                if bytes.capacity() > batch_bytes / 2 && bytes.len() + count > bytes.capacity() {
+                    bytes.reserve_exact(batch_bytes - bytes.len());
+                }
                 bytes.extend_from_slice(&buffer[..count]);
             }
             Ok(ReadOutcome::WouldBlock) => break,
@@ -650,6 +656,39 @@ mod reader_poll_tests {
         );
         assert_eq!(checkouts.get(), 2, "empty reads must not acquire storage");
         assert_eq!(received, [b"abcde".to_vec(), b"fgh".to_vec()]);
+    }
+
+    #[test]
+    fn short_reads_do_not_grow_output_past_the_batch_limit() {
+        let (mut writer, reader) = std::os::unix::net::UnixStream::pair().unwrap();
+        reader.set_nonblocking(true).unwrap();
+        let payload: Vec<u8> = (0..=255).collect();
+        writer.write_all(&payload).unwrap();
+        // The fifth read needs just four more bytes. Recycled storage that
+        // needs to grow partway through the batch must also respect the cap.
+        for (index, initial_capacity) in [0, 80].into_iter().enumerate() {
+            let mut output = None;
+            assert_eq!(
+                publish_ready(
+                    reader.as_fd(),
+                    &mut [0; 31],
+                    128,
+                    &mut || Vec::with_capacity(initial_capacity),
+                    &mut |event| {
+                        let PtyReadEvent::Output { bytes, .. } = event else {
+                            panic!("expected reader output");
+                        };
+                        output = Some(bytes);
+                        true
+                    },
+                    None,
+                ),
+                Some(false)
+            );
+            let bytes = output.unwrap();
+            assert_eq!(bytes, payload[index * 128..][..128]);
+            assert_eq!(bytes.capacity(), 128);
+        }
     }
 
     #[test]

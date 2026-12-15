@@ -151,7 +151,7 @@ impl Terminal {
         // Earlier visual rows become history before we install the suffix.
         // Keep the prior history's coordinates even when new live rows leave
         // the viewport. A cursor that scrolled out is clamped to the top.
-        let mut padded = vec![TerminalCell::default(); columns];
+        let mut padded = Vec::new();
         for index in 0..layout.len() {
             let projected_row = layout
                 .projected_row(index)
@@ -162,30 +162,36 @@ impl Terminal {
             let wide_gap = projected_row.wrapped
                 && usize::from(projected_row.cells) + 1 == columns
                 && index + 1 < layout.len();
-            let rendered = reader.read(projected_row);
-            let underline = rendered.underline_colors.as_deref().unwrap_or_default();
+            let rendered = reader.project(projected_row);
             if index < archived {
-                padded[..rendered.row.cells.len()].copy_from_slice(&rendered.row.cells);
-                padded[rendered.row.cells.len()..].fill(TerminalCell::default());
+                let cells = if rendered.cells.len() == columns {
+                    rendered.cells
+                } else {
+                    padded.clear();
+                    padded.reserve(columns);
+                    padded.extend_from_slice(rendered.cells);
+                    padded.resize(columns, TerminalCell::default());
+                    &padded
+                };
                 let mut line =
-                    ScrollbackLine::compress_hosted_preserving_blink(&padded, rendered.row.wrapped);
+                    ScrollbackLine::compress_hosted_preserving_blink(cells, projected_row.wrapped);
                 line.set_synthetic_margin_gap(wide_gap);
-                line.attach_decorations(underline.to_vec(), rendered.annotations);
+                line.attach_decorations(rendered.underline, rendered.annotations);
                 line.set_raw_row_id(RowSources::allocate(&mut self.row_sources));
                 self.append_history(line);
             } else {
                 grid.install_projected_row(
                     index - archived,
-                    &rendered.row.cells,
-                    rendered.row.wrapped,
+                    rendered.cells,
+                    projected_row.wrapped,
                     wide_gap,
-                    underline,
+                    &rendered.underline,
                     rendered.annotations,
                 );
                 // A wrap inside horizontal margins survives on an unsplit
                 // source row. Reflow already supplies the wrap for a split row.
                 let origin = projected_row.anchor.row as usize;
-                if !rendered.row.wrapped
+                if !projected_row.wrapped
                     && projected_row.anchor.column == 0
                     && cursor_wraps.get(origin) == Some(&true)
                     && !raw[origin].is_wrapped

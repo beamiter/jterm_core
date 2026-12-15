@@ -1559,8 +1559,14 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                                     if accumulated.is_empty() {
                                         first_read_at = Some(std::time::Instant::now());
                                     }
+                                    let dispatch = accumulated.len() + n >= BATCH_SIZE_THRESHOLD;
+                                    if dispatch {
+                                        // This read can cross the threshold. Keep it intact
+                                        // without doubling storage just before dispatch.
+                                        accumulated.reserve_exact(n);
+                                    }
                                     accumulated.extend_from_slice(&buf[..n]);
-                                    if accumulated.len() >= BATCH_SIZE_THRESHOLD {
+                                    if dispatch {
                                         break;
                                     }
                                 }

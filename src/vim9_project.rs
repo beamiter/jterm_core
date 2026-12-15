@@ -64,17 +64,13 @@ impl Vim9ProjectSnapshot {
             return self.files.iter().take(limit).cloned().collect();
         }
         let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
-        let mut ranked = self
-            .files
-            .iter()
-            .filter_map(|file| {
-                let score = matcher.fuzzy_match(&file.relative, query)?;
-                let filename = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                let exact = filename.eq_ignore_ascii_case(query);
-                let in_filename = exact || filename_matches(filename, query);
-                Some((file, exact, in_filename, score))
-            })
-            .collect::<Vec<_>>();
+        let hits = self.files.iter().filter_map(|file| {
+            let score = matcher.fuzzy_match(&file.relative, query)?;
+            let filename = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            let exact = filename.eq_ignore_ascii_case(query);
+            let in_filename = exact || filename_matches(filename, query);
+            Some((file, exact, in_filename, score))
+        });
         let compare = |a: &(&Vim9ProjectFile, bool, bool, i64),
                        b: &(&Vim9ProjectFile, bool, bool, i64)| {
             b.1.cmp(&a.1)
@@ -83,12 +79,23 @@ impl Vim9ProjectSnapshot {
                 .then_with(|| a.0.relative.len().cmp(&b.0.relative.len()))
                 .then_with(|| a.0.relative.cmp(&b.0.relative))
         };
-        // Only the visible prefix needs ordering. Partition first so a broad
-        // query over a large project does not sort thousands of hidden hits
-        // on every keystroke. Use the same total order for both operations.
-        if ranked.len() > limit {
-            ranked.select_nth_unstable_by(limit, compare);
-            ranked.truncate(limit);
+        // Grow only on hits. Each full batch keeps the best `limit` entries,
+        // so later hits must beat the last retained entry to reach the picker.
+        let mut ranked = Vec::new();
+        let mut cutoff = None;
+        for hit in hits {
+            if cutoff
+                .as_ref()
+                .is_some_and(|worst| compare(&hit, worst).is_ge())
+            {
+                continue;
+            }
+            ranked.push(hit);
+            if ranked.len() == 2 * limit {
+                let (_, worst, _) = ranked.select_nth_unstable_by(limit - 1, compare);
+                cutoff = Some(*worst);
+                ranked.truncate(limit);
+            }
         }
         ranked.sort_unstable_by(compare);
         ranked
@@ -494,10 +501,18 @@ mod tests {
 
     #[test]
     fn limited_picker_results_remain_ordered_and_independent_of_index_order() {
+        use std::cmp::Reverse;
+
         let root = Path::new("/project");
+        // The best filename matches arrive after several batches of path hits.
         let mut files = (0..1024)
             .map(|index| {
-                indexed_file(root, format!("src/{index:04}/target.rs").as_bytes()).unwrap()
+                let name = match index {
+                    0..900 => format!("target/{index:04}.rs"),
+                    900..1000 => format!("src/{index:04}/test_target.rs"),
+                    _ => format!("src/{index:04}/target.rs"),
+                };
+                indexed_file(root, name.as_bytes()).unwrap()
             })
             .collect::<Vec<_>>();
         files.push(indexed_file(root, b"target.rs").unwrap());
@@ -506,8 +521,19 @@ mod tests {
             files: Arc::new(files.clone()),
             ..Default::default()
         };
-        let expected = snapshot.matches("target.rs", usize::MAX);
-        assert_eq!(expected.len(), 256);
+        // Compare with a full sort independent of the picker's cutoff.
+        let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
+        let mut expected = files.clone();
+        expected.sort_by_cached_key(|file| {
+            let name = file.path.file_name().unwrap().to_str().unwrap();
+            (
+                !name.eq_ignore_ascii_case("target.rs"),
+                matcher.fuzzy_match(name, "target.rs").is_none(),
+                Reverse(matcher.fuzzy_match(&file.relative, "target.rs").unwrap()),
+                file.relative.len(),
+                file.relative.clone(),
+            )
+        });
         assert_eq!(expected[0].relative, "target.rs");
 
         files.reverse();
@@ -515,7 +541,7 @@ mod tests {
             files: Arc::new(files),
             ..Default::default()
         };
-        for limit in [1, 2, 7, 64, 255, 256, 1024] {
+        for limit in [1, 2, 7, 64, 255, 256, 1024, usize::MAX] {
             let end = limit.min(256);
             assert_eq!(snapshot.matches("target.rs", limit), expected[..end]);
             assert_eq!(reversed.matches("target.rs", limit), expected[..end]);
