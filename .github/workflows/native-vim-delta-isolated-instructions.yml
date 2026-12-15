@@ -1,4 +1,4 @@
-name: Profile isolated delta creation on two captured Vim frame pairs
+name: Time isolated delta creation on two captured Vim frame pairs
 on:
   push:
     branches: ['diag/native-vim-delta-isolated-instructions']
@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     steps:
@@ -23,19 +23,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
         with:
           toolchain: stable
-      - name: Count scoped delta creation instructions without capturing or applying frames in the profile
+      - name: Measure delta creation batches and drop separately on x86 and arm64
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/native-vim-delta-isolated-instructions
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = "64d14da32f615a9892a0a11030e0796d2197c07e"
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/native-vim-delta-isolated-instructions.yml'
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq valgrind
-          valgrind --version
-          tmp="$RUNNER_TEMP/jterm-native-vim-delta-instructions"
+          tmp="$RUNNER_TEMP/jterm-native-vim-delta-batches"
           proof="$tmp/proof"
           mkdir -p "$proof"
           printf '%s\n' "66080996d42cf3ef9ea005e9aa93e4ba47185434" "ce0c8ad26a669ae86df76bb951d412e61f2c582f" > "$proof/refs.txt"
@@ -52,7 +50,7 @@ jobs:
           FIXTURE
           cat > "$tmp/replay.rs" <<'RUST'
           use jterm_engine::{frame::{CellFrame,Delta,Limits},terminal::Terminal};
-          use std::{env,fs,hint::black_box};
+          use std::{env,fs,hint::black_box,time::Instant};
 
           #[inline(never)]
           #[unsafe(no_mangle)]
@@ -97,9 +95,22 @@ jobs:
                   println!("BEFORE,{lower},{:?},{:?}",previous.cursor(),previous.rows());
                   println!("AFTER,{upper},{:?},{:?}",after.cursor(),after.rows());
                   println!("DELTA,{:?}",delta.rows.iter().map(|(i,_)|*i).collect::<Vec<_>>());
-                  for _ in 0..4096 {
-                      let result=diagnostic_delta_create(&previous,&after);
-                      assert_eq!(black_box(&result).rows.len(),expected_rows);
+                  const BATCH: usize = 128;
+                  let mut buffer=Vec::with_capacity(BATCH);
+                  for sample in 0..11 {
+                      let start=Instant::now();
+                      for _ in 0..BATCH {
+                          let result=diagnostic_delta_create(&previous,&after);
+                          buffer.push(black_box(result));
+                      }
+                      let generated=start.elapsed().as_nanos();
+                      assert_eq!(black_box(&buffer)[0].rows.len(),expected_rows);
+                      let start=Instant::now();
+                      buffer.clear();
+                      let dropped=start.elapsed().as_nanos();
+                      if sample>=3 {
+                          eprintln!("BATCH,{sample},{BATCH},{generated},{dropped}");
+                      }
                   }
                   return;
               }
@@ -119,44 +130,59 @@ jobs:
               test ! -e crates/jterm_engine/examples/diagnostic_master_replay.rs
               cp "$tmp/replay.rs" crates/jterm_engine/examples/diagnostic_master_replay.rs
               test -z "$(git diff --name-only)"
-              CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --locked --release -p jterm_engine --example diagnostic_master_replay 2>&1 | tee "$proof/$label-build.log"
+              cargo build --locked --release -p jterm_engine --example diagnostic_master_replay 2>&1 | tee "$proof/$label-build.log"
               cp target/release/examples/diagnostic_master_replay "$tmp/$label-replay"
             )
           done
           sha256sum "$tmp/"*-replay > "$proof/binaries.sha256"
-          for group in wide-cursor wrapped-long-line; do
-            for trial in previous-a previous-b current; do
-              label="${trial%%-*}"
-              out="$proof/$group-$trial"
-              valgrind --tool=callgrind --collect-atstart=no --toggle-collect=diagnostic_delta_create \
-                --callgrind-out-file="$out.callgrind" "$tmp/$label-replay" "$tmp/vim.bin" "$group" \
-                > "$out.receipt" 2> "$out.stderr"
-              grep -F 'Collected :' "$out.stderr"
-              callgrind_annotate --auto=no --threshold=97 "$out.callgrind" > "$out.annotated"
-            done
-          done
-          python3 - "$proof" <<'PY'
+          taskset -pc $$ | tee "$proof/affinity.txt"
+          python3 - "$tmp" <<'PY'
+          import hashlib,json,math,os,re,statistics,subprocess,sys
           from pathlib import Path
-          import hashlib,json,re,sys
-          p=Path(sys.argv[1])
-          report={}
-          for group in ("wide-cursor","wrapped-long-line"):
-              labels=("previous-a","previous-b","current")
-              receipt=[(p/f"{group}-{x}.receipt").read_bytes() for x in labels]
-              assert all(x==receipt[0] for x in receipt)
-              assert [x.split(b",")[0] for x in receipt[0].splitlines()]==[b"BEFORE",b"AFTER",b"DELTA"]
-              counts={}
-              for name in labels:
-                  out=(p/f"{group}-{name}.callgrind").read_text()
-                  assert re.search(r"^events: Ir$",out,re.M)
-                  total=int(re.search(r"^summary: (\d+)$",out,re.M)[1])
-                  assert total>4096, (group, name, total)
-                  assert "diagnostic_delta_create" in out
-                  counts[name]=total/4096
-              report[group]={"frame_receipt_sha256":hashlib.sha256(receipt[0]).hexdigest(),
-                             "simulated_instructions_per_call":counts}
-          (p/"report.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
-          print(json.dumps(report,sort_keys=True))
+          root=Path(sys.argv[1])
+          proof=root/"proof"
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          summary={"cpu":cpu,"cases":{}}
+          def stats(xs):
+              return {"p50":statistics.median(xs),"p95":sorted(xs)[math.ceil(.95*len(xs))-1]}
+          def run(binary,case):
+              p=subprocess.run([str(root/f"{binary}-replay"),str(root/"vim.bin"),case],
+                               capture_output=True,check=True,timeout=10)
+              assert [x.split(b",")[0] for x in p.stdout.splitlines()]==[b"BEFORE",b"AFTER",b"DELTA"]
+              m=re.findall(r"^BATCH,(\d+),128,(\d+),(\d+)$",p.stderr.decode(),re.M)
+              assert [int(x[0]) for x in m]==list(range(3,11))
+              values={"create_ns":[int(x[1])/128 for x in m],"drop_ns":[int(x[2])/128 for x in m]}
+              return hashlib.sha256(p.stdout).hexdigest(),values
+          with (proof/"samples.jsonl").open("w") as out:
+              for case in ("wide-cursor","wrapped-long-line"):
+                  receipt,values=run("previous",case)
+                  summary["cases"][case]={"receipt":receipt}
+                  for comparison,rival in (("AA","previous"),("AB","current")):
+                      pairs={"create_ns":[],"drop_ns":[]}
+                      primary={"create_ns":[],"drop_ns":[]}
+                      secondary={"create_ns":[],"drop_ns":[]}
+                      for i in range(36):
+                          entries={}
+                          for side in (("a","b") if i%2==0 else ("b","a")):
+                              sig,v=run("previous" if side=="a" else rival,case)
+                              assert sig==receipt,(case,comparison,side,sig,receipt)
+                              entries[side]=v
+                              if i>=4:
+                                  out.write(json.dumps({"case":case,"comparison":comparison,"sample":i-4,"side":side,"batches":v})+"\n")
+                          if i<4: continue
+                          for key in pairs:
+                              x=statistics.median(entries["a"][key])
+                              y=statistics.median(entries["b"][key])
+                              assert x>0 and y>0
+                              primary[key].append(x)
+                              secondary[key].append(y)
+                              pairs[key].append(100*(y/x-1))
+                      summary["cases"][case][comparison]={
+                          k:{"a":stats(primary[k]),"b":stats(secondary[k]),"pair_pct":stats(pairs[k])}
+                          for k in pairs}
+          (proof/"report.json").write_text(json.dumps(summary,indent=2)+"\n",encoding="utf-8")
+          print(json.dumps(summary,sort_keys=True))
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
