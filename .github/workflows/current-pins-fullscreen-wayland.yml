@@ -1,0 +1,138 @@
+name: Current pins native Wayland full-screen diagnostic
+
+on:
+  push:
+    branches: [diag/current-pins-fullscreen-wayland]
+    paths: ['.github/workflows/current-pins-fullscreen-wayland.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  installed-host:
+    name: ${{ matrix.app }} current pinned full-screen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: forge
+            revision: 9fb87cc76738364580b6db8f42644e123464b873
+          - app: anvil
+            revision: 9a8811db99292144faf998ae97fc3276567e3b04
+    env:
+      CARGO_INCREMENTAL: "0"
+      APP: ${{ matrix.app }}
+      PRODUCT_REVISION: ${{ matrix.revision }}
+      KEYBOARD_CORE_PIN: 66080996d42cf3ef9ea005e9aa93e4ba47185434
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify isolated diagnostic revision
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = "refs/heads/diag/current-pins-fullscreen-wayland"
+          test "$(git rev-parse HEAD^)" = 79e0690ab1ed70b46d4fe504a1e1bf148effe52a
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/current-pins-fullscreen-wayland.yml'
+      - name: Select the immutable product source
+        id: product
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os
+          import re
+          revision = os.environ["PRODUCT_REVISION"]
+          assert re.fullmatch(r"[0-9a-f]{40}", revision), revision
+          print(f"revision={revision}")
+          PY
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/${{ matrix.app }}
+          ref: ${{ steps.product.outputs.revision }}
+          path: product
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: product
+      - name: Install the production build, compositor and application dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev libpcre2-dev at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11 sway wtype wl-clipboard libwayland-dev libwayland-bin libxkbcommon-dev fonts-dejavu-core fonts-noto-color-emoji vim-nox neovim less htop tmux ncurses-term
+      - name: Build the real product from its lockfile
+        working-directory: product
+        run: |
+          test "$(git rev-parse HEAD)" = "${{ steps.product.outputs.revision }}"
+          python3 - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+          pin = os.environ["KEYBOARD_CORE_PIN"]
+          expected = f"git+https://github.com/beamiter/jterm_core.git?rev={pin}#{pin}"
+          lock = tomllib.loads(Path("Cargo.lock").read_text())
+          linked = [p for p in lock["package"] if "github.com/beamiter/jterm_core" in p.get("source", "")]
+          names = {p["name"] for p in linked}
+          assert {"jterm_core", "jterm_gtk_view", "jterm_engine", "jterm_runtime"} <= names, names
+          assert all(p["source"] == expected for p in linked), linked
+          PY
+          cargo build --release --locked --features shared-terminal --bin "$APP"
+          {
+            echo "Product $APP at $(git rev-parse HEAD)"
+            echo "Test driver at $GITHUB_SHA"
+            echo "Linked core: $KEYBOARD_CORE_PIN; native full-screen applications plus physical modifier fixture"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Exercise the selected native Wayland lane
+        run: |
+          set -euo pipefail
+          suite="$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests"
+          /usr/bin/python3 -B "$suite/test_keyboard_protocol.py"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o wlroots.tar.gz
+          echo 'b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  wlroots.tar.gz' | sha256sum --check
+          tar xzf wlroots.tar.gz wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          bash "$suite/build-wayland-fixtures.sh" wlroots-0.17.1/protocol "$RUNNER_TEMP/clients"
+          in_native_wayland() {
+            local output=$1
+            shift
+            mkdir -p "$RUNNER_TEMP/wayland-stdout"
+            dbus-run-session -- /usr/bin/python3 -B "$suite/native_wayland.py" \
+              "$APP" "$GITHUB_WORKSPACE/product/target/release/$APP" "$@" \
+              --output "$RUNNER_TEMP/wayland/$output" --ime-client "$RUNNER_TEMP/clients/native-ime-client" \
+              --pointer-client "$RUNNER_TEMP/clients/native-pointer" \
+              --keyboard-client "$RUNNER_TEMP/clients/native-keyboard" \
+              2>&1 | tee "$RUNNER_TEMP/wayland-stdout/$output.log"
+          }
+          in_native_wayland ordinary --ordinary-pane --shared-runtime --fullscreen-apps
+          in_native_wayland scale-2 --ordinary-pane --shared-runtime --scale 2
+          in_native_wayland vim9 --vim9 native
+          in_native_wayland osc52-default --ordinary-pane --shared-runtime --osc52-policy --osc52-expect-supported
+          in_native_wayland osc52-opt-in --ordinary-pane --shared-runtime --osc52-policy --osc52-expect-supported --osc52-write-opt-in
+          for entry in keyboard toolbar; do
+            in_native_wayland "paste-pressure-$entry" --ordinary-pane --shared-runtime --paste-pressure --paste-entry "$entry"
+          done
+          keyboard_driver=(--physical-modifier-keys)
+          in_native_wayland keyboard-ordinary --ordinary-pane --keyboard-protocol "${keyboard_driver[@]}"
+          in_native_wayland keyboard-runtime --ordinary-pane --shared-runtime --keyboard-protocol "${keyboard_driver[@]}"
+          for mode in block chat unified; do
+            in_native_wayland "keyboard-$mode" --structured-pane "$mode" --keyboard-protocol "${keyboard_driver[@]}"
+          done
+      - name: Retain compositor and product observations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ matrix.app }}-current-pins-fullscreen-wayland
+          path: |
+            ${{ runner.temp }}/wayland/**/*.log
+            ${{ runner.temp }}/wayland/**/keyboard-protocol/*.json
+            ${{ runner.temp }}/wayland/**/osc52-policy-result.json
+            ${{ runner.temp }}/wayland/**/osc52-*/*.json
+            ${{ runner.temp }}/wayland/**/osc52-*/*.bin
+            ${{ runner.temp }}/wayland/**/paste-pressure-result.json
+            ${{ runner.temp }}/wayland/**/paste-pressure-*/*.json
+            ${{ runner.temp }}/wayland/**/paste-pressure-*/*.bin
+            ${{ runner.temp }}/wayland/**/paste-pressure-*/toolbar-paste-action.txt
+            ${{ runner.temp }}/wayland-stdout/*.log
+          if-no-files-found: warn
