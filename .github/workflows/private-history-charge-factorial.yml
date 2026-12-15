@@ -1,4 +1,4 @@
-name: Diagnostic terminal history width and grapheme attribution
+name: Diagnostic terminal history retained charge components
 on:
   push:
     branches: [diag/history-charge-factorial]
@@ -23,6 +23,46 @@ jobs:
           out="$RUNNER_TEMP/charge-receipts"
           mkdir -p "$out"
           lscpu > "$out/cpu.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          annot = Path("crates/jterm_engine/src/row_annotations.rs")
+          s = annot.read_text()
+          mark = "    pub(crate) fn retained_bytes(&self) -> usize {"
+          assert s.count(mark) == 1
+          s = s.replace(mark, """    pub(crate) fn diagnostic_charge_components(&self) -> [usize; 4] {
+                  [
+                      size_of::<Self>(),
+                      usize::from(self.cells.spilled()) * self.cells.capacity() * size_of::<Annotation>(),
+                      self.text_bytes,
+                      (self.cells.len() + 1) * 2 * size_of::<usize>(),
+                  ]
+              }
+
+          """ + mark)
+          annot.write_text(s)
+          terminal = Path("crates/jterm_engine/src/terminal.rs")
+          s = terminal.read_text()
+          mark = "    pub fn history_retained_bytes(&self) -> usize {"
+          assert s.count(mark) == 1
+          s = s.replace(mark, """    pub fn diagnostic_history_charges(&self) -> [usize; 7] {
+                  let mut sums = [0; 7];
+                  for row in &self.history {
+                      let fixed = size_of_val(row);
+                      let annotation = row.row_annotations().map_or([0; 4], |r| r.diagnostic_charge_components());
+                      let row_bytes = row.retained_bytes();
+                      sums[0] += fixed;
+                      sums[1] += row_bytes - fixed - annotation.iter().sum::<usize>();
+                      for (i, part) in annotation.into_iter().enumerate() {
+                          sums[2+i] += part;
+                      }
+                      sums[6] += row.search_encoded_bytes();
+                  }
+                  sums
+              }
+
+          """ + mark)
+          terminal.write_text(s)
+          PY
           case=crates/jterm_engine/examples/private_history_charge_factorial.rs
           cat > "$case" <<'RS'
           use jterm_engine::{terminal::Terminal, retained_history::RETAINED_HISTORY_BYTES};
@@ -65,6 +105,9 @@ jobs:
                       assert_eq!(extent.end, requested as u64, "physical rows wrapped or producer miscounted");
                       assert_eq!(extent.end-extent.start, depth as u64);
                       assert!(depth>1000 && bytes<=RETAINED_HISTORY_BYTES);
+                      let parts=t.diagnostic_history_charges();
+                      assert_eq!(parts[..6].iter().sum::<usize>(), bytes);
+                      println!("HISTORY_COMPONENTS shape={shape} rows={depth} fixed={} storage_remainder={} anno_owner={} anno_spill={} anno_text={} anno_lease={} codec_logical={}",parts[0],parts[1],parts[2],parts[3],parts[4],parts[5],parts[6]);
                       for offset in [0, depth/2, depth-1] {
                           let expected=format!("{:08}|{plain}",extent.end-1-offset as u64);
                           let page=t.history_page(offset,1).unwrap();
