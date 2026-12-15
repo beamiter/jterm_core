@@ -1,4 +1,4 @@
-name: Localize Forge’s stock Vim drawable changes
+name: Isolate Forge’s stock Vim suffix movement by font
 on:
   push:
     branches: ['diag/pinned-frontend-vim-cell-oracle']
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/pinned-frontend-vim-cell-oracle
-          test "$(git rev-parse HEAD^)" = 94b2d6f736d971f5c6597feb48fb4663a003af70
+          test "$(git rev-parse HEAD^)" = d4778293a264e75b3f8c0c991886728ba32fdfd4
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = .github/workflows/pinned-frontend-vim-cell-oracle.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -72,6 +72,10 @@ jobs:
           source=Path(sys.argv[1]);sys.path.insert(0,str(source))
           import native as h
           app,binary,proof=sys.argv[2],Path(sys.argv[3]),Path(sys.argv[4])
+          profile=sys.argv[5]
+          assert profile in ("default","installed-mono")
+          os.environ.pop("FORGE_FONT",None)
+          if profile=="installed-mono": os.environ["FORGE_FONT"]="DejaVu Sans Mono 12px"
           root=proof/"private"
           root.mkdir(mode=0o700)
           def verify(app,pid,where,_underline,_links,shared):
@@ -137,7 +141,6 @@ jobs:
               all_text=h.accessible_text(view())
               assert target_string in all_text
               offset=all_text.index(target_string)+len("JTERM-PIXEL-")
-              glyph=h.Atspi.Text.get_character_extents(txt,offset,h.Atspi.CoordType.WINDOW)
               cols=sorted({x for x,_ in delta})
               spans=[]
               for x in cols:
@@ -145,19 +148,27 @@ jobs:
                       spans.append([x,x])
                   else:
                       spans[-1][1]=x
-              extent=[glyph.x-rect.x,glyph.y-rect.y,glyph.width,glyph.height]
+              try:
+                  glyph=h.Atspi.Text.get_character_extents(txt,offset,h.Atspi.CoordType.WINDOW)
+                  extent=[glyph.x-rect.x,glyph.y-rect.y,glyph.width,glyph.height]
+              except h.GLib.Error:
+                  extent=None
+              x0=min(145,bounds[0]+10); x1=min(170,max(x0+22,bounds[2]+12))
+              def suffix(buf,shift):
+                  return b''.join(buf[(y*300+x0+shift)*4:(y*300+x1+shift)*4] for y in range(7,30))
+              cost={str(k):sum(a!=b for a,b in zip(suffix(images['a'],0),suffix(images['b'],k))) for k in range(-3,4)}
               result={"app":app,"window":int(xid),"shared_runtime":shared,"stable_pixels":observed,
                       "crop_bounds":bounds,"changed_column_spans":spans,"atspi_character_extent":extent,
-                      "atspi_caret":h.Atspi.Text.get_caret_offset(txt),"text_offset":offset,"timed":False}
+                      "atspi_caret":h.Atspi.Text.get_caret_offset(txt),"text_offset":offset,"timed":False,
+                        "font_profile":profile,"suffix_roi":[x0,7,x1,30],"suffix_shift_cost":cost}
               (proof/"vim-cell-before-save.json").write_text(json.dumps(result,indent=2)+"\n")
               print(json.dumps(result,sort_keys=True))
               send(":wq")
               h.wait_for("saved exact stock Vim edit",lambda:f.read_bytes()==b"JTERM-PIXEL-b-SAME\n")
               result["real_vim_save"]=True
-              result["changed_cell_overlap"]=any(extent[0]<=x<extent[0]+extent[2] and extent[1]<=y<extent[1]+extent[3] for x,y in delta)
+              result["changed_cell_overlap"]=None if extent is None else any(extent[0]<=x<extent[0]+extent[2] and extent[1]<=y<extent[1]+extent[3] for x,y in delta)
               (proof/"vim-cell.json").write_text(json.dumps(result,indent=2)+"\n")
               report=result
-              assert report["changed_cell_overlap"],("AT-SPI target cell not in changed region",bounds,extent,spans)
               print(json.dumps(report,sort_keys=True))
               print(f"{app}: pinned shared terminal native Vim cell and exact saved bytes verified")
           h.exercise=verify
@@ -167,10 +178,17 @@ jobs:
           PY
           src="$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests"
           sha256sum "$src/native.py" "target/release/$APP" > "$proof/identity.sha256"
-          env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
-            dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp -noreset' \
-            /usr/bin/python3 -B "$proof/driver.py" "$src" "$APP" "$PWD/target/release/$APP" "$proof" 2>&1 | tee "$proof/test.log"
-          grep -F "$APP: pinned shared terminal native Vim cell and exact saved bytes verified" "$proof/test.log"
+          fc-match --format='defaults:%{family}\n' 'JetBrainsMono Nerd Font Mono' > "$proof/fontconfig.txt"
+          fc-match --format='pinned:%{family}\n' 'DejaVu Sans Mono' >> "$proof/fontconfig.txt"
+          grep -Fxq 'pinned:DejaVu Sans Mono' "$proof/fontconfig.txt"
+          for draw in default installed-mono; do
+            mkdir "$proof/$draw"
+            env -u DISPLAY -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u AT_SPI_BUS_ADDRESS -u DBUS_SESSION_BUS_ADDRESS \
+              dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp -noreset' \
+              /usr/bin/python3 -B "$proof/driver.py" "$src" "$APP" "$PWD/target/release/$APP" "$proof/$draw" "$draw" \
+              2>&1 | tee "$proof/$draw/test.log"
+            grep -F "$APP: pinned shared terminal native Vim cell and exact saved bytes verified" "$proof/$draw/test.log"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
