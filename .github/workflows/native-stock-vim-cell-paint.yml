@@ -20,10 +20,11 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(git rev-parse HEAD^)" = ce0c8ad26a669ae86df76bb951d412e61f2c582f
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/native-stock-vim-cell-paint.yml'
+          test "$(git rev-parse HEAD^)" = d1c73ef43b3abe2c3db5732e94ae1bde37fcab7f
+          git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
+          test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/native-stock-vim-cell-paint.yml'
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libxkbcommon-dev xvfb xauth vim dbus-x11 python3-xlib fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libxkbcommon-dev libwayland-dev libpcre2-dev xvfb xauth vim dbus-x11 python3-xlib fonts-dejavu-core
           root="$RUNNER_TEMP/native-vim-cell-paint"
           mkdir -p "$root"
           uname -a > "$root/versions.txt"
@@ -170,9 +171,9 @@ jobs:
                   except subprocess.TimeoutExpired: p.kill();p.wait()
           PY
           cp "$example" "$root/probe.rs"
-          cargo build --locked --release -p jterm_gtk_view --example native_stock_vim_cell_paint 2>&1 | tee "$root/build.log"
+          cargo build --locked --release --manifest-path crates/jterm_gtk_view/Cargo.toml --target-dir "$RUNNER_TEMP/native-vim-cell-target" --example native_stock_vim_cell_paint 2>&1 | tee "$root/build.log"
           test -z "$(git diff --name-only)"
-          env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS GDK_BACKEND=x11             dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp'             /usr/bin/python3 "$root/driver.py" "$PWD/target/release/examples/native_stock_vim_cell_paint" "$root"             2>&1 | tee "$root/result.log"
+          env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET -u DBUS_SESSION_BUS_ADDRESS GDK_BACKEND=x11             dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp'             /usr/bin/python3 "$root/driver.py" "$RUNNER_TEMP/native-vim-cell-target/release/examples/native_stock_vim_cell_paint" "$root"             2>&1 | tee "$root/result.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
