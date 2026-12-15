@@ -30,8 +30,8 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/current-master-native-vim-deltas
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = dc0a389066fe5eb02c77fffa21d02a94688da542
-          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/current-master-native-vim-deltas.yml'
+          git merge-base --is-ancestor dc0a389066fe5eb02c77fffa21d02a94688da542 HEAD
+          test "$(git diff --name-only dc0a389066fe5eb02c77fffa21d02a94688da542 HEAD)" = '.github/workflows/current-master-native-vim-deltas.yml'
           tmp="$RUNNER_TEMP/jterm-native-vim-delta"
           proof="$tmp/proof"
           mkdir -p "$proof"
@@ -74,15 +74,15 @@ jobs:
                   let after=black_box(t.frame().unwrap());
                   let capture=frame_start.elapsed().as_nanos();
                   let delta_start=Instant::now();
-                  let delta=black_box(before.delta_to(&after).unwrap());
+                  let delta=black_box(before.delta_to(&after).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta creation: {e:?}")));
                   let create=delta_start.elapsed().as_nanos();
                   let apply_start=Instant::now();
-                  let restored=black_box(before.apply(&delta,limits).unwrap());
+                  let restored=black_box(before.apply(&delta,limits).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta apply: {e:?}")));
                   let apply=apply_start.elapsed().as_nanos();
-                  assert_eq!(restored,after);
-                  assert_eq!(t.unsupported_count(),0);
-                  assert_eq!(t.alternate_screen_active(),index<9,"real alternate-screen boundaries and clean exit");
-                  assert_eq!(t.history_rows(),0,"no retained scrollback in this alternate-screen capture");
+                  assert!(restored==after,"checkpoint {index} @ {end}: applied delta diverged");
+                  assert_eq!(t.unsupported_count(),0,"checkpoint {index} @ {end}: unsupported terminal input");
+                  assert_eq!(t.alternate_screen_active(),index<9,"checkpoint {index} @ {end}: alternate-screen boundaries and clean exit");
+                  assert_eq!(t.history_rows(),0,"checkpoint {index} @ {end}: expected no retained scrollback");
                   println!("FRAME,{index},{end},{:?},{:?}",after.cursor(),after.rows());
                   println!("PATCH,{index},{:?}",delta.rows.iter().map(|(i,_)|*i).collect::<Vec<_>>());
                   eprintln!("METRICS,{index},{feed},{capture},{create},{apply},{}",delta.rows.len());
@@ -120,7 +120,12 @@ jobs:
               return {"p50":statistics.median(xs),"p95":sorted(xs)[math.ceil(.95*len(xs))-1]}
           def run(label):
               cmd=[str(root/(label.removesuffix("-control")+"-replay")),str(root/"vim.bin")]
-              r=subprocess.run(cmd,check=True,capture_output=True,timeout=20)
+              r=subprocess.run(cmd,capture_output=True,timeout=20)
+              if r.returncode:
+                  (proof/(label+"-failed.stdout")).write_bytes(r.stdout)
+                  (proof/(label+"-failed.stderr")).write_bytes(r.stderr)
+                  print(r.stderr.decode(errors="replace"),file=sys.stderr,flush=True)
+                  r.check_returncode()
               frames=r.stdout.splitlines()
               assert len(frames)==20 and frames[0].startswith(b"FRAME,0,") and frames[-1].startswith(b"PATCH,9,")
               receipt=hashlib.sha256(r.stdout).hexdigest()
