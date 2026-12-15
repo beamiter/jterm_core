@@ -1,0 +1,169 @@
+name: Compare native Vim captured screen deltas across jterm masters
+on:
+  push:
+    branches: ['diag/current-master-native-vim-deltas']
+    paths: ['.github/workflows/current-master-native-vim-deltas.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Check styled frame reconstruction and compare each stable Vim transition
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/diag/current-master-native-vim-deltas
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = dc0a389066fe5eb02c77fffa21d02a94688da542
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/current-master-native-vim-deltas.yml'
+          tmp="$RUNNER_TEMP/jterm-native-vim-delta"
+          proof="$tmp/proof"
+          mkdir -p "$proof"
+          printf '%s\n' "66080996d42cf3ef9ea005e9aa93e4ba47185434" "dc0a389066fe5eb02c77fffa21d02a94688da542" > "$proof/refs.txt"
+          rustc -Vv > "$proof/toolchain.txt"
+          lscpu > "$proof/cpu.txt"
+          python3 - "$tmp/vim.bin" <<'FIXTURE'
+          from pathlib import Path
+          import hashlib,sys,zipfile
+          with zipfile.ZipFile("docs/benchmarks/vim-tui-20261211/capture.zip") as capture:
+              data=capture.read("output.bin")
+          assert len(data)==40706
+          assert hashlib.sha256(data).hexdigest()=="44daf6330a07239542195d177e4aa52de71177f89cb2283e47fe2bc009b30170"
+          Path(sys.argv[1]).write_bytes(data)
+          FIXTURE
+          cat > "$tmp/replay.rs" <<'RUST'
+          use jterm_engine::{frame::Limits,terminal::Terminal};
+          use std::{env,fs,hint::black_box,time::Instant};
+          fn main() {
+              let args: Vec<_> = env::args().collect();
+              assert_eq!(args.len(),2);
+              let raw=fs::read(&args[1]).unwrap();
+              assert_eq!(raw.len(),40706);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_window_updates();
+              t.enable_native_keyboard_reporting();
+              t.enable_history_preserving_resize();
+              t.enable_hosted_device_answers();
+              t.enable_underline_colors();
+              t.set_history_row_limit(360);
+              let limits=Limits{max_rows:40,max_cols:120,max_cells:4800};
+              let mut before=t.frame().unwrap();
+              let mut begin=0;
+              for (index,end) in [3373,12188,15747,19308,20211,24859,28789,37035,40574,40706].into_iter().enumerate(){
+                  let feed_start=Instant::now();
+                  t.feed(black_box(&raw[begin..end])).unwrap();
+                  let feed=feed_start.elapsed().as_nanos();
+                  let frame_start=Instant::now();
+                  let after=black_box(t.frame().unwrap());
+                  let capture=frame_start.elapsed().as_nanos();
+                  let delta_start=Instant::now();
+                  let delta=black_box(before.delta_to(&after).unwrap());
+                  let create=delta_start.elapsed().as_nanos();
+                  let apply_start=Instant::now();
+                  let restored=black_box(before.apply(&delta,limits).unwrap());
+                  let apply=apply_start.elapsed().as_nanos();
+                  assert_eq!(restored,after);
+                  assert_eq!(t.unsupported_count(),0);
+                  assert_eq!(t.alternate_screen_active(),index<9,"real alternate-screen boundaries and clean exit");
+                  assert_eq!(t.history_rows(),0,"no retained scrollback in this alternate-screen capture");
+                  println!("FRAME,{index},{end},{:?},{:?}",after.cursor(),after.rows());
+                  println!("PATCH,{index},{:?}",delta.rows.iter().map(|(i,_)|*i).collect::<Vec<_>>());
+                  eprintln!("METRICS,{index},{feed},{capture},{create},{apply},{}",delta.rows.len());
+                  before=after;
+                  begin=end;
+              }
+          }
+          RUST
+          for label in previous current; do
+            case "$label" in
+              previous) rev=66080996d42cf3ef9ea005e9aa93e4ba47185434 ;;
+              current) rev=dc0a389066fe5eb02c77fffa21d02a94688da542 ;;
+            esac
+            git worktree add --detach "$tmp/$label" "$rev"
+            (
+              cd "$tmp/$label"
+              test "$(git rev-parse HEAD)" = "$rev"
+              mkdir -p crates/jterm_engine/examples
+              test ! -e crates/jterm_engine/examples/diagnostic_master_replay.rs
+              cp "$tmp/replay.rs" crates/jterm_engine/examples/diagnostic_master_replay.rs
+              cargo build --locked --release -p jterm_engine --example diagnostic_master_replay 2>&1 | tee "$proof/$label-build.log"
+              cp target/release/examples/diagnostic_master_replay "$tmp/$label-replay"
+            )
+          done
+          sha256sum "$tmp/"*-replay > "$proof/binaries.sha256"
+          python3 - "$tmp" <<'PY'
+          import hashlib,json,math,statistics,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          proof=root/"proof"
+          fields=("feed_ns","capture_ns","delta_create_ns","delta_apply_ns")
+          labels=("initial","edited-line","search-scroll","wide-cursor","horizontal-scroll",
+                  "wrapped-long-line","highlighted-home","vertical-split","restored-window","exit")
+          def stats(xs):
+              return {"p50":statistics.median(xs),"p95":sorted(xs)[math.ceil(.95*len(xs))-1]}
+          def run(label):
+              cmd=[str(root/(label.removesuffix("-control")+"-replay")),str(root/"vim.bin")]
+              r=subprocess.run(cmd,check=True,capture_output=True,timeout=20)
+              frames=r.stdout.splitlines()
+              assert len(frames)==20 and frames[0].startswith(b"FRAME,0,") and frames[-1].startswith(b"PATCH,9,")
+              receipt=hashlib.sha256(r.stdout).hexdigest()
+              metrics=[line.split(",") for line in r.stderr.decode().splitlines()]
+              assert len(metrics)==10 and all(x[0]=="METRICS" and int(x[1])==i for i,x in enumerate(metrics))
+              result=[dict(zip((*fields,"delta_rows"),map(int,x[2:]),strict=True)) for x in metrics]
+              return receipt,result
+          oracle,base=run("previous")
+          report={"oracle":oracle}
+          with (proof/"samples.jsonl").open("w",encoding="utf-8") as out:
+              for mode,rival in (("A/A","previous-control"),("A/B","current")):
+                  buckets=[{label:{field:[] for field in fields} for label in ("previous",rival)}
+                           for _ in labels]
+                  paired=[{field:[] for field in fields} for _ in labels]
+                  for n in range(36):
+                      group={}
+                      for label in (("previous",rival) if n%2==0 else (rival,"previous")):
+                          receipt,result=run(label)
+                          assert receipt==oracle,(mode,label,receipt,oracle)
+                          assert [x["delta_rows"] for x in result]==[x["delta_rows"] for x in base]
+                          group[label]=result
+                          if n<4: continue
+                          out.write(json.dumps({"mode":mode,"pair":n-4,"label":label,
+                                                "stages":dict(zip(labels,result,strict=True))})+"\n")
+                          for i,m in enumerate(result):
+                              for field in fields: buckets[i][label][field].append(m[field])
+                      if n>=4:
+                          for i in range(len(labels)):
+                              for field in fields:
+                                  t1=group["previous"][i][field]
+                                  t2=group[rival][i][field]
+                                  paired[i][field].append(100*(t2/max(1,t1)-1))
+                  report[mode]={label:{"delta_rows":base[i]["delta_rows"],
+                      "time":{v:{f:stats(xs) for f,xs in d.items()} for v,d in buckets[i].items()},
+                      "paired_pct":{f:stats(xs) for f,xs in paired[i].items()}}
+                      for i,label in enumerate(labels)}
+          (proof/"report.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+          print(json.dumps(report,separators=(",",":")))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-native-vim-delta-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jterm-native-vim-delta/proof
+          if-no-files-found: error
+          retention-days: 5
