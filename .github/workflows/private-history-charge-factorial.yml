@@ -1,0 +1,92 @@
+name: Diagnostic terminal history byte attribution
+on:
+  push:
+    branches: [diag/history-charge-factorial]
+    paths: [.github/workflows/private-history-charge-factorial.yml]
+permissions:
+  contents: read
+jobs:
+  charge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Attribute retained charges within the stock engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/charge-receipts"
+          mkdir -p "$out"
+          lscpu > "$out/cpu.txt"
+          case=crates/jterm_engine/examples/private_history_charge_factorial.rs
+          cat > "$case" <<'RS'
+          use jterm_engine::{Terminal, retained_history::RETAINED_HISTORY_BYTES};
+          use std::io::Write;
+          use std::time::Instant;
+
+          fn body(unicode: bool, mode: &str) -> (String, String) {
+              let (a, b) = if unicode { ("界é", "βe\u{301}") } else { ("ABC", "DE") };
+              let plain = format!("{a}{b}").repeat(7);
+              let sgr_a = "\x1b[31m";
+              let sgr_b = "\x1b[32m";
+              let styled = match mode {
+                  "plain" => plain.clone(),
+                  "single" => format!("{sgr_a}{plain}\x1b[0m"),
+                  "grouped" => format!("{sgr_a}{left}{sgr_b}{right}\x1b[0m",
+                      left=format!("{a}{b}").repeat(3), right=format!("{a}{b}").repeat(4)),
+                  "fragmented" => format!("{}\x1b[0m", format!("{sgr_a}{a}{sgr_b}{b}").repeat(7)),
+                  _ => unreachable!(),
+              };
+              (plain, styled)
+          }
+
+          fn main() {
+              let rows=40;
+              let requested=50_000;
+              let written=requested+rows-1;
+              for unicode in [false,true] {
+                  for mode in ["plain", "single", "grouped", "fragmented"] {
+                      let (plain, styled)=body(unicode,mode);
+                      let mut t=Terminal::new(rows,120).unwrap();
+                      t.enable_grapheme_clusters();
+                      t.set_history_row_limit(requested);
+                      let mut input=Vec::new();
+                      for id in 0..written {
+                          write!(input, "{id:08}|{styled}\r\n").unwrap();
+                      }
+                      let now=Instant::now();
+                      for chunk in input.chunks(4096) {
+                          t.feed(chunk).unwrap();
+                      }
+                      let feed_ms=now.elapsed().as_secs_f64()*1000.0;
+                      let extent=t.history_extent();
+                      let depth=t.history_rows();
+                      let bytes=t.history_retained_bytes();
+                      assert_eq!(extent.end, requested as u64, "physical rows wrapped or producer miscounted");
+                      assert_eq!(extent.end-extent.start, depth as u64);
+                      assert!(depth>1000 && bytes<=RETAINED_HISTORY_BYTES);
+                      for offset in [0, depth/2, depth-1] {
+                          let expected=format!("{:08}|{plain}",extent.end-1-offset as u64);
+                          let page=t.history_page(offset,1).unwrap();
+                          assert_eq!(page.text.trim_end_matches('\n'),expected,
+                              "wide/combining text or history identity mismatch {mode} {unicode} {offset}");
+                      }
+                      println!("HISTORY_CHARGE unicode={unicode} mode={mode} physical_rows={depth} charged_bytes={bytes} bytes_per_row={:.3} feed_ms={feed_ms:.3}",
+                          bytes as f64 / depth as f64);
+                  }
+              }
+          }
+          RS
+          cargo run --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example private_history_charge_factorial 2>&1 | tee "$out/stock.log"
+          test "$(grep -c '^HISTORY_CHARGE' "$out/stock.log")" -eq 8
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: history-charge-attribution
+          path: ${{ runner.temp }}/charge-receipts
+          if-no-files-found: warn
