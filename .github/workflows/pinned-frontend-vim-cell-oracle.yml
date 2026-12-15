@@ -1,4 +1,4 @@
-name: Test the existing terminal font resolver on Forge’s direct shared-tab path
+name: Guard explicit Forge monospace and disabled icon fallback
 on:
   push:
     branches: ['diag/pinned-frontend-vim-cell-oracle']
@@ -30,7 +30,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/pinned-frontend-vim-cell-oracle
-          test "$(git rev-parse HEAD^)" = b0323c81e1e1bb4638ec7b9465ca318f595fd4be
+          test "$(git rev-parse HEAD^)" = d5faf966625f64f8e61c1eb55ca13cf815082a21
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = .github/workflows/pinned-frontend-vim-cell-oracle.yml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -74,7 +74,8 @@ jobs:
           app,binary,proof=sys.argv[2],Path(sys.argv[3]),Path(sys.argv[4])
           profile=sys.argv[5]
           assert profile in ("stock","resolver")
-          os.environ.pop("FORGE_FONT",None)
+          os.environ["FORGE_FONT"]="DejaVu Sans Mono 12px"
+          os.environ["FORGE_ICON_FONT"]="none"
           root=proof/"private"
           root.mkdir(mode=0o700)
           def verify(app,pid,where,_underline,_links,shared):
@@ -159,7 +160,7 @@ jobs:
               result={"app":app,"window":int(xid),"shared_runtime":shared,"stable_pixels":observed,
                       "crop_bounds":bounds,"changed_column_spans":spans,"atspi_character_extent":extent,
                       "atspi_caret":h.Atspi.Text.get_caret_offset(txt),"text_offset":offset,"timed":False,
-                        "font_profile":profile,"suffix_roi":[x0,7,x1,30],"suffix_shift_cost":cost}
+                        "font_profile":profile,"font":"DejaVu Sans Mono 12px","icon_font":"none","suffix_roi":[x0,7,x1,30],"suffix_shift_cost":cost}
               (proof/"vim-cell-before-save.json").write_text(json.dumps(result,indent=2)+"\n")
               print(json.dumps(result,sort_keys=True))
               send(":wq")
@@ -215,10 +216,14 @@ jobs:
           a=json.loads((p/"stock/vim-cell.json").read_text())
           b=json.loads((p/"resolver/vim-cell.json").read_text())
           assert a["real_vim_save"] and b["real_vim_save"]
-          assert a["suffix_shift_cost"]["1"]==0 and a["suffix_shift_cost"]["0"]>0,a
-          assert b["suffix_shift_cost"]["0"]==0 and b["suffix_shift_cost"]["1"]>0,b
-          assert len(b["changed_column_spans"])==1,b
-          print("existing font resolver fixes default-font suffix movement without changing saved text")
+          assert a["font"] == b["font"] == "DejaVu Sans Mono 12px"
+          assert a["icon_font"] == b["icon_font"] == "none"
+          assert a["suffix_shift_cost"]["0"] == b["suffix_shift_cost"]["0"] == 0,(a,b)
+          assert a["stable_pixels"] == b["stable_pixels"],(a,b)
+          assert a["crop_bounds"] == b["crop_bounds"],(a,b)
+          for glyph in "ab":
+              assert (p/f"stock/cell-{glyph}.png").read_bytes() == (p/f"resolver/cell-{glyph}.png").read_bytes()
+          print("explicit installed monospace and disabled icon fallback remain pixel-identical")
           PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
