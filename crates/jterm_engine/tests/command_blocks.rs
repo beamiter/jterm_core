@@ -1,7 +1,7 @@
 use jterm_engine::{
     block_contract::{CompletedBlockOutcome, CompletionProvenance},
-    command_blocks::OutputUnavailable,
-    terminal::Terminal,
+    command_blocks::{OutputUnavailable, MAX_OUTPUT_BYTES},
+    terminal::{Terminal, MAX_FEED_BYTES},
 };
 
 const START: &[u8] =
@@ -171,8 +171,10 @@ fn fullscreen_cursor_rewrites_and_large_outputs_leave_bounded_status_records() {
         .all(|block| block.output == Err(OutputUnavailable::ScreenOperation)));
 
     terminal.feed(START).unwrap();
-    let oversized = vec![b'x'; 16 * 1024 + 1];
-    terminal.feed(&oversized).unwrap();
+    let oversized = vec![b'x'; MAX_OUTPUT_BYTES + 1];
+    for chunk in oversized.chunks(MAX_FEED_BYTES) {
+        terminal.feed(chunk).unwrap();
+    }
     terminal.feed(END).unwrap();
     let records = terminal.completed_command_blocks().unwrap();
     let resized = records[3].output_source.as_ref().unwrap();
@@ -180,7 +182,8 @@ fn fullscreen_cursor_rewrites_and_large_outputs_leave_bounded_status_records() {
     assert_eq!(resized.end_size, (9, 3));
     assert!(resized.resized);
     let limited = &records[4];
-    assert_eq!(limited.output, Err(OutputUnavailable::ByteLimit));
+    assert_eq!(limited.output.as_ref().unwrap().as_bytes(), &oversized[1..]);
+    assert_eq!(limited.output_omitted_bytes, 1);
     let bytes = &limited.output_source.as_ref().unwrap().bytes;
     assert_eq!(bytes.end - bytes.start, oversized.len() as u64);
     for _ in 0..10 {
@@ -193,6 +196,55 @@ fn fullscreen_cursor_rewrites_and_large_outputs_leave_bounded_status_records() {
     assert!(retained
         .iter()
         .all(|block| block.output.as_deref() == Ok("text")));
+}
+
+#[test]
+fn long_outputs_retain_the_exact_utf8_tail_across_feeds_and_reset_at_completion() {
+    let mut terminal = Terminal::new(5, 100).unwrap();
+    terminal.observe_command_blocks();
+    let exact = "x".repeat(MAX_OUTPUT_BYTES);
+    terminal.feed(START).unwrap();
+    terminal.feed(b"\x1b[31m").unwrap();
+    for chunk in exact.as_bytes().chunks(MAX_FEED_BYTES) {
+        terminal.feed(chunk).unwrap();
+    }
+    terminal.feed(b"\x1b[0m").unwrap();
+    terminal.feed(END).unwrap();
+    let full = &terminal.completed_command_blocks().unwrap()[0];
+    assert_eq!(full.output.as_ref().unwrap(), &exact);
+    assert_eq!(full.output_omitted_bytes, 0);
+    assert!(full.output_annotations.as_ref().unwrap().valid_for(&exact));
+
+    let rows = "build step\r\n".repeat(50_000);
+    let tail = format!("{}完成\n", "x".repeat(MAX_OUTPUT_BYTES - 8));
+    let payload = format!("{rows}\x1b[32m中{}\x1b[0m", tail.replace('\n', "\r\n"));
+    for chunk in [MAX_FEED_BYTES, 4093] {
+        terminal.feed(START).unwrap();
+        for bytes in payload.as_bytes().chunks(chunk) {
+            terminal.feed(bytes).unwrap();
+        }
+        terminal.feed(END).unwrap();
+        let block = terminal.completed_command_blocks().unwrap().back().unwrap();
+        assert_eq!(block.output.as_ref().unwrap(), &tail);
+        assert_eq!(
+            block.output_omitted_bytes,
+            50_000 * "build step\n".len() + "中".len()
+        );
+        assert!(block.output_annotations.is_none());
+    }
+
+    terminal.feed(START).unwrap();
+    for chunk in exact.as_bytes().chunks(MAX_FEED_BYTES) {
+        terminal.feed(chunk).unwrap();
+    }
+    terminal.feed(b"overflow\x1b[2Krewrite").unwrap();
+    terminal.feed(END).unwrap();
+    terminal.feed(&[START, b"next", END].concat()).unwrap();
+    let blocks = terminal.completed_command_blocks().unwrap();
+    assert_eq!(blocks[3].output, Err(OutputUnavailable::ScreenOperation));
+    assert_eq!(blocks[3].output_omitted_bytes, 0);
+    assert_eq!(blocks[4].output.as_deref(), Ok("next"));
+    assert_eq!(blocks[4].output_omitted_bytes, 0);
 }
 
 #[test]

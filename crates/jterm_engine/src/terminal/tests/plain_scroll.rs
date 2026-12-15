@@ -452,7 +452,7 @@ fn cached_plain_rows_follow_edits_regions_and_screen_switches() {
 }
 
 #[test]
-fn observer_pending_carriage_return_and_output_overflow_keep_their_errors() {
+fn observer_pending_carriage_return_and_rolling_output_match_scalar_feed() {
     let now = Instant::now();
     let setup = || {
         let mut t = Terminal::new(3, 80).unwrap();
@@ -470,14 +470,19 @@ fn observer_pending_carriage_return_and_output_overflow_keep_their_errors() {
         let (mut fast, mut scalar) = (setup(), setup());
         scalar.vt.parser.set_ascii_batching(false);
         let input = b"0123456789 plain body ending with spaces   \r\n".repeat(550);
-        for part in [prefix, input.as_slice(), b"\x1b]133;D;0;id=x\x07"] {
+        for part in std::iter::once(prefix)
+            .chain(std::iter::repeat_n(input.as_slice(), 12))
+            .chain([b"\x1b]133;D;0;id=x\x07".as_slice()])
+        {
             let replies = ordinary_feed(&mut scalar, part, now);
             assert_eq!(fast.feed_at(part, now).unwrap(), replies.bytes);
         }
         assert_plain_scroll_state(&fast, &scalar);
         let a = &fast.completed_command_blocks().unwrap()[0];
         let b = &scalar.completed_command_blocks().unwrap()[0];
-        assert!(a.output.is_err());
+        assert_eq!(a.output.is_err(), prefix == b"pending\r");
+        assert_eq!(a.output_omitted_bytes > 0, a.output.is_ok());
+        assert_eq!(a.output_omitted_bytes, b.output_omitted_bytes);
         assert_eq!(a.output, b.output);
         assert_eq!(a.output_source, b.output_source);
         assert_eq!(a.output_annotations, b.output_annotations);

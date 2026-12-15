@@ -9,11 +9,13 @@ use std::{collections::VecDeque, ops::Range};
 use unicode_width::UnicodeWidthChar;
 
 const RETAINED_BLOCKS: usize = 8;
-const MAX_OUTPUT_BYTES: usize = 16 * 1024;
+/// Maximum retained UTF-8 text per observed command, excluding PTY controls.
+pub const MAX_OUTPUT_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputUnavailable {
     ScreenOperation,
+    /// Legacy observations that discarded all text on overflow.
     ByteLimit,
 }
 
@@ -100,6 +102,8 @@ pub struct CommandBlock {
     pub outcome: CompletedBlockOutcome,
     pub provenance: CompletionProvenance,
     pub output: Result<String, OutputUnavailable>,
+    /// Parsed UTF-8 bytes omitted from the start of a retained text capture.
+    pub output_omitted_bytes: usize,
     pub output_annotations: Option<ArchiveAnnotations>,
     pub output_source: Option<CommandOutputSource>,
 }
@@ -134,7 +138,8 @@ struct Active {
     shell_started_at_ms: Option<u64>,
     command: String,
     cwd: Option<String>,
-    output: Result<String, OutputUnavailable>,
+    output: Result<VecDeque<u8>, OutputUnavailable>,
+    output_omitted_bytes: usize,
     output_annotations: ArchiveAnnotationBuilder,
     carriage_return: bool,
     suspended_alternate: bool,
@@ -145,21 +150,30 @@ struct Active {
 
 impl Active {
     fn append(&mut self, text: &str, style: ArchiveStyle, target: Option<&str>) {
-        if let Ok(output) = &mut self.output {
-            if output.len() + text.len() > MAX_OUTPUT_BYTES {
-                self.output = Err(OutputUnavailable::ByteLimit);
-            } else {
-                let start = output.len();
-                output.push_str(text);
-                self.output_annotations
-                    .push(start..output.len(), style, target);
-            }
+        let Ok(output) = &mut self.output else {
+            return;
+        };
+        // Evict before appending, even for a single oversized ASCII run. A
+        // ring avoids copying the entire capture on each subsequent scalar.
+        let excess = (output.len() + text.len()).saturating_sub(MAX_OUTPUT_BYTES);
+        let evicted = excess.min(output.len());
+        if excess != 0 {
+            output.drain(..evicted);
+            self.output_omitted_bytes = self.output_omitted_bytes.saturating_add(excess);
+        }
+        let start = output.len();
+        output.extend(&text.as_bytes()[excess - evicted..]);
+        // Spans and links use absolute offsets in the original text.
+        if self.output_omitted_bytes == 0 {
+            self.output_annotations
+                .push(start..output.len(), style, target);
         }
     }
 
     fn unavailable(&mut self) {
         if self.output.is_ok() {
             self.output = Err(OutputUnavailable::ScreenOperation);
+            self.output_omitted_bytes = 0;
         }
     }
 
@@ -187,7 +201,7 @@ impl Active {
                 if self
                     .output
                     .as_ref()
-                    .is_ok_and(|text| !text.is_empty() && !text.ends_with('\n'))
+                    .is_ok_and(|text| !text.is_empty() && text.back() != Some(&b'\n'))
                 {
                     self.carriage_return = true;
                 }
@@ -422,7 +436,8 @@ impl CommandBlocks {
                                 shell_started_at_ms: meta.started_at_ms,
                                 command,
                                 cwd: meta.cwd,
-                                output: Ok(String::new()),
+                                output: Ok(VecDeque::new()),
+                                output_omitted_bytes: 0,
                                 output_annotations: ArchiveAnnotationBuilder::default(),
                                 carriage_return: false,
                                 suspended_alternate: false,
@@ -461,6 +476,16 @@ impl CommandBlocks {
                         end_size: size,
                         resized: active.resized,
                     });
+                let mut output_omitted_bytes = active.output_omitted_bytes;
+                let output = active.output.map(|mut bytes| {
+                    // The ring can start within a scalar, but every append
+                    // ends on a UTF-8 boundary. Trim only once at completion.
+                    while bytes.front().is_some_and(|b| b & 0xc0 == 0x80) {
+                        bytes.pop_front();
+                        output_omitted_bytes = output_omitted_bytes.saturating_add(1);
+                    }
+                    String::from_utf8(bytes.into()).expect("complete command output scalars")
+                });
                 self.completed.push_back(CommandBlock {
                     sequence,
                     execution_id: active.execution_id,
@@ -471,12 +496,11 @@ impl CommandBlocks {
                     command: active.command,
                     cwd: active.cwd,
                     provenance: CompletionProvenance::ShellReported,
-                    output_annotations: active
-                        .output
-                        .is_ok()
+                    output_annotations: (output.is_ok() && output_omitted_bytes == 0)
                         .then(|| active.output_annotations.finish())
                         .flatten(),
-                    output: active.output,
+                    output_omitted_bytes,
+                    output,
                     output_source,
                 });
             }
