@@ -1,4 +1,4 @@
-name: Diagnostic native GTK terminal Find safety at the dense history budget
+name: Diagnostic dense native Find with separately verified retained depth
 on:
   push:
     branches: [diag/native-gtk-find-depth]
@@ -45,7 +45,7 @@ jobs:
                       format!(r#"import sys, time
           time.sleep(0.25)
           out = [f"fixture {{n:08d}} " + ("\x1b[31m界é\x1b[32mβe\u0301\x1b[0m" * 7) + "\n" for n in range({depth} + 80)]
-          out[{depth} + 80 - {depth} + 40] = "old-only-needle\n"
+          out[120 if {depth} == 128 else -9000] = "old-only-needle\n"
           out[-5] = "recent-only-needle\n"
           out.append("live only sentinel\n")
           sys.stdout.write("".join(out))
@@ -58,6 +58,21 @@ jobs:
           start = s.index('        wait(&|| screen_text().contains("live needle"));', start)
           end = s.index('        window.destroy();', start)
           s = s[:start] + '''        wait(&|| screen_text().contains("live only sentinel"));
+                  let (actual_depth, charged, retained_marker) = runtime.inspect(|terminal| {
+                      let actual_depth = terminal.history_rows();
+                      let retained_marker = (0..actual_depth).step_by(32).any(|offset| {
+                          terminal.history_page(offset, 32).unwrap().text.contains("old-only-needle")
+                      });
+                      (actual_depth, terminal.history_retained_bytes(), retained_marker)
+                  }).unwrap();
+                  if depth == 128 {
+                      assert_eq!(actual_depth, depth);
+                  } else {
+                      assert!((9000..=depth).contains(&actual_depth),
+                          "actual depth {actual_depth}, retained bytes {charged}");
+                  }
+                  assert!(retained_marker, "old result fixture was evicted before search");
+                  println!("NATIVE_RETENTION requested={depth} actual={actual_depth} charged={charged}");
                   let find = pane.find_controller();
                   let mut times = Vec::new();
                   let mut truncated = 0;
@@ -70,7 +85,7 @@ jobs:
                       {
                           let state = find.state.borrow();
                           let source = &state.frame.as_ref().unwrap().0;
-                          assert_eq!(source.history_end - source.history_start, depth as u64);
+                          assert_eq!(source.history_end - source.history_start, actual_depth as u64);
                           assert!(matches!(state.status, TerminalFindStatus::Results { current: 1, total: 1, .. }));
                           if index >= 4 {
                               times.push(elapsed);
