@@ -48,7 +48,7 @@ jobs:
           Path(sys.argv[1]).write_bytes(data)
           FIXTURE
           cat > "$tmp/replay.rs" <<'RUST'
-          use jterm_engine::{frame::Limits,terminal::Terminal};
+          use jterm_engine::{frame::{Error as FrameError,Limits},terminal::Terminal};
           use std::{env,fs,hint::black_box,time::Instant};
           fn main() {
               let args: Vec<_> = env::args().collect();
@@ -73,19 +73,26 @@ jobs:
                   let frame_start=Instant::now();
                   let after=black_box(t.frame().unwrap());
                   let capture=frame_start.elapsed().as_nanos();
-                  let delta_start=Instant::now();
-                  let delta=black_box(before.delta_to(&after).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta creation: {e:?}")));
-                  let create=delta_start.elapsed().as_nanos();
-                  let apply_start=Instant::now();
-                  let restored=black_box(before.apply(&delta,limits).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta apply: {e:?}")));
-                  let apply=apply_start.elapsed().as_nanos();
-                  assert!(restored==after,"checkpoint {index} @ {end}: applied delta diverged");
                   assert_eq!(t.unsupported_count(),0,"checkpoint {index} @ {end}: unsupported terminal input");
                   assert_eq!(t.alternate_screen_active(),index<9,"checkpoint {index} @ {end}: alternate-screen boundaries and clean exit");
                   assert_eq!(t.history_rows(),0,"checkpoint {index} @ {end}: expected no retained scrollback");
                   println!("FRAME,{index},{end},{:?},{:?}",after.cursor(),after.rows());
-                  println!("PATCH,{index},{:?}",delta.rows.iter().map(|(i,_)|*i).collect::<Vec<_>>());
-                  eprintln!("METRICS,{index},{feed},{capture},{create},{apply},{}",delta.rows.len());
+                  if index==0 || index==9 {
+                      let result=before.delta_to(&after);
+                      assert!(matches!(result,Err(FrameError::Layout)),"checkpoint {index} @ {end}: layout transition must publish a full frame");
+                      println!("PATCH,{index},full");
+                      eprintln!("METRICS,{index},{feed},{capture},0,0,0");
+                  } else {
+                      let delta_start=Instant::now();
+                      let delta=black_box(before.delta_to(&after).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta creation: {e:?}")));
+                      let create=delta_start.elapsed().as_nanos();
+                      let apply_start=Instant::now();
+                      let restored=black_box(before.apply(&delta,limits).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta apply: {e:?}")));
+                      let apply=apply_start.elapsed().as_nanos();
+                      assert!(restored==after,"checkpoint {index} @ {end}: applied delta diverged");
+                      println!("PATCH,{index},{:?}",delta.rows.iter().map(|(i,_)|*i).collect::<Vec<_>>());
+                      eprintln!("METRICS,{index},{feed},{capture},{create},{apply},{}",delta.rows.len());
+                  }
                   before=after;
                   begin=end;
               }
@@ -116,6 +123,8 @@ jobs:
           fields=("feed_ns","capture_ns","delta_create_ns","delta_apply_ns")
           labels=("initial","edited-line","search-scroll","wide-cursor","horizontal-scroll",
                   "wrapped-long-line","highlighted-home","vertical-split","restored-window","exit")
+          def stages(i):
+              return fields[:2] if i in (0,9) else fields
           def stats(xs):
               return {"p50":statistics.median(xs),"p95":sorted(xs)[math.ceil(.95*len(xs))-1]}
           def run(label):
@@ -137,9 +146,9 @@ jobs:
           report={"oracle":oracle}
           with (proof/"samples.jsonl").open("w",encoding="utf-8") as out:
               for mode,rival in (("A/A","previous-control"),("A/B","current")):
-                  buckets=[{label:{field:[] for field in fields} for label in ("previous",rival)}
-                           for _ in labels]
-                  paired=[{field:[] for field in fields} for _ in labels]
+                  buckets=[{label:{field:[] for field in stages(i)} for label in ("previous",rival)}
+                           for i in range(len(labels))]
+                  paired=[{field:[] for field in stages(i)} for i in range(len(labels))]
                   for n in range(36):
                       group={}
                       for label in (("previous",rival) if n%2==0 else (rival,"previous")):
@@ -151,14 +160,15 @@ jobs:
                           out.write(json.dumps({"mode":mode,"pair":n-4,"label":label,
                                                 "stages":dict(zip(labels,result,strict=True))})+"\n")
                           for i,m in enumerate(result):
-                              for field in fields: buckets[i][label][field].append(m[field])
+                              for field in stages(i): buckets[i][label][field].append(m[field])
                       if n>=4:
                           for i in range(len(labels)):
-                              for field in fields:
+                              for field in stages(i):
                                   t1=group["previous"][i][field]
                                   t2=group[rival][i][field]
                                   paired[i][field].append(100*(t2/max(1,t1)-1))
-                  report[mode]={label:{"delta_rows":base[i]["delta_rows"],
+                  report[mode]={label:{"delivery":"full-frame" if i in (0,9) else "delta",
+                      "delta_rows":None if i in (0,9) else base[i]["delta_rows"],
                       "time":{v:{f:stats(xs) for f,xs in d.items()} for v,d in buckets[i].items()},
                       "paired_pct":{f:stats(xs) for f,xs in paired[i].items()}}
                       for i,label in enumerate(labels)}
