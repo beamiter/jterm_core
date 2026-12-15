@@ -30,7 +30,7 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$GITHUB_REF" = refs/heads/diag/native-vim-delta-isolated-instructions
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = "64d14da32f615a9892a0a11030e0796d2197c07e"
+          test "$(git show -s --format=%P HEAD)" = "0cf0bb928e49e880e147cf5ccd099a8dbfd6318b"
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/native-vim-delta-isolated-instructions.yml'
           tmp="$RUNNER_TEMP/jterm-native-vim-delta-batches"
@@ -187,7 +187,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-native-vim-delta-instructions-${{ matrix.runner }}
-          path: ${{ runner.temp }}/jterm-native-vim-delta-instructions/proof
+          name: jterm-native-vim-delta-batches-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jterm-native-vim-delta-batches/proof
           if-no-files-found: error
           retention-days: 5
