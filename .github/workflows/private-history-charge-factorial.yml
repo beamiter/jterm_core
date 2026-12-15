@@ -25,7 +25,7 @@ jobs:
           lscpu > "$out/cpu.txt"
           case=crates/jterm_engine/examples/private_history_charge_factorial.rs
           cat > "$case" <<'RS'
-          use jterm_engine::{Terminal, retained_history::RETAINED_HISTORY_BYTES};
+          use jterm_engine::{terminal::Terminal, retained_history::RETAINED_HISTORY_BYTES};
           use std::io::Write;
           use std::time::Instant;
 
