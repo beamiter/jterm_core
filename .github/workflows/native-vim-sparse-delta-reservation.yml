@@ -1,0 +1,204 @@
+name: Test a one-row-only Vim frame delta reservation change
+on:
+  push:
+    branches: ['diag/native-vim-sparse-delta-reservation']
+    paths: ['.github/workflows/native-vim-sparse-delta-reservation.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Compare one-row reserve prototype with stock latest core and dense controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/diag/native-vim-sparse-delta-reservation
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
+          test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/native-vim-sparse-delta-reservation.yml'
+          tmp="$RUNNER_TEMP/jterm-native-vim-sparse-delta"
+          proof="$tmp/proof"
+          mkdir -p "$proof"
+          printf '%s\n' "ce0c8ad26a669ae86df76bb951d412e61f2c582f" "ce0c8ad26a669ae86df76bb951d412e61f2c582f" > "$proof/refs.txt"
+          rustc -Vv > "$proof/toolchain.txt"
+          lscpu > "$proof/cpu.txt"
+          python3 - "$tmp/vim.bin" <<'FIXTURE'
+          from pathlib import Path
+          import hashlib,sys,zipfile
+          with zipfile.ZipFile("docs/benchmarks/vim-tui-20261211/capture.zip") as capture:
+              data=capture.read("output.bin")
+          assert len(data)==40706
+          assert hashlib.sha256(data).hexdigest()=="44daf6330a07239542195d177e4aa52de71177f89cb2283e47fe2bc009b30170"
+          Path(sys.argv[1]).write_bytes(data)
+          FIXTURE
+          cat > "$tmp/replay.rs" <<'RUST'
+          use jterm_engine::{frame::{Error as FrameError,Limits},terminal::Terminal};
+          use std::{env,fs,hint::black_box,time::Instant};
+          fn main() {
+              let args: Vec<_> = env::args().collect();
+              assert_eq!(args.len(),2);
+              let raw=fs::read(&args[1]).unwrap();
+              assert_eq!(raw.len(),40706);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_window_updates();
+              t.enable_native_keyboard_reporting();
+              t.enable_history_preserving_resize();
+              t.enable_hosted_device_answers();
+              t.enable_underline_colors();
+              t.set_history_row_limit(360);
+              let limits=Limits{max_rows:40,max_cols:120,max_cells:4800};
+              let mut before=t.frame().unwrap();
+              let mut begin=0;
+              for (index,end) in [3373,12188,15747,19308,20211,24859,28789,37035,40574,40706].into_iter().enumerate(){
+                  let feed_start=Instant::now();
+                  t.feed(black_box(&raw[begin..end])).unwrap();
+                  let feed=feed_start.elapsed().as_nanos();
+                  let frame_start=Instant::now();
+                  let after=black_box(t.frame().unwrap());
+                  let capture=frame_start.elapsed().as_nanos();
+                  assert_eq!(t.unsupported_count(),0,"checkpoint {index} @ {end}: unsupported terminal input");
+                  assert_eq!(t.alternate_screen_active(),index<9,"checkpoint {index} @ {end}: alternate-screen boundaries and clean exit");
+                  assert_eq!(t.history_rows(),0,"checkpoint {index} @ {end}: expected no retained scrollback");
+                  println!("FRAME,{index},{end},{:?},{:?}",after.cursor(),after.rows());
+                  if index==0 || index==9 {
+                      let result=before.delta_to(&after);
+                      assert!(matches!(result,Err(FrameError::Layout)),"checkpoint {index} @ {end}: layout transition must publish a full frame");
+                      println!("PATCH,{index},full");
+                      eprintln!("METRICS,{index},{feed},{capture},0,0,0");
+                  } else {
+                      let delta_start=Instant::now();
+                      let delta=black_box(before.delta_to(&after).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta creation: {e:?}")));
+                      let create=delta_start.elapsed().as_nanos();
+                      let apply_start=Instant::now();
+                      let restored=black_box(before.apply(&delta,limits).unwrap_or_else(|e|panic!("checkpoint {index} @ {end}, delta apply: {e:?}")));
+                      let apply=apply_start.elapsed().as_nanos();
+                      assert!(restored==after,"checkpoint {index} @ {end}: applied delta diverged");
+                      println!("PATCH,{index},{:?}",delta.rows.iter().map(|(i,_)|*i).collect::<Vec<_>>());
+                      eprintln!("METRICS,{index},{feed},{capture},{create},{apply},{}",delta.rows.len());
+                  }
+                  before=after;
+                  begin=end;
+              }
+          }
+          RUST
+          for label in previous current; do
+            case "$label" in
+              previous) rev=ce0c8ad26a669ae86df76bb951d412e61f2c582f ;;
+              current) rev=ce0c8ad26a669ae86df76bb951d412e61f2c582f ;;
+            esac
+            git worktree add --detach "$tmp/$label" "$rev"
+            (
+              cd "$tmp/$label"
+              test "$(git rev-parse HEAD)" = "$rev"
+              mkdir -p crates/jterm_engine/examples
+              test ! -e crates/jterm_engine/examples/diagnostic_master_replay.rs
+              cp "$tmp/replay.rs" crates/jterm_engine/examples/diagnostic_master_replay.rs
+              if test "$label" = current; then
+                python3 - <<'PATCH'
+          from pathlib import Path
+          p=Path("crates/jterm_engine/src/frame.rs")
+          source=p.read_text()
+          old="            delta.reserve_changed_rows(next, indices);"
+          new="""            if indices.len() == 1 {
+                          delta.rows.reserve_exact(1);
+                      } else {
+                          delta.reserve_changed_rows(next, indices);
+                      }"""
+          assert source.count(old)==1
+          p.write_text(source.replace(old,new))
+          PATCH
+                git diff --check
+                test "$(git diff --name-only)" = crates/jterm_engine/src/frame.rs
+                git diff -- crates/jterm_engine/src/frame.rs > "$proof/prototype.diff"
+              else
+                test -z "$(git diff --name-only)"
+              fi
+              cargo build --locked --release -p jterm_engine --example diagnostic_master_replay 2>&1 | tee "$proof/$label-build.log"
+              cp target/release/examples/diagnostic_master_replay "$tmp/$label-replay"
+            )
+          done
+          sha256sum "$tmp/"*-replay > "$proof/binaries.sha256"
+          python3 - "$tmp" <<'PY'
+          import hashlib,json,math,statistics,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          proof=root/"proof"
+          fields=("feed_ns","capture_ns","delta_create_ns","delta_apply_ns")
+          labels=("initial","edited-line","search-scroll","wide-cursor","horizontal-scroll",
+                  "wrapped-long-line","highlighted-home","vertical-split","restored-window","exit")
+          def stages(i):
+              return fields[:2] if i in (0,9) else fields
+          def stats(xs):
+              return {"p50":statistics.median(xs),"p95":sorted(xs)[math.ceil(.95*len(xs))-1]}
+          def run(label):
+              cmd=[str(root/(label.removesuffix("-control")+"-replay")),str(root/"vim.bin")]
+              r=subprocess.run(cmd,capture_output=True,timeout=20)
+              if r.returncode:
+                  (proof/(label+"-failed.stdout")).write_bytes(r.stdout)
+                  (proof/(label+"-failed.stderr")).write_bytes(r.stderr)
+                  print(r.stderr.decode(errors="replace"),file=sys.stderr,flush=True)
+                  r.check_returncode()
+              frames=r.stdout.splitlines()
+              assert len(frames)==20 and frames[0].startswith(b"FRAME,0,") and frames[-1].startswith(b"PATCH,9,")
+              receipt=hashlib.sha256(r.stdout).hexdigest()
+              metrics=[line.split(",") for line in r.stderr.decode().splitlines()]
+              assert len(metrics)==10 and all(x[0]=="METRICS" and int(x[1])==i for i,x in enumerate(metrics))
+              result=[dict(zip((*fields,"delta_rows"),map(int,x[2:]),strict=True)) for x in metrics]
+              return receipt,result
+          oracle,base=run("previous")
+          report={"oracle":oracle}
+          with (proof/"samples.jsonl").open("w",encoding="utf-8") as out:
+              for mode,rival in (("A/A","previous-control"),("A/B","current")):
+                  buckets=[{label:{field:[] for field in stages(i)} for label in ("previous",rival)}
+                           for i in range(len(labels))]
+                  paired=[{field:[] for field in stages(i)} for i in range(len(labels))]
+                  for n in range(36):
+                      group={}
+                      for label in (("previous",rival) if n%2==0 else (rival,"previous")):
+                          receipt,result=run(label)
+                          assert receipt==oracle,(mode,label,receipt,oracle)
+                          assert [x["delta_rows"] for x in result]==[x["delta_rows"] for x in base]
+                          group[label]=result
+                          if n<4: continue
+                          out.write(json.dumps({"mode":mode,"pair":n-4,"label":label,
+                                                "stages":dict(zip(labels,result,strict=True))})+"\n")
+                          for i,m in enumerate(result):
+                              for field in stages(i): buckets[i][label][field].append(m[field])
+                      if n>=4:
+                          for i in range(len(labels)):
+                              for field in stages(i):
+                                  t1=group["previous"][i][field]
+                                  t2=group[rival][i][field]
+                                  paired[i][field].append(100*(t2/max(1,t1)-1))
+                  report[mode]={label:{"delivery":"full-frame" if i in (0,9) else "delta",
+                      "delta_rows":None if i in (0,9) else base[i]["delta_rows"],
+                      "time":{v:{f:stats(xs) for f,xs in d.items()} for v,d in buckets[i].items()},
+                      "paired_pct":{f:stats(xs) for f,xs in paired[i].items()}}
+                      for i,label in enumerate(labels)}
+          (proof/"report.json").write_text(json.dumps(report,indent=2)+"\n",encoding="utf-8")
+          print(json.dumps(report,separators=(",",":")))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-native-vim-sparse-delta-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jterm-native-vim-sparse-delta/proof
+          if-no-files-found: error
+          retention-days: 5
