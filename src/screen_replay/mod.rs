@@ -118,7 +118,7 @@ mod tables;
 #[cfg(test)]
 mod tests;
 
-use emulator::{cell_text, Emulator};
+use emulator::Emulator;
 use grid::{Row, FRAGMENT};
 use parser::Parser;
 use pen::{write_sgr_transition, Pen, SgrScratch};
@@ -447,7 +447,7 @@ impl Replay {
 fn push_cell_text(out: &mut String, tables: &Tables, cell: grid::Cell) {
     let code = cell.code & grid::VALUE_MASK;
     if cell.code & grid::CLUSTER != 0 {
-        out.push_str(&cell_text(tables, cell));
+        out.push_str(tables.cluster(code));
     } else if code == 0 {
         out.push(' ');
     } else {

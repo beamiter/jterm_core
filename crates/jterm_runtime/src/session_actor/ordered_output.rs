@@ -2,6 +2,10 @@ use super::SessionEvent;
 use crate::exit_status::ExitTail;
 use crate::output_batch::OutputBuffer;
 use crossbeam_channel::{Receiver, TryRecvError};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use std::time::Instant;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -28,6 +32,7 @@ pub struct OutputProgress {
 /// A session with this receiver has no raw event subscription.
 pub struct OrderedOutput {
     events: Receiver<SessionEvent>,
+    pub(super) ended: Arc<AtomicBool>,
     buffered: OutputBuffer,
     notice: Option<OutputNotice>,
     finished: bool,
@@ -38,6 +43,7 @@ impl OrderedOutput {
     pub(super) fn new(events: Receiver<SessionEvent>) -> Self {
         Self {
             events,
+            ended: Arc::new(AtomicBool::new(false)),
             buffered: OutputBuffer::default(),
             notice: None,
             finished: false,
@@ -55,7 +61,10 @@ impl OrderedOutput {
 
     pub(super) fn has_pending(&self) -> bool {
         !self.finished
-            && (!self.buffered.is_empty() || self.notice.is_some() || !self.events.is_empty())
+            && (!self.buffered.is_empty()
+                || self.notice.is_some()
+                || !self.events.is_empty()
+                || self.ended.load(Ordering::Acquire))
     }
 
     pub(super) fn discard_after_exit(&self) {

@@ -157,8 +157,8 @@ impl Tables {
         &self.clusters.values[id as usize]
     }
 
-    pub(super) fn intern_cluster(&mut self, text: String) -> u32 {
-        self.clusters.intern(&text)
+    pub(super) fn intern_cluster(&mut self, text: &String) -> u32 {
+        self.clusters.intern(text)
     }
 
     /// Whether any table has doubled past its last live size.

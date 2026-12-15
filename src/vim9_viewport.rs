@@ -257,12 +257,26 @@ impl<'a> Vim9Viewport<'a> {
             )
     }
 
-    fn end_anchor(&self, row: i64, line: u64, length: usize) -> Option<Vim9ViewportAnchor> {
+    fn end_anchor(
+        &self,
+        row: i64,
+        line: u64,
+        length: usize,
+        hit_y: Option<f32>,
+    ) -> Option<Vim9ViewportAnchor> {
         let mut rect = self.row_rect(
             row,
             self.window.view.column.checked_add(self.window.textoff)?,
             1,
         )?;
+        // Reject other rows before scanning the paint runs for the EOL.
+        // Moving the anchor horizontally cannot change its vertical clip.
+        if let Some(y) = hit_y {
+            let clip = intersect(rect, self.clip)?;
+            if y < clip.y || y >= clip.y + clip.height {
+                return None;
+            }
+        }
         if length > 0 {
             rect.x = self
                 .runs()
@@ -291,9 +305,8 @@ impl<'a> Vim9Viewport<'a> {
 
     fn empty_anchor_at(&self, x: f32, y: f32) -> Option<Vim9ViewportAnchor> {
         self.source_rows().find_map(|(row, line, length)| {
-            let anchor = self.end_anchor(row, line, length)?;
-            (x >= anchor.rect.x && y >= anchor.clip.y && y < anchor.clip.y + anchor.clip.height)
-                .then_some(anchor)
+            let anchor = self.end_anchor(row, line, length, Some(y))?;
+            (x >= anchor.rect.x).then_some(anchor)
         })
     }
 
@@ -331,7 +344,7 @@ impl<'a> Vim9Viewport<'a> {
             .or_else(|| {
                 self.source_rows().find_map(|(row, line, length)| {
                     if line == position.line && length == position.byte_column {
-                        self.end_anchor(row, line, length)
+                        self.end_anchor(row, line, length, None)
                     } else {
                         None
                     }
@@ -617,6 +630,24 @@ mod tests {
             .anchor_at(geometry.origin_x + geometry.cell_width, 3.0)
             .unwrap();
         assert_eq!(hit.position.byte_column, 1);
+    }
+
+    #[test]
+    fn eol_hits_follow_the_clipped_rows_across_both_margins() {
+        let mut frame = frame();
+        frame.windows[0].line_lengths = vec![2, 3, 1, 0];
+        for (offset, hits) in [
+            (6.25, [(0.0, 9, 3), (6.25, 10, 2), (26.25, 11, 3)]),
+            (-6.25, [(53.75, 13, 0), (73.75, 14, 4), (79.9, 14, 4)]),
+        ] {
+            let view = Vim9Viewport::new(&frame, 10, metrics(), offset).unwrap();
+            for (y, line, byte) in hits {
+                let hit = view.anchor_at(55.0, y).unwrap();
+                assert_eq!((hit.position.line, hit.position.byte_column), (line, byte));
+                assert_eq!(view.anchor_for_position(&hit.position), Some(hit));
+            }
+            assert!(view.anchor_at(55.0, 80.0).is_none());
+        }
     }
 
     #[test]

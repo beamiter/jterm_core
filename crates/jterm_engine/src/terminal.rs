@@ -1112,6 +1112,36 @@ fn capture_cells(
     }
 }
 
+type UnderlineRow = Option<Arc<[UnderlineColorRun]>>;
+
+/// Reuse scratch across the frame, including any spill from a many-color row.
+/// Adjacent rows can share a run slice independently of their cells and wraps.
+#[derive(Default)]
+struct UnderlineCapture {
+    runs: smallvec::SmallVec<[UnderlineColorRun; 4]>,
+}
+
+impl UnderlineCapture {
+    fn row(
+        &mut self,
+        grid: &TerminalGrid,
+        row: usize,
+        table: Option<&[UnderlineRow]>,
+    ) -> UnderlineRow {
+        self.runs.clear();
+        self.runs.extend(grid.underline_color_runs(row));
+        if self.runs.is_empty() {
+            return None;
+        }
+        if let Some(above) = table.and_then(|rows| rows[..row].last()?.as_ref()) {
+            if above.as_ref() == self.runs.as_slice() {
+                return Some(Arc::clone(above));
+            }
+        }
+        Some(Arc::from(self.runs.as_slice()))
+    }
+}
+
 #[inline(never)]
 fn capture_scrolled_rows(
     grid: &TerminalGrid,
@@ -1122,6 +1152,7 @@ fn capture_scrolled_rows(
     capture_underlines: bool,
 ) -> (Arc<[Row]>, Option<UnderlineRows>) {
     let mut underline_colors = None;
+    let mut underlines = UnderlineCapture::default();
     let mut comparison = RowComparison::default();
     let mut capture = capture_cells(grid, u128::MAX >> (128 - grid.rows()));
     let rows = (0..grid.rows())
@@ -1145,8 +1176,7 @@ fn capture_scrolled_rows(
                         .eq(runs.map_or(&[][..], Arc::as_ref).iter().copied()));
                     runs.cloned()
                 } else {
-                    let runs: Vec<_> = grid.underline_color_runs(row).collect();
-                    (!runs.is_empty()).then(|| runs.into())
+                    underlines.row(grid, row, underline_colors.as_deref())
                 };
                 if value.is_some() {
                     underline_colors.get_or_insert_with(|| vec![None; grid.rows()])[row] = value;
@@ -7243,6 +7273,7 @@ impl Terminal {
             };
             let underline_colors = if self.underline_pen.is_some() {
                 let mut changed = None;
+                let mut underlines = UnderlineCapture::default();
                 for row in row_indices(paint_rows) {
                     let before = previous.map_or(&[][..], |frame| frame.underline_color_runs(row));
                     if grid.underline_color_runs(row).eq(before.iter().copied()) {
@@ -7253,8 +7284,7 @@ impl Terminal {
                             .and_then(CellFrame::shared_underline_rows)
                             .map_or_else(|| vec![None; grid.rows()], |colors| colors.to_vec())
                     });
-                    let runs: Vec<_> = grid.underline_color_runs(row).collect();
-                    table[row] = (!runs.is_empty()).then(|| runs.into());
+                    table[row] = underlines.row(grid, row, Some(table));
                 }
                 match changed {
                     Some(colors) => colors.iter().any(Option::is_some).then(|| colors.into()),

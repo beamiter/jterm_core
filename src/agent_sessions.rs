@@ -589,6 +589,11 @@ fn parse_cached(
         }
     }
     let (session, sampled) = parse_file(candidate, bytes_left)?;
+    // The aggregate scan budget may have shortened this file's normal
+    // sampling window. Retry it on refresh, even if its stamp is unchanged.
+    if *bytes_left == 0 {
+        return Ok((session, sampled));
+    }
     if let Ok(mut entries) = cache.lock() {
         if entries.len() >= 4096 {
             entries.clear();
@@ -890,102 +895,119 @@ fn parse_file(
     let mut file = File::open(&candidate.path)?;
     let len = file.metadata()?.len();
     let compressed = candidate.path.extension().is_some_and(|v| v == "zst");
-    let (head, tail, sampled) = if compressed {
-        // Bound both compressed input and expanded bytes, and the zstd window.
-        let mut decoder = zstd::stream::read::Decoder::new(file.take(8 * 1024 * 1024))?;
+    let (mut head, mut tail, span, sampled) = if compressed {
+        // Bound compressed input, expanded bytes and the zstd window.
+        let input_limit = (*bytes_left).min(8 * 1024 * 1024);
+        let mut decoder = zstd::stream::read::Decoder::new(file.take(input_limit as u64))?;
         decoder.window_log_max(23)?;
-        // Large compressed rollouts cannot seek to their tail. Index their
-        // bounded header instead of spending the entire catalog budget on
-        // a few old conversations; label their current state unknown.
-        let limit = (*bytes_left).min(if len > 64 * 1024 {
-            HEAD_BYTES
-        } else {
-            2 * 1024 * 1024
-        });
         let mut head = Vec::new();
-        let mut tail = VecDeque::new();
+        let mut tail = VecDeque::<u8>::new();
         let mut read = 0usize;
         let mut complete = false;
+        let mut failure = None;
+        let mut first_line_seen = false;
         let mut chunk = [0u8; 8192];
         let hard_limit = (*bytes_left).min(2 * 1024 * 1024);
-        while read < hard_limit
-            && (read < limit || (!head.contains(&b'\n') && read < MAX_HEAD_BYTES))
-        {
-            let allowance = chunk.len().min(hard_limit - read);
+        while read < hard_limit {
+            let in_head = read < HEAD_BYTES || (!first_line_seen && read < MAX_HEAD_BYTES);
+            // Large compressed transcripts cannot seek to their tail. Sample
+            // just the header and keep their last state unknown.
+            if !in_head && len > 64 * 1024 {
+                break;
+            }
+            let boundary = if read < HEAD_BYTES {
+                HEAD_BYTES
+            } else if in_head {
+                MAX_HEAD_BYTES
+            } else {
+                hard_limit
+            };
+            let allowance = chunk.len().min(hard_limit.min(boundary) - read);
             match decoder.read(&mut chunk[..allowance]) {
                 Ok(0) => {
-                    complete = true;
+                    // A budget cut between complete zstd frames also looks
+                    // like EOF. It cannot establish the last session state.
+                    complete = len <= input_limit as u64;
                     break;
                 }
                 Ok(n) => {
-                    if head.len() < HEAD_BYTES
-                        || (!head.contains(&b'\n') && head.len() < MAX_HEAD_BYTES)
-                    {
-                        head.extend_from_slice(&chunk[..n.min(MAX_HEAD_BYTES - head.len())]);
-                    }
-                    for &byte in &chunk[..n] {
-                        if tail.len() == TAIL_BYTES {
-                            tail.pop_front();
+                    if in_head {
+                        first_line_seen |= memchr::memchr(b'\n', &chunk[..n]).is_some();
+                        head.extend_from_slice(&chunk[..n]);
+                    } else {
+                        // Keep one byte before the tail to distinguish an
+                        // aligned first record from an incomplete fragment.
+                        if tail.is_empty() {
+                            tail.reserve_exact(TAIL_BYTES + 1);
                         }
-                        tail.push_back(byte);
+                        let discard = (tail.len() + n).saturating_sub(TAIL_BYTES + 1);
+                        tail.drain(..discard);
+                        tail.extend(&chunk[..n]);
                     }
                     read += n;
                 }
-                Err(_) if !head.is_empty() => break,
-                Err(e) => return Err(e),
+                Err(error) => {
+                    if head.is_empty() {
+                        failure = Some(error);
+                    }
+                    break;
+                }
             }
         }
-        *bytes_left = bytes_left.saturating_sub(read);
-        let mut tail = tail.into_iter().collect::<Vec<_>>();
-        if read <= HEAD_BYTES {
-            tail.clear();
-        } else if read <= TAIL_BYTES {
-            tail = tail[HEAD_BYTES..].to_vec();
-        } else if let Some(n) = tail.iter().position(|b| *b == b'\n') {
-            tail.drain(..=n);
+        // Count physical input, including buffered read-ahead, even for
+        // empty, skippable or corrupt frames that produce no output.
+        let input_bytes = input_limit - decoder.get_ref().get_ref().limit() as usize;
+        *bytes_left -= read.max(input_bytes);
+        if let Some(error) = failure {
+            return Err(error);
         }
-        (head, tail, !complete)
+        (head, Vec::from(tail), read as u64, !complete)
     } else {
-        let head_len = len.min(HEAD_BYTES as u64) as usize;
-        let mut head = vec![0; head_len];
-        file.read_exact(&mut head)?;
-        while !head.contains(&b'\n')
-            && head.len() < MAX_HEAD_BYTES
-            && head.len() < (len as usize)
-            && head.len() < *bytes_left
-        {
-            let count = (64 * 1024)
-                .min(MAX_HEAD_BYTES - head.len())
-                .min(len as usize - head.len())
-                .min(*bytes_left - head.len());
-            if count == 0 {
+        // Reserve space for the tail even when the first metadata line is
+        // large and this is the last file that fits in the catalog budget.
+        let head_limit = bytes_left
+            .saturating_sub(TAIL_BYTES)
+            .clamp(HEAD_BYTES, MAX_HEAD_BYTES)
+            .min(*bytes_left)
+            .min(usize::try_from(len).unwrap_or(usize::MAX));
+        let mut head = Vec::new();
+        while head.len() < head_limit {
+            let old = head.len();
+            head.resize((old + HEAD_BYTES).min(head_limit), 0);
+            file.read_exact(&mut head[old..])?;
+            *bytes_left -= head.len() - old;
+            if memchr::memchr(b'\n', &head[old..]).is_some() {
                 break;
             }
-            let old = head.len();
-            head.resize(old + count, 0);
-            file.read_exact(&mut head[old..])?;
         }
-        *bytes_left = bytes_left.saturating_sub(head.len());
-        let actual_head_len = head.len() as u64;
-        let mut tail = Vec::new();
-        if len > actual_head_len {
-            let start = (len.saturating_sub(TAIL_BYTES as u64)).max(actual_head_len);
-            file.seek(SeekFrom::Start(start))?;
-            let mut raw = vec![0; (len - start) as usize];
-            file.read_exact(&mut raw)?;
-            *bytes_left = bytes_left.saturating_sub(raw.len());
-            if start == actual_head_len && head.last() == Some(&b'\n') {
-                tail = raw;
-            } else if let Some(newline) = raw.iter().position(|b| *b == b'\n') {
-                tail.extend_from_slice(&raw[newline + 1..]);
-            }
+        // Include the preceding byte if the remaining budget allows it.
+        let tail_len = len
+            .saturating_sub(head.len() as u64)
+            .min((TAIL_BYTES + 1).min(*bytes_left) as u64);
+        let mut tail = vec![0; tail_len as usize];
+        if tail_len != 0 {
+            file.seek(SeekFrom::Start(len - tail_len))?;
+            file.read_exact(&mut tail)?;
+            *bytes_left -= tail.len();
         }
-        (head, tail, false)
+        (head, tail, len, false)
     };
+    if (head.len() + tail.len()) as u64 == span {
+        // Contiguous samples may split a JSON object or a UTF-8 code point.
+        // Reassemble bytes before validating either part of the record.
+        head.reserve_exact(tail.len());
+        head.append(&mut tail);
+    } else {
+        // Skip through the first LF, which may be the lookbehind byte.
+        // The final head record can be complete even if its LF was omitted.
+        // Validate it separately so no fragments are joined across the gap.
+        let first = memchr::memchr(b'\n', &tail).map_or(tail.len(), |i| i + 1);
+        tail.drain(..first);
+    }
     let mut state = Parsed::default();
     for bytes in [&head[..], &tail[..]] {
         for line in bytes.split(|b| *b == b'\n') {
-            if line.is_empty() {
+            if line.is_empty() || line.len() > MAX_HEAD_BYTES {
                 continue;
             }
             if crate::bounded_json::validate_no_duplicate_members(line).is_err() {
@@ -1208,6 +1230,29 @@ mod tests {
             .unwrap();
             path
         }
+        fn transcript(&self, records: &str, compressed: bool) -> Candidate {
+            let path = self.0.join(if compressed {
+                "session.jsonl.zst"
+            } else {
+                "session.jsonl"
+            });
+            if compressed {
+                fs::write(
+                    &path,
+                    zstd::stream::encode_all(records.as_bytes(), 1).unwrap(),
+                )
+                .unwrap();
+            } else {
+                fs::write(&path, records).unwrap();
+            }
+            Candidate {
+                path,
+                provider: SessionProvider::Codex,
+                archived: false,
+                modified: 0,
+                stamp: (0, 0),
+            }
+        }
         fn catalog(&self) -> SessionCatalog {
             SessionCatalog::discover_with_roots(&self.0.join("codex"), &self.0.join("claude"))
         }
@@ -1285,6 +1330,139 @@ mod tests {
         drop(file);
         assert_eq!(f.catalog().sessions[0].status, SessionStatus::Idle);
     }
+    #[test]
+    fn contiguous_samples_preserve_a_utf8_message_split_at_the_head_boundary() {
+        for compressed in [false, true] {
+            let f = Fixture::new();
+            let mut records = format!("{}\n", f.meta(ID));
+            let message =
+                json!({"type":"event_msg","payload":{"type":"user_message","message":"界面任务"}})
+                    .to_string();
+            // Place the first byte of 界 at the very end of the head. The
+            // tail overlaps the same row in a compressed rolling window.
+            let padding = HEAD_BYTES - 1 - records.len() - message.find('界').unwrap();
+            records.push_str(&" ".repeat(padding));
+            records.push_str(&message);
+            records.push_str(&format!("\n{}\n", json!({"padding":"x".repeat(1024)})));
+            let candidate = f.transcript(&records, compressed);
+            let mut budget = MAX_SCAN_BYTES;
+            let (session, sampled) = parse_file(&candidate, &mut budget).unwrap();
+            assert!(!sampled);
+            assert_eq!(MAX_SCAN_BYTES - budget, records.len());
+            let session = session.unwrap();
+            assert_eq!(session.title, "界面任务", "compressed = {compressed}");
+            assert_eq!(session.preview, "界面任务");
+            assert_eq!(session.status, SessionStatus::Working);
+        }
+    }
+
+    #[test]
+    fn disjoint_samples_skip_the_split_record_and_keep_the_last_complete_event() {
+        let f = Fixture::new();
+        let records = format!(
+            "{}\n{}\n{}\n",
+            f.meta(ID),
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"x".repeat(4 * HEAD_BYTES)}}),
+            json!({"type":"event_msg","payload":{"type":"task_complete"}})
+        );
+        for compressed in [false, true] {
+            let candidate = f.transcript(&records, compressed);
+            let mut budget = MAX_SCAN_BYTES;
+            let (session, sampled) = parse_file(&candidate, &mut budget).unwrap();
+            assert!(!sampled);
+            let session = session.unwrap();
+            assert!(session.preview.is_empty());
+            assert_eq!(session.status, SessionStatus::Idle);
+            let charged = if compressed {
+                records.len()
+            } else {
+                HEAD_BYTES + TAIL_BYTES + 1
+            };
+            assert_eq!(MAX_SCAN_BYTES - budget, charged);
+        }
+    }
+
+    #[test]
+    fn complete_head_and_aligned_tail_records_survive_a_gap() {
+        let f = Fixture::new();
+        let mut records = format!("{}\n", f.meta(ID));
+        let user = json!({"type":"event_msg","payload":{"type":"user_message","message":"边界"}})
+            .to_string();
+        records.push_str(&" ".repeat(HEAD_BYTES - records.len() - user.len()));
+        records.push_str(&user);
+        assert_eq!(records.len(), HEAD_BYTES);
+        records.push_str("\n{}\n");
+        let done = format!(
+            "{}\n",
+            json!({"type":"event_msg","payload":{"type":"task_complete"}})
+        );
+        records.push_str(&done);
+        records.push_str(&" ".repeat(TAIL_BYTES - done.len()));
+        for compressed in [false, true] {
+            let candidate = f.transcript(&records, compressed);
+            if !compressed {
+                // Without a lookbehind byte the first tail line is ambiguous.
+                let mut tight = HEAD_BYTES + TAIL_BYTES;
+                let partial = parse_cached(&candidate, &mut tight).unwrap().0.unwrap();
+                assert_eq!(partial.status, SessionStatus::Working);
+                assert_eq!(tight, 0);
+            }
+            let mut budget = MAX_SCAN_BYTES;
+            let (session, sampled) = parse_cached(&candidate, &mut budget).unwrap();
+            assert!(!sampled);
+            let session = session.unwrap();
+            assert_eq!(session.title, "边界");
+            assert_eq!(session.status, SessionStatus::Idle);
+        }
+    }
+
+    #[test]
+    fn compressed_input_is_charged_even_without_decoded_bytes() {
+        let f = Fixture::new();
+        let candidate = f.transcript("", true);
+        let empty = fs::read(&candidate.path).unwrap();
+        let mut budget = MAX_SCAN_BYTES;
+        assert!(parse_file(&candidate, &mut budget).unwrap().0.is_none());
+        assert_eq!(MAX_SCAN_BYTES - budget, empty.len());
+
+        let bad = b"invalid zstd";
+        fs::write(&candidate.path, bad).unwrap();
+        let mut budget = MAX_SCAN_BYTES;
+        assert!(parse_file(&candidate, &mut budget).is_err());
+        assert_eq!(MAX_SCAN_BYTES - budget, bad.len());
+
+        // A skippable frame can be much larger than its zero-byte output.
+        let mut frame = 0x184d2a50_u32.to_le_bytes().to_vec();
+        frame.extend_from_slice(&4096_u32.to_le_bytes());
+        frame.resize(4104, 0);
+        fs::write(&candidate.path, frame).unwrap();
+        let mut budget = 1024;
+        let _ = parse_file(&candidate, &mut budget);
+        assert_eq!(budget, 0);
+    }
+
+    #[test]
+    fn a_tight_scan_budget_does_not_cache_incomplete_metadata() {
+        for compressed in [false, true] {
+            let f = Fixture::new();
+            let mut metadata = f.meta(ID);
+            metadata["payload"]["base_instructions"] = json!("x".repeat(3 * HEAD_BYTES));
+            let records = format!(
+                "{metadata}\n{}\n",
+                json!({"type":"event_msg","payload":{"type":"task_complete"}})
+            );
+            let candidate = f.transcript(&records, compressed);
+            let mut budget = HEAD_BYTES + TAIL_BYTES;
+            assert!(parse_cached(&candidate, &mut budget).unwrap().0.is_none());
+            assert_eq!(budget, 0);
+            let mut refreshed = MAX_SCAN_BYTES;
+            let (session, sampled) = parse_cached(&candidate, &mut refreshed).unwrap();
+            assert_eq!(session.unwrap().status, SessionStatus::Idle);
+            assert!(!sampled);
+            assert_eq!(MAX_SCAN_BYTES - refreshed, records.len());
+        }
+    }
+
     #[test]
     fn compressed_transcript_preserves_latest_state() {
         let f = Fixture::new();

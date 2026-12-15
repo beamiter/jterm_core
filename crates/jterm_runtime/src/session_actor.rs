@@ -197,6 +197,28 @@ impl OutputExtentProgress {
     }
 }
 
+// An empty disconnected channel is ready to publish an unknown-status exit.
+// The final worker must wake an ordered consumer even if its preceding error
+// notification was already serviced or coalesced by the UI.
+struct WakeOnDisconnect {
+    ended: Arc<AtomicBool>,
+    shutdown: Arc<AtomicBool>,
+    wake: WakeSink,
+}
+
+impl Drop for WakeOnDisconnect {
+    fn drop(&mut self) {
+        if self.shutdown.load(Ordering::Acquire) || self.ended.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // Publish the disconnected state even during unwinding, but never
+        // re-enter a potentially panicking frontend callback from Drop.
+        if !thread::panicking() {
+            self.wake.wake();
+        }
+    }
+}
+
 #[derive(Clone)]
 struct WorkerEvents {
     tx: Sender<SessionEvent>,
@@ -204,6 +226,9 @@ struct WorkerEvents {
     wake: WakeSink,
     output_progress: Arc<OutputExtentProgress>,
     input: Weak<WriteQueue>,
+    // Fields drop in declaration order. Every worker releases tx before its
+    // guard, so the last wake always follows actual channel disconnection.
+    disconnect: Option<Arc<WakeOnDisconnect>>,
 }
 
 impl WorkerEvents {
@@ -216,6 +241,7 @@ impl WorkerEvents {
 
     fn send(&self, event: SessionEvent) -> bool {
         let output = matches!(&event, SessionEvent::Output(_));
+        let exited = matches!(&event, SessionEvent::Exit(_));
         if let SessionEvent::Output(batch) = &event {
             // Include the one reader-owned event waiting on a full channel.
             if !self
@@ -232,6 +258,11 @@ impl WorkerEvents {
                 if result.is_err() {
                     false
                 } else {
+                    if exited {
+                        if let Some(disconnect) = &self.disconnect {
+                            disconnect.ended.store(true, Ordering::Release);
+                        }
+                    }
                     if output {
                         self.wake.output_published();
                     } else {
@@ -470,6 +501,18 @@ struct WriteQueue {
     recover_cancelled_paste: AtomicBool,
     timing: Option<Box<timing::InputTiming>>,
     output_progress: Arc<OutputExtentProgress>,
+}
+
+// The idle writer owns an event sender. Any reader return or unwind must
+// release its wait, even on an unexpected poll shutdown without an Exit.
+struct CloseWriterOnReaderExit<'a>(&'a WriteQueue);
+
+impl Drop for CloseWriterOnReaderExit<'_> {
+    fn drop(&mut self) {
+        if !self.0.is_closed() {
+            self.0.close();
+        }
+    }
 }
 
 impl WriteQueue {
@@ -829,7 +872,7 @@ struct WorkerShutdown {
 
 impl<T: SessionTransport> SessionActor<T> {
     pub fn start(transport: T, wake: WakeSink) -> Result<Self, String> {
-        Self::start_with_limits(transport, wake, None, 0, None, std::convert::identity)
+        Self::start_with_limits(transport, wake, None, 0, None, |events| (events, None))
     }
 
     pub fn start_with_split_writes(
@@ -864,7 +907,7 @@ impl<T: SessionTransport> SessionActor<T> {
             Some(limits),
             reply_entries,
             None,
-            std::convert::identity,
+            |events| (events, None),
         )
     }
 
@@ -877,14 +920,9 @@ impl<T: SessionTransport> SessionActor<T> {
         wake: WakeSink,
         returned_output: Receiver<Vec<u8>>,
     ) -> Result<Self, String> {
-        Self::start_with_limits(
-            transport,
-            wake,
-            None,
-            0,
-            Some(returned_output),
-            std::convert::identity,
-        )
+        Self::start_with_limits(transport, wake, None, 0, Some(returned_output), |events| {
+            (events, None)
+        })
     }
 
     pub fn events(&self) -> &Receiver<SessionEvent> {
@@ -904,7 +942,11 @@ impl<T: SessionTransport> SessionActor<T> {
 
 impl<T: SessionTransport> SessionHandle<T> {
     pub fn start_ordered(transport: T, wake: WakeSink) -> Result<Self, String> {
-        Self::start_with_limits(transport, wake, None, 0, None, OrderedOutput::new)
+        Self::start_with_limits(transport, wake, None, 0, None, |events| {
+            let output = OrderedOutput::new(events);
+            let ended = Arc::clone(&output.ended);
+            (output, Some(ended))
+        })
     }
 
     /// Apply a bounded amount of output to its sole terminal owner. The gate
@@ -956,7 +998,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         limits: Option<SplitWriteLimits>,
         reply_entries: usize,
         returned_output: Option<Receiver<Vec<u8>>>,
-        make_output: impl FnOnce(Receiver<SessionEvent>) -> Output,
+        make_output: impl FnOnce(Receiver<SessionEvent>) -> (Output, Option<Arc<AtomicBool>>),
     ) -> Result<Self, String> {
         let child_pid = transport.observe_before_reap_pid();
         // The observe-before-reap reader may emit a whole MiB per event.
@@ -985,11 +1027,21 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         }
         queue.owner_writes = owner_writes;
         queue.max_queue_wait = transport.max_input_queue_wait();
+        let (output, ended) = make_output(event_rx);
+        let shutdown = Arc::new(AtomicBool::new(false));
+        // Keep a startup reference until after actor cleanup on failed launch.
+        let disconnect = ended.map(|ended| {
+            Arc::new(WakeOnDisconnect {
+                ended,
+                shutdown: Arc::clone(&shutdown),
+                wake: wake.clone(),
+            })
+        });
         let mut actor = Self {
             source: source.epoch(),
             pty: Arc::new(Mutex::new(transport)),
-            output: make_output(event_rx),
-            shutdown: Arc::new(AtomicBool::new(false)),
+            output,
+            shutdown,
             leader_exited: Arc::new(AtomicBool::new(false)),
             teardown_started: AtomicBool::new(false),
             stop: Mutex::new(WorkerShutdown {
@@ -1006,6 +1058,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             wake,
             output_progress: Arc::clone(&actor.write_tx.queue.output_progress),
             input: Arc::downgrade(&actor.write_tx.queue),
+            disconnect: disconnect.clone(),
         };
         // The actor owns cleanup before the first fallible startup step.
         // Workers can poll the duplicate without retaining the I/O mutex.
@@ -1162,6 +1215,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         leader_exited: Arc<AtomicBool>,
         returned_output: Option<Receiver<Vec<u8>>>,
     ) {
+        let _close_writer = CloseWriterOnReaderExit(&queue);
         let retire_input = |exiting| {
             // Serialize retirement against the native writer's last syscall.
             let mut transport = transport.lock();
@@ -1325,6 +1379,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         const BATCH_TIMEOUT_MS: u64 = 2;
         const ALIVE_CHECK_MS: u64 = 250;
 
+        let _close_writer = CloseWriterOnReaderExit(&write_queue);
         let mut buf = vec![0u8; BUFFER_SIZE];
         let mut accumulated = Vec::with_capacity(BATCH_SIZE_THRESHOLD);
         let mut first_read_at = None;
@@ -1447,6 +1502,8 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     Ok(ReaderPoll::Shutdown) => return,
                     Ok(_) => {}
                     Err(error) => {
+                        // Error publication may block on a full output queue.
+                        write_queue.close();
                         events.send(SessionEvent::Error(format!(
                             "PTY shutdown poll error: {error}"
                         )));

@@ -106,13 +106,18 @@ v2 is selected only for a peer that has already advertised v2 support.
   when the exact path is bounded and visually unambiguous; OSC 7 remains the
   canonical encoded cwd channel. The engine retains a split UTF-8 scalar
   inline and preserves the distinct Ember and Frost recovery rules.
+  Adjacent frame rows with identical underline color runs share an immutable
+  slice. Screen replay reuses a buffer for combining characters and borrows
+  the stored clusters when exporting plain text or ANSI.
 - PTY input guarding, review-only command insertion, child environments,
   process-group lifecycle management, and restorable-command quoting.
   Splitting small frames from a large PTY batch reuses the unread storage
   while preserving capture times and source offsets. Parking a small tail
   releases excess byte and source-tracking storage when a buffer is at most
   one quarter full and can reclaim at least 16 KiB. Invalid read lengths
-  stop the session reader and close the input queue.
+  stop the session reader and close the input queue. If workers disconnect
+  after an error without reporting an exit code, ordered consumers receive
+  a final wake to collect the unknown-status exit.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
   context between widely separated edits in long command outputs. It marks
   coarse results when exact alignment exceeds the work budget.
@@ -131,6 +136,10 @@ v2 is selected only for a peer that has already advertised v2 support.
   through the 4 MiB window until enough distinct commands are found. Reads and
   compaction skip malformed records, including invalid UTF-8. A timed-out flush
   leaves any unacknowledged write error for the next caller.
+  Completed-command checkpoints validate the version, sequence order and
+  execution identities on both direct Serde decoding and file load. Styled
+  output decoding bounds each card to 512 spans and 128 links, with at most
+  2 KiB per link target.
   Journal lookups retain the global order of the latest 2,000 Starts.
   Other sessions occupy ID slots without retaining their command or output
   payloads. Delayed Finish, Output and conflict events never refresh a slot.

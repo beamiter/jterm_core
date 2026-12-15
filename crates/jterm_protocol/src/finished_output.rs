@@ -6,14 +6,19 @@ use jterm_engine::{
     },
     Color, StyleFlags, UnderlineStyle,
 };
-use serde::{Deserialize, Serialize};
-use std::{mem::size_of, ops::Range};
+use serde::{
+    de::{Error, IgnoredAny, SeqAccess, Visitor},
+    Deserialize, Deserializer, Serialize,
+};
+use std::{fmt, marker::PhantomData, mem::size_of, ops::Range};
 
 /// Offsets are UTF-8 bytes into the separate, immutable output text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputAnnotations {
+    #[serde(deserialize_with = "decode_list::<_, _, MAX_ARCHIVE_SPANS>")]
     spans: Vec<Span>,
+    #[serde(deserialize_with = "decode_list::<_, _, MAX_ARCHIVE_LINKS>")]
     links: Vec<Link>,
 }
 
@@ -32,7 +37,61 @@ struct Span {
 #[serde(deny_unknown_fields)]
 struct Link {
     bytes: Range<usize>,
+    #[serde(deserialize_with = "decode_target")]
     target: String,
+}
+
+// Limit retained data during decoding. restore() still checks the full
+// annotation set against the separate output text and engine invariants.
+fn decode_list<'de, D: Deserializer<'de>, T: Deserialize<'de>, const LIMIT: usize>(
+    deserializer: D,
+) -> Result<Vec<T>, D::Error> {
+    struct List<T, const MAX: usize>(PhantomData<T>);
+
+    impl<'de, T: Deserialize<'de>, const LIMIT: usize> Visitor<'de> for List<T, LIMIT> {
+        type Value = Vec<T>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a bounded output annotation list")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+            let mut items = Vec::with_capacity(seq.size_hint().unwrap_or(0).min(LIMIT));
+            while items.len() < LIMIT {
+                let Some(item) = seq.next_element()? else {
+                    return Ok(items);
+                };
+                items.push(item);
+            }
+            if seq.next_element::<IgnoredAny>()?.is_some() {
+                return Err(A::Error::invalid_length(LIMIT + 1, &self));
+            }
+            Ok(items)
+        }
+    }
+
+    deserializer.deserialize_seq(List::<T, LIMIT>(PhantomData))
+}
+
+fn decode_target<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    struct Target;
+
+    impl Visitor<'_> for Target {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a bounded output hyperlink target")
+        }
+
+        fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > jterm_engine::MAX_OSC8_URI_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value.to_owned())
+        }
+    }
+
+    deserializer.deserialize_str(Target)
 }
 
 impl OutputAnnotations {
@@ -183,6 +242,54 @@ fn decode_color(wire: u32) -> Option<Color> {
 mod tests {
     use super::*;
     use jterm_engine::archived_text::ArchiveAnnotationBuilder;
+
+    #[test]
+    fn decode_caps_each_annotation_list_before_restore() {
+        let text = "x".repeat(MAX_ARCHIVE_SPANS.max(MAX_ARCHIVE_LINKS));
+        let mut annotations = OutputAnnotations {
+            spans: (0..MAX_ARCHIVE_SPANS)
+                .map(|start| Span {
+                    bytes: start..start + 1,
+                    colors: [0; 3],
+                    flags: 1,
+                })
+                .collect(),
+            links: (0..MAX_ARCHIVE_LINKS)
+                .map(|start| Link {
+                    bytes: start..start + 1,
+                    target: "https://example.test".into(),
+                })
+                .collect(),
+        };
+        let wire = serde_json::to_vec(&annotations).unwrap();
+        let decoded: OutputAnnotations = serde_json::from_slice(&wire).unwrap();
+        assert_eq!(decoded, annotations);
+        assert!(decoded.restore(&text).is_some());
+
+        annotations.spans.push(annotations.spans[0].clone());
+        let wire = serde_json::to_vec(&annotations).unwrap();
+        assert!(serde_json::from_slice::<OutputAnnotations>(&wire).is_err());
+        annotations.spans.pop();
+        annotations.links.push(annotations.links[0].clone());
+        let wire = serde_json::to_vec(&annotations).unwrap();
+        assert!(serde_json::from_slice::<OutputAnnotations>(&wire).is_err());
+    }
+
+    #[test]
+    fn decoded_link_target_is_limited_by_utf8_bytes() {
+        let mut target = "x".repeat(jterm_engine::MAX_OSC8_URI_BYTES - "中".len());
+        target.push('中');
+        let wire = |target: &str| {
+            serde_json::to_string(&serde_json::json!({
+                "spans": [], "links": [{"bytes":{"start":0, "end":1}, "target":target}]
+            }))
+            .unwrap()
+        };
+        let decoded = serde_json::from_str::<OutputAnnotations>(&wire(&target)).unwrap();
+        assert!(decoded.restore("x").is_some());
+        target.push('x');
+        assert!(serde_json::from_str::<OutputAnnotations>(&wire(&target)).is_err());
+    }
 
     #[test]
     fn utf8_ranges_and_terminal_rendition_round_trip() {

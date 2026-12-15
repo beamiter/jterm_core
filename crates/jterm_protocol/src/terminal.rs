@@ -75,16 +75,29 @@ impl Serialize for RgbColor {
 
 impl<'de> Deserialize<'de> for RgbColor {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = String::deserialize(deserializer)?;
-        if value.len() != 7
-            || !value.starts_with('#')
-            || !value.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-        {
-            return Err(de::Error::custom("expected a six-digit RGB color"));
+        struct HexColor;
+
+        impl de::Visitor<'_> for HexColor {
+            type Value = RgbColor;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a six-digit RGB color")
+            }
+
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<RgbColor, E> {
+                // Parse the borrowed token directly. Check the first digit
+                // explicitly because from_str_radix also accepts a leading +.
+                let rgb = value
+                    .strip_prefix('#')
+                    .filter(|digits| digits.len() == 6 && digits.as_bytes()[0].is_ascii_hexdigit())
+                    .and_then(|digits| u32::from_str_radix(digits, 16).ok())
+                    .ok_or_else(|| E::custom("expected a six-digit RGB color"))?;
+                let [_, red, green, blue] = rgb.to_be_bytes();
+                Ok(RgbColor(red, green, blue))
+            }
         }
-        let channel =
-            |start| u8::from_str_radix(&value[start..start + 2], 16).map_err(de::Error::custom);
-        Ok(Self(channel(1)?, channel(3)?, channel(5)?))
+
+        deserializer.deserialize_str(HexColor)
     }
 }
 
@@ -319,6 +332,45 @@ pub struct Receipt {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn rgb_accepts_exact_hex_triplets_and_canonicalizes_case() {
+        for n in 0..=u8::MAX {
+            let rgb = RgbColor(n, n.reverse_bits(), !n);
+            let wire = serde_json::to_string(&rgb).unwrap();
+            assert_eq!(
+                wire,
+                format!("\"#{:02x}{:02x}{:02x}\"", rgb.0, rgb.1, rgb.2)
+            );
+            assert_eq!(
+                serde_json::from_str::<RgbColor>(&wire.to_ascii_uppercase()).unwrap(),
+                rgb
+            );
+            assert_eq!(
+                serde_json::from_reader::<_, RgbColor>(wire.as_bytes()).unwrap(),
+                rgb
+            );
+        }
+        assert_eq!(
+            serde_json::from_str::<RgbColor>(r##""#00\u0066F42""##).unwrap(),
+            RgbColor(0, 255, 66)
+        );
+        for invalid in [
+            "",
+            "1234567",
+            "#12345",
+            "#1234567",
+            "#+12345",
+            "#１２３",
+            "#00gF42",
+            "#0a0b f",
+        ] {
+            assert!(
+                serde_json::from_value::<RgbColor>(json!(invalid)).is_err(),
+                "{invalid}"
+            );
+        }
+    }
 
     #[test]
     fn v3_graphemes_are_additive_and_scalar_cells_keep_their_json_shape() {

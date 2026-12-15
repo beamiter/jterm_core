@@ -344,6 +344,33 @@ fn wide_characters_take_two_cells_before_a_cha() {
 }
 
 #[test]
+fn repeated_clusters_survive_split_feeds_snapshot_and_bounded_export() {
+    let text = "e\u{301}界\u{302}\u{303}a\u{300}e\u{301}".repeat(12);
+    let ansi = format!("\x1b[32m{text}\x1b[0m");
+    let mut live = ScreenReplay::new(80, 4);
+    for byte in ansi.as_bytes() {
+        live.feed(std::slice::from_ref(byte));
+    }
+    let snapshot = live.snapshot_ansi();
+    assert_eq!(
+        live.snapshot_ansi_bounded(snapshot.len()).unwrap(),
+        snapshot
+    );
+    assert!(live.snapshot_ansi_bounded(snapshot.len() - 1).is_err());
+    let restored = replay(80, 4, &snapshot);
+    let direct = live.finish();
+    for output in [direct, restored] {
+        assert_eq!(output.to_plain(), text);
+        assert_eq!(output.to_ansi(), ansi);
+        assert_eq!(
+            output.to_ansi_with_budget(ansi.len()).as_deref(),
+            Some(ansi.as_str())
+        );
+        assert!(output.to_ansi_with_budget(ansi.len() - 1).is_none());
+    }
+}
+
+#[test]
 fn autowrap_and_pending_wrap() {
     // Exactly full: the cursor parks, CR LF does not add a blank row.
     let out = replay(10, 5, b"0123456789\r\nnext");

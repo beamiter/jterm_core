@@ -160,13 +160,39 @@ impl Card {
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "CheckpointWire")]
 pub struct Checkpoint {
+    version: u32,
+    pane: String,
+    next_sequence: u64,
+    records: Vec<Card>,
+}
+
+// Keep unchecked wire fields private. Decoding directly through Serde must
+// uphold the same invariants as load() before into_records() or save().
+#[derive(Deserialize)]
+#[serde(rename = "Checkpoint", deny_unknown_fields)]
+struct CheckpointWire {
     version: u32,
     pane: String,
     next_sequence: u64,
     #[serde(deserialize_with = "decode_cards")]
     records: Vec<Card>,
+}
+
+impl TryFrom<CheckpointWire> for Checkpoint {
+    type Error = io::Error;
+
+    fn try_from(wire: CheckpointWire) -> io::Result<Self> {
+        let checkpoint = Self {
+            version: wire.version,
+            pane: wire.pane,
+            next_sequence: wire.next_sequence,
+            records: wire.records,
+        };
+        checkpoint.validate()?;
+        Ok(checkpoint)
+    }
 }
 
 fn decode_cards<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Card>, D::Error> {
@@ -183,12 +209,16 @@ fn decode_cards<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec
         fn visit_seq<A: SeqAccess<'de>>(self, mut sequence: A) -> Result<Self::Value, A::Error> {
             let mut cards = Vec::new();
             let mut budget = crate::bounded_json::TextBudget::new(MAX_RETAINED_TEXT_BYTES);
-            while let Some(card) = sequence.next_element::<Card>()? {
-                if cards.len() >= MAX_RECORDS {
-                    return Err(A::Error::custom("too many completed cards"));
-                }
+            while cards.len() < MAX_RECORDS {
+                let Some(card) = sequence.next_element::<Card>()? else {
+                    return Ok(cards);
+                };
                 budget.charge("records", card.retained_bytes())?;
                 cards.push(card);
+            }
+            // Do not construct or allocate a full extra card to detect overflow.
+            if sequence.next_element::<serde::de::IgnoredAny>()?.is_some() {
+                return Err(A::Error::custom("too many completed cards"));
             }
             Ok(cards)
         }
@@ -214,7 +244,7 @@ impl Checkpoint {
             next_sequence,
             records,
         };
-        checkpoint.validate(&checkpoint.pane)?;
+        checkpoint.validate()?;
         Ok(checkpoint)
     }
 
@@ -222,7 +252,7 @@ impl Checkpoint {
         (self.next_sequence, self.records)
     }
 
-    fn validate(&self, pane: &str) -> io::Result<()> {
+    fn validate(&self) -> io::Result<()> {
         if !matches!(self.version, TEXT_VERSION | STYLED_VERSION) {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -248,8 +278,7 @@ impl Checkpoint {
                             .is_none_or(|output| output.annotations.is_none()))
                     && bytes <= MAX_RETAINED_TEXT_BYTES
             });
-        if self.pane != pane
-            || !crate::execution_journal::is_valid_jsh_session_id(pane)
+        if !crate::execution_journal::is_valid_jsh_session_id(&self.pane)
             || self.next_sequence == 0
             || !records_valid
         {
@@ -267,10 +296,17 @@ impl Checkpoint {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
-        let checkpoint: Self = serde_json::from_str(&contents).map_err(|_| {
+        // Convert separately to preserve Unsupported for a future version.
+        let wire: CheckpointWire = serde_json::from_str(&contents).map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidData, "invalid completed history JSON")
         })?;
-        checkpoint.validate(pane)?;
+        let checkpoint = Self::try_from(wire)?;
+        if checkpoint.pane != pane {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "completed history belongs to another pane",
+            ));
+        }
         Ok(Some(checkpoint))
     }
 
@@ -384,6 +420,44 @@ mod tests {
     }
 
     #[test]
+    fn direct_decode_cannot_bypass_checkpoint_validation() {
+        let valid = Checkpoint::new("pane-id".into(), 8, vec![sample()]).unwrap();
+        let original = serde_json::to_value(&valid).unwrap();
+        for (pointer, replacement) in [
+            ("/version", serde_json::json!(STYLED_VERSION + 1)),
+            ("/pane", serde_json::json!("")),
+            ("/next_sequence", serde_json::json!(5)),
+            ("/records/0/sequence", serde_json::json!(0)),
+            ("/records/0/shell_id", serde_json::json!("bad\nid")),
+        ] {
+            let mut wire = original.clone();
+            *wire.pointer_mut(pointer).unwrap() = replacement;
+            assert!(
+                serde_json::from_value::<Checkpoint>(wire).is_err(),
+                "{pointer}"
+            );
+        }
+        let mut duplicate = original;
+        let mut repeated = duplicate["records"][0].clone();
+        repeated["sequence"] = serde_json::json!(6);
+        duplicate["records"].as_array_mut().unwrap().push(repeated);
+        assert!(serde_json::from_value::<Checkpoint>(duplicate).is_err());
+    }
+
+    #[test]
+    fn over_capacity_card_is_rejected_before_decoding_its_fields() {
+        let wire = serde_json::to_string(&sample()).unwrap();
+        // An invalid extra element must hit the count limit before Card decoding.
+        let records = format!("[{}null]", format!("{wire},").repeat(MAX_RECORDS));
+        let mut decoder = serde_json::Deserializer::from_str(&records);
+        let error = decode_cards(&mut decoder).unwrap_err();
+        assert!(
+            error.to_string().contains("too many completed cards"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn duplicate_execution_and_invalid_cursor_are_inadmissible() {
         let card = sample();
         let mut repeated = card.clone();
@@ -433,12 +507,15 @@ mod tests {
         assert_eq!(styled.version, STYLED_VERSION);
         let decoded: Checkpoint =
             serde_json::from_slice(&serde_json::to_vec(&styled).unwrap()).unwrap();
-        decoded.validate("pane-id").unwrap();
+        decoded.validate().unwrap();
         assert_eq!(decoded, styled);
         let unstyled_version = Checkpoint {
             version: TEXT_VERSION,
             ..decoded
         };
-        assert!(unstyled_version.validate("pane-id").is_err());
+        assert!(serde_json::from_slice::<Checkpoint>(
+            &serde_json::to_vec(&unstyled_version).unwrap()
+        )
+        .is_err());
     }
 }

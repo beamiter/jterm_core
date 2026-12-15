@@ -261,7 +261,7 @@ impl Vim9RenderWindow {
     /// animating a guess.
     pub fn topline_shift(&self, next: &Vim9RenderWindow) -> Option<i64> {
         if !self.has_display_rows() && !next.has_display_rows() {
-            return Some(next.topline as i64 - self.topline as i64);
+            return i64::try_from(i128::from(next.topline) - i128::from(self.topline)).ok();
         }
         self.display_row_of_part(next.topline, next.top_part())
             .or_else(|| {
@@ -456,18 +456,6 @@ impl Vim9RenderFrame {
     }
 
     pub(super) fn valid(&self) -> bool {
-        // Closed fold rows are display-only. A source-addressed run there
-        // could anchor a hover or pointer to a hidden line.
-        let fold_rows: std::collections::HashSet<(i64, usize)> = self
-            .windows
-            .iter()
-            .flat_map(|window| {
-                window
-                    .visible_rows()
-                    .filter(|row| row.folded)
-                    .map(move |row| (window.window, window.view.row + row.row as usize))
-            })
-            .collect();
         fn style_valid(style: &Vim9RenderStyle) -> bool {
             [style.foreground, style.background, style.special]
                 .into_iter()
@@ -569,8 +557,8 @@ impl Vim9RenderFrame {
                     && window.line_lengths.iter().all(|length| *length <= 16384)
                     && (window.line_lengths.is_empty()
                         || window.has_display_rows()
-                        || window.line_lengths.len() as u64
-                            == window.botline.saturating_sub(window.topline) + 1)
+                        || window.botline.checked_sub(window.topline)
+                            == Some((window.line_lengths.len() - 1) as u64))
                     && window.display_map_valid()
                     && (!window.native_pointer || !window.line_lengths.is_empty())
                     && (!window.native_scroll
@@ -652,23 +640,28 @@ impl Vim9RenderFrame {
                         && window.view == self.view
                 }))
             && self.runs.iter().all(|run| {
-                run.cells > 0
-                    && self.paint_views().any(|view| {
-                        view.contains(run.row, run.column)
-                            && within(run.column, run.cells, view.column + view.columns)
+                let fits = |view: &Vim9RenderRect| {
+                    view.contains(run.row, run.column)
+                        && within(run.column, run.cells, view.column + view.columns)
+                };
+                // Consult only the owning split's validated map. Never
+                // enumerate a declared viewport before checking its bounds.
+                let owns_row = if self.windows.is_empty() {
+                    fits(&self.view)
+                } else {
+                    self.windows.iter().any(|window| {
+                        window.window == run.window
+                            && fits(&window.view)
+                            && (run.line == 0
+                                || window
+                                    .fold_ends
+                                    .get(run.row - window.view.row)
+                                    .is_none_or(|end| *end == 0))
                     })
-                    && (self.windows.is_empty()
-                        || self.windows.iter().any(|window| {
-                            window.window == run.window
-                                && window.view.contains(run.row, run.column)
-                                && within(
-                                    run.column,
-                                    run.cells,
-                                    window.view.column + window.view.columns,
-                                )
-                        }))
+                };
+                owns_row
+                    && run.cells > 0
                     && run.byte_start <= run.byte_end
-                    && (run.line == 0 || !fold_rows.contains(&(run.window, run.row)))
                     && run.text.len() <= 64 * 1024
                     && !run
                         .text
@@ -1139,6 +1132,58 @@ mod tests {
                 .collect::<Vec<_>>(),
             [5, 6, 7, 8]
         );
+    }
+
+    #[test]
+    fn invalid_geometry_is_rejected_before_enumerating_fold_rows() {
+        let mut frame: Vim9RenderFrame = serde_json::from_value(folded_frame()).unwrap();
+        frame.windows[0].view.row = usize::MAX;
+        assert!(!frame.valid());
+
+        let mut frame: Vim9RenderFrame = serde_json::from_value(split_frame()).unwrap();
+        frame.windows[0].botline = u64::MAX;
+        frame.windows[0].line_lengths = vec![1];
+        assert!(!frame.valid());
+    }
+
+    #[test]
+    fn fold_ownership_is_relative_to_the_matching_split() {
+        let mut frame: Vim9RenderFrame = serde_json::from_value(split_frame()).unwrap();
+        frame.windows[0].view.row = 1;
+        frame.view.row = 1;
+        frame.cursor.row = 1;
+        frame.windows[0].topline = 3;
+        frame.windows[0].botline = 5;
+        frame.windows[0].line_count = 5;
+        frame.windows[0].line_lengths = vec![2, 1];
+        frame.windows[0].display_lines = vec![3, 5];
+        frame.windows[0].fold_ends = vec![4, 0];
+        frame.runs[0].row = 1;
+        frame.runs[0].line = 0;
+        frame.runs[0].byte_end = 0;
+        frame.runs[1].row = 1;
+        frame.runs[2].row = 2;
+        frame.runs[2].line = 5;
+        assert!(frame.valid(), "the adjacent split can still target row 1");
+        frame.runs[0].line = 3;
+        frame.runs[0].byte_end = 2;
+        assert!(!frame.valid(), "the closed fold cannot be a source target");
+    }
+
+    #[test]
+    fn topline_deltas_never_wrap_or_invent_scroll_directions() {
+        let mut first = Vim9RenderWindow {
+            topline: 1,
+            ..Default::default()
+        };
+        let mut next = first.clone();
+        next.topline = u64::MAX;
+        assert_eq!(first.topline_shift(&next), None);
+        assert_eq!(next.topline_shift(&first), None);
+        first.topline = i64::MAX as u64;
+        next.topline = first.topline + 1;
+        assert_eq!(first.topline_shift(&next), Some(1));
+        assert_eq!(next.topline_shift(&first), Some(-1));
     }
 
     #[test]

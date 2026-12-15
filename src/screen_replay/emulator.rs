@@ -7,9 +7,7 @@
 //! and not listed there (DECSLRM, bidi, sixel, colour palette changes) has no
 //! effect on the text and attributes a finished card shows.
 
-use super::grid::{
-    Cell, Row, SavedCursor, Screen, CLUSTER, FRAGMENT, TAB, TAB_WIDTH_MAX, VALUE_MASK, WIDE,
-};
+use super::grid::{Cell, Row, SavedCursor, Screen, CLUSTER, FRAGMENT, TAB, TAB_WIDTH_MAX, WIDE};
 use super::parser::{Params, Perform};
 use super::pen::{apply_sgr, Color, Pen};
 use super::tables::{CompactRoots, Tables};
@@ -68,6 +66,9 @@ pub(super) struct Emulator {
     /// Interned id of `pen.erase()` (VTE's `m_color_defaults`).
     erase_id: Option<u32>,
     pub(super) tables: Tables,
+    /// Reuse the candidate across combining marks. The table owns a copy
+    /// only when it encounters a new cluster.
+    cluster_scratch: String,
     /// DECSTBM margins, inclusive visible rows.
     top: usize,
     bottom: usize,
@@ -350,6 +351,7 @@ impl Emulator {
             pen_id: None,
             erase_id: None,
             tables: Tables::default(),
+            cluster_scratch: String::new(),
             top: 0,
             bottom: rows - 1,
             autowrap: true,
@@ -735,7 +737,9 @@ impl Emulator {
         if cell.is_fragment() || cell.is_tab_head() {
             return;
         }
-        let mut text = cell_text(&self.tables, cell);
+        let text = &mut self.cluster_scratch;
+        text.clear();
+        super::push_cell_text(text, &self.tables, cell);
         if text.len() >= MAX_CLUSTER_BYTES {
             // A stream of marks on one cell would otherwise intern ever
             // longer strings (quadratic); nothing legible needs more.
@@ -1266,18 +1270,6 @@ impl Emulator {
 
 fn default_tabstops(cols: usize) -> Vec<bool> {
     (0..cols).map(|c| c % 8 == 0).collect()
-}
-
-/// The text a cell holds (a space for a never-written cell).
-pub(super) fn cell_text(tables: &Tables, cell: Cell) -> String {
-    if cell.code & CLUSTER != 0 && !cell.is_fragment() {
-        tables.cluster(cell.code & VALUE_MASK).to_string()
-    } else {
-        match cell.code & VALUE_MASK {
-            0 => " ".to_string(),
-            code => char::from_u32(code).unwrap_or('\u{fffd}').to_string(),
-        }
-    }
 }
 
 /// VTE's `scroll_text_right` on one row (ICH, and IRM printing).

@@ -126,6 +126,7 @@ fn wake_only_follows_publication_and_stop_releases_a_full_event_queue() {
         wake,
         output_progress: Arc::new(OutputExtentProgress::default()),
         input: Weak::new(),
+        disconnect: None,
     };
     assert!(events.send(SessionEvent::Exit(7)));
     assert_eq!(wake_count.load(Ordering::SeqCst), 1);
@@ -712,6 +713,7 @@ fn failed_bracketed_paste_attempts_only_the_closer_and_discards_later_writes() {
                 wake: WakeSink::new(|| {}),
                 output_progress: Arc::clone(&queue.output_progress),
                 input: Arc::downgrade(&queue),
+                disconnect: None,
             },
             polling,
             queue.clone(),
@@ -1025,6 +1027,7 @@ fn host_stop_repairs_only_framing_on_a_real_pty_at_each_cut() {
                         wake: WakeSink::new(|| {}),
                         output_progress: Arc::clone(&queue.output_progress),
                         input: Arc::downgrade(&queue),
+                        disconnect: None,
                     },
                     polling,
                     queue,
@@ -1199,6 +1202,7 @@ fn extent_fixture(capacity: usize) -> (SessionHandle<ExtentTransport>, WorkerEve
         wake: WakeSink::new(|| {}),
         output_progress: Arc::clone(&queue.output_progress),
         input: Arc::downgrade(&queue),
+        disconnect: None,
     };
     let actor = SessionActor {
         source: None,
@@ -1536,6 +1540,114 @@ fn invalid_transport_read_preserves_prior_bytes_and_retires_input() {
                 actor.events().recv_timeout(Duration::from_secs(2)),
                 Err(crossbeam_channel::RecvTimeoutError::Disconnected)
             ));
+        }
+    }
+}
+
+#[test]
+fn unexpected_reader_shutdown_retires_idle_writer_before_disconnect() {
+    let (transport, _peer) = output_capacity_transport(Some(1));
+    let (notify, wakes) = bounded(1);
+    let wake = WakeSink::new(move || {
+        let _ = notify.try_send(());
+    });
+    let mut actor = SessionHandle::start_ordered(transport, wake).unwrap();
+    let sender = actor.write_sender();
+    // Simulate a reader poll ending without the actor initiating shutdown.
+    // An idle writer holding a second event sender must not hide the loss.
+    actor.stop.lock().reader.take();
+    wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    assert_eq!(sender.try_send(vec![42]), Err(WriteError::Closed));
+    assert!(actor.has_pending_output());
+    let done = actor.poll_output(8, || unreachable!(), |_, _| unreachable!());
+    assert!(matches!(
+        done.notice,
+        Some(OutputNotice::Exited { code: None, .. })
+    ));
+    assert!(actor.output_finished());
+}
+
+#[test]
+fn ordered_disconnect_wakes_after_a_terminal_read_error() {
+    use std::io::Write;
+
+    let (mut transport, mut peer) = output_capacity_transport(Some(1));
+    transport.scripted_reads.push_back(ReadOutcome::Data(0));
+    let (notify, wakes) = bounded(3);
+    let wake = WakeSink::new(move || {
+        let _ = notify.try_send(());
+    });
+    let mut actor = SessionHandle::start_ordered(transport, wake).unwrap();
+    peer.write_all(b"ready").unwrap();
+
+    // Error publication and final sender loss can coalesce before a frame.
+    wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+    let error = actor.poll_output(8, || unreachable!(), |_, _| unreachable!());
+    assert!(matches!(error.notice, Some(OutputNotice::Error(_))));
+    assert!(error.has_more && actor.has_pending_output());
+
+    let idle = actor.poll_output(0, || unreachable!(), |_, _| unreachable!());
+    assert!(idle.notice.is_none() && idle.has_more);
+    let done = actor.poll_output(8, || unreachable!(), |_, _| unreachable!());
+    assert!(matches!(
+        done.notice,
+        Some(OutputNotice::Exited { code: None, .. })
+    ));
+    assert!(!done.has_more && actor.output_finished() && !actor.has_pending_output());
+    assert!(wakes.is_empty());
+}
+
+#[test]
+fn disconnect_during_unwind_records_pending_exit_without_reentering_wake() {
+    let ended = Arc::new(AtomicBool::new(false));
+    let woke = Arc::new(AtomicBool::new(false));
+    let observed = Arc::clone(&woke);
+    let (queue, sender) = test_sender(tiny_limits());
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = WakeOnDisconnect {
+            ended: Arc::clone(&ended),
+            shutdown: Arc::new(AtomicBool::new(false)),
+            wake: WakeSink::new(move || observed.store(true, Ordering::Release)),
+        };
+        let _close_writer = CloseWriterOnReaderExit(&queue);
+        panic!("worker failed while publishing");
+    }));
+    assert!(result.is_err());
+    assert_eq!(sender.try_send(vec![42]), Err(WriteError::Closed));
+    assert!(ended.load(Ordering::Acquire));
+    assert!(!woke.load(Ordering::Acquire));
+}
+
+#[test]
+fn normal_exit_and_explicit_stop_do_not_add_a_disconnect_wake() {
+    for explicit_stop in [false, true] {
+        let (transport, peer) = output_capacity_transport(Some(1));
+        let alive = Arc::clone(&transport.alive);
+        let (notify, wakes) = bounded(2);
+        let wake = WakeSink::new(move || {
+            let _ = notify.try_send(());
+        });
+        let mut actor = SessionHandle::start_ordered(transport, wake).unwrap();
+        if explicit_stop {
+            actor.stop_workers();
+        } else {
+            alive.store(false, Ordering::Release);
+            drop(peer);
+            wakes.recv_timeout(Duration::from_secs(2)).unwrap();
+        }
+        // The wake sender lives until every producer releases its callback.
+        assert_eq!(
+            wakes.recv_timeout(Duration::from_secs(2)),
+            Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+        );
+        if !explicit_stop {
+            let done = actor.poll_output(8, || unreachable!(), |_, _| unreachable!());
+            assert!(matches!(
+                done.notice,
+                Some(OutputNotice::Exited { code: Some(23), .. })
+            ));
+            assert!(actor.output_finished() && !actor.has_pending_output());
         }
     }
 }

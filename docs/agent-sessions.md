@@ -333,16 +333,25 @@ the user to unarchive them in Codex before resuming.
 
 A scan visits at most 32,768 directory entries and selects at most 2,048 newest
 candidate files, using a 128 MiB read/decompression budget. Plain JSONL reads a
-64 KiB prefix and tail; a large first metadata record can expand the prefix to
-1 MiB. The zstd decoder bounds compressed input to 8 MiB and its window to
-8 MiB. Small compressed files may expand up to 2 MiB; large compressed files
-normally use a 64 KiB prefix, extending for a large first metadata record.
-A compressed prefix never supplies an authoritative last state.
+64 KiB prefix and a 64 KiB tail. A large first metadata record can expand the
+prefix to 1 MiB. Where the budget allows, one extra byte before the tail
+identifies whether the first record starts on a line boundary. Adjacent
+samples are rejoined before decoding UTF-8 and JSON. Samples separated by a
+gap are parsed independently.
+
+The zstd decoder bounds compressed input and its window to 8 MiB each. Small
+compressed files may expand up to 2 MiB. Large compressed files normally use
+a 64 KiB prefix, extending for a large first metadata record. Each file is
+charged the larger of the compressed bytes read (including read-ahead) and
+the bytes decompressed, even for an empty or damaged stream. A compressed
+prefix never supplies an authoritative last state.
 
 A process-local cache retains at most 4,096 bounded metadata entries keyed by
-source path, nanosecond modification time, and file length. Unchanged files do
-not consume the next scan's transcript budget, so refresh can index additional
-older files after a partial first scan. After each scan, entries for files under
+source path, nanosecond modification time, and file length. Cached files that
+have not changed consume none of the next scan's transcript budget, so a
+refresh can index additional older files after a partial first scan. The file
+that exhausts the budget is retried on refresh in case its sample was cut
+short. After each scan, entries for files under
 that scan's history roots that it no longer selected (deleted, renamed or past
 the newest-file ceiling) are dropped; other roots' entries are untouched. A
 long-running terminal therefore no longer reaches the ceiling and discards the
