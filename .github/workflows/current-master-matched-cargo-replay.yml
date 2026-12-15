@@ -1,0 +1,153 @@
+name: Compare exact current and previous jterm masters on matched Cargo PTY replay
+on:
+  push:
+    branches: ['diag/current-master-matched-cargo-replay']
+    paths: ['.github/workflows/current-master-matched-cargo-replay.yml']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: '0'
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Verify equivalent payloads before summarizing same-host timing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$GITHUB_REF" = refs/heads/diag/current-master-matched-cargo-replay
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = dc0a389066fe5eb02c77fffa21d02a94688da542
+          test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/current-master-matched-cargo-replay.yml'
+          tmp="$RUNNER_TEMP/jterm-matched-replay"
+          proof="$tmp/proof"
+          mkdir -p "$proof"
+          printf '%s\n' "66080996d42cf3ef9ea005e9aa93e4ba47185434" "dc0a389066fe5eb02c77fffa21d02a94688da542" > "$proof/refs.txt"
+          rustc -Vv > "$proof/toolchain.txt"
+          lscpu > "$proof/cpu.txt"
+          cat > "$tmp/replay.rs" <<'RUST'
+          use jterm_engine::terminal::Terminal;
+          use std::{env,fs,hint::black_box,time::Instant};
+          fn main() {
+              let args: Vec<_> = env::args().collect();
+              assert_eq!(args.len(),5);
+              let raw=fs::read(&args[1]).unwrap();
+              assert_eq!(raw.len(),9661);
+              let limit=args[2].parse::<usize>().unwrap();
+              let repeats=args[3].parse::<usize>().unwrap();
+              assert!([0,360].contains(&limit) && [1,64].contains(&repeats));
+              let bytes=raw.repeat(repeats);
+              let mut t=Terminal::new(40,120).unwrap();
+              t.enable_grapheme_clusters();
+              t.enable_primary_reflow();
+              t.set_history_row_limit(limit);
+              let begin=Instant::now();
+              for b in bytes.chunks(4096) { t.feed(black_box(b)).unwrap(); }
+              black_box(&t);
+              let feed=begin.elapsed().as_nanos();
+              let frame_begin=Instant::now();
+              let f=t.frame().unwrap();
+              black_box(&f);
+              let frame=frame_begin.elapsed().as_nanos();
+              let cursor=f.cursor();
+              println!("ORACLE,{},{},{},{},{},{}",f.rows().len(),f.cols(),cursor.row,cursor.col,t.history_rows(),t.history_extent().end);
+              println!("LIVE,{:?}",f.rows());
+              let mut text=Vec::new();
+              t.write_retained_text(&mut text).unwrap();
+              fs::write(&args[4],text).unwrap();
+              eprintln!("METRICS,{feed},{frame},{}",t.history_retained_bytes());
+          }
+          RUST
+          for label in previous current; do
+            case "$label" in
+              previous) rev=66080996d42cf3ef9ea005e9aa93e4ba47185434 ;;
+              current) rev=dc0a389066fe5eb02c77fffa21d02a94688da542 ;;
+            esac
+            git worktree add --detach "$tmp/$label" "$rev"
+            (
+              cd "$tmp/$label"
+              test "$(git rev-parse HEAD)" = "$rev"
+              f=docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin
+              printf '%s  %s\n' ff79b4e1594b70e91ae100da35453af48568b10c1fee7a8577fe62d54f45f5b4 "$f" | sha256sum -c
+              mkdir -p crates/jterm_engine/examples
+              test ! -e crates/jterm_engine/examples/diagnostic_master_replay.rs
+              cp "$tmp/replay.rs" crates/jterm_engine/examples/diagnostic_master_replay.rs
+              cargo build --locked --release -p jterm_engine --example diagnostic_master_replay 2>&1 | tee "$proof/$label-build.log"
+              cp target/release/examples/diagnostic_master_replay "$tmp/$label-replay"
+            )
+          done
+          sha256sum "$tmp/"*-replay > "$proof/binaries.sha256"
+          cmp "$tmp/previous/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin" "$tmp/current/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          python3 - "$tmp" <<'PY'
+          import hashlib,json,math,statistics,subprocess,sys
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          proof=root/"proof"
+          payload=root/"current/docs/benchmarks/cargo-tree-pty-20261212/cargo-tree.bin"
+          text=root/"last.txt"
+          digest=lambda value:hashlib.sha256(value).hexdigest()
+          report={}
+          def stats(values):
+              return {"p50":statistics.median(values),"p95":sorted(values)[math.ceil(.95*len(values))-1]}
+          with (proof/"samples.jsonl").open("w",encoding="utf-8") as out:
+              for repeats in (1,64):
+                  for limit in (0,360):
+                      key=f"{repeats}x-{limit}"
+                      oracle=None
+                      def run(label):
+                          command=[str(root/(label.removesuffix("-control")+"-replay")),str(payload),str(limit),str(repeats),str(text)]
+                          r=subprocess.run(command,check=True,capture_output=True,timeout=20)
+                          first,_,grid=r.stdout.partition(b"\n")
+                          assert first.startswith(b"ORACLE,") and grid.startswith(b"LIVE,")
+                          receipt=(first.decode(),digest(grid),digest(text.read_bytes()))
+                          kind,feed,frame,retained=r.stderr.decode().strip().split(",")
+                          assert kind=="METRICS"
+                          return receipt,{"feed_ns":int(feed),"frame_ns":int(frame),"retained_bytes":int(retained)}
+                      for label in ("previous","current","previous","current"):
+                          receipt,_=run(label)
+                          if oracle is None: oracle=receipt
+                          assert receipt==oracle,(key,label,receipt,oracle)
+                      saved=int(oracle[0].split(",")[5])
+                      assert (saved==0 if limit==0 else 0<saved<=limit)
+                      report[key]={"oracle":oracle,"retained_rows":saved}
+                      for mode,rival in (("A/A","previous-control"),("A/B","current")):
+                          samples={"previous":[],rival:[]}
+                          ratios={"feed_ns":[],"frame_ns":[]}
+                          for i in range(32):
+                              pair={}
+                              for label in (("previous",rival) if i%2==0 else (rival,"previous")):
+                                  receipt,measurement=run(label)
+                                  assert receipt==oracle,(key,label,receipt,oracle)
+                                  samples[label].append(measurement)
+                                  pair[label]=measurement
+                                  out.write(json.dumps({"case":key,"mode":mode,"pair":i,"label":label,**measurement})+"\n")
+                              for axis in ratios:
+                                  ratios[axis].append(100*(pair[rival][axis]/max(1,pair["previous"][axis])-1))
+                          report[key][mode]={
+                              label:{axis:stats([obs[axis] for obs in values]) for axis in ("feed_ns","frame_ns","retained_bytes")}
+                              for label,values in samples.items()}
+                          report[key][mode]["paired_percent"]= {axis:stats(values) for axis,values in ratios.items()}
+          result=json.dumps(report,indent=2)
+          (proof/"report.json").write_text(result+"\n",encoding="utf-8")
+          print(result)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-matched-cargo-${{ matrix.runner }}
+          path: ${{ runner.temp }}/jterm-matched-replay/proof
+          if-no-files-found: error
+          retention-days: 5
