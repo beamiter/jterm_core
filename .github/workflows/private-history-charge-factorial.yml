@@ -1,4 +1,4 @@
-name: Diagnostic terminal history byte attribution
+name: Diagnostic terminal history width and grapheme attribution
 on:
   push:
     branches: [diag/history-charge-factorial]
@@ -29,35 +29,30 @@ jobs:
           use std::io::Write;
           use std::time::Instant;
 
-          fn body(unicode: bool, mode: &str) -> (String, String) {
-              let (a, b) = if unicode { ("界é", "βe\u{301}") } else { ("ABC", "DE") };
-              let plain = format!("{a}{b}").repeat(7);
-              let sgr_a = "\x1b[31m";
-              let sgr_b = "\x1b[32m";
-              let styled = match mode {
-                  "plain" => plain.clone(),
-                  "single" => format!("{sgr_a}{plain}\x1b[0m"),
-                  "grouped" => format!("{sgr_a}{left}{sgr_b}{right}\x1b[0m",
-                      left=format!("{a}{b}").repeat(3), right=format!("{a}{b}").repeat(4)),
-                  "fragmented" => format!("{}\x1b[0m", format!("{sgr_a}{a}{sgr_b}{b}").repeat(7)),
+          fn body(shape: &str) -> String {
+              match shape {
+                  "ascii" => "ABCDE",
+                  "narrow-utf8" => "éβöüø",
+                  "wide-only" => "界好A",
+                  "wide-emoji" => "🙂🙃A",
+                  "combining-only" => "e\u{301}a\u{308}BCD",
+                  "wide-and-combining" => "界éβe\u{301}",
                   _ => unreachable!(),
-              };
-              (plain, styled)
+              }.repeat(7)
           }
 
           fn main() {
               let rows=40;
               let requested=50_000;
               let written=requested+rows-1;
-              for unicode in [false,true] {
-                  for mode in ["plain", "single", "grouped", "fragmented"] {
-                      let (plain, styled)=body(unicode,mode);
+              for shape in ["ascii", "narrow-utf8", "wide-only", "wide-emoji", "combining-only", "wide-and-combining"] {
+                      let plain=body(shape);
                       let mut t=Terminal::new(rows,120).unwrap();
                       t.enable_grapheme_clusters();
                       t.set_history_row_limit(requested);
                       let mut input=Vec::new();
                       for id in 0..written {
-                          write!(input, "{id:08}|{styled}\r\n").unwrap();
+                          write!(input, "{id:08}|{plain}\r\n").unwrap();
                       }
                       let now=Instant::now();
                       for chunk in input.chunks(4096) {
@@ -74,16 +69,15 @@ jobs:
                           let expected=format!("{:08}|{plain}",extent.end-1-offset as u64);
                           let page=t.history_page(offset,1).unwrap();
                           assert_eq!(page.text.trim_end_matches('\n'),expected,
-                              "wide/combining text or history identity mismatch {mode} {unicode} {offset}");
+                              "wide/combining text or history identity mismatch {shape} {offset}");
                       }
-                      println!("HISTORY_CHARGE unicode={unicode} mode={mode} physical_rows={depth} charged_bytes={bytes} bytes_per_row={:.3} feed_ms={feed_ms:.3}",
+                      println!("HISTORY_CHARGE shape={shape} physical_rows={depth} charged_bytes={bytes} bytes_per_row={:.3} feed_ms={feed_ms:.3}",
                           bytes as f64 / depth as f64);
-                  }
               }
           }
           RS
           cargo run --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example private_history_charge_factorial 2>&1 | tee "$out/stock.log"
-          test "$(grep -c '^HISTORY_CHARGE' "$out/stock.log")" -eq 8
+          test "$(grep -c '^HISTORY_CHARGE' "$out/stock.log")" -eq 6
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
