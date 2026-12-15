@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = fb9e0c928bafb92b926695dc27afdab51d6f8966
+          test "$(git rev-parse HEAD^)" = f0d550d4894506cbc50ca2c3f442b8bac10d85a5
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
@@ -62,7 +62,7 @@ jobs:
                   let (head, tail)=text.split_at(10);
                   write!(bytes,"\x1b[31m{head}\x1b[32m{tail}\x1b[0m\r\n").unwrap();
               }
-              t.feed(&bytes).unwrap();
+              for part in bytes.chunks(4096) { t.feed(part).unwrap(); }
               let extent=t.history_extent();
               assert_eq!(t.history_rows(),depth,"actual physical retained depth");
               assert_eq!(extent.end-extent.start,depth as u64);
