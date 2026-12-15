@@ -1,4 +1,4 @@
-name: Measure exact retained history viewport seek
+name: Measure historical viewport while new output evicts rows
 on:
   push:
     branches: ['diag/runtime-history-viewport-seek']
@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^)" = 1d6c78e9c8aa57af33efb18b1618ac0779867261
+          test "$(git rev-parse HEAD^)" = 7d64b085c506f99acf1d4afc263283843e95307a
           git merge-base --is-ancestor ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD
           test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
           test "$(git diff --name-only HEAD^ HEAD)" = '.github/workflows/private-history-viewport-seek.yml'
@@ -73,32 +73,46 @@ jobs:
               let first_layout_ns=fit.elapsed().as_nanos();
               assert_eq!(oldest.first,0);
               verify(oldest.page.as_ref().unwrap(),0,rows,false);
-              let held_layout=pinned.then(||std::sync::Arc::clone(&oldest.layout));
+              let mut held_layout=pinned.then(||std::sync::Arc::clone(&oldest.layout));
               drop(oldest);
           
               let case=[0,depth/2,depth-rows];
               let mut paint:[Vec<u128>;3]=std::array::from_fn(|_|Vec::new());
               let mut copy:[Vec<u128>;3]=std::array::from_fn(|_|Vec::new());
+              let mut appended=0usize;
+              let mut feed_times=Vec::new();
               for trial in 0..64 {
                   for slot in 0..3 {
                       let i=(slot+trial)%3;
                       let first=case[i];
                       let q=ViewportRequest {top:Some(ScrollTarget::FromTail((depth-first) as u64)),painted_history:None};
                       for mode in [trial%2==0,trial%2!=0] {
+                          let text=line(depth+rows-1+appended);
+                          let (head,tail)=text.split_at(10);
+                          let packet=format!("\x1b[31m{head}\x1b[32m{tail}\x1b[0m\r\n");
+                          let begin_feed=Instant::now();
+                          t.feed(packet.as_bytes()).unwrap();
+                          let feed_ns=begin_feed.elapsed().as_nanos();
+                          appended+=1;
+                          let after=t.history_extent();
+                          assert_eq!((after.start,after.end),(extent.start+appended as u64,extent.end+appended as u64));
                           let begin=Instant::now();
                           let v=if mode {q.capture(&t,false)} else {q.capture_for_paint(&t,false)}.unwrap().unwrap();
                           let ns=begin.elapsed().as_nanos();
-                          assert_eq!(v.extent,extent);
+                          assert_eq!(v.extent,after);
                           let history=v.history.unwrap();
                           assert_eq!(history.first,first);
                       if let Some(layout)=held_layout.as_ref() {
-                          assert!(std::sync::Arc::ptr_eq(layout,&history.layout),"GTK rail-style layout was unexpectedly rebuilt without output");
+                          assert!(!std::sync::Arc::ptr_eq(layout,&history.layout),"evicted row did not invalidate layout");
                       }
-                          verify(black_box(history.page.as_ref().unwrap()),first,rows,mode);
+                          verify(black_box(history.page.as_ref().unwrap()),first+appended,rows,mode);
+                          feed_times.push(feed_ns);
+                          if pinned { held_layout=Some(std::sync::Arc::clone(&history.layout)); }
                           if mode {copy[i].push(ns)} else {paint[i].push(ns)}
                       }
                   }
               }
+              println!("HISTORY_EVICT_FEED depth={depth} pinned={pinned} samples={} p50_p95_ns={:?}",feed_times.len(),stats(&mut feed_times));
               let mem=std::fs::read_to_string("/proc/self/status").unwrap_or_default();
               let rss=mem.lines().find(|x|x.starts_with("VmRSS:")).unwrap_or("VmRSS unknown");
               for i in 0..3 {
@@ -113,7 +127,7 @@ jobs:
           lscpu > "$profile/host.txt"
           sha256sum "$bin" > "$profile/binary.sha256"
           cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
-          for depth in 104 247 10000 50000; do
+          for depth in 247 10000 50000; do
             for replicate in 0 1 2 3; do
               for step in 0 1; do
                 pin=$(( (replicate + step) % 2 ))
