@@ -299,6 +299,15 @@ jobs:
                               stdin=subprocess.PIPE,stdout=plog,stderr=subprocess.STDOUT,text=True)
                   wait("virtual pointer ready", lambda: "ready" in (evidence/"pointer.log").read_text())
                   seed = None
+                  with (evidence/"keyboard.log").open("wb") as klog:
+                      keyboard = subprocess.Popen([env["JTERM_TEST_KEYBOARD"],"--stream","builtin-us"],env=env,
+                                   stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=klog,text=True)
+                  assert keyboard.stdout.readline().strip()=="ready","persistent keyboard did not start"
+                  def send_keys(events):
+                      for code,state in events:
+                          keyboard.stdin.write(f"{code} {state}\n")
+                          keyboard.stdin.flush()
+                          assert keyboard.stdout.readline().strip()=="ok",(code,state)
                   with (evidence / "gtk.log").open("wb") as log:
                       process = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
                                                  env=dict(env,WAYLAND_DEBUG="client"), stdout=log, stderr=subprocess.STDOUT)
@@ -334,8 +343,9 @@ jobs:
                               pointer_at("down",x,y)
                               pointer_at("move",x2,y2)
                               pointer_at("up",x2,y2)
-                              subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl"],
-                                             env=env,check=True,timeout=3)
+                              # Keep the registered keyboard alive across both copy operations.
+                              # 29/42/46 are evdev Left Ctrl/Shift/C with the fixture US map.
+                              send_keys([(29,1),(42,1),(46,1),(46,0),(42,0),(29,0)])
                           def read_clipboard():
                               # GDK's charset-less text/plain is ASCII with escaped fallbacks.
                               # Read the explicit Unicode MIME bytes, never normalize the payload.
@@ -360,6 +370,12 @@ jobs:
                               return list(map(int, header.split()))
 
                           window = wait("no visible window", live_window)
+                          # Warm seat focus on this owned surface using neutral F24, not Copy.
+                          sway_command("focus")
+                          send_keys([(194,1),(194,0)])
+                          wait("keyboard did not enter the GTK surface", lambda:
+                               any("wl_keyboard@" in b and ".enter(" in b for b in
+                                   (evidence/"gtk.log").read_text(errors="replace").splitlines()))
                           wide = frame("reflow-wide.txt")
                           assert wide == [121, 29, 1000, 1], wide
                           (root / "width-request").touch()
@@ -419,6 +435,8 @@ jobs:
                           if process.poll() is None:
                               process.terminate()
                               process.wait(timeout=5)
+                          keyboard.stdin.close()
+                          keyboard.wait(timeout=3)
                           pointer_client.stdin.close()
                           for child in (seed,pointer_client,sway):
                               if child and child.poll() is None:
@@ -438,8 +456,17 @@ jobs:
             https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o "$RUNNER_TEMP/wlroots.tar.gz"
           echo "b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  $RUNNER_TEMP/wlroots.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/wlroots.tar.gz" -C "$RUNNER_TEMP" wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path("crates/jterm_gtk_view/tests/wayland_keyboard.c")
+          code=path.read_text()
+          anchor='    if (stream) {\n        FILE *file = fopen(argv[2], "r");'
+          assert code.count(anchor)==1
+          path.write_text(code.replace(anchor, '    if (stream && strcmp(argv[2], "builtin-us")) {\n        FILE *file = fopen(argv[2], "r");'))
+          PY
           bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh "$RUNNER_TEMP/wlroots-0.17.1/protocol" "$RUNNER_TEMP/clients"
           export JTERM_TEST_POINTER="$RUNNER_TEMP/clients/native-pointer"
+          export JTERM_TEST_KEYBOARD="$RUNNER_TEMP/clients/native-keyboard"
           python3 -m py_compile tools/capture-native-width-copy.py
           for scenario in control wide-pair-boundary; do
             evidence="$RUNNER_TEMP/gtk-native-width-copy/$scenario"
