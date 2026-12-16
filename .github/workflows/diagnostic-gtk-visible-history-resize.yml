@@ -1,4 +1,4 @@
-name: Diagnostic GTK retained history visible through native resize
+name: Diagnostic GTK retained history resize amid fresh PTY output
 on:
   push:
     branches: ['diag/gtk-visible-history-resize-dec16']
@@ -155,12 +155,29 @@ jobs:
                   writer.write(history)
                   writer.flush()
               old=None
+              burst=0
+              total=0
+              first_ns=None
+              last_ns=None
               while True:
                   current=winsize()
                   if current!=old:
                       record(root/"grid.json",current)
                       old=current
-                  time.sleep(.01)
+                  if (root/"begin-live-output").is_file() and burst<170:
+                      now=time.monotonic_ns()
+                      first_ns=first_ns or now
+                      append=b"\r\n".join(f"fresh synthetic PTY line {total+i:05d}".encode() for i in range(4))
+                      os.write(1,b"\r\n"+append)
+                      total+=4
+                      burst+=1
+                      last_ns=time.monotonic_ns()
+                      record(root/"producer-receipt.json",{"first_ns":first_ns,"last_ns":last_ns,"rows":total,"complete":False})
+                  elif burst==170:
+                      os.write(1,b"\r\n\x1b[48;2;120;132;246m"+b" "*31+b"\x1b[0m")
+                      record(root/"producer-receipt.json",{"first_ns":first_ns,"last_ns":time.monotonic_ns(),"rows":total,"complete":True})
+                      burst+=1
+                  time.sleep(.008)
           
           def capture():
               return ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
@@ -184,6 +201,7 @@ jobs:
           env=dict(os.environ,HOME=str(root),XDG_CONFIG_HOME=str(root),XDG_CACHE_HOME=str(root))
           tool=(18,241,197)
           live=(245,24,40)
+          live_end=(120,132,246)
           notes=[]
           
           def xd(*args):
@@ -208,6 +226,9 @@ jobs:
                   mark[0].save(root/"01-history-wide.png")
                   assert 6<len(mark[2])<40 and mark[1][2]-mark[1][0]>600,mark[1:]
                   wide_area=mark[3]
+                  (root/"begin-live-output").touch()
+                  producer_file=root/"producer-receipt.json"
+                  wait("ongoing PTY producer never wrote",producer_file.is_file)
           
                   for phase, width, columns in (("02-history-narrow",520,61),("03-history-wide-again",1000,121)):
                       start=time.monotonic_ns()
@@ -230,13 +251,21 @@ jobs:
                           raise
                       im.save(root/(phase+".png"))
                       notes.append({"phase":phase,"pty":grid,"picture_bbox":box,"visible_pixel_area":count,
-                                    "sampled_after_resize_ns":time.monotonic_ns()-start})
+                                    "resize_action_ns":start,"sampled_after_resize_ns":time.monotonic_ns()-start})
                       record(root/"phases.json",notes)
+                  def completed_producer():
+                      report=json.loads(producer_file.read_text())
+                      return report if report["complete"] else None
+                  produced=wait("ongoing producer did not complete",completed_producer,10)
+                  assert produced["rows"]==680
+                  for phase in notes:
+                      assert produced["first_ns"]<phase["resize_action_ns"]<produced["last_ns"], (produced,phase)
+                  assert assess(tool), "archive witness not visible when ongoing output finished"
                   xd("key","--clearmodifiers","shift+End")
-                  im=wait("live mark not restored",lambda:(v if (v:=assess(live)) and not assess(tool) else None))
+                  im=wait("newest live marker not rendered",lambda:(v if (v:=assess(live_end)) and not assess(tool) else None))
                   im[0].save(root/"04-live-again.png")
                   record(root/"receipt.json",{"passed":True,"offered_history_rows":int(sys.argv[3]),
-                      "history_wide_area":wide_area,"phases":notes,
+                      "history_wide_area":wide_area,"phases":notes,"producer":produced,
                       "scope":"one X11 software-sampled frame after each real width change, not latency benchmark"})
               finally:
                   os.killpg(proc.pid,signal.SIGTERM)
