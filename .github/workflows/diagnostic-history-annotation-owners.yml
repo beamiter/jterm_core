@@ -33,8 +33,8 @@ jobs:
                   self.cells.spilled() && self.cells.capacity() >= self.cells.len() + 2
               }
           """)
-          at("grid.rs","    #[inline]\n    fn finish_archive_row(","""    pub(crate) fn diagnostic_count_archive_arc(&self, row: usize, discarded: bool) {
-                  let base = if discarded { 5 } else { 0 };
+          at("grid.rs","    #[inline]\n    fn finish_archive_row(","""    pub(crate) fn diagnostic_count_archive_arc(&self, row: usize, stage: usize) {
+                  let base = stage * 5;
                   use std::sync::atomic::Ordering::Relaxed;
                   DIAGNOSTIC_ARCHIVE_ARCS[base].fetch_add(1, Relaxed);
                   if let Some(owner) = self.row_annotations(row) {
@@ -58,11 +58,11 @@ jobs:
           mark="    fn finish_archive_row(\n"
           start=s.index(mark)
           i=s.index("        line.set_raw_row_id(self.row_id(row));",start)
-          s=s[:i]+"        self.diagnostic_count_archive_arc(row, false);\n"+s[i:]
-          s+="""\nstatic DIAGNOSTIC_ARCHIVE_ARCS: [std::sync::atomic::AtomicU64; 10] =
-              [const { std::sync::atomic::AtomicU64::new(0) }; 10];
+          s=s[:i]+"        self.diagnostic_count_archive_arc(row, 0);\n"+s[i:]
+          s+="""\nstatic DIAGNOSTIC_ARCHIVE_ARCS: [std::sync::atomic::AtomicU64; 15] =
+              [const { std::sync::atomic::AtomicU64::new(0) }; 15];
           
-          pub(crate) fn diagnostic_archive_arc_stats() -> [u64; 10] {
+          pub(crate) fn diagnostic_archive_arc_stats() -> [u64; 15] {
               std::array::from_fn(|i| DIAGNOSTIC_ARCHIVE_ARCS[i].load(std::sync::atomic::Ordering::Relaxed))
           }
           """
@@ -72,11 +72,14 @@ jobs:
           original="capture_outgoing.then(|| self.capture_archive_row(row, preserve_margin));"
           assert s.count(original)==1
           s=s.replace(original,"""capture_outgoing.then(|| {
-                                  self.grid.diagnostic_count_archive_arc(row, true);
+                                  self.grid.diagnostic_count_archive_arc(row, 1);
                                   self.capture_archive_row(row, preserve_margin)
                               });""")
+          mark="            self.capture_archive_row(top, preserve_margin)"
+          assert s.count(mark)==1
+          s=s.replace(mark,"            self.grid.diagnostic_count_archive_arc(top, 2);\n"+mark)
           p.write_text(s)
-          at("terminal.rs","    pub fn history_retained_bytes(&self) -> usize {","""    pub fn diagnostic_archive_arc_stats(&self) -> [u64; 10] {
+          at("terminal.rs","    pub fn history_retained_bytes(&self) -> usize {","""    pub fn diagnostic_archive_arc_stats(&self) -> [u64; 15] {
                   crate::grid::diagnostic_archive_arc_stats()
               }
           
@@ -110,6 +113,7 @@ jobs:
                   write!(bytes,"{j:06}|\x1b[38;5;174m{}\x1b[0m\r\n",sample(j)).unwrap();
                   for packet in bytes.chunks(7) { t.feed(packet).unwrap(); }
                   if mode=="held" && j%39==0 {held=Some(t.frame().unwrap());}
+                  if mode=="csi-scroll" && j%200==199 { t.feed(b"\x1b[3S").unwrap(); }
                   if mode=="resize" && j%1200==1199 { t.resize(28,120).unwrap(); t.resize(40,120).unwrap(); }
                   std::hint::black_box(held.as_ref());
               }
@@ -127,10 +131,10 @@ jobs:
           }
           RS
           cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example diagnostic_archive_arc_owners --target-dir "$RUNNER_TEMP/target"
-          for kind in dense mixed held resize; do
+          for kind in dense mixed held resize csi-scroll; do
             "$RUNNER_TEMP/target/release/examples/diagnostic_archive_arc_owners" "$kind" | tee -a "$out/receipt.txt"
           done
-          test "$(grep -c '^ARCHIVE_OWNER ' "$out/receipt.txt")" -eq 4
+          test "$(grep -c '^ARCHIVE_OWNER ' "$out/receipt.txt")" -eq 5
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
