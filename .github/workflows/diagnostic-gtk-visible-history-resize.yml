@@ -1,4 +1,4 @@
-name: Diagnostic GTK archive eviction with parser and stable-paint barriers
+name: Diagnostic Wayland GTK archive eviction with stable paint
 on:
   push:
     branches: ['diag/gtk-visible-history-resize-dec16']
@@ -29,7 +29,7 @@ jobs:
           cd "$RUNNER_TEMP/retained-resize-stock"
           test -z "$(git status --porcelain)"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core xdotool python3-pil
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev dbus fonts-dejavu-core sway grim python3-pil libwayland-dev libwayland-bin libxkbcommon-dev
           cat > crates/jterm_gtk_view/examples/native_retained_resize_probe.rs <<'RUST'
           //! Native width-reflow regression using the normal GTK terminal widget.
           use gtk4::glib;
@@ -126,7 +126,8 @@ jobs:
           cat > "$RUNNER_TEMP/native-retained-resize.py" <<'PY'
           import fcntl,json,os,re,select,signal,struct,subprocess,sys,termios,time,tty
           from pathlib import Path
-          from PIL import ImageGrab
+          import io
+          from PIL import Image
           
           def wait(label, fn, limit=16):
               deadline=time.monotonic()+limit
@@ -176,10 +177,41 @@ jobs:
           root=Path(sys.argv[2])
           root.mkdir(parents=True,exist_ok=True)
           env=dict(os.environ,HOME=str(root),XDG_CONFIG_HOME=str(root),XDG_CACHE_HOME=str(root))
-          def xd(*args):
-              return subprocess.check_output(["xdotool",*args],text=True,timeout=4).strip()
+          env.pop("DISPLAY",None)
+          runtime=root/"runtime"
+          runtime.mkdir(mode=0o700)
+          env["XDG_RUNTIME_DIR"]=str(runtime)
+          conf=root/"sway.conf"
+          conf.write_text('xwayland disable\noutput * resolution 1280x1024 scale 1\nseat seat0 fallback true\ndefault_floating_border none\nfor_window [app_id="io.github.beamiter.NativeWidthCopyProbe"] floating enable, border none, resize set width 1000 px height 550 px, move position 100 px 100 px\n')
+          with (root/"sway.log").open("wb") as log:
+              sway=subprocess.Popen(["sway","--unsupported-gpu","-c",str(conf)],
+                                   env=dict(env,WLR_BACKENDS="headless",WLR_RENDERER="pixman",WLR_LIBINPUT_NO_DEVICES="1"),
+                                   stdout=log,stderr=subprocess.STDOUT)
+          def socket_path(wildcard):
+              assert sway.poll() is None,(root/"sway.log").read_text()
+              return next((p for p in runtime.glob(wildcard) if p.is_socket()),None)
+          env["WAYLAND_DISPLAY"]=wait("real Wayland socket",lambda:socket_path("wayland-*")).name
+          env["SWAYSOCK"]=str(wait("private Sway socket",lambda:socket_path("sway-ipc.*.sock")))
+          with (root/"keyboard.log").open("wb") as log:
+              keyboard=subprocess.Popen([env["JTERM_TEST_KEYBOARD"],"--stream","builtin-us"],env=env,
+                                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True)
+          assert keyboard.stdout.readline().strip()=="ready"
+          def keys(events):
+              for key,state in events:
+                  keyboard.stdin.write(f"{key} {state}\n")
+                  keyboard.stdin.flush()
+                  assert keyboard.stdout.readline().strip()=="ok",(key,state)
+          def shift(key):
+              keys([(42,1),(key,1),(key,0),(42,0)])
+          def ipc(*args):
+              return json.loads(subprocess.check_output(["swaymsg","-r",*args],env=env,timeout=4))
+          def ancestry(n):
+              yield n
+              for c in n.get("nodes",[])+n.get("floating_nodes",[]):
+                  yield from ancestry(c)
           def capture():
-              return ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+              rgb=Image.open(io.BytesIO(subprocess.check_output(["grim","-"],env=env,timeout=5))).convert("RGB")
+              return rgb.crop(shot_rect)
           def marker_present(im,rgb):
               return sum(1 for v in im.crop((8,35,48,537)).getdata() if v==rgb)>160
           def visible_rows(im):
@@ -204,17 +236,21 @@ jobs:
                                      env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
               try:
                   def win():
-                      hits=subprocess.run(["xdotool","search","--all","--onlyvisible","--pid",str(child.pid),
-                                           "--name","^Native retained history resize probe$"],
-                                           capture_output=True,text=True,timeout=4)
-                      ids=hits.stdout.split()
-                      return ids[0] if len(ids)==1 else None
-                  w=wait("exact native window not mapped",win,30)
-                  xd("windowfocus","--sync",w)
+                      candidates=[n for n in ancestry(ipc("-t","get_tree")) if n.get("pid")==child.pid
+                                  and n.get("app_id")=="io.github.beamiter.NativeWidthCopyProbe"
+                                  and n["rect"]["width"]==1000 and n["rect"]["height"]==550]
+                      assert len(candidates)<=1,candidates
+                      return candidates[0] if candidates else None
+                  w=wait("exact Wayland window did not map with expected geometry",win,25)
+                  assert all(item["success"] for item in ipc(f"[con_id={w['id']}] focus"))
+                  keys([(194,1),(194,0)])
+                  x,y=w["rect"]["x"],w["rect"]["y"]
+                  assert y>=40
+                  shot_rect=(x,y-40,x+1000,y+510)
                   verify("00-initial-live",lambda im,x:marker_present(im,(245,24,40)))
-                  xd("key","--clearmodifiers","shift+Home")
+                  shift(102)
                   old=verify("01-oldest",lambda im,x:len(x)>12 and x[0]==0)
-                  xd("key","--clearmodifiers","shift+F6")
+                  shift(64)
                   interior=verify("02-interior",lambda im,x:len(x)>12 and x[0]==96)
                   (root/"begin").touch()
                   wait("background PTY did not produce the required 680 rows",(root/"production.json").is_file)
@@ -244,12 +280,12 @@ jobs:
                       unexpected.save(root/"03-reader-unexpected.png")
                       record(root/"unexpected.json",{"rows":visible_rows(unexpected),"newest":marker_present(unexpected,(120,132,246))})
                       raise
-                  xd("key","--clearmodifiers","shift+Home")
+                  shift(102)
                   paint,direct=stable_view("04-explicit-new-oldest")
                   assert oldest_range(paint,direct),direct
                   record(root/"settled-comparison.json",{"clamp":clamp,"direct":direct})
                   assert clamp==direct,(clamp,direct)
-                  xd("key","--clearmodifiers","shift+End")
+                  shift(107)
                   newest=verify("05-user-return-to-newest",lambda im,x:marker_present(im,(120,132,246)))
                   record(root/"eviction-receipt.json",{"passed":True,"history_cap_rows":900,
                             "initial_first":old[0],"reading_first":interior[0],"after_eviction":clamp,
@@ -258,11 +294,30 @@ jobs:
               finally:
                   os.killpg(child.pid,signal.SIGTERM)
                   child.wait(timeout=4)
+                  keyboard.stdin.close()
+                  keyboard.wait(timeout=4)
+                  sway.terminate()
+                  sway.wait(timeout=6)
           PY
           /usr/bin/python3 -m py_compile "$RUNNER_TEMP/native-retained-resize.py"
           cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example native_retained_resize_probe
           sha256sum crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe > "$proof/sha256.txt"
-          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 70s xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- \
+          curl --fail --location --silent --show-error --retry 3 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o "$RUNNER_TEMP/wlroots.tar.gz"
+          echo "b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  $RUNNER_TEMP/wlroots.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/wlroots.tar.gz" -C "$RUNNER_TEMP" wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path("crates/jterm_gtk_view/tests/wayland_keyboard.c")
+          code=path.read_text()
+          anchor='    if (stream) {\n        FILE *file = fopen(argv[2], "r");'
+          assert code.count(anchor)==1
+          path.write_text(code.replace(anchor, '    if (stream && strcmp(argv[2], "builtin-us")) {\n        FILE *file = fopen(argv[2], "r");'))
+          PY
+          bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh "$RUNNER_TEMP/wlroots-0.17.1/protocol" "$RUNNER_TEMP/clients"
+          export JTERM_TEST_POINTER="$RUNNER_TEMP/clients/native-pointer"
+          export JTERM_TEST_KEYBOARD="$RUNNER_TEMP/clients/native-keyboard"
+          GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=none timeout 70s dbus-run-session -- \
             /usr/bin/python3 "$RUNNER_TEMP/native-retained-resize.py" \
               crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe "$proof/eviction"
           cat "$proof/eviction/eviction-receipt.json"
