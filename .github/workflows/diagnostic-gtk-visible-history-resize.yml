@@ -1,0 +1,461 @@
+name: Inspect the native return-to-latest frame after Unicode PTY bursts
+on:
+  push:
+    branches: ['diag/gtk-visible-history-resize-dec16']
+    paths: ['.github/workflows/diagnostic-gtk-visible-history-resize.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Time native Wayland history movement before, during, and after output
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          base=c8a37f192ce55b6e2d747119d7a156985385493e
+          test "$(git rev-parse "$base^{tree}")" = 'aa477927d121b5a32030f925862328ff78a09c72'
+          test "$(git diff --name-only "$base" HEAD)" = '.github/workflows/diagnostic-gtk-visible-history-resize.yml'
+          proof="$RUNNER_TEMP/gtk-retained-resize-proof"
+          mkdir -p "$proof"
+          git worktree add --detach "$RUNNER_TEMP/retained-resize-stock" "$base"
+          cd "$RUNNER_TEMP/retained-resize-stock"
+          test -z "$(git status --porcelain)"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev dbus fonts-dejavu-core sway grim python3-pil libwayland-dev libwayland-bin libxkbcommon-dev
+          cat > crates/jterm_gtk_view/examples/native_retained_resize_probe.rs <<'RUST'
+          //! Native width-reflow regression using the normal GTK terminal widget.
+          use gtk4::glib;
+          use gtk4::prelude::*;
+          use gtk4::{gdk, pango};
+          use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+          use std::{cell::Cell, ffi::CString, fs::OpenOptions, io::Write, path::PathBuf, rc::Rc};
+          
+          struct RuntimeOnly;
+          impl jterm_gtk_view::Pty for RuntimeOnly {
+              fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+              fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+              fn stop(&self) { unreachable!() }
+              fn start_reader(
+                  &self,
+                  _: impl FnMut(Vec<u8>) + 'static,
+                  _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+              ) -> Result<(), String> {
+                  unreachable!()
+              }
+          }
+          
+          fn main() {
+              let args: Vec<_> = std::env::args().skip(1).collect();
+              assert_eq!(args.len(), 2, "synthetic producer plus private root");
+              let root = PathBuf::from(&args[1]);
+              let app = gtk4::Application::builder()
+                  .application_id("io.github.beamiter.NativeWidthCopyProbe")
+                  .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+                  .build();
+              app.connect_activate(move |app| {
+                  let argv = vec!["/usr/bin/python3".into(), args[0].clone(), args[1].clone()];
+                  let runtime = RuntimeShell::spawn_program(
+                      &argv, &root, vec![CString::new(format!("HOME={}", root.display())).unwrap()],
+                  ).unwrap();
+                  let (widget, pane): (_, Rc<TerminalPane<RuntimeOnly>>) = TerminalPane::<RuntimeOnly>::with_runtime(
+                      runtime,
+                      Theme {
+                          font: pango::FontDescription::from_string("Monospace 10"),
+                          foreground: gdk::RGBA::WHITE,
+                          background: gdk::RGBA::BLACK,
+                          palette: default_ansi_palette(),
+                          cursor: None,
+                      },
+                      |s, _| s.into(),
+                      LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+                      |_| {},
+                  ).unwrap();
+                  pane.set_history_row_limit(12000);
+                  let window = gtk4::ApplicationWindow::builder()
+                      .application(app)
+                      .title("Native retained history resize probe")
+                      .default_width(1000)
+                      .default_height(550)
+                      .child(&widget)
+                      .build();
+                  let keys = gtk4::EventControllerKey::new();
+                  keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+                  let scroller = pane.clone();
+                  let end_trace = root.join("end-gtk.txt");
+                  let pending = Rc::new(Cell::new(None::<(u32, i64)>));
+                  let paint_pending = pending.clone();
+                  let active_pending = pending.clone();
+                  let measure_flag = root.join("measure");
+                  let trace = root.join("gtk-paint-times.tsv");
+                  let screen = pane.screen().downgrade();
+                  window.connect_map(move |_| {
+                      let Some(view) = screen.upgrade() else { return };
+                      let Some(clock) = view.frame_clock() else { return };
+                      let pending = paint_pending.clone();
+                      let view = screen.clone();
+                      let trace = trace.clone();
+                      clock.connect_after_paint(move |clock| {
+                          let Some((target, key_at)) = pending.get() else { return };
+                          let now = glib::monotonic_time();
+                          let Some(view) = view.upgrade() else { return };
+                          let buffer = view.buffer();
+                          let start = buffer.start_iter();
+                          let mut end = start.clone();
+                          end.forward_to_line_end();
+                          let first = buffer.text(&start, &end, true);
+                          if first.split_whitespace().last().and_then(|id| id.parse::<u32>().ok()) == Some(target) {
+                              pending.set(None);
+                              let mut log = OpenOptions::new().create(true).append(true).open(&trace).unwrap();
+                              writeln!(log, "{target}\t{key_at}\t{now}\t{}", clock.frame_counter()).unwrap();
+                          }
+                      });
+                  });
+                  keys.connect_key_pressed(move |_, key, _, mods| {
+                      if !mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                          return glib::Propagation::Proceed;
+                      }
+                      match key {
+                          gdk::Key::Home => scroller.scroll(i64::MIN),
+                          gdk::Key::F6 | gdk::Key::F7 => {
+                              let down = key == gdk::Key::F6;
+                              if measure_flag.is_file() {
+                                  assert!(active_pending.get().is_none(), "lost GTK paint attribution");
+                                  active_pending.set(Some((if down { 96 } else { 0 }, glib::monotonic_time())));
+                              }
+                              scroller.scroll(if down { 96 } else { -96 });
+                          }
+                          gdk::Key::End => {
+                              scroller.scroll(i64::MAX);
+                              let pane = scroller.clone();
+                              let trace = end_trace.clone();
+                              glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                                  let b = pane.screen().buffer();
+                                  let first = b.start_iter();
+                                  let last = b.end_iter();
+                                  let all = b.text(&first, &last, true);
+                                  let lines: Vec<_> = all.lines().collect();
+                                  let adjust = pane.scrollback_adjustment();
+                                  let head = lines.iter().take(4).cloned().collect::<Vec<_>>();
+                                  let tail = lines.iter().rev().take(5).cloned().collect::<Vec<_>>();
+                                  std::fs::write(&trace, format!("value={} upper={} page_size={}\nhead={head:?}\ntail_reversed={tail:?}\n",
+                                      adjust.value(),adjust.upper(),adjust.page_size())).unwrap();
+                              });
+                          }
+                          _ => return glib::Propagation::Proceed,
+                      }
+                      glib::Propagation::Stop
+                  });
+                  window.add_controller(keys);
+                  let probe = pane.clone();
+                  let private = root.clone();
+                  let native = window.downgrade();
+                  glib::timeout_add_local(std::time::Duration::from_millis(12), move || {
+                      let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
+                      if window.width() == 1000 && probe.grid_matches_allocation() && probe.grid_size() == (121,29)
+                          && !private.join("ready").is_file()
+                      {
+                          std::fs::write(private.join("ready"), "").unwrap();
+                      }
+                      glib::ControlFlow::Continue
+                  });
+                  window.connect_close_request(move |_| {
+                      pane.stop();
+                      glib::Propagation::Proceed
+                  });
+                  window.present();
+              });
+              app.run_with_args(&["native-width-copy-probe"]);
+          }
+          RUST
+          cat > "$RUNNER_TEMP/native-retained-resize.py" <<'PY'
+          import fcntl,json,os,re,select,signal,struct,subprocess,sys,termios,time,tty
+          from pathlib import Path
+          import io
+          from PIL import Image
+          
+          def wait(label, fn, limit=16):
+              deadline=time.monotonic()+limit
+              while time.monotonic()<deadline:
+                  if result:=fn(): return result
+                  time.sleep(.018)
+              raise RuntimeError(label)
+          
+          def record(path,payload):
+              tmp=path.with_suffix(".tmp")
+              tmp.write_text(json.dumps(payload))
+              tmp.replace(path)
+          
+          def row(n,mixed=False):
+              code=b';'.join(str(x).encode() for x in (24+n//256,n%256,201))
+              content=b' source archive row '+str(n).encode()
+              if mixed:
+                  content+=b' '+b''.join(b"\x1b[1;38;2;31;179;229m"+part.encode("utf-8")+b"\x1b[0m"
+                      for part in ("状态é👩‍💻 λ ","索引á界✅ ","工作ì🚀 Ω ","状态é👩‍💻 λ ","索引á界✅ "))
+              return b'\x1b[48;2;'+code+b'm'+b' '*6+b'\x1b[0m'+content+b'\r\n'
+          
+          if len(sys.argv)==2:
+              root=Path(sys.argv[1])
+              wait("allocation not ready",(root/"ready").is_file,25)
+              geometry=struct.unpack("HHHH",fcntl.ioctl(1,termios.TIOCGWINSZ,b"\0"*8))
+              record(root/"pty-initial.json",{"rows":geometry[0],"cols":geometry[1]})
+              assert geometry[:2]==(29,121),geometry
+              tty.setraw(0)
+              with os.fdopen(os.dup(1),"wb") as stream:
+                  stream.write(b"".join(row(i) for i in range(2200))+
+                               b"\x1b[48;2;245;24;40m"+b" "*31+b"\x1b[0m\r\n")
+                  stream.flush()
+                  wait("archive eviction not armed",(root/"begin").is_file,25)
+                  opened=time.monotonic_ns()
+                  record(root/"active.json",{"started":opened})
+                  for first in range(2200,7000,32):
+                      stream.write(b"".join(row(i,True) for i in range(first,first+32)))
+                      stream.flush()
+                      time.sleep(.032)
+                  stream.write(b"\x1b[48;2;120;132;246m"+b" "*35+b"\x1b[0m\x1b[6n")
+                  stream.flush()
+                  response=b""
+                  limit=time.monotonic()+10
+                  while time.monotonic()<limit and not re.search(rb"\x1b\[\d+;\d+R",response):
+                      if select.select([0],[],[],.05)[0]:
+                          response+=os.read(0,128)
+                  assert re.search(rb"\x1b\[\d+;\d+R",response),response
+                  record(root/"production.json",{"started":opened,"finished":time.monotonic_ns(),
+                                                 "appended":4800,"mixed_unicode":True,"dsr_hex":response.hex()})
+                  time.sleep(15)
+              raise SystemExit(0)
+          
+          binary=Path(sys.argv[1]).resolve()
+          root=Path(sys.argv[2])
+          root.mkdir(parents=True,exist_ok=True)
+          env=dict(os.environ,HOME=str(root),XDG_CONFIG_HOME=str(root),XDG_CACHE_HOME=str(root))
+          env.pop("DISPLAY",None)
+          runtime=root/"runtime"
+          runtime.mkdir(mode=0o700)
+          env["XDG_RUNTIME_DIR"]=str(runtime)
+          conf=root/"sway.conf"
+          conf.write_text('xwayland disable\noutput * resolution 1280x1024 scale 1\nseat seat0 fallback true\ndefault_floating_border none\nfor_window [app_id="io.github.beamiter.NativeWidthCopyProbe"] floating enable, border none, resize set width 1000 px height 550 px, move position 100 px 100 px\n')
+          with (root/"sway.log").open("wb") as log:
+              sway=subprocess.Popen(["sway","--unsupported-gpu","-c",str(conf)],
+                                   env=dict(env,WLR_BACKENDS="headless",WLR_RENDERER="pixman",WLR_LIBINPUT_NO_DEVICES="1"),
+                                   stdout=log,stderr=subprocess.STDOUT)
+          def socket_path(wildcard):
+              assert sway.poll() is None,(root/"sway.log").read_text()
+              return next((p for p in runtime.glob(wildcard) if p.is_socket()),None)
+          env["WAYLAND_DISPLAY"]=wait("real Wayland socket",lambda:socket_path("wayland-*")).name
+          env["SWAYSOCK"]=str(wait("private Sway socket",lambda:socket_path("sway-ipc.*.sock")))
+          with (root/"keyboard.log").open("wb") as log:
+              keyboard=subprocess.Popen([env["JTERM_TEST_KEYBOARD"],"--stream","builtin-us"],env=env,
+                                        stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,text=True)
+          assert keyboard.stdout.readline().strip()=="ready"
+          def keys(events):
+              for key,state in events:
+                  keyboard.stdin.write(f"{key} {state}\n")
+                  keyboard.stdin.flush()
+                  assert keyboard.stdout.readline().strip()=="ok",(key,state)
+          def shift(key):
+              keys([(42,1),(key,1),(key,0),(42,0)])
+          def ipc(*args):
+              return json.loads(subprocess.check_output(["swaymsg","-r",*args],env=env,timeout=4))
+          def ancestry(n):
+              yield n
+              for c in n.get("nodes",[])+n.get("floating_nodes",[]):
+                  yield from ancestry(c)
+          def capture_full():
+              return Image.open(io.BytesIO(subprocess.check_output(["grim","-"],env=env,timeout=5))).convert("RGB")
+          def capture():
+              return capture_full().crop(shot_rect)
+          def marker_present(im,rgb):
+              return sum(v==rgb for v in im.crop((0,0,80,im.height)).getdata())>160
+          def row_ids_at(im,x):
+              result=[]
+              for y in range(im.height):
+                  r,g,b=im.getpixel((x,y))
+                  if 24<=r<=51 and b==201:
+                      idx=(r-24)*256+g
+                      if not result or idx!=result[-1]: result.append(idx)
+              return result
+          row_sample_x=None
+          def visible_rows(im):
+              return row_ids_at(im,row_sample_x) if row_sample_x is not None else []
+          def read_row_strip():
+              screen_x=shot_rect[0]+row_sample_x
+              screen_y=shot_rect[1]
+              height=shot_rect[3]-screen_y
+              geometry=f"{screen_x-1},{screen_y} 3x{height}"
+              sample=Image.open(io.BytesIO(subprocess.check_output(["grim","-g",geometry,"-"],env=env,timeout=5))).convert("RGB")
+              assert sample.size==(3,height),(geometry,sample.size)
+              return row_ids_at(sample,1)
+          def verify(label,test):
+              def see():
+                  im=capture()
+                  xs=visible_rows(im)
+                  return (im,xs) if test(im,xs) else None
+              im,xs=wait(label,see,12)
+              im.save(root/(label+".png"))
+              return xs
+          
+          with (root/"gtk.log").open("wb") as log:
+              child=subprocess.Popen([str(binary),os.path.abspath(__file__),str(root)],
+                                     env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+              try:
+                  def win():
+                      candidates=[n for n in ancestry(ipc("-t","get_tree")) if n.get("pid")==child.pid
+                                  and n.get("app_id")=="io.github.beamiter.NativeWidthCopyProbe"
+                                  and n["rect"]["width"]==1000 and n["rect"]["height"]==550]
+                      assert len(candidates)<=1,candidates
+                      return candidates[0] if candidates else None
+                  w=wait("exact Wayland window did not map with expected geometry",win,25)
+                  assert all(item["success"] for item in ipc(f"[con_id={w['id']}] focus"))
+                  keys([(194,1),(194,0)])
+                  x,y=w["rect"]["x"],w["rect"]["y"]
+                  shot_rect=(x,y,x+1000,y+550)
+                  record(root/"wayland-window.json",{"rect":w["rect"],"window_rect":w.get("window_rect"),"app_id":w["app_id"]})
+                  try:
+                      verify("00-initial-live",lambda im,ids:marker_present(im,(245,24,40)))
+                  except RuntimeError:
+                      capture_full().save(root/"00-unexpected-output.png")
+                      capture().save(root/"00-unexpected-window.png")
+                      record(root/"00-startup.json",{"grid_ready":(root/"ready").is_file(),
+                             "pty_started":(root/"pty-initial.json").is_file(),"process_poll":child.poll()})
+                      raise
+                  initial=capture()
+                  choices=[(len(row_ids_at(initial,sx)),sx) for sx in range(2,62)]
+                  count,row_sample_x=max(choices)
+                  assert count>=20,(count,row_sample_x,w["rect"])
+                  shift(102)
+                  old=verify("01-oldest",lambda im,x:len(x)>=27 and x[0]==0)
+                  shift(64)
+                  interior=verify("02-interior",lambda im,x:len(x)>=27 and x[0]==96)
+                  for ref,first in ((old,0),(interior,96)):
+                      assert ref==list(range(first,first+len(ref))),ref
+
+                  assert read_row_strip()==interior,"cropped readback must equal the exact full-window calibration"
+                  readings=[]
+                  expected={0:old,96:interior}
+                  def gather(phase,count):
+                      current=96
+                      for _ in range(count):
+                          target=0 if current==96 else 96
+                          start=time.monotonic_ns()
+                          shift(65 if target==0 else 64)
+                          observed=None
+                          probes=[]
+                          while time.monotonic_ns()-start<1_000_000_000:
+                              capture_start=time.monotonic_ns()
+                              arr=read_row_strip()
+                              end=time.monotonic_ns()
+                              probes.append({"first":arr[0] if arr else None,
+                                            "screenshot_ns":end-capture_start,"from_key_ns":end-start})
+                              if arr==expected[target]:
+                                  observed=end
+                                  break
+                              assert arr==expected[current],(phase,current,target,arr)
+                          assert observed is not None,(phase,current,target,probes)
+                          readings.append({"phase":phase,"old":current,"target":target,
+                                           "key_at_ns":start,"capture_completed_ns":observed,
+                                           "ms":(observed-start)/1_000_000,"probes":probes})
+                          current=target
+                      assert current==96
+                  (root/"measure").touch()
+                  gather("idle_before",16)
+                  (root/"begin").touch()
+                  armed=wait("producer did not start",lambda:json.loads((root/"active.json").read_text())
+                             if (root/"active.json").exists() else None)
+                  gather("pty_output",32)
+                  production=wait("producer DSR not settled",lambda:json.loads((root/"production.json").read_text())
+                                  if (root/"production.json").exists() else None,20)
+                  active=[m for m in readings if m["phase"]=="pty_output"]
+                  assert len(active)==32 and all(armed["started"]<=m["key_at_ns"]
+                           <=m["capture_completed_ns"]<=production["finished"] for m in active),production
+                  gather("idle_after",16)
+                  record(root/"native-scroll-samples.json",readings)
+                  clocks=[tuple(map(int,line.split("\t"))) for line in (root/"gtk-paint-times.tsv").read_text().splitlines()]
+                  assert len(clocks)==len(readings),(len(clocks),len(readings))
+                  for q,(target,key_at,local_paint,frame_counter) in zip(readings,clocks):
+                      assert target==q["target"] and q["key_at_ns"]//1000<=key_at<=local_paint, (q,target,key_at,local_paint)
+                      assert local_paint <= q["capture_completed_ns"]//1000 + 1_000,(q,local_paint)
+                      q.update(gtk_dispatch_us=key_at-q["key_at_ns"]//1000,
+                               gtk_paint_us=local_paint-key_at,gtk_frame=frame_counter)
+                  record(root/"native-scroll-samples.json",readings)
+                  def summary(phase):
+                      rows=[m for m in readings if m["phase"] in phase]
+                      a=sorted(r["ms"] for r in rows)
+                      cap=sorted(p["screenshot_ns"]/1_000_000 for r in rows for p in r["probes"])
+                      gtk=sorted(r["gtk_paint_us"]/1000 for r in rows)
+                      d=sorted(r["gtk_dispatch_us"]/1000 for r in rows)
+                      return {"count":len(a),"gtk_after_paint_p50_ms":(gtk[(len(gtk)-1)//2]+gtk[len(gtk)//2])/2,
+                              "gtk_after_paint_p95_ms":gtk[(95*len(gtk)+99)//100-1],"key_dispatch_p50_ms":d[len(d)//2],"p50_ms":(a[(len(a)-1)//2]+a[len(a)//2])/2,
+                              "p95_ms":a[(95*len(a)+99)//100-1],
+                              "single_screenshot_p50_ms":cap[len(cap)//2],
+                              "maximum_ms":max(a),"captures":len(cap)}
+                  print("NATIVE_SCROLL_TIMING",json.dumps({"idle":summary({"idle_before","idle_after"}),
+                          "active":summary({"pty_output"}),"producer":production}),flush=True)
+                  shift(107)
+                  try:
+                      newest=verify("05-user-return-to-newest",lambda im,x:marker_present(im,(120,132,246)))
+                  except RuntimeError:
+                      full=capture_full()
+                      cropped=full.crop(shot_rect)
+                      full.save(root/"05-unexpected-output.png")
+                      cropped.save(root/"05-unexpected-window.png")
+                      color=(120,132,246)
+                      mask=Image.new("1",full.size)
+                      mask.putdata([255 if c==color else 0 for c in full.getdata()])
+                      results={"observed_archive_rows":visible_rows(cropped),"marker_bbox_in_full_output":mask.getbbox(),
+                               "end_key_gtk":(root/"end-gtk.txt").read_text() if (root/"end-gtk.txt").exists() else None,
+                               "pty_dsr_hex":production["dsr_hex"]}
+                      record(root/"end-unexpected.json",results)
+                      print("END_UNEXPECTED",json.dumps(results,ensure_ascii=False),flush=True)
+                      raise
+                  assert newest and newest[0]>=6970,newest
+                  record(root/"eviction-receipt.json",{"passed":True,"history_cap_rows":12000,
+                            "verified_alternating_delta_rows":96,
+                            "measurement_scope":"key submission to first sampled correct 3px pixel strip, including grim IPC and transfer; not scanout",
+                            "strip_width":3,"full_window_semantic_crosscheck":True,
+                            "idle":summary({"idle_before","idle_after"}),"active":summary({"pty_output"}),
+                            "before":summary({"idle_before"}),"after":summary({"idle_after"}),
+                            "latest_prefix":newest[:4],"producer":production})
+              finally:
+                  os.killpg(child.pid,signal.SIGTERM)
+                  child.wait(timeout=4)
+                  keyboard.stdin.close()
+                  keyboard.wait(timeout=4)
+                  sway.terminate()
+                  sway.wait(timeout=6)
+          PY
+          /usr/bin/python3 -m py_compile "$RUNNER_TEMP/native-retained-resize.py"
+          cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example native_retained_resize_probe
+          sha256sum crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe > "$proof/sha256.txt"
+          curl --fail --location --silent --show-error --retry 3 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o "$RUNNER_TEMP/wlroots.tar.gz"
+          echo "b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  $RUNNER_TEMP/wlroots.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/wlroots.tar.gz" -C "$RUNNER_TEMP" wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          path=Path("crates/jterm_gtk_view/tests/wayland_keyboard.c")
+          code=path.read_text()
+          anchor='    if (stream) {\n        FILE *file = fopen(argv[2], "r");'
+          assert code.count(anchor)==1
+          path.write_text(code.replace(anchor, '    if (stream && strcmp(argv[2], "builtin-us")) {\n        FILE *file = fopen(argv[2], "r");'))
+          PY
+          bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh "$RUNNER_TEMP/wlroots-0.17.1/protocol" "$RUNNER_TEMP/clients"
+          export JTERM_TEST_POINTER="$RUNNER_TEMP/clients/native-pointer"
+          export JTERM_TEST_KEYBOARD="$RUNNER_TEMP/clients/native-keyboard"
+          GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=none timeout 70s dbus-run-session -- \
+            /usr/bin/python3 "$RUNNER_TEMP/native-retained-resize.py" \
+              crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe "$proof/eviction"
+          cat "$proof/eviction/eviction-receipt.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gtk-retained-resize-proof
+          path: ${{ runner.temp }}/gtk-retained-resize-proof
+          if-no-files-found: warn
