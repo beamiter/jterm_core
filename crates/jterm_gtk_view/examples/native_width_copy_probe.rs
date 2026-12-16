@@ -32,11 +32,16 @@ fn width_receipt(pane: &TerminalPane<RuntimeOnly>, root: &std::path::Path,
     let Some(end) = text.find(":JTERM-REFLOW-END") else { return false };
     let text = &text[..end + ":JTERM-REFLOW-END".len()];
     let physical_lines = text.lines().count();
-    if physical_lines != if narrow { 2 } else { 1 } {
+    let expanding = !narrow && root.join("expand-request").is_file();
+    let cleared = expanding && root.join("clear-done").is_file();
+    if (narrow && physical_lines != 2)
+        || (!narrow && !expanding && physical_lines != 1)
+        || (cleared && physical_lines != 1)
+    {
         return false;
     }
     let (cols, rows) = pane.grid_size();
-    if narrow {
+    if narrow || cleared {
         let start_offset = full[..start].chars().count() as i32;
         let end_offset = start_offset + text.chars().count() as i32;
         let point = |offset| {
@@ -50,13 +55,25 @@ fn width_receipt(pane: &TerminalPane<RuntimeOnly>, root: &std::path::Path,
             screen.compute_point(window, &gtk4::graphene::Point::new(x as f32, y as f32))
         };
         let (Some(a), Some(b)) = (point(start_offset), point(end_offset)) else { return false };
-        if b.y() <= a.y() {
+        if (narrow && b.y() <= a.y()) || (cleared && (b.y() != a.y() || b.x() <= a.x())) {
             return false;
         }
-        std::fs::write(root.join("reflow-pointer.txt"), format!("{} {} {} {}\n",
+        let pointer_name = if cleared { "expanded-pointer.txt" } else { "reflow-pointer.txt" };
+        std::fs::write(root.join(pointer_name), format!("{} {} {} {}\n",
             a.x().round(), a.y().round(), b.x().round(), b.y().round())).unwrap();
     }
-    let name = if narrow { "reflow-narrow.txt" } else { "reflow-wide.txt" };
+    let name = if narrow {
+        "reflow-narrow.txt"
+    } else if cleared {
+        "expanded-cleared.txt"
+    } else if expanding {
+        "expanded-held.txt"
+    } else {
+        "reflow-wide.txt"
+    };
+    if root.join(name).exists() {
+        return true;
+    }
     let pending = root.join("reflow-receipt.tmp");
     std::fs::write(&pending, format!("{cols} {rows} {width} {physical_lines}\n{text}")).unwrap();
     std::fs::rename(pending, root.join(name)).unwrap();
@@ -115,6 +132,7 @@ fn main() {
         let private = root.clone();
         let native = window.downgrade();
         let mut observed_wide = false;
+        let mut observed_narrow = false;
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
             let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
             let width = window.width();
@@ -126,10 +144,11 @@ fn main() {
                     }
                 }
                 observed_wide = width_receipt(&probe, &private, &window, width, false);
-            } else if private.join("width-request").is_file()
-                && width_receipt(&probe, &private, &window, width, true)
-            {
-                return glib::ControlFlow::Break;
+            } else if !observed_narrow && private.join("width-request").is_file() {
+                observed_narrow = width_receipt(&probe, &private, &window, width, true);
+            } else if observed_narrow && private.join("expand-request").is_file()
+                && private.join("expanded-tty.json").is_file() {
+                width_receipt(&probe, &private, &window, width, false);
             }
             glib::ControlFlow::Continue
         });

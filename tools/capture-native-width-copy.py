@@ -58,8 +58,16 @@ def producer(root):
         return now if now["cols"] < before["cols"] and now["rows"] == before["rows"] else None
 
     (root / "narrow-tty.json").write_text(json.dumps(wait("PTY did not shrink", narrowed)))
-    # Retain a live PTY without re-emitting the logical line.
-    time.sleep(12)
+    wait("no expansion requested", (root / "expand-request").is_file)
+    def expanded():
+        now = winsize()
+        return now if (now["cols"], now["rows"]) == (121, 29) else None
+    final_size = wait("PTY did not regain original width", expanded)
+    pending = root / "expanded-tty.tmp"
+    pending.write_text(json.dumps(final_size))
+    pending.replace(root / "expanded-tty.json")
+    # No new terminal output after the original source write.
+    time.sleep(15)
 
 
 def exercise(binary, evidence):
@@ -88,7 +96,7 @@ def exercise(binary, evidence):
                     (evidence / name).write_bytes(data)
                     header, body = data.split(b"\n", 1)
                     rows = body.split(b"\n")
-                    if name == "reflow-narrow.txt" and case == "wide-pair-boundary":
+                    if name in ("reflow-narrow.txt", "expanded-held.txt") and len(rows) == 2 and case == "wide-pair-boundary":
                         # Only a single visual spacer in the last unused cell
                         # of row one is allowed; it must not enter clipboard text.
                         assert len(rows) == 2 and rows[0] in (left, left + b" "), rows
@@ -123,12 +131,34 @@ def exercise(binary, evidence):
                     return result.stdout if result.stdout == source else None
 
                 copy = wait("cross-line clipboard did not match", pasted, seconds=3)
-                result = {"wide": wide, "narrow": narrow, "pty": tty, "pointer": pointer,
-                          "case": case, "source_hex": source.hex(), "clipboard_hex": copy.hex()}
+                (root / "expand-request").touch()
+                subprocess.run(["xdotool", "windowsize", "--sync", window, "1000", "550"],
+                               check=True, timeout=4)
+                kept = frame("expanded-held.txt")
+                assert kept[:3] == [121, 29, 1000] and kept[3] in (1,2), kept
+                # A normal click outside the selected content must let the visible
+                # buffer refresh now; copying stale content cannot pass below.
+                subprocess.run(["xdotool", "mousemove", "--window", window, "30", "200", "click", "1"],
+                               check=True, timeout=3)
+                (root / "clear-done").touch()
+                cleared = frame("expanded-cleared.txt")
+                assert cleared == [121, 29, 1000, 1], cleared
+                xp,yp,xq,yq=map(int,(root/"expanded-pointer.txt").read_text().split())
+                assert 0 <= xp < xq < 1000 and 0 <= yp == yq < 550, (xp,yp,xq,yq)
+                subprocess.run(["xclip","-selection","clipboard","-i"],input=b"fresh-copy-control",
+                               check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3)
+                subprocess.run(["xdotool","mousemove","--window",window,str(xp),str(yp),"mousedown","1",
+                                "sleep",".08","mousemove","--window",window,str(xq),str(yq),"sleep",".08",
+                                "mouseup","1","key","ctrl+shift+c"],check=True,timeout=5)
+                second=wait("expanded fresh clipboard did not match", pasted, seconds=3)
+                assert second==copy==source
+                result = {"wide":wide,"narrow":narrow,"expanded_held":kept,"expanded_cleared":cleared,
+                          "expanded_pty":json.loads((root/"expanded-tty.json").read_text()),
+                          "case":case,"original_write_count":1,"source_hex":source.hex(),"clipboard_hex":second.hex()}
                 print(json.dumps(result))
                 (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
             finally:
-                for name in ("wide-tty.json", "narrow-tty.json", "reflow-pointer.txt"):
+                for name in ("wide-tty.json", "narrow-tty.json", "expanded-tty.json", "reflow-pointer.txt", "expanded-pointer.txt"):
                     path = root / name
                     if path.is_file():
                         (evidence / name).write_bytes(path.read_bytes())
