@@ -1,4 +1,4 @@
-name: Native GTK width roundtrip and fresh clipboard
+name: Native GTK Wayland width roundtrip and fresh clipboard
 on:
   push:
     branches: ['diag/gtk-native-width-roundtrip-dec16']
@@ -12,15 +12,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 8
       - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
       - name: Install private native GTK dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool xclip
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev dbus fonts-dejavu-core fonts-noto-cjk sway wtype wl-clipboard libwayland-dev libwayland-bin libxkbcommon-dev
       - name: Verify both native resize legs, selection release and a fresh clipboard
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git diff --name-only ce0c8ad26a669ae86df76bb951d412e61f2c582f HEAD)" = ".github/workflows/diagnostic-gtk-native-width-roundtrip.yml"
           cat > crates/jterm_gtk_view/examples/native_width_copy_probe.rs <<'RS'
           //! Native width-reflow regression using the normal GTK terminal widget.
           use gtk4::glib;
@@ -134,6 +136,7 @@ jobs:
                   let window = gtk4::ApplicationWindow::builder()
                       .application(app)
                       .title("Native width copy probe")
+                      .decorated(false)
                       .default_width(1000)
                       .default_height(550)
                       .child(&widget)
@@ -266,16 +269,66 @@ jobs:
                   source = left + tail
                   (root / "source.bin").write_bytes(source)
                   env = dict(os.environ, HOME=tmp, XDG_CONFIG_HOME=tmp, XDG_CACHE_HOME=tmp)
+                  env.pop("DISPLAY", None)
+                  runtime = root / "runtime"
+                  runtime.mkdir(mode=0o700)
+                  env["XDG_RUNTIME_DIR"] = str(runtime)
+                  config = root / "sway.conf"
+                  config.write_text("xwayland disable\noutput * resolution 1280x1024 scale 1\nseat seat0 fallback true\ndefault_floating_border none\nfor_window [app_id=\"io.github.beamiter.NativeWidthCopyProbe\"] floating enable, border none, resize set width 1000 px height 550 px, move position 100 px 100 px\n")
+                  with (evidence / "sway.log").open("wb") as log:
+                      sway = subprocess.Popen(["sway", "--unsupported-gpu", "-c", str(config)],
+                                              env=dict(env,WLR_BACKENDS="headless", WLR_RENDERER="pixman",
+                                                       WLR_LIBINPUT_NO_DEVICES="1"),
+                                              stdout=log, stderr=subprocess.STDOUT)
+                  def sock(glob):
+                      assert sway.poll() is None, (evidence/"sway.log").read_text()
+                      return next((p for p in runtime.glob(glob) if p.is_socket()), None)
+                  env["WAYLAND_DISPLAY"] = wait("Wayland socket", lambda: sock("wayland-*")).name
+                  env["SWAYSOCK"] = str(wait("Sway socket", lambda: sock("sway-ipc.*.sock")))
+                  with (evidence / "pointer.log").open("wb") as plog:
+                      pointer_client = subprocess.Popen([env["JTERM_TEST_POINTER"]],env=env,
+                              stdin=subprocess.PIPE,stdout=plog,stderr=subprocess.STDOUT,text=True)
+                  wait("virtual pointer ready", lambda: "ready" in (evidence/"pointer.log").read_text())
+                  seed = None
                   with (evidence / "gtk.log").open("wb") as log:
                       process = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
                                                  env=env, stdout=log, stderr=subprocess.STDOUT)
                       try:
+                          def ipc(*cmd):
+                              return json.loads(subprocess.check_output(["swaymsg","-r",*cmd],env=env,timeout=3))
+                          def nodes(row):
+                              yield row
+                              for child in row.get("nodes",[]) + row.get("floating_nodes",[]):
+                                  yield from nodes(child)
                           def live_window():
-                              assert process.poll() is None
-                              found = subprocess.run(["xdotool", "search", "--onlyvisible", "--pid",
-                                                      str(process.pid), "--name", "^Native width copy probe$"],
-                                                     text=True, capture_output=True, timeout=2)
-                              return found.stdout.strip() if found.returncode == 0 else None
+                              assert process.poll() is None, (evidence/"gtk.log").read_text()
+                              windows = [r for r in nodes(ipc("-t","get_tree"))
+                                  if r.get("pid")==process.pid
+                                  and r.get("app_id")=="io.github.beamiter.NativeWidthCopyProbe"]
+                              assert len(windows)<=1,windows
+                              return windows[0] if windows else None
+                          def sway_command(action):
+                              assert all(row["success"] for row in ipc(f"[con_id={window['id']}] {action}")),action
+                          def pointer_at(action,x,y):
+                              w=live_window()
+                              assert w and w["id"]==window["id"] and w["focused"],w
+                              pos, origin = w["rect"], w["window_rect"]
+                              xx,yy = x+pos["x"]+origin["x"], y+pos["y"]+origin["y"]
+                              assert 0<=xx<1280 and 0<=yy<1024,(xx,yy,w)
+                              pointer_client.stdin.write(f"{action} {xx} {yy} 1280 1024\n")
+                              pointer_client.stdin.flush()
+                              time.sleep(.08)
+                          def drag_and_copy(x,y,x2,y2):
+                              pointer_at("move",x,y)
+                              pointer_at("down",x,y)
+                              pointer_at("move",x2,y2)
+                              pointer_at("up",x2,y2)
+                              subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl"],
+                                             env=env,check=True,timeout=3)
+                          def read_clipboard():
+                              result = subprocess.run(["wl-paste","--no-newline","--type","text/plain"],
+                                                      env=env,capture_output=True,timeout=2)
+                              return result.stdout if result.returncode==0 else b""
 
                           def frame(name):
                               path = root / name
@@ -297,8 +350,7 @@ jobs:
                           wide = frame("reflow-wide.txt")
                           assert wide == [121, 29, 1000, 1], wide
                           (root / "width-request").touch()
-                          subprocess.run(["xdotool", "windowsize", "--sync", window, "520", "550"],
-                                         check=True, timeout=4)
+                          sway_command("resize set width 520 px height 550 px")
                           narrow = frame("reflow-narrow.txt")
                           wait("missing PTY receipt", (root / "narrow-tty.json").is_file)
                           tty = json.loads((root / "narrow-tty.json").read_text())
@@ -306,38 +358,33 @@ jobs:
                           pointer = list(map(int, (root / "reflow-pointer.txt").read_text().split()))
                           x1, y1, x2, y2 = pointer
                           assert 0 <= x1 < 520 and 0 <= x2 < 520 and 0 <= y1 < y2 < 550
-                          subprocess.run(["xdotool", "windowfocus", window, "mousemove", "--window", window,
-                                          str(x1), str(y1), "mousedown", "1", "sleep", ".08",
-                                          "mousemove", "--window", window, str(x2), str(y2),
-                                          "sleep", ".08", "mouseup", "1", "key", "ctrl+shift+c"],
-                                         check=True, timeout=6)
+                          sway_command("focus")
+                          drag_and_copy(x1,y1,x2,y2)
 
                           def pasted():
-                              result = subprocess.run(["xclip", "-selection", "clipboard", "-o"],
-                                                      capture_output=True, timeout=2)
-                              (evidence / "clipboard.bin").write_bytes(result.stdout)
-                              return result.stdout if result.stdout == source else None
+                              data = read_clipboard()
+                              (evidence / "clipboard.bin").write_bytes(data)
+                              return data if data == source else None
 
                           copy = wait("cross-line clipboard did not match", pasted, seconds=3)
                           (root / "expand-request").touch()
-                          subprocess.run(["xdotool", "windowsize", "--sync", window, "1000", "550"],
-                                         check=True, timeout=4)
+                          sway_command("resize set width 1000 px height 550 px")
                           kept = frame("expanded-held.txt")
                           assert kept[:3] == [121, 29, 1000] and kept[3] in (1,2), kept
                           # A normal click outside the selected content must let the visible
                           # buffer refresh now; copying stale content cannot pass below.
-                          subprocess.run(["xdotool", "mousemove", "--window", window, "30", "200", "click", "1"],
-                                         check=True, timeout=3)
+                          pointer_at("click",30,200)
                           (root / "clear-done").touch()
                           cleared = frame("expanded-cleared.txt")
                           assert cleared == [121, 29, 1000, 1], cleared
                           xp,yp,xq,yq=map(int,(root/"expanded-pointer.txt").read_text().split())
                           assert 0 <= xp < xq < 1000 and 0 <= yp == yq < 550, (xp,yp,xq,yq)
-                          subprocess.run(["xclip","-selection","clipboard","-i"],input=b"fresh-copy-control",
-                                         check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3)
-                          subprocess.run(["xdotool","mousemove","--window",window,str(xp),str(yp),"mousedown","1",
-                                          "sleep",".08","mousemove","--window",window,str(xq),str(yq),"sleep",".08",
-                                          "mouseup","1","key","ctrl+shift+c"],check=True,timeout=5)
+                          seed=subprocess.Popen(["wl-copy","--foreground","--type","text/plain;charset=utf-8"],
+                                                 env=env,stdin=subprocess.PIPE)
+                          seed.stdin.write(b"fresh-copy-control")
+                          seed.stdin.close()
+                          wait("independent clipboard seed", lambda: read_clipboard()==b"fresh-copy-control", seconds=3)
+                          drag_and_copy(xp,yp,xq,yq)
                           second=wait("expanded fresh clipboard did not match", pasted, seconds=3)
                           assert second==copy==source
                           result = {"wide":wide,"narrow":narrow,"expanded_held":kept,"expanded_cleared":cleared,
@@ -353,6 +400,11 @@ jobs:
                           if process.poll() is None:
                               process.terminate()
                               process.wait(timeout=5)
+                          pointer_client.stdin.close()
+                          for child in (seed,pointer_client,sway):
+                              if child and child.poll() is None:
+                                  child.terminate()
+                                  child.wait(timeout=4)
 
 
           if __name__ == "__main__":
@@ -362,11 +414,19 @@ jobs:
                   exercise(*(Path(s).resolve(strict=True) for s in sys.argv[1:]))
           PY
           cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example native_width_copy_probe
+          cd "$GITHUB_WORKSPACE"
+          curl --fail --location --silent --show-error --retry 3 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o "$RUNNER_TEMP/wlroots.tar.gz"
+          echo "b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  $RUNNER_TEMP/wlroots.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/wlroots.tar.gz" -C "$RUNNER_TEMP" wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml
+          bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh "$RUNNER_TEMP/wlroots-0.17.1/protocol" "$RUNNER_TEMP/clients"
+          export JTERM_TEST_POINTER="$RUNNER_TEMP/clients/native-pointer"
+          python3 -m py_compile tools/capture-native-width-copy.py
           for scenario in control wide-pair-boundary; do
             evidence="$RUNNER_TEMP/gtk-native-width-copy/$scenario"
             mkdir -p "$evidence"
-            JTERM_REFLOW_CASE="$scenario" GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
-              timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+            JTERM_REFLOW_CASE="$scenario" GDK_BACKEND=wayland GSK_RENDERER=cairo GTK_A11Y=none \
+              timeout 45s dbus-run-session -- \
               python3 tools/capture-native-width-copy.py \
                 crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$evidence"
           done
