@@ -1,11 +1,47 @@
 name: Native GTK width reflow and copy
 on:
+  push:
+    branches: [master]
+    paths:
+      - 'crates/jterm_gtk_view/examples/native_width_copy_probe.rs'
+      - 'tools/capture-native-width-copy.py'
+      - 'tools/capture-native-retained-resize.py'
+      - '.github/workflows/gtk-native-width-copy.yml'
+      - 'crates/jterm_gtk_view/src/**'
+      - 'crates/jterm_gtk_view/Cargo.toml'
+      - 'crates/jterm_gtk_view/Cargo.lock'
+      - 'crates/jterm_engine/src/**'
+      - 'crates/jterm_engine/Cargo.toml'
+      - 'crates/jterm_engine/Cargo.lock'
+      - 'crates/jterm_runtime/src/**'
+      - 'crates/jterm_runtime/Cargo.toml'
+      - 'crates/jterm_runtime/Cargo.lock'
+      - 'crates/jterm_protocol/src/**'
+      - 'crates/jterm_protocol/Cargo.toml'
+      - 'crates/jterm_protocol/Cargo.lock'
+      - 'crates/jterm_gtk_view/pcre_subject/src/**'
+      - 'crates/jterm_gtk_view/pcre_subject/Cargo.toml'
   pull_request:
     paths:
       - 'crates/jterm_gtk_view/examples/native_width_copy_probe.rs'
       - 'tools/capture-native-width-copy.py'
       - 'tools/capture-native-retained-resize.py'
       - '.github/workflows/gtk-native-width-copy.yml'
+      - 'crates/jterm_gtk_view/src/**'
+      - 'crates/jterm_gtk_view/Cargo.toml'
+      - 'crates/jterm_gtk_view/Cargo.lock'
+      - 'crates/jterm_engine/src/**'
+      - 'crates/jterm_engine/Cargo.toml'
+      - 'crates/jterm_engine/Cargo.lock'
+      - 'crates/jterm_runtime/src/**'
+      - 'crates/jterm_runtime/Cargo.toml'
+      - 'crates/jterm_runtime/Cargo.lock'
+      - 'crates/jterm_protocol/src/**'
+      - 'crates/jterm_protocol/Cargo.toml'
+      - 'crates/jterm_protocol/Cargo.lock'
+      - 'crates/jterm_gtk_view/pcre_subject/src/**'
+      - 'crates/jterm_gtk_view/pcre_subject/Cargo.toml'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
