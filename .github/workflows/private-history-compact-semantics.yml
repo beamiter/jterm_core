@@ -1,0 +1,166 @@
+name: Diagnostic archived annotation semantics
+on:
+  push:
+    branches: [diag/history-compact-semantics-dec16]
+    paths: [.github/workflows/private-history-compact-semantics.yml]
+permissions:
+  contents: read
+jobs:
+  charge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Compare archive semantics across resize profiles and feed partitions
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/charge-receipts"
+          mkdir -p "$out"
+          lscpu > "$out/cpu.txt"
+          case=crates/jterm_engine/examples/private_history_charge_factorial.rs
+          cat > "$case" <<'RS'
+          use jterm_engine::{terminal::Terminal, retained_history::RETAINED_HISTORY_BYTES};
+          use std::collections::hash_map::DefaultHasher;
+          use std::hash::{Hash, Hasher};
+          use std::io::Write;
+          
+          fn oracle(t: &Terminal, key: &str) -> u64 {
+              let mut d=DefaultHasher::new();
+              let ext=t.history_extent();
+              assert_eq!(ext.end-ext.start,t.history_rows() as u64);
+              ext.start.hash(&mut d);
+              ext.end.hash(&mut d);
+              for offset in (0..t.history_rows()).step_by(16) {
+                  let page=t.history_page(offset,16).unwrap();
+                  page.text.hash(&mut d);
+                  page.copy_offsets_utf16().unwrap().hash(&mut d);
+                  for i in 0..page.row_count {
+                      let row=page.row(i).unwrap();
+                      row.wrapped.hash(&mut d);
+                      for cell in &row.cells {
+                          format!("{cell:?}").hash(&mut d);
+                      }
+                      page.synthetic_margin_gap(i).hash(&mut d);
+                      page.synthetic_copy_suffix_start(i).hash(&mut d);
+                  }
+                  let last=page.row_count-1;
+                  let last_col=page.row(last).unwrap().cells.len()-1;
+                  page.selection_text(0,0,last,last_col).unwrap().hash(&mut d);
+              }
+              assert!(t.history_retained_bytes()<=RETAINED_HISTORY_BYTES);
+              let charge=t.history_retained_bytes();
+              let hash=d.finish();
+              println!("ORACLE key={key} ext={}-{} hash={hash:016x} charge={charge}",ext.start,ext.end);
+              hash
+          }
+          fn main() {
+              let chunk=std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
+              let original=format!("{} {}", "e\u{301}a\u{308}BCD".repeat(7), "界🙂ok");
+              for profile in ["reflow","physical","preserve"] {
+                  let mut t=Terminal::new(40,120).unwrap();
+                  t.enable_grapheme_clusters();
+                  match profile {
+                      "reflow"=>t.enable_primary_reflow(),
+                      "physical"=>t.enable_physical_resize_history_backfill(),
+                      _=>t.enable_history_preserving_resize(),
+                  }
+                  t.set_history_row_limit(1500);
+                  let mut input=Vec::new();
+                  for id in 0..1600 {
+                      write!(input,"{id:08}|\x1b[1;38;5;173m{original}\x1b[0m\r\n").unwrap();
+                  }
+                  for packet in input.chunks(chunk) {t.feed(packet).unwrap();}
+                  assert_eq!(t.history_rows(),1500);
+                  let first=oracle(&t,&format!("{profile}/initial"));
+                  let visible=t.history_page(0,1).unwrap();
+                  assert!(visible.text.contains(&original));
+                  assert!(!visible.text.contains('\u{fffd}'));
+                  t.feed(b"\x1b[?1049h").unwrap();
+                  assert!(t.alternate_screen_active());
+                  assert_eq!(t.history_extent().start,t.history_extent().end);
+                  t.feed(b"alternate marker\x1b[?1049l").unwrap();
+                  assert!(!t.alternate_screen_active());
+                  assert_eq!(oracle(&t,&format!("{profile}/restored")),first);
+                  t.resize(25,31).unwrap();
+                  oracle(&t,&format!("{profile}/shrink"));
+                  t.resize(40,120).unwrap();
+                  oracle(&t,&format!("{profile}/expand"));
+                  t.feed(b"\x1b[3J").unwrap();
+                  assert_eq!(t.history_rows(),0);
+                  assert_eq!(t.history_retained_bytes(),0);
+                  oracle(&t,&format!("{profile}/erased"));
+              }
+          }
+          RS
+          build=(cargo build --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example private_history_charge_factorial --target-dir "$RUNNER_TEMP/history-pack-target")
+          "${build[@]}"
+          install -m755 "$RUNNER_TEMP/history-pack-target/release/examples/private_history_charge_factorial" "$out/reference"
+          python3 - <<'PY'
+          from pathlib import Path
+          annot=Path("crates/jterm_engine/src/row_annotations.rs")
+          s=annot.read_text()
+          mark="    // Keep the archived byte charge and avoid sharing the live row Arc."
+          assert s.count(mark)==1
+          s=s.replace(mark, """    pub(crate) fn diagnostic_archive_snapshot(owner: &Arc<Self>) -> Arc<Self> {
+                  if owner.cells.spilled() && owner.cells.capacity() >= owner.cells.len() + 2 {
+                      Arc::new((**owner).clone())
+                  } else {
+                      Arc::clone(owner)
+                  }
+              }
+
+          """+mark)
+          annot.write_text(s)
+          grid=Path("crates/jterm_engine/src/grid.rs")
+          s=grid.read_text()
+          mark="            self.row_annotations(row).cloned(),"
+          assert s.count(mark)==1
+          grid.write_text(s.replace(mark,"            self.row_annotations(row).map(RowAnnotations::diagnostic_archive_snapshot),"))
+          PY
+          git diff --check
+          git diff -- crates/jterm_engine/src > "$out/test-only.patch"
+          "${build[@]}"
+          install -m755 "$RUNNER_TEMP/history-pack-target/release/examples/private_history_charge_factorial" "$out/packed"
+          sha256sum "$out/reference" "$out/packed" > "$out/binaries.sha256"
+          for arm in reference packed; do
+            for chunk in 1 7 4096; do
+              "$out/$arm" "$chunk" | tee "$out/sem-$arm-$chunk.log"
+            done
+          done
+          python3 - "$out" <<'PY'
+          import pathlib, sys
+          root=pathlib.Path(sys.argv[1])
+          def read(arm, chunk):
+              rows={}
+              for line in (root/f"sem-{arm}-{chunk}.log").read_text().splitlines():
+                  tag,key,ext,digest,charge=line.split()
+                  assert tag=="ORACLE" and key not in rows, line
+                  rows[key]=(ext,digest,charge)
+              assert len(rows)==15, (arm,chunk,rows.keys())
+              return rows
+          for arm in ("reference","packed"):
+              expected=read(arm,4096)
+              for chunk in (1,7):
+                  got=read(arm,chunk)
+                  for key,value in expected.items():
+                      assert got[key]==value,(arm,chunk,key,got[key],value)
+          stock,pack=read("reference",4096),read("packed",4096)
+          for key in stock:
+              assert stock[key][:2]==pack[key][:2], (key,stock[key],pack[key])
+          if not any(int(pack[k][2].split("=")[1])<int(stock[k][2].split("=")[1]) for k in stock if k.endswith("/initial")):
+              raise AssertionError("fixture did not exercise archive capacity compaction")
+          print("PASS: exact charged partition invariance and visible archive equivalence across 3 resize profiles, 5 lifecycle stages, and 3 feed partitions")
+          PY
+          rm "$out/reference" "$out/packed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: history-compact-semantics
+          path: ${{ runner.temp }}/charge-receipts
+          if-no-files-found: warn
