@@ -1,0 +1,138 @@
+name: Diagnostic resize history stages
+on:
+  push:
+    branches: ['diag/resize-history-stage-dec16']
+    paths: ['.github/workflows/diagnostic-resize-history-stage.yml']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Time actual resize and first history access independently
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          base=1dc65e0fffe88f6d9bf5466740f7149fa820662d
+          test "$(git rev-parse "$base^{tree}")" = '1f367b74b06db8764373209e44920251dd5f5e97'
+          test "$(git diff --name-only "$base" HEAD)" = '.github/workflows/diagnostic-resize-history-stage.yml'
+          out="$RUNNER_TEMP/jterm-resize-stage-proof"
+          mkdir -p "$out"
+          product="$RUNNER_TEMP/jterm-resize-stage-source"
+          git worktree add --detach "$product" "$base"
+          cd "$product"
+          test -z "$(git status --porcelain)"
+          rustc -Vv > "$out/rustc.txt"
+          uname -a > "$out/uname.txt"
+          lscpu > "$out/lscpu.txt"
+          git rev-parse HEAD > "$out/stock-commit.txt"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("crates/jterm_engine/examples/history_operation_baseline.rs")
+          s=p.read_text()
+          start="fn main() {\n"
+          assert s.count(start)==1
+          probe=r'''\
+          fn resize_stage_series() {
+              println!("requested_rows,retained_rows,retained_bytes,target_cols,start_mode,sample,stage,wall_ns,cpu_ns");
+              for lines in [1_000, 10_000, 50_000] {
+                  let mut f = fixture(lines, true);
+                  for sample in 0..136 {
+                      let target = if sample % 2 == 0 { 80 } else { 120 };
+                      let held = (sample / 2) % 2 == 0;
+                      if held {
+                          let layout = f.terminal.history_layout_for_viewport().unwrap();
+                          let first = layout.len().saturating_sub(40);
+                          black_box(f.terminal.projected_history_viewport_page(&layout, first, 40).unwrap());
+                      } else {
+                          f.terminal.release_history_viewport();
+                      }
+          
+                      let timer = OperationClock::start();
+                      f.terminal.resize(40, target).unwrap();
+                      let resize = timer.finish();
+          
+                      let timer = OperationClock::start();
+                      let layout = f.terminal.history_layout_for_viewport().unwrap();
+                      let retained_layout = timer.finish();
+                      let first = layout.len().saturating_sub(40);
+          
+                      let timer = OperationClock::start();
+                      let page = f.terminal.projected_history_viewport_page(&layout, first, 40).unwrap();
+                      let first_page = timer.finish();
+                      black_box(page.retained_delivery_bytes());
+          
+                      let timer = OperationClock::start();
+                      let warm = f.terminal.projected_history_viewport_page(&layout, first, 40).unwrap();
+                      let repeated_page = timer.finish();
+                      assert_eq!(page.retained_delivery_bytes(), warm.retained_delivery_bytes());
+          
+                      assert!(f.terminal.retains_history_anchor(f.copy_start));
+                      assert!(layout.anchor_at(layout.row_at(f.copy_start)).unwrap() <= f.copy_start);
+                      assert_eq!(
+                          f.terminal.primary_text_range(f.copy_start, f.copy_end).unwrap().as_bytes(),
+                          f.expected_copy.as_bytes()
+                      );
+                      let rows = f.terminal.history_rows();
+                      let bytes = f.terminal.history_retained_bytes();
+                      assert!(bytes <= RETAINED_HISTORY_BYTES);
+                      if sample >= 8 {
+                          let mode = if held { "previous_viewport_cached" } else { "previous_viewport_released" };
+                          for (stage, (wall_ns, cpu_ns)) in [
+                              ("resize", resize),
+                              ("retained_layout", retained_layout),
+                              ("first_page", first_page),
+                              ("repeated_page", repeated_page),
+                          ] {
+                              println!("{lines},{rows},{bytes},{target},{mode},{sample},{stage},{wall_ns},{cpu_ns}");
+                          }
+                      }
+                  }
+              }
+              assert_eq!(process_history_usage().retained_bytes, 0);
+          }
+          '''
+          p.write_text(s.replace(start,probe+"\n\n"+start+"    if std::env::args().any(|arg| arg == \"--resize-stage-series\") {\n        resize_stage_series();\n        return;\n    }\n"))
+          PY
+          git diff -- crates/jterm_engine/examples/history_operation_baseline.rs > "$out/instrumentation.patch"
+          test "$(git diff --name-only)" = crates/jterm_engine/examples/history_operation_baseline.rs
+          cargo run --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
+            --example history_operation_baseline -- --resize-stage-series > "$out/samples.csv"
+          python3 - "$out" <<'PY'
+          import csv, json, math, statistics, sys
+          from collections import defaultdict
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          rows=list(csv.DictReader((out/"samples.csv").open()))
+          groups=defaultdict(list)
+          for r in rows:
+              k=tuple(r[f] for f in ("requested_rows","target_cols","start_mode","stage"))
+              groups[k].append(r)
+          assert len(groups)==48 and all(len(v)==32 for v in groups.values()),len(groups)
+          report=[]
+          for k,v in sorted(groups.items()):
+              def summary(key):
+                  a=sorted(int(r[key]) for r in v)
+                  return {"p50_ns":statistics.median(a),"p95_ns":a[math.ceil(.95*len(a))-1]}
+              report.append({"requested":int(k[0]),"cols":int(k[1]),"mode":k[2],"stage":k[3],
+                             "retained_rows":sorted({int(r["retained_rows"]) for r in v}),
+                             "retained_bytes":sorted({int(r["retained_bytes"]) for r in v}),
+                             "samples":len(v),"wall":summary("wall_ns"),"cpu":summary("cpu_ns")})
+          text=json.dumps(report,indent=2)
+          (out/"summary.json").write_text(text)
+          for x in report:
+              print("RESIZE_STAGE",json.dumps(x,separators=(',',':')))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-resize-stage-proof
+          path: ${{ runner.temp }}/jterm-resize-stage-proof
+          if-no-files-found: warn
