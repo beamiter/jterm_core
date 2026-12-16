@@ -85,6 +85,7 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     assert_eq!(args.len(), 2, "synthetic producer plus private root");
     let root = PathBuf::from(&args[1]);
+    let retained_history = std::env::var_os("JTERM_NATIVE_RETAINED_HISTORY").is_some();
     let app = gtk4::Application::builder()
         .application_id("io.github.beamiter.NativeWidthCopyProbe")
         .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
@@ -107,6 +108,9 @@ fn main() {
             LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
             |_| {},
         ).unwrap();
+        if retained_history {
+            pane.set_history_row_limit(32_000);
+        }
         let window = gtk4::ApplicationWindow::builder()
             .application(app)
             .title("Native width copy probe")
@@ -118,6 +122,18 @@ fn main() {
         keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let copied = pane.clone();
         keys.connect_key_pressed(move |_, key, _, mods| {
+            if retained_history && mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                let distance = match key {
+                    gdk::Key::Home => Some(i64::MIN),
+                    gdk::Key::F6 => Some(96),
+                    gdk::Key::End => Some(i64::MAX),
+                    _ => None,
+                };
+                if let Some(distance) = distance {
+                    copied.scroll(distance);
+                    return glib::Propagation::Stop;
+                }
+            }
             if mods.contains(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
                 && matches!(key, gdk::Key::c | gdk::Key::C)
             {
@@ -136,6 +152,16 @@ fn main() {
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
             let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
             let width = window.width();
+            if retained_history {
+                if width == 1000
+                    && probe.grid_matches_allocation()
+                    && probe.grid_size() == (121, 29)
+                    && !private.join("ready").is_file()
+                {
+                    std::fs::write(private.join("ready"), "").unwrap();
+                }
+                return glib::ControlFlow::Continue;
+            }
             if !observed_wide {
                 if width == 1000 && probe.grid_matches_allocation() {
                     let (cols, rows) = probe.grid_size();

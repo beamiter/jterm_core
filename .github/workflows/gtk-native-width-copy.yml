@@ -4,6 +4,7 @@ on:
     paths:
       - 'crates/jterm_gtk_view/examples/native_width_copy_probe.rs'
       - 'tools/capture-native-width-copy.py'
+      - 'tools/capture-native-retained-resize.py'
       - '.github/workflows/gtk-native-width-copy.yml'
 permissions:
   contents: read
@@ -19,7 +20,7 @@ jobs:
       - name: Install private native GTK dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool xclip
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool xclip python3-pil
       - name: Verify retained line and native clipboard across a real width change
         run: |
           set -euo pipefail
@@ -32,6 +33,18 @@ jobs:
               timeout 35s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
               python3 tools/capture-native-width-copy.py \
                 crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$evidence"
+          done
+      - name: Keep interior history visible during a native width cycle
+        run: |
+          set -euo pipefail
+          for rows in 1000 20000; do
+            evidence="$RUNNER_TEMP/gtk-native-width-copy/retained-$rows"
+            mkdir -p "$evidence"
+            GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+              timeout 70s xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- \
+              /usr/bin/python3 tools/capture-native-retained-resize.py \
+                crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$evidence" "$rows"
+            cat "$evidence/receipt.json"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
