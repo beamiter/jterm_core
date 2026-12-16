@@ -41,7 +41,7 @@ jobs:
           assert s.count(start)==1
           probe=r'''
           fn resize_stage_series() {
-              println!("requested_rows,retained_rows,retained_bytes,target_cols,start_mode,sample,stage,wall_ns,cpu_ns");
+              println!("requested_rows,retained_rows,retained_bytes,target_cols,start_mode,sample,stage,wall_ns,cpu_ns,first_bytes,repeated_bytes");
               for lines in [1_000, 10_000, 50_000] {
                   let mut f = fixture(lines, true);
                   for sample in 0..136 {
@@ -50,7 +50,7 @@ jobs:
                       if held {
                           let layout = f.terminal.history_layout_for_viewport().unwrap();
                           let first = layout.len().saturating_sub(40);
-                          black_box(f.terminal.projected_history_viewport_page(&layout, first, 40).unwrap());
+                          black_box(f.terminal.projected_history_viewport_rows(&layout, first, 40).unwrap());
                       } else {
                           f.terminal.release_history_viewport();
                       }
@@ -65,14 +65,26 @@ jobs:
                       let first = layout.len().saturating_sub(40);
           
                       let timer = OperationClock::start();
-                      let page = f.terminal.projected_history_viewport_page(&layout, first, 40).unwrap();
+                      let page = f.terminal.projected_history_viewport_rows(&layout, first, 40).unwrap();
                       let first_page = timer.finish();
                       black_box(page.retained_delivery_bytes());
           
                       let timer = OperationClock::start();
-                      let warm = f.terminal.projected_history_viewport_page(&layout, first, 40).unwrap();
+                      let warm = f.terminal.projected_history_viewport_rows(&layout, first, 40).unwrap();
                       let repeated_page = timer.finish();
-                      assert_eq!(page.retained_delivery_bytes(), warm.retained_delivery_bytes());
+                      assert_eq!((page.offset, page.total_rows, page.row_count),
+                                 (warm.offset, warm.total_rows, warm.row_count));
+                      assert_eq!(page.revision, warm.revision);
+                      assert!(page.text.is_empty() && warm.text.is_empty());
+                      for row in 0..page.row_count {
+                          assert_eq!(page.row(row), warm.row(row));
+                          assert_eq!(page.synthetic_margin_gap(row), warm.synthetic_margin_gap(row));
+                          assert_eq!(page.synthetic_copy_suffix_start(row), warm.synthetic_copy_suffix_start(row));
+                          assert_eq!(page.has_uncertain_reference_boundary(row), warm.has_uncertain_reference_boundary(row));
+                          assert!(page.row_clusters(row).eq(warm.row_clusters(row)));
+                      }
+                      let a_bytes = page.retained_delivery_bytes();
+                      let b_bytes = warm.retained_delivery_bytes();
           
                       assert!(f.terminal.retains_history_anchor(f.copy_start));
                       assert!(layout.anchor_at(layout.row_at(f.copy_start)).unwrap() <= f.copy_start);
@@ -91,7 +103,7 @@ jobs:
                               ("first_page", first_page),
                               ("repeated_page", repeated_page),
                           ] {
-                              println!("{lines},{rows},{bytes},{target},{mode},{sample},{stage},{wall_ns},{cpu_ns}");
+                              println!("{lines},{rows},{bytes},{target},{mode},{sample},{stage},{wall_ns},{cpu_ns},{a_bytes},{b_bytes}");
                           }
                       }
                   }
@@ -124,7 +136,8 @@ jobs:
               report.append({"requested":int(k[0]),"cols":int(k[1]),"mode":k[2],"stage":k[3],
                              "retained_rows":sorted({int(r["retained_rows"]) for r in v}),
                              "retained_bytes":sorted({int(r["retained_bytes"]) for r in v}),
-                             "samples":len(v),"wall":summary("wall_ns"),"cpu":summary("cpu_ns")})
+                             "samples":len(v),"wall":summary("wall_ns"),"cpu":summary("cpu_ns"),
+                             "delivery_byte_deltas":sorted({int(r["repeated_bytes"])-int(r["first_bytes"]) for r in v})})
           text=json.dumps(report,indent=2)
           (out/"summary.json").write_text(text)
           for x in report:
