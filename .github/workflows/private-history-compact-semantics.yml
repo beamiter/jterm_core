@@ -43,7 +43,7 @@ jobs:
                   for i in 0..page.row_count {
                       let row=page.row(i).unwrap();
                       row.wrapped.hash(&mut d);
-                      for cell in &row.cells {
+                      for cell in row.cells.iter() {
                           format!("{cell:?}").hash(&mut d);
                       }
                       page.synthetic_margin_gap(i).hash(&mut d);
