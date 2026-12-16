@@ -1,4 +1,4 @@
-name: Diagnostic GTK retained history resize amid fresh PTY output
+name: Diagnostic GTK interior history anchor through live resize
 on:
   push:
     branches: ['diag/gtk-visible-history-resize-dec16']
@@ -95,6 +95,7 @@ jobs:
                       }
                       match key {
                           gdk::Key::Home => scroller.scroll(i64::MIN),
+                      gdk::Key::F6 => scroller.scroll(96),
                           gdk::Key::End => scroller.scroll(i64::MAX),
                           _ => return glib::Propagation::Proceed,
                       }
@@ -148,8 +149,14 @@ jobs:
               wait("GTK initial allocation not ready",(root/"ready").is_file,25)
               assert winsize()[:2]==[29,121],winsize()
               n=int((root/"count.txt").read_text())
-              history=b"\x1b[48;2;18;241;197m"+b" "*100+b"\x1b[0m\r\n"
-              history+=b"".join(f"history public row {i:05d}\r\n".encode() for i in range(n))
+              history=bytearray()
+              for i in range(n):
+                  if i==102:
+                      history+=b"\x1b[48;2;18;241;197m"+b" "*100+b"\x1b[0m\r\n"
+                  elif i<70:
+                      history+=(f"long preceding row {i:03d} "+"w"*70+"\r\n").encode()
+                  else:
+                      history+=f"history public row {i:05d}\r\n".encode()
               history+=b"\x1b[48;2;245;24;40m"+b" "*35+b"\x1b[0m"
               with os.fdopen(os.dup(1),"wb") as writer:
                   writer.write(history)
@@ -222,9 +229,16 @@ jobs:
                   l[0].save(root/"00-live.png")
                   assert not assess(tool),"archive witness already visible before navigation"
                   xd("key","--clearmodifiers","shift+Home")
-                  mark=wait("first retained row not painted after native Shift+Home",lambda:assess(tool))
+                  def top_settled():
+                      im=capture()
+                      end=mask(im,live).getbbox()
+                      mid=mask(im,tool).getbbox()
+                      return im if not end and not mid else None
+                  wait("native Shift+Home did not reach the oldest retained rows",top_settled)
+                  xd("key","--clearmodifiers","shift+F6")
+                  mark=wait("interior retained witness not painted after advancing 96 rows",lambda:assess(tool))
                   mark[0].save(root/"01-history-wide.png")
-                  assert 6<len(mark[2])<40 and mark[1][2]-mark[1][0]>600,mark[1:]
+                  assert 6<len(mark[2])<40 and mark[1][2]-mark[1][0]>600 and mark[1][1]>65,mark[1:]
                   wide_area=mark[3]
                   (root/"begin-live-output").touch()
                   producer_file=root/"producer-receipt.json"
@@ -241,6 +255,7 @@ jobs:
                           if grid[:2]!=[29,columns] or not observation: return None
                           im,box,ys,count=observation
                           if not (.92*wide_area <= count <= 1.05*wide_area): return None
+                          if abs(box[1]-mark[1][1])>2: return None
                           if columns==61 and (len(ys)<int(len(mark[2])*1.75) or box[2]-box[0]>520): return None
                           if columns==121 and (len(ys)!=len(mark[2]) or box[2]-box[0]<=600): return None
                           return im,box,ys,count,grid
