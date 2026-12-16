@@ -1,4 +1,4 @@
-name: Diagnostic GTK interior history anchor through live resize
+name: Diagnostic GTK history reader during bounded archive eviction
 on:
   push:
     branches: ['diag/gtk-visible-history-resize-dec16']
@@ -78,7 +78,7 @@ jobs:
                       LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
                       |_| {},
                   ).unwrap();
-                  pane.set_history_row_limit(32_000);
+                  pane.set_history_row_limit(900);
                   let window = gtk4::ApplicationWindow::builder()
                       .application(app)
                       .title("Native retained history resize probe")
@@ -124,18 +124,15 @@ jobs:
           }
           RUST
           cat > "$RUNNER_TEMP/native-retained-resize.py" <<'PY'
-          import fcntl, json, os, signal, struct, subprocess, sys, time
+          import fcntl,json,os,signal,struct,subprocess,sys,termios,time
           from pathlib import Path
-          from PIL import ImageChops, ImageGrab
+          from PIL import ImageGrab
           
-          def winsize():
-              return list(struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0"*8)))
-          
-          def wait(label, fn, limit=12):
+          def wait(label, fn, limit=16):
               deadline=time.monotonic()+limit
               while time.monotonic()<deadline:
                   if result:=fn(): return result
-                  time.sleep(.015)
+                  time.sleep(.018)
               raise RuntimeError(label)
           
           def record(path,payload):
@@ -143,158 +140,105 @@ jobs:
               tmp.write_text(json.dumps(payload))
               tmp.replace(path)
           
+          def row(n):
+              code=b';'.join(str(x).encode() for x in (24+n//256,n%256,201))
+              return b'\x1b[48;2;'+code+b'm'+b' '*6+b'\x1b[0m source archive row '+str(n).encode()+b'\r\n'
+          
           if len(sys.argv)==2:
-              import termios
               root=Path(sys.argv[1])
-              wait("GTK initial allocation not ready",(root/"ready").is_file,25)
-              assert winsize()[:2]==[29,121],winsize()
-              n=int((root/"count.txt").read_text())
-              history=bytearray()
-              for i in range(n):
-                  if i==102:
-                      history+=b"\x1b[48;2;18;241;197m"+b" "*100+b"\x1b[0m\r\n"
-                  elif i<70:
-                      history+=(f"long preceding row {i:03d} "+"w"*70+"\r\n").encode()
-                  else:
-                      history+=f"history public row {i:05d}\r\n".encode()
-              history+=b"\x1b[48;2;245;24;40m"+b" "*35+b"\x1b[0m"
-              with os.fdopen(os.dup(1),"wb") as writer:
-                  writer.write(history)
-                  writer.flush()
-              old=None
-              burst=0
-              total=0
-              first_ns=None
-              last_ns=None
-              while True:
-                  current=winsize()
-                  if current!=old:
-                      record(root/"grid.json",current)
-                      old=current
-                  if (root/"begin-live-output").is_file() and burst<170:
-                      now=time.monotonic_ns()
-                      first_ns=first_ns or now
-                      append=b"\r\n".join(f"fresh synthetic PTY line {total+i:05d}".encode() for i in range(4))
-                      os.write(1,b"\r\n"+append)
-                      total+=4
-                      burst+=1
-                      last_ns=time.monotonic_ns()
-                      record(root/"producer-receipt.json",{"first_ns":first_ns,"last_ns":last_ns,"rows":total,"complete":False})
-                  elif burst==170:
-                      os.write(1,b"\r\n\x1b[48;2;120;132;246m"+b" "*31+b"\x1b[0m")
-                      record(root/"producer-receipt.json",{"first_ns":first_ns,"last_ns":time.monotonic_ns(),"rows":total,"complete":True})
-                      burst+=1
-                  time.sleep(.008)
-          
-          def capture():
-              return ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
-          
-          def mask(im,color):
-              channels=[band.point([255 if i==v else 0 for i in range(256)]) for band,v in zip(im.split(),color)]
-              return ImageChops.multiply(ImageChops.multiply(*channels[:2]),channels[2])
-          
-          def assess(color):
-              image=capture()
-              m=mask(image,color)
-              box=m.getbbox()
-              if not box: return None
-              ys=[y for y in range(box[1],box[3]) if m.crop((box[0],y,box[2],y+1)).getbbox()]
-              return image,box,ys,m.histogram()[255]
+              wait("allocation not ready",(root/"ready").is_file,25)
+              assert struct.unpack("HHHH",fcntl.ioctl(1,termios.TIOCGWINSZ,b"\0"*8))[:2]==(29,121)
+              with os.fdopen(os.dup(1),"wb") as stream:
+                  stream.write(b"".join(row(i) for i in range(820))+
+                               b"\x1b[48;2;245;24;40m"+b" "*31+b"\x1b[0m\r\n")
+                  stream.flush()
+                  wait("archive eviction not armed",(root/"begin").is_file,25)
+                  opened=time.monotonic_ns()
+                  for first in range(820,1500,4):
+                      stream.write(b"".join(row(i) for i in range(first,first+4)))
+                      stream.flush()
+                      time.sleep(.008)
+                  stream.write(b"\x1b[48;2;120;132;246m"+b" "*35+b"\x1b[0m")
+                  stream.flush()
+                  record(root/"production.json",{"started":opened,"finished":time.monotonic_ns(),"appended":680})
+                  time.sleep(15)
+              raise SystemExit(0)
           
           binary=Path(sys.argv[1]).resolve()
           root=Path(sys.argv[2])
           root.mkdir(parents=True,exist_ok=True)
-          (root/"count.txt").write_text(sys.argv[3])
           env=dict(os.environ,HOME=str(root),XDG_CONFIG_HOME=str(root),XDG_CACHE_HOME=str(root))
-          tool=(18,241,197)
-          live=(245,24,40)
-          live_end=(120,132,246)
-          notes=[]
-          
           def xd(*args):
               return subprocess.check_output(["xdotool",*args],text=True,timeout=4).strip()
+          def capture():
+              return ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+          def marker_present(im,rgb):
+              return sum(1 for v in im.crop((8,35,48,537)).getdata() if v==rgb)>160
+          def visible_rows(im):
+              result=[]
+              for y in range(35,537):
+                  r,g,b=im.getpixel((10,y))
+                  if 24<=r<=29 and b==201:
+                      idx=(r-24)*256+g
+                      if not result or idx!=result[-1]: result.append(idx)
+              return result
+          def verify(label,test):
+              def see():
+                  im=capture()
+                  xs=visible_rows(im)
+                  return (im,xs) if test(im,xs) else None
+              im,xs=wait(label,see,12)
+              im.save(root/(label+".png"))
+              return xs
           
           with (root/"gtk.log").open("wb") as log:
-              proc=subprocess.Popen([str(binary),os.path.abspath(__file__),str(root)], env=env,
-                                    stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+              child=subprocess.Popen([str(binary),os.path.abspath(__file__),str(root)],
+                                     env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
               try:
-                  def lookup():
-                      r=subprocess.run(["xdotool","search","--onlyvisible","--pid",str(proc.pid)],
-                                       capture_output=True,text=True,timeout=4)
-                      ids=r.stdout.split()
+                  def win():
+                      hits=subprocess.run(["xdotool","search","--all","--onlyvisible","--pid",str(child.pid),
+                                           "--name","^Native retained history resize probe$"],
+                                           capture_output=True,text=True,timeout=4)
+                      ids=hits.stdout.split()
                       return ids[0] if len(ids)==1 else None
-                  w=wait("exact GTK probe window absent",lookup,25)
+                  w=wait("exact native window not mapped",win,30)
                   xd("windowfocus","--sync",w)
-                  l=wait("live PTY final pixel marker never appeared",lambda:assess(live),35)
-                  l[0].save(root/"00-live.png")
-                  assert not assess(tool),"archive witness already visible before navigation"
+                  verify("00-initial-live",lambda im,x:marker_present(im,(245,24,40)))
                   xd("key","--clearmodifiers","shift+Home")
-                  def top_settled():
-                      im=capture()
-                      end=mask(im,live).getbbox()
-                      mid=mask(im,tool).getbbox()
-                      return im if not end and not mid else None
-                  wait("native Shift+Home did not reach the oldest retained rows",top_settled)
+                  old=verify("01-oldest",lambda im,x:len(x)>12 and x[0]==0)
                   xd("key","--clearmodifiers","shift+F6")
-                  mark=wait("interior retained witness not painted after advancing 96 rows",lambda:assess(tool))
-                  mark[0].save(root/"01-history-wide.png")
-                  assert 6<len(mark[2])<40 and mark[1][2]-mark[1][0]>600 and mark[1][1]>65,mark[1:]
-                  wide_area=mark[3]
-                  (root/"begin-live-output").touch()
-                  producer_file=root/"producer-receipt.json"
-                  wait("ongoing PTY producer never wrote",producer_file.is_file)
-          
-                  for phase, width, columns in (("02-history-narrow",520,61),("03-history-wide-again",1000,121)):
-                      start=time.monotonic_ns()
-                      xd("windowsize","--sync",w,str(width),"550")
-                      def actual():
-                          f=root/"grid.json"
-                          if not f.exists(): return None
-                          grid=json.loads(f.read_text())
-                          observation=assess(tool)
-                          if grid[:2]!=[29,columns] or not observation: return None
-                          im,box,ys,count=observation
-                          if not (.92*wide_area <= count <= 1.05*wide_area): return None
-                          if abs(box[1]-mark[1][1])>2: return None
-                          if columns==61 and (len(ys)<int(len(mark[2])*1.75) or box[2]-box[0]>520): return None
-                          if columns==121 and (len(ys)!=len(mark[2]) or box[2]-box[0]<=600): return None
-                          return im,box,ys,count,grid
-                      try:
-                          im,box,ys,count,grid=wait(phase+" retained witness not painted at exact new PTY width",actual,10)
-                      except RuntimeError:
-                          capture().save(root/(phase+"-unexpected.png"))
-                          raise
-                      im.save(root/(phase+".png"))
-                      notes.append({"phase":phase,"pty":grid,"picture_bbox":box,"visible_pixel_area":count,
-                                    "resize_action_ns":start,"sampled_after_resize_ns":time.monotonic_ns()-start})
-                      record(root/"phases.json",notes)
-                  def completed_producer():
-                      report=json.loads(producer_file.read_text())
-                      return report if report["complete"] else None
-                  produced=wait("ongoing producer did not complete",completed_producer,10)
-                  assert produced["rows"]==680
-                  for phase in notes:
-                      assert produced["first_ns"]<phase["resize_action_ns"]<produced["last_ns"], (produced,phase)
-                  assert assess(tool), "archive witness not visible when ongoing output finished"
+                  interior=verify("02-interior",lambda im,x:len(x)>12 and x[0]==96)
+                  (root/"begin").touch()
+                  wait("background PTY did not produce the required 680 rows",(root/"production.json").is_file)
+                  def oldest_range(im,x):
+                      return len(x)>12 and 540<=x[0]<=610 and not marker_present(im,(120,132,246))
+                  try:
+                      clamp=verify("03-reader-after-eviction",oldest_range)
+                  except RuntimeError:
+                      unexpected=capture()
+                      unexpected.save(root/"03-reader-unexpected.png")
+                      record(root/"unexpected.json",{"rows":visible_rows(unexpected),"newest":marker_present(unexpected,(120,132,246))})
+                      raise
+                  xd("key","--clearmodifiers","shift+Home")
+                  direct=verify("04-explicit-new-oldest",oldest_range)
+                  assert clamp==direct,(clamp,direct)
                   xd("key","--clearmodifiers","shift+End")
-                  im=wait("newest live marker not rendered",lambda:(v if (v:=assess(live_end)) and not assess(tool) else None))
-                  im[0].save(root/"04-live-again.png")
-                  record(root/"receipt.json",{"passed":True,"offered_history_rows":int(sys.argv[3]),
-                      "history_wide_area":wide_area,"phases":notes,"producer":produced,
-                      "scope":"one X11 software-sampled frame after each real width change, not latency benchmark"})
+                  newest=verify("05-user-return-to-newest",lambda im,x:marker_present(im,(120,132,246)))
+                  record(root/"eviction-receipt.json",{"passed":True,"history_cap_rows":900,
+                            "initial_first":old[0],"reading_first":interior[0],"after_eviction":clamp,
+                            "explicit_home":direct,"latest_prefix":newest[:4],
+                            "producer":json.loads((root/"production.json").read_text())})
               finally:
-                  os.killpg(proc.pid,signal.SIGTERM)
-                  proc.wait(timeout=4)
+                  os.killpg(child.pid,signal.SIGTERM)
+                  child.wait(timeout=4)
           PY
           /usr/bin/python3 -m py_compile "$RUNNER_TEMP/native-retained-resize.py"
           cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example native_retained_resize_probe
           sha256sum crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe > "$proof/sha256.txt"
-          for n in 1000 20000; do
-            GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 70s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
-              /usr/bin/python3 "$RUNNER_TEMP/native-retained-resize.py" \
-              crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe "$proof/$n" "$n"
-            cat "$proof/$n/receipt.json"
-          done
+          GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 70s xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- \
+            /usr/bin/python3 "$RUNNER_TEMP/native-retained-resize.py" \
+              crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe "$proof/eviction"
+          cat "$proof/eviction/eviction-receipt.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
