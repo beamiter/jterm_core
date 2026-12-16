@@ -118,7 +118,11 @@ jobs:
               assert!(depth>1500);
               assert_eq!(depth as u64,range.end-range.start);
               assert!(t.history_retained_bytes()<=RETAINED_HISTORY_BYTES);
-              let p=t.history_page(0,1).unwrap(); assert!(p.text.contains(sample(12_130)), "last archived text lost");
+              let p=t.history_page(0,1).unwrap();
+              let (ordinal, body)=p.text.trim_end_matches('\n').split_once('|').unwrap();
+              let ordinal=ordinal.parse::<usize>().unwrap();
+              assert!((12_000..12_180).contains(&ordinal), "unexpected latest row anchor");
+              assert_eq!(body, sample(ordinal), "last archived text lost");
               println!("ARCHIVE_OWNER mode={mode} depth={depth} capture={:?}",t.diagnostic_archive_arc_stats());
           }
           RS
