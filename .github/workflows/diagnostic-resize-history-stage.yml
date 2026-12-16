@@ -39,7 +39,7 @@ jobs:
           s=p.read_text()
           start="fn main() {\n"
           assert s.count(start)==1
-          probe=r'''\
+          probe=r'''
           fn resize_stage_series() {
               println!("requested_rows,retained_rows,retained_bytes,target_cols,start_mode,sample,stage,wall_ns,cpu_ns");
               for lines in [1_000, 10_000, 50_000] {
