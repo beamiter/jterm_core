@@ -1,0 +1,259 @@
+name: Diagnostic GTK retained history visible through native resize
+on:
+  push:
+    branches: ['diag/gtk-visible-history-resize-dec16']
+    paths: ['.github/workflows/diagnostic-gtk-visible-history-resize.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Keep the retained-history witness visible through real X11 resize
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          base=1dc65e0fffe88f6d9bf5466740f7149fa820662d
+          test "$(git rev-parse "$base^{tree}")" = '1f367b74b06db8764373209e44920251dd5f5e97'
+          test "$(git diff --name-only "$base" HEAD)" = '.github/workflows/diagnostic-gtk-visible-history-resize.yml'
+          proof="$RUNNER_TEMP/gtk-retained-resize-proof"
+          mkdir -p "$proof"
+          git worktree add --detach "$RUNNER_TEMP/retained-resize-stock" "$base"
+          cd "$RUNNER_TEMP/retained-resize-stock"
+          test -z "$(git status --porcelain)"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core xdotool python3-pil
+          cat > crates/jterm_gtk_view/examples/native_retained_resize_probe.rs <<'RUST'
+          //! Native width-reflow regression using the normal GTK terminal widget.
+          use gtk4::glib;
+          use gtk4::prelude::*;
+          use gtk4::{gdk, pango};
+          use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+          use std::{ffi::CString, path::PathBuf, rc::Rc};
+          
+          struct RuntimeOnly;
+          impl jterm_gtk_view::Pty for RuntimeOnly {
+              fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+              fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+              fn stop(&self) { unreachable!() }
+              fn start_reader(
+                  &self,
+                  _: impl FnMut(Vec<u8>) + 'static,
+                  _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+              ) -> Result<(), String> {
+                  unreachable!()
+              }
+          }
+          
+          fn main() {
+              let args: Vec<_> = std::env::args().skip(1).collect();
+              assert_eq!(args.len(), 2, "synthetic producer plus private root");
+              let root = PathBuf::from(&args[1]);
+              let app = gtk4::Application::builder()
+                  .application_id("io.github.beamiter.NativeWidthCopyProbe")
+                  .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+                  .build();
+              app.connect_activate(move |app| {
+                  let argv = vec!["/usr/bin/python3".into(), args[0].clone(), args[1].clone()];
+                  let runtime = RuntimeShell::spawn_program(
+                      &argv, &root, vec![CString::new(format!("HOME={}", root.display())).unwrap()],
+                  ).unwrap();
+                  let (widget, pane): (_, Rc<TerminalPane<RuntimeOnly>>) = TerminalPane::<RuntimeOnly>::with_runtime(
+                      runtime,
+                      Theme {
+                          font: pango::FontDescription::from_string("Monospace 10"),
+                          foreground: gdk::RGBA::WHITE,
+                          background: gdk::RGBA::BLACK,
+                          palette: default_ansi_palette(),
+                          cursor: None,
+                      },
+                      |s, _| s.into(),
+                      LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+                      |_| {},
+                  ).unwrap();
+                  pane.set_history_row_limit(32_000);
+                  let window = gtk4::ApplicationWindow::builder()
+                      .application(app)
+                      .title("Native retained history resize probe")
+                      .default_width(1000)
+                      .default_height(550)
+                      .child(&widget)
+                      .build();
+                  let keys = gtk4::EventControllerKey::new();
+                  keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
+                  let scroller = pane.clone();
+                  keys.connect_key_pressed(move |_, key, _, mods| {
+                      if !mods.contains(gdk::ModifierType::SHIFT_MASK) {
+                          return glib::Propagation::Proceed;
+                      }
+                      match key {
+                          gdk::Key::Home => scroller.scroll(i64::MIN),
+                          gdk::Key::End => scroller.scroll(i64::MAX),
+                          _ => return glib::Propagation::Proceed,
+                      }
+                      glib::Propagation::Stop
+                  });
+                  window.add_controller(keys);
+                  let probe = pane.clone();
+                  let private = root.clone();
+                  let native = window.downgrade();
+                  glib::timeout_add_local(std::time::Duration::from_millis(12), move || {
+                      let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
+                      if window.width() == 1000 && probe.grid_matches_allocation() && probe.grid_size() == (121,29)
+                          && !private.join("ready").is_file()
+                      {
+                          std::fs::write(private.join("ready"), "").unwrap();
+                      }
+                      glib::ControlFlow::Continue
+                  });
+                  window.connect_close_request(move |_| {
+                      pane.stop();
+                      glib::Propagation::Proceed
+                  });
+                  window.present();
+              });
+              app.run_with_args(&["native-width-copy-probe"]);
+          }
+          RUST
+          cat > "$RUNNER_TEMP/native-retained-resize.py" <<'PY'
+          import fcntl, json, os, signal, struct, subprocess, sys, time
+          from pathlib import Path
+          from PIL import ImageChops, ImageGrab
+          
+          def winsize():
+              return list(struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0"*8)))
+          
+          def wait(label, fn, limit=12):
+              deadline=time.monotonic()+limit
+              while time.monotonic()<deadline:
+                  if result:=fn(): return result
+                  time.sleep(.015)
+              raise RuntimeError(label)
+          
+          def record(path,payload):
+              tmp=path.with_suffix(".tmp")
+              tmp.write_text(json.dumps(payload))
+              tmp.replace(path)
+          
+          if len(sys.argv)==2:
+              import termios
+              root=Path(sys.argv[1])
+              wait("GTK initial allocation not ready",(root/"ready").is_file,25)
+              assert winsize()[:2]==[29,121],winsize()
+              n=int((root/"count.txt").read_text())
+              history=b"\x1b[48;2;18;241;197m"+b" "*100+b"\x1b[0m\r\n"
+              history+=b"".join(f"history public row {i:05d}\r\n".encode() for i in range(n))
+              history+=b"\x1b[48;2;245;24;40m"+b" "*35+b"\x1b[0m"
+              with os.fdopen(os.dup(1),"wb") as writer:
+                  writer.write(history)
+                  writer.flush()
+              old=None
+              while True:
+                  current=winsize()
+                  if current!=old:
+                      record(root/"grid.json",current)
+                      old=current
+                  time.sleep(.01)
+          
+          def capture():
+              return ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+          
+          def mask(im,color):
+              channels=[band.point([255 if i==v else 0 for i in range(256)]) for band,v in zip(im.split(),color)]
+              return ImageChops.multiply(ImageChops.multiply(*channels[:2]),channels[2])
+          
+          def assess(color):
+              image=capture()
+              m=mask(image,color)
+              box=m.getbbox()
+              if not box: return None
+              ys=[y for y in range(box[1],box[3]) if m.crop((box[0],y,box[2],y+1)).getbbox()]
+              return image,box,ys,m.histogram()[255]
+          
+          binary=Path(sys.argv[1]).resolve()
+          root=Path(sys.argv[2])
+          root.mkdir(parents=True,exist_ok=True)
+          (root/"count.txt").write_text(sys.argv[3])
+          env=dict(os.environ,HOME=str(root),XDG_CONFIG_HOME=str(root),XDG_CACHE_HOME=str(root))
+          tool=(18,241,197)
+          live=(245,24,40)
+          notes=[]
+          
+          def xd(*args):
+              return subprocess.check_output(["xdotool",*args],text=True,timeout=4).strip()
+          
+          with (root/"gtk.log").open("wb") as log:
+              proc=subprocess.Popen([str(binary),os.path.abspath(__file__),str(root)], env=env,
+                                    stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+              try:
+                  def lookup():
+                      r=subprocess.run(["xdotool","search","--onlyvisible","--pid",str(proc.pid)],
+                                       capture_output=True,text=True,timeout=4)
+                      ids=r.stdout.split()
+                      return ids[0] if len(ids)==1 else None
+                  w=wait("exact GTK probe window absent",lookup,25)
+                  xd("windowfocus","--sync",w)
+                  l=wait("live PTY final pixel marker never appeared",lambda:assess(live),35)
+                  l[0].save(root/"00-live.png")
+                  assert not assess(tool),"archive witness already visible before navigation"
+                  xd("key","--clearmodifiers","shift+Home")
+                  mark=wait("first retained row not painted after native Shift+Home",lambda:assess(tool))
+                  mark[0].save(root/"01-history-wide.png")
+                  assert 6<len(mark[2])<40 and mark[1][2]-mark[1][0]>600,mark[1:]
+                  wide_area=mark[3]
+          
+                  for phase, width, columns in (("02-history-narrow",520,61),("03-history-wide-again",1000,121)):
+                      start=time.monotonic_ns()
+                      xd("windowsize","--sync",w,str(width),"550")
+                      def actual():
+                          f=root/"grid.json"
+                          if not f.exists(): return None
+                          grid=json.loads(f.read_text())
+                          observation=assess(tool)
+                          if grid[:2]!=[29,columns] or not observation: return None
+                          im,box,ys,count=observation
+                          if not (.92*wide_area <= count <= 1.05*wide_area): return None
+                          if columns==61 and (len(ys)<int(len(mark[2])*1.75) or box[2]-box[0]>520): return None
+                          if columns==121 and (len(ys)!=len(mark[2]) or box[2]-box[0]<=600): return None
+                          return im,box,ys,count,grid
+                      try:
+                          im,box,ys,count,grid=wait(phase+" retained witness not painted at exact new PTY width",actual,10)
+                      except RuntimeError:
+                          capture().save(root/(phase+"-unexpected.png"))
+                          raise
+                      im.save(root/(phase+".png"))
+                      notes.append({"phase":phase,"pty":grid,"picture_bbox":box,"visible_pixel_area":count,
+                                    "sampled_after_resize_ns":time.monotonic_ns()-start})
+                      record(root/"phases.json",notes)
+                  xd("key","--clearmodifiers","shift+End")
+                  im=wait("live mark not restored",lambda:(v if (v:=assess(live)) and not assess(tool) else None))
+                  im[0].save(root/"04-live-again.png")
+                  record(root/"receipt.json",{"passed":True,"offered_history_rows":int(sys.argv[3]),
+                      "history_wide_area":wide_area,"phases":notes,
+                      "scope":"one X11 software-sampled frame after each real width change, not latency benchmark"})
+              finally:
+                  os.killpg(proc.pid,signal.SIGTERM)
+                  proc.wait(timeout=4)
+          PY
+          /usr/bin/python3 -m py_compile "$RUNNER_TEMP/native-retained-resize.py"
+          cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example native_retained_resize_probe
+          sha256sum crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe > "$proof/sha256.txt"
+          for n in 1000 20000; do
+            GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none timeout 70s xvfb-run -a -s '-screen 0 1280x1024x24' dbus-run-session -- \
+              /usr/bin/python3 "$RUNNER_TEMP/native-retained-resize.py" \
+              crates/jterm_gtk_view/target/release/examples/native_retained_resize_probe "$proof/$n" "$n"
+            cat "$proof/$n/receipt.json"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: gtk-retained-resize-proof
+          path: ${{ runner.temp }}/gtk-retained-resize-proof
+          if-no-files-found: warn
