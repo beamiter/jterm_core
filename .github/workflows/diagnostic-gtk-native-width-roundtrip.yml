@@ -326,7 +326,9 @@ jobs:
                               subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl"],
                                              env=env,check=True,timeout=3)
                           def read_clipboard():
-                              result = subprocess.run(["wl-paste","--no-newline","--type","text/plain"],
+                              # GDK's charset-less text/plain is ASCII with escaped fallbacks.
+                              # Read the explicit Unicode MIME bytes, never normalize the payload.
+                              result = subprocess.run(["wl-paste","--no-newline","--type","text/plain;charset=utf-8"],
                                                       env=env,capture_output=True,timeout=2)
                               return result.stdout if result.returncode==0 else b""
 
@@ -367,6 +369,12 @@ jobs:
                               return data if data == source else None
 
                           copy = wait("cross-line clipboard did not match", pasted, seconds=3)
+                          offered=subprocess.check_output(["wl-paste","--list-types"],env=env,timeout=2)
+                          (evidence/"clipboard-offers.txt").write_bytes(offered)
+                          assert b"text/plain;charset=utf-8" in offered.splitlines(),offered
+                          default_copy=subprocess.check_output(["wl-paste","--no-newline"],env=env,timeout=2)
+                          (evidence/"clipboard-default.bin").write_bytes(default_copy)
+                          assert default_copy==source, default_copy
                           (root / "expand-request").touch()
                           sway_command("resize set width 1000 px height 550 px")
                           kept = frame("expanded-held.txt")
