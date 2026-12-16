@@ -144,10 +144,19 @@ jobs:
                   let keys = gtk4::EventControllerKey::new();
                   keys.set_propagation_phase(gtk4::PropagationPhase::Capture);
                   let copied = pane.clone();
+                  let selection_log = root.join("copy-keys.log");
                   keys.connect_key_pressed(move |_, key, _, mods| {
                       if mods.contains(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK)
                           && matches!(key, gdk::Key::c | gdk::Key::C)
                       {
+                          use std::io::Write;
+                          let buffer = copied.screen().buffer();
+                          let mut log = std::fs::OpenOptions::new().append(true).create(true)
+                              .open(&selection_log).expect("fixture selection log");
+                          let span = buffer.selection_bounds().map(|(a,b)| {
+                              (a.offset(), b.offset(), buffer.text(&a, &b, true).to_string())
+                          });
+                          writeln!(log, "{span:?}").unwrap();
                           copied.copy();
                           glib::Propagation::Stop
                       } else {
@@ -292,7 +301,7 @@ jobs:
                   seed = None
                   with (evidence / "gtk.log").open("wb") as log:
                       process = subprocess.Popen([str(binary), str(Path(__file__).resolve()), tmp],
-                                                 env=env, stdout=log, stderr=subprocess.STDOUT)
+                                                 env=dict(env,WAYLAND_DEBUG="client"), stdout=log, stderr=subprocess.STDOUT)
                       try:
                           def ipc(*cmd):
                               return json.loads(subprocess.check_output(["swaymsg","-r",*cmd],env=env,timeout=3))
@@ -315,6 +324,8 @@ jobs:
                               pos, origin = w["rect"], w["window_rect"]
                               xx,yy = x+pos["x"]+origin["x"], y+pos["y"]+origin["y"]
                               assert 0<=xx<1280 and 0<=yy<1024,(xx,yy,w)
+                              with (evidence/"pointer-requests.log").open("a") as log:
+                                  log.write(json.dumps([action,x,y,xx,yy,pos,origin])+"\n")
                               pointer_client.stdin.write(f"{action} {xx} {yy} 1280 1024\n")
                               pointer_client.stdin.flush()
                               time.sleep(.08)
@@ -401,7 +412,7 @@ jobs:
                           print(json.dumps(result))
                           (evidence / "result.json").write_text(json.dumps(result, indent=2) + "\n")
                       finally:
-                          for name in ("wide-tty.json", "narrow-tty.json", "expanded-tty.json", "reflow-pointer.txt", "expanded-pointer.txt"):
+                          for name in ("wide-tty.json", "narrow-tty.json", "expanded-tty.json", "reflow-pointer.txt", "expanded-pointer.txt", "copy-keys.log"):
                               path = root / name
                               if path.is_file():
                                   (evidence / name).write_bytes(path.read_bytes())
