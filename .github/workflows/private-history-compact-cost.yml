@@ -1,0 +1,181 @@
+name: Diagnostic archive compaction paired CPU and RSS
+on:
+  push:
+    branches: [diag/history-compact-cost-dec16]
+    paths: [.github/workflows/private-history-compact-cost.yml]
+permissions:
+  contents: read
+jobs:
+  charge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+        with:
+          toolchain: stable
+      - name: Measure CPU and resident memory with balanced pairs
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/charge-receipts"
+          mkdir -p "$out"
+          lscpu > "$out/cpu.txt"
+          case=crates/jterm_engine/examples/private_history_charge_factorial.rs
+          cat > "$case" <<'RS'
+          use jterm_engine::{terminal::Terminal, retained_history::RETAINED_HISTORY_BYTES};
+          use std::{collections::hash_map::DefaultHasher, hash::{Hash,Hasher}, io::Write};
+          
+          fn main() {
+              let mode=std::env::args().nth(1).unwrap();
+              let history=if mode=="dense-no-history" {0} else {4000};
+              let rows=40;
+              let count=history.max(4000)+rows-1;
+              let dense="e\u{301}a\u{308}BCD".repeat(7);
+              let payload=|i:usize| -> &str {
+                  if mode!="mixed" { return &dense; }
+                  match i%16 {
+                      0=>"Compiling crates/terminal_backend :: job finished",
+                      1=>"  --> crates/engine/src/terminal.rs:127:8",
+                      2=>"  = warning: optional benchmark was skipped",
+                      3=>"test display::geometry ... ok",
+                      4=>"状态：正在刷新窗口缓冲区 / 상태: 준비 완료",
+                      5=>"  count=64; width=80; last=ok",
+                      6=>"│ build finished in 0.64s ├── local stderr",
+                      7=>"warning[build]: glyph width model unchanged",
+                      8=>"   Downloading telemetry schema",
+                      9=>"   Finished test [unoptimized + debuginfo]",
+                      10=>"🧪 test output · ΔT ≤ 1 μs",
+                      11=>"Résumé: café nai\u{308}ve; decomposed e\u{301}",
+                      12=>"   Running tests/window_focus.rs (debug/fixtures)",
+                      13=>"shell@isolated:~/src$ cargo test",
+                      14=>"note: symbols retained for diagnostic process",
+                      _=>"   Verified 24 golden terminal receipts",
+                  }
+              };
+              let mut input=Vec::new();
+              for i in 0..count {
+                  if i%3==0 {write!(input,"\x1b[1;38;5;173m{i:08}|{}\x1b[0m\r\n",payload(i)).unwrap();}
+                  else {write!(input,"{i:08}|{}\r\n",payload(i)).unwrap();}
+              }
+              let mut digest=DefaultHasher::new();
+              let mut charged=0;
+              for n in 0..18 {
+                  let mut t=Terminal::new(rows,120).unwrap();
+                  t.enable_grapheme_clusters();
+                  t.set_history_row_limit(history);
+                  for packet in input.chunks(4096) { t.feed(packet).unwrap(); }
+                  assert_eq!(t.history_rows(),history,"history coverage differs by build");
+                  let ext=t.history_extent();
+                  assert_eq!(ext.end-ext.start,history as u64);
+                  if history!=0 && (n==0 || n==17) {
+                      for offset in [0,history/2,history-1] {
+                          let id=ext.end as usize-1-offset;
+                          let page=t.history_page(offset,1).unwrap();
+                          assert_eq!(page.text.trim_end_matches('\n'),format!("{id:08}|{}",payload(id)));
+                          page.text.hash(&mut digest);
+                      }
+                  }
+                  assert!(t.history_retained_bytes()<=RETAINED_HISTORY_BYTES);
+                  charged=t.history_retained_bytes();
+                  std::hint::black_box(&t);
+              }
+              let status=std::fs::read_to_string("/proc/self/status").unwrap();
+              let rss=status.lines().find(|l|l.starts_with("VmHWM:")).unwrap()
+                  .split_whitespace().nth(1).unwrap().parse::<u64>().unwrap();
+              println!("{:016x} {charged} {rss}",digest.finish());
+          }
+          RS
+          build=(cargo build --release --locked --manifest-path crates/jterm_engine/Cargo.toml --example private_history_charge_factorial --target-dir "$RUNNER_TEMP/history-pack-target")
+          "${build[@]}"
+          install -m755 "$RUNNER_TEMP/history-pack-target/release/examples/private_history_charge_factorial" "$out/reference"
+          python3 - <<'PY'
+          from pathlib import Path
+          annot=Path("crates/jterm_engine/src/row_annotations.rs")
+          s=annot.read_text()
+          mark="    // Keep the archived byte charge and avoid sharing the live row Arc."
+          assert s.count(mark)==1
+          s=s.replace(mark, """    pub(crate) fn diagnostic_archive_snapshot(owner: &Arc<Self>) -> Arc<Self> {
+                  if owner.cells.spilled() && owner.cells.capacity() >= owner.cells.len() + 2 {
+                      Arc::new((**owner).clone())
+                  } else {
+                      Arc::clone(owner)
+                  }
+              }
+
+          """+mark)
+          annot.write_text(s)
+          grid=Path("crates/jterm_engine/src/grid.rs")
+          s=grid.read_text()
+          mark="            self.row_annotations(row).cloned(),"
+          assert s.count(mark)==1
+          grid.write_text(s.replace(mark,"            self.row_annotations(row).map(RowAnnotations::diagnostic_archive_snapshot),"))
+          PY
+          git diff --check
+          git diff -- crates/jterm_engine/src > "$out/test-only.patch"
+          "${build[@]}"
+          install -m755 "$RUNNER_TEMP/history-pack-target/release/examples/private_history_charge_factorial" "$out/packed"
+          sha256sum "$out/reference" "$out/packed" > "$out/binaries.sha256"
+          python3 - "$out" <<'PY'
+          import json, os, pathlib, random, statistics, subprocess, sys, tempfile
+          out=pathlib.Path(sys.argv[1])
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          print("pinned_cpu",cpu,flush=True)
+          randomizer=random.Random(1612)
+          rows=[]
+          def run(arm,case):
+              with tempfile.TemporaryFile() as log:
+                  proc=subprocess.Popen([str(out/arm),case],stdout=log)
+                  _,w,r=os.wait4(proc.pid,0)
+                  proc.returncode=os.waitstatus_to_exitcode(w)
+                  assert proc.returncode==0, (case,arm,proc.returncode)
+                  log.seek(0)
+                  sig,charge,rss=log.read().decode().strip().split()
+                  return dict(arm=arm,digest=sig,charged=int(charge),rss_kib=int(rss),
+                              cpu_us=round(1e6*(r.ru_utime+r.ru_stime)))
+          def bounds(v):
+              med=statistics.median(v)
+              draws=sorted(statistics.median(randomizer.choices(v,k=len(v))) for _ in range(6000))
+              return [round(med,3),round(draws[149],3),round(draws[5849],3)]
+          cases=["dense","mixed","dense-no-history"]
+          for case in cases:
+              for arm in ("reference","packed"): run(arm,case)
+          for i in range(32):
+              for case in randomizer.sample(cases,len(cases)):
+                  for test in randomizer.sample(["A/A","A/B"],2):
+                      order=["reference","reference" if test=="A/A" else "packed"]
+                      if i%2: order.reverse()
+                      a,b=(run(arm,case) for arm in order)
+                      if i%2: a,b=b,a
+                      assert a["digest"]==b["digest"], (case,test,i,a,b)
+                      assert a["charged"]>=b["charged"] if test=="A/B" else a["charged"]==b["charged"]
+                      rows.append(dict(i=i,case=case,test=test,a=a,b=b))
+          with (out/"pairs.jsonl").open("w") as receipt:
+              for row in rows: print(json.dumps(row,sort_keys=True),file=receipt)
+          summary=[]
+          for case in cases:
+              for test in ("A/A","A/B"):
+                  r=[x for x in rows if x["case"]==case and x["test"]==test]
+                  assert len(r)==32
+                  cpu_percent=[100*(x["b"]["cpu_us"]/x["a"]["cpu_us"]-1) for x in r]
+                  rss_kib=[x["b"]["rss_kib"]-x["a"]["rss_kib"] for x in r]
+                  value=dict(case=case,test=test,pairs=len(r),cpu_delta_pct_med_ci=bounds(cpu_percent),
+                             rss_delta_kib_med_ci=bounds(rss_kib),
+                             reference_charge=r[0]["a"]["charged"],candidate_charge=r[0]["b"]["charged"],
+                             reference_rss_kib_med=statistics.median(x["a"]["rss_kib"] for x in r),
+                             candidate_rss_kib_med=statistics.median(x["b"]["rss_kib"] for x in r))
+                  summary.append(value)
+                  print("PAIRED_COST",json.dumps(value,sort_keys=True),flush=True)
+          (out/"summary.json").write_text(json.dumps(summary,indent=2))
+          assert len(rows)==192 and any(x["candidate_charge"]<x["reference_charge"] for x in summary)
+          PY
+          rm "$out/reference" "$out/packed"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: history-compact-cost
+          path: ${{ runner.temp }}/charge-receipts
+          if-no-files-found: warn
