@@ -2001,6 +2001,9 @@ impl<P: Pty> TerminalPane<P> {
         self.sync_scrollback(total, history_top, frame.rows().len());
         self.view
             .present(&frame, live_margin_gaps, history.as_ref(), colors.as_ref());
+        if !self.align_overlay_rows {
+            self.view.schedule_row_fit();
+        }
         self.painted_history
             .set(history.as_ref().map(|history| history.window));
         self.inline_images.borrow_mut().present(

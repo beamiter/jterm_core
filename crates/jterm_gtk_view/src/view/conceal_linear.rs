@@ -18,6 +18,12 @@ impl Gate {
     fn balanced(&self) -> bool {
         (0..6).all(|i| self.counts[i].get() == self.counts[i + 6].get())
     }
+    /// A text-only snapshot; external styling can invalidate dense authority independently.
+    pub(super) fn text_epoch(&self) -> Option<u64> {
+        let before = self.counts[0].get();
+        (!self.invalid.get() && before == self.counts[6].get()).then_some(before)
+    }
+
     pub(super) fn current(&self) -> bool {
         !self.active.get()
             && !self.invalid.get()
