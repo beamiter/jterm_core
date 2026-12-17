@@ -332,6 +332,10 @@ pub(crate) struct TerminalView {
     background: Cell<Option<gdk::RGBA>>,
     line_height_scale: Cell<f64>,
     font_geometry: RefCell<Option<CachedFontGeometry>>,
+    row_fit_timer: Rc<RefCell<Option<glib::SourceId>>>,
+    row_fit_context: RefCell<Option<(pango::Context, u32, i32)>>,
+    row_fit_screen: Cell<Option<jterm_engine::frame::Screen>>,
+    registering_row_fit_tag: Rc<RefCell<Option<gtk4::TextTag>>>,
     #[cfg(target_os = "linux")]
     display_scale: RefCell<Option<DisplayScale>>,
     appearance_changed: Cell<bool>,
@@ -664,6 +668,9 @@ pub fn terminal_view_selection(widget: &gtk4::Widget) -> Option<String> {
 
 impl Drop for TerminalView {
     fn drop(&mut self) {
+        if let Some(source) = self.row_fit_timer.borrow_mut().take() {
+            source.remove();
+        }
         self.widget.clear_rectangle(true);
         self.widget.clear_cursor_animation();
         let _ = LIVE_SELECTIONS.try_with(|entries| {
@@ -1067,6 +1074,7 @@ struct StyleTag {
 
 struct PaintTags {
     conceal_gate: conceal_linear::Gate,
+    row_fit_tags: Rc<RefCell<BTreeMap<(i32, i32), gtk4::TextTag>>>,
     font: gtk4::TextTag,
     hidden_ink: Option<gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
@@ -1202,6 +1210,10 @@ impl TerminalView {
             background: Cell::new(None),
             line_height_scale: Cell::new(1.0),
             font_geometry: RefCell::new(None),
+            row_fit_timer: Rc::new(RefCell::new(None)),
+            row_fit_context: RefCell::new(None),
+            row_fit_screen: Cell::new(None),
+            registering_row_fit_tag: Rc::new(RefCell::new(None)),
             #[cfg(target_os = "linux")]
             display_scale: RefCell::new(None),
             appearance_changed: Cell::new(false),
@@ -1248,6 +1260,7 @@ impl TerminalView {
         // Host-applied tags share the buffer's priority and geometry.
         let presentation = Rc::downgrade(&self.presentation);
         let find_tags = self.registering_find_tags.clone();
+        let fit_tag = self.registering_row_fit_tag.clone();
         self.widget
             .imp()
             .conceal_trust
@@ -1258,7 +1271,8 @@ impl TerminalView {
                     .borrow()
                     .as_ref()
                     .is_some_and(|tags| tags.contains(tag));
-                if !find_tag {
+                let in_flight_layout_tag=fit_tag.borrow().as_ref()==Some(tag);
+                if !find_tag && !in_flight_layout_tag {
                     restore_dense_styles(&presentation, 0..usize::MAX);
                 }
             });
@@ -1288,6 +1302,7 @@ impl TerminalView {
     }
 
     pub(crate) fn clear(&self) {
+        self.reset_row_fit();
         self.widget.clear_cursor_animation();
         let previous = self.presentation.take();
         self.cursor_offset.set(None);
@@ -1305,6 +1320,7 @@ impl TerminalView {
 
     pub(crate) fn set_theme(&self, theme: Theme) {
         if self.theme.borrow().font != theme.font {
+            self.reset_row_fit();
             self.font_geometry.take();
         }
         self.theme.replace(theme);
@@ -1312,7 +1328,30 @@ impl TerminalView {
         self.update_line_spacing();
     }
 
+    fn reset_row_fit(&self) {
+        self.row_fit_context.take();
+        let pending = self.row_fit_timer.borrow_mut().take();
+        if let Some(source) = pending {
+            source.remove();
+        }
+        let retire = self.presentation.borrow().as_ref().map(|shown| {
+            (
+                shown.buffer.tag_table(),
+                shown.tags.conceal_gate.clone(),
+                std::mem::take(&mut *shown.tags.row_fit_tags.borrow_mut()),
+            )
+        });
+        if let Some((table, gate, tags)) = retire {
+            for (_, tag) in tags {
+                gate.owned([0, 0, 0, 0, 0, 1], || table.remove(&tag));
+            }
+        }
+    }
+
     pub(crate) fn set_font(&self, font: &pango::FontDescription) {
+        if &self.theme.borrow().font != font {
+            self.reset_row_fit();
+        }
         self.theme.borrow_mut().font = font.clone();
         self.font_geometry.take();
         self.appearance_changed.set(true);
@@ -1321,7 +1360,11 @@ impl TerminalView {
 
     pub(crate) fn set_line_height_scale(&self, scale: f64) {
         if scale.is_finite() {
-            self.line_height_scale.set(scale.clamp(1.0, 2.0));
+            let scale = scale.clamp(1.0, 2.0);
+            if scale != self.line_height_scale.get() {
+                self.reset_row_fit();
+            }
+            self.line_height_scale.set(scale);
             self.update_line_spacing();
         }
     }
@@ -1459,7 +1502,160 @@ impl TerminalView {
         dimensions
     }
 
-    pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
+    // Pango fallback scripts can increase a paragraph beyond the terminal's logical
+    // row height. Coalesce adjustments and only fit when the last row is clipped.
+    pub(crate) fn schedule_row_fit(&self) {
+        if !self.widget.is_mapped() || self.widget.buffer().has_selection() {
+            return;
+        }
+        let context = self.widget.pango_context();
+        let serial = context.serial();
+        let scale = self.widget.scale_factor();
+        let same_layout = self
+            .row_fit_context
+            .borrow()
+            .as_ref()
+            .is_some_and(|key| key.0 == context && key.1 == serial && key.2 == scale);
+        if !same_layout {
+            self.reset_row_fit();
+            self.row_fit_context
+                .replace(Some((context.clone(), serial, scale)));
+        }
+        if self.row_fit_timer.borrow().is_some() {
+            return;
+        }
+        let view = self.widget.downgrade();
+        let timer = self.row_fit_timer.clone();
+        let presentation = Rc::downgrade(&self.presentation);
+        let registering_fit = self.registering_row_fit_tag.clone();
+        let font = self.font_geometry();
+        let target = font.fitted_row_height(self.scaled_cell_height(font.cell_height), false);
+        let source =
+            glib::timeout_add_local_once(std::time::Duration::from_millis(45), move || {
+                timer.borrow_mut().take();
+                let Some(view) = view.upgrade() else { return };
+                let current = view.pango_context();
+                if current != context || current.serial() != serial || view.scale_factor() != scale
+                {
+                    return;
+                }
+                let buffer = view.buffer();
+                if buffer.line_count() > 128
+                    || buffer.has_selection()
+                    || !view.is_mapped()
+                    || target <= 0
+                {
+                    return;
+                }
+                let last = buffer.end_iter();
+                let (y, height) = view.line_yrange(&last);
+                let viewport = view.visible_rect();
+                let bottom = viewport.y().saturating_add(viewport.height());
+                let overhang = y.saturating_add(height).saturating_sub(bottom);
+                if overhang <= 1 {
+                    return;
+                }
+                let Some(present) = presentation.upgrade() else {
+                    return;
+                };
+                let table = buffer.tag_table();
+                let (gate, row_fit, dense) = {
+                    let shown = present.borrow();
+                    let Some(shown) = shown.as_ref().filter(|p| p.buffer == buffer) else {
+                        return;
+                    };
+                    if table.size() as usize
+                        != shown.tags.owned_count()
+                            + cursor_animation_tag_count(&buffer, Some(&view))
+                    {
+                        return;
+                    }
+                    (
+                        shown.tags.conceal_gate.clone(),
+                        shown.tags.row_fit_tags.clone(),
+                        shown
+                            .rows
+                            .iter()
+                            .map(|row| row.dense.is_some())
+                            .collect::<Vec<_>>(),
+                    )
+                };
+                let Some(epoch) = gate.text_epoch() else {
+                    return;
+                };
+                let still_current = || {
+                    view.buffer() == buffer
+                        && view.is_mapped()
+                        && !buffer.has_selection()
+                        && gate.text_epoch() == Some(epoch)
+                        && present.borrow().as_ref().is_some_and(|shown| {
+                            shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
+                        })
+                };
+                let mut changes = Vec::new();
+                for n in 0..buffer.line_count() {
+                    if dense.get(n as usize) == Some(&true) {
+                        continue;
+                    }
+                    let Some(from) = buffer.iter_at_line(n) else {
+                        continue;
+                    };
+                    let mut to = from;
+                    to.forward_to_line_end();
+                    if to.line() != n || from == to {
+                        continue;
+                    }
+                    if buffer.text(&from, &to, true).is_ascii() {
+                        continue;
+                    }
+                    let height = view.line_yrange(&from).1;
+                    if height > target && height <= target * 2 {
+                        changes.push((height, from.offset(), to.offset()));
+                    }
+                }
+                if changes.is_empty() {
+                    return;
+                }
+                for (height, start, end) in changes {
+                    if !still_current() {
+                        return;
+                    }
+                    let existing = row_fit.borrow().get(&(target, height)).cloned();
+                    let tag = if let Some(tag) = existing {
+                        tag
+                    } else {
+                        let tag = gtk4::TextTag::new(None);
+                        tag.set_property("line-height", (target as f32) / (height as f32));
+                        registering_fit.replace(Some(tag.clone()));
+                        let added = gate.owned([0, 0, 0, 0, 1, 0], || table.add(&tag));
+                        registering_fit.take();
+                        if !added {
+                            return;
+                        }
+                        let same_presentation = present.borrow().as_ref().is_some_and(|shown| {
+                            shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
+                        });
+                        if !same_presentation {
+                            gate.owned([0, 0, 0, 0, 0, 1], || table.remove(&tag));
+                            return;
+                        }
+                        row_fit.borrow_mut().insert((target, height), tag.clone());
+                        tag
+                    };
+                    // Tag signals may synchronously edit text or replace the shown buffer.
+                    // Never carry an iterator across an earlier tag signal.
+                    if !still_current() {
+                        return;
+                    }
+                    let from = buffer.iter_at_offset(start);
+                    let to = buffer.iter_at_offset(end);
+                    gate.owned([0, 1, 0, 0, 0, 0], || buffer.apply_tag(&tag, &from, &to));
+                }
+            });
+        *self.row_fit_timer.borrow_mut() = Some(source);
+    }
+
+pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         let (width, height, _) = self.cell_geometry();
         (MARGIN, MARGIN, width, height)
     }
@@ -1605,6 +1801,23 @@ impl TerminalView {
         history: Option<&HistoryViewport>,
         colors: Option<&(u64, Arc<ColorState>)>,
     ) {
+        let previous_screen = self.row_fit_screen.replace(Some(frame.stamp().screen));
+        let cached_fit = self
+            .presentation
+            .borrow()
+            .as_ref()
+            .is_some_and(|shown| !shown.tags.row_fit_tags.borrow().is_empty());
+        // Inspect published cells only while we have owned fit tags to retire. A
+        // base ASCII cell can still carry a non-ASCII grapheme sidecar.
+        let live_ascii = cached_fit
+            && history.is_none()
+            && frame.rows().iter().enumerate().all(|(row, data)| {
+                frame.row_clusters(row).next().is_none()
+                    && data.cells.iter().all(|cell| cell.character.is_ascii())
+            });
+        if previous_screen != Some(frame.stamp().screen) || live_ascii {
+            self.reset_row_fit();
+        }
         self.widget.clear_rectangle(false);
         if history.is_none()
             && self.presentation.borrow().as_ref().is_some_and(|shown| {
@@ -4973,6 +5186,7 @@ impl Presentation {
         let paper = theme.background();
         let mut tags = PaintTags {
             conceal_gate: conceal_trust.gate.clone(),
+            row_fit_tags: Rc::new(RefCell::new(BTreeMap::new())),
             font,
             hidden_ink: None,
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
@@ -5072,7 +5286,8 @@ impl Presentation {
                 .values()
                 .filter_map(|style| style.tag.get())
                 .chain(std::iter::once(&self.tags.font))
-                .chain(self.tags.hidden_ink.iter()),
+                .chain(self.tags.hidden_ink.iter())
+                .chain(self.tags.row_fit_tags.borrow().values()),
         );
     }
 
@@ -6595,6 +6810,7 @@ impl PaintTags {
     ) -> Option<pango::Context> {
         view.filter(|view| {
             self.opaque_paper.is_some()
+                && (self.row_fit_tags.borrow().is_empty() || self.conceal_gate.current())
                 && buffer.tag_table().size() as usize
                     == self.owned_count() + cursor_animation_tag_count(buffer, Some(view))
                 && view.wrap_mode() == gtk4::WrapMode::None
@@ -6605,7 +6821,10 @@ impl PaintTags {
     }
 
     fn owned_count(&self) -> usize {
-        self.native_style_count + 1 + usize::from(self.hidden_ink.is_some())
+        self.native_style_count
+            + 1
+            + usize::from(self.hidden_ink.is_some())
+            + self.row_fit_tags.borrow().len()
     }
 
     fn preserves_dense_text(
