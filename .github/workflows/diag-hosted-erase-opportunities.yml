@@ -1,0 +1,138 @@
+name: Count Hosted erase opportunities without changing semantics
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-hosted-erase-opportunities.yml']
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Measure redundant suffix writes without skipping them
+        run: |
+          set -euo pipefail
+          base=91ce608389d699d0e922c08f05ccce138a4c40d6
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-hosted-erase-opportunities.yml"
+          out="$RUNNER_TEMP/hosted-status"
+          mkdir "$out"
+          git rev-parse HEAD "$base" > "$out/source-revisions.txt"
+          rustc --version > "$out/rust.txt"
+          for kind in original instrumented; do
+            git worktree add --detach "$RUNNER_TEMP/source-$kind" "$base"
+            crate="$RUNNER_TEMP/source-$kind/crates/jterm_engine"
+            cp scripts/terminal-performance/styled-app-native.rs "$crate/examples/diag_hosted_status_probe.rs"
+            if [[ "$kind" == instrumented ]]; then
+              python3 - "$crate" <<'PY'
+          from pathlib import Path
+          import sys
+          root=Path(sys.argv[1])
+          grid=root/"src/grid.rs"
+          s=grid.read_text()
+          anchor="impl TerminalGrid {\n    pub fn new(rows: usize, cols: usize) -> Self {"
+          assert s.count(anchor)==1
+          counter="""static ERASE_DIAG: [std::sync::atomic::AtomicU64; 9] =
+              [const { std::sync::atomic::AtomicU64::new(0) }; 9];
+
+          pub(crate) fn diag_erase_fallback() {
+              ERASE_DIAG[8].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+          }
+
+          #[doc(hidden)]
+          pub fn diag_erase_snapshot() -> [u64; 9] {
+              ERASE_DIAG.each_ref().map(|n| n.load(std::sync::atomic::Ordering::Relaxed))
+          }
+
+          """
+          s=s.replace(anchor,counter+anchor)
+          anchor="        let cols = start..self.cols;\n        let changed = (self.copy_padding.get(row).is_some_and(Option::is_some)"
+          assert s.count(anchor)==1
+          probe="""        if row < self.rows && start < self.cols {
+                      let raw = &self.cells[row * self.cols + start..(row + 1) * self.cols];
+                      let almost = start != 0
+                          && blank == TerminalCell::default()
+                          && !self.get(row, start).flags.wide_continuation()
+                          && !self.copy_padding.get(row).is_some_and(Option::is_some)
+                          && self.fresh_copy_rows.get(row) != Some(&true)
+                          && !self.underline_colors.get(row).is_some_and(Option::is_some)
+                          && !self.annotations.get(row).is_some_and(Option::is_some);
+                      let equal = raw.iter().all(|c| *c == blank);
+                      let certificate = self.archive_content_ends.get(row).is_some_and(|end| *end <= start);
+                      let counts = [1, raw.len() as u64, equal as u64, almost as u64,
+                                    (almost && equal) as u64, if almost && equal { raw.len() as u64 } else { 0 },
+                                    (almost && certificate) as u64, (almost && certificate && !equal) as u64];
+                      for (i, n) in counts.into_iter().enumerate() {
+                          ERASE_DIAG[i].fetch_add(n, std::sync::atomic::Ordering::Relaxed);
+                      }
+                  }
+          """
+          probe="\n".join(ln[10:] if i and ln.startswith(" "*10) else ln for i,ln in enumerate(probe.split("\n")))
+          s=s.replace(anchor,probe+anchor)
+          grid.write_text(s)
+          semantics=root/"src/semantics.rs"
+          text=semantics.read_text()
+          marker="    if mode == 0 {\n        if hosted {\n            begin_hosted_erase_right(screen);"
+          assert text.count(marker)==1
+          semantics.write_text(text.replace(marker,marker+"\n            crate::grid::diag_erase_fallback();"))
+          example=root/"examples/diag_hosted_status_probe.rs"
+          s=example.read_text()
+          target="    let frame = terminal.frame()?;"
+          assert s.count(target)==1
+          example.write_text(s.replace(target,'    eprintln!("ERASE_DIAG {:?}", jterm_engine::grid::diag_erase_snapshot());\n'+target))
+          PY
+            fi
+            target="$RUNNER_TEMP/target-$kind"
+            cargo build --locked --release --example diag_hosted_status_probe --manifest-path "$crate/Cargo.toml" --target-dir "$target"
+            cp "$target/release/examples/diag_hosted_status_probe" "$out/$kind"
+          done
+          python3 - "$out" <<'PY'
+          import ast, hashlib, json, re, subprocess, sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          src=Path("scripts/terminal-performance/hosted-control-panel.py").read_text()
+          gen,=[n for n in ast.parse(src).body if isinstance(n,ast.FunctionDef) and n.name=="edit_inputs"]
+          env={}
+          exec(compile(ast.Module(body=[gen],type_ignores=[]),"edit_inputs","exec"),env)
+          cases=dict(env["edit_inputs"]())
+          cases["dirty-suffix"]="".join(f"\x1b[{1+i%38};1H"+"z"*96+"\x1b[16G\x1b[K" for i in range(1024)).encode()
+          for case in ("edits-status","edits-colored-list","dirty-suffix"):
+              payload=out/(case+".bin")
+              payload.write_bytes(cases[case])
+              for width in (120,256):
+                  receipts=[]
+                  for kind in ("original","instrumented"):
+                      p=subprocess.run([str(out/kind),str(payload),"8","0","--tracked",f"--columns={width}"],check=True,capture_output=True,text=True)
+                      lines=p.stdout.splitlines(keepends=True)
+                      assert lines[0].startswith("M ")
+                      lines[0]=re.sub(r"^M \d+ \d+ ","M <wall> <cpu> ",lines[0])
+                      receipts.append("".join(lines))
+                      (out/f"{case}-{width}-{kind}.projection.txt").write_text(receipts[-1])
+                  assert receipts[0]==receipts[1],(case,width)
+                  m=re.findall(r"^ERASE_DIAG (\[[\d, ]+\])$",p.stderr,re.M)
+                  assert len(m)==1
+                  calls,cells,already_equal,simple,simple_equal,simple_equal_cells,cert,contradict,fallback=json.loads(m[0])
+                  assert calls + fallback==8192 and calls>0 and contradict==0,(case,width,m)
+                  if case=="dirty-suffix": assert simple_equal==0,(width,m)
+                  print(json.dumps(dict(case=case,width=width,sha256=hashlib.sha256(cases[case]).hexdigest(),
+                      calls=calls,fallback=fallback,cells=cells,equal_calls=already_equal,simple_calls=simple,simple_equal_calls=simple_equal,
+                      simple_equal_cells=simple_equal_cells,archive_certificate_calls=cert)))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: hosted-erase-opportunities
+          path: |
+            ${{ runner.temp }}/hosted-status/*.txt
+            ${{ runner.temp }}/hosted-status/*.json
+            ${{ runner.temp }}/hosted-status/*.sha256
+            ${{ runner.temp }}/hosted-status/*.log
+          if-no-files-found: error
