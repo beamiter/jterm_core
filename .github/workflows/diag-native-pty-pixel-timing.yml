@@ -1,0 +1,239 @@
+name: Native X11 key-to-PTY and pixel timing under synthetic output
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-native-pty-pixel-timing.yml']
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install isolated native test dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool python3-pil libxtst6
+      - name: Build and exercise the exact GTK runtime under Xvfb
+        run: |
+          set -euo pipefail
+          base=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-native-pty-pixel-timing.yml"
+          out="$RUNNER_TEMP/native-pty"
+          mkdir "$out"
+          git rev-parse HEAD HEAD^1 > "$out/source-revisions.txt"
+          pkg-config --modversion gtk4 > "$out/gtk-version.txt"
+          cat > crates/jterm_gtk_view/examples/diag_native_pty_pixel_timing.rs <<'RUST'
+          //! Native width-reflow regression using the normal GTK terminal widget.
+          use gtk4::glib;
+          use gtk4::prelude::*;
+          use gtk4::{gdk, pango};
+          use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+          use std::{ffi::CString, path::PathBuf, rc::Rc};
+          
+          struct RuntimeOnly;
+          impl jterm_gtk_view::Pty for RuntimeOnly {
+              fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+              fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+              fn stop(&self) { unreachable!() }
+              fn start_reader(
+                  &self,
+                  _: impl FnMut(Vec<u8>) + 'static,
+                  _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+              ) -> Result<(), String> {
+                  unreachable!()
+              }
+          }
+          
+          fn main() {
+              let args: Vec<_> = std::env::args().skip(1).collect();
+              assert_eq!(args.len(), 2, "synthetic producer plus private root");
+              let root = PathBuf::from(&args[1]);
+              let app = gtk4::Application::builder()
+                  .application_id("io.github.beamiter.NativePtyPixelTiming")
+                  .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+                  .build();
+              app.connect_activate(move |app| {
+                  let argv = vec!["/usr/bin/python3".into(), args[0].clone(), args[1].clone()];
+                  let runtime = RuntimeShell::spawn_program(
+                      &argv, &root, vec![CString::new(format!("HOME={}", root.display())).unwrap()],
+                  ).unwrap();
+                  let (widget, pane): (_, Rc<TerminalPane<RuntimeOnly>>) = TerminalPane::<RuntimeOnly>::with_runtime(
+                      runtime,
+                      Theme {
+                          font: pango::FontDescription::from_string("Monospace 10"),
+                          foreground: gdk::RGBA::WHITE,
+                          background: gdk::RGBA::BLACK,
+                          palette: default_ansi_palette(),
+                          cursor: None,
+                      },
+                      |s, _| s.into(),
+                      LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+                      |_| {},
+                  ).unwrap();
+                  let window = gtk4::ApplicationWindow::builder()
+                      .application(app)
+                      .title("Native PTY pixel timing")
+                      .default_width(1000)
+                      .default_height(550)
+                      .child(&widget)
+                      .build();
+                  let private = root.clone();
+                  let view = window.downgrade();
+                  glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
+                      let Some(win) = view.upgrade() else { return glib::ControlFlow::Break; };
+                      if private.join("quit").exists() {
+                          win.close();
+                          return glib::ControlFlow::Break;
+                      }
+                      glib::ControlFlow::Continue
+                  });
+                  let focus = pane.clone();
+                  window.connect_close_request(move |_| {
+                      pane.stop();
+                      glib::Propagation::Proceed
+                  });
+                  window.present();
+                  focus.screen().grab_focus();
+              });
+              app.run_with_args(&["native-pty-pixel-timing"]);
+          }
+          RUST
+          cat > "$out/producer.py" <<'PY'
+          import json,os,select,sys,time,tty
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          tty.setraw(0)
+          colors=((50,200,37),(227,39,143))
+          def signal(seq):
+              r,g,b=colors[seq % 2]
+              os.write(1,f"\x1b[1;1H\x1b[48;2;{r};{g};{b}m{' '*28}\x1b[0m\x1b[15;1H".encode())
+          os.write(1,b"\x1b[?25l\x1b[3;15r")
+          signal(0)
+          seq=bursts=0
+          while True:
+              have=select.select([0],[],[],.004 if root.name=='burst' else .06)[0]
+              if have:
+                  chars=os.read(0,64)
+                  if not chars:
+                      break
+                  for char in chars:
+                      assert char==32,char
+                      seq+=1
+                      admitted=time.monotonic_ns()
+                      signal(seq)
+                      with (root/"pty.jsonl").open("a") as f:
+                          f.write(json.dumps(dict(seq=seq,pty_received_ns=admitted,bursts=bursts))+"\n")
+              if root.name=='burst':
+                  os.write(1,(f"\x1b[15;1H\x1b[38;2;90;150;240mfixture-{bursts:06d} 界e\u0301 scroll line \x1b[0m\r\n"*5).encode())
+                  bursts+=1
+          PY
+          cat > "$out/driver.py" <<'PY'
+          import ctypes as C,json,math,os,re,subprocess,sys,time
+          from pathlib import Path
+          from PIL import ImageGrab
+          p=Path(sys.argv[1]).resolve()
+          binary=Path(sys.argv[2]).resolve()
+          colors=((50,200,37),(227,39,143))
+          x=C.CDLL("libX11.so.6")
+          t=C.CDLL("libXtst.so.6")
+          x.XOpenDisplay.argtypes=[C.c_char_p]; x.XOpenDisplay.restype=C.c_void_p
+          x.XKeysymToKeycode.argtypes=[C.c_void_p,C.c_ulong]; x.XKeysymToKeycode.restype=C.c_ubyte
+          x.XSync.argtypes=[C.c_void_p,C.c_int]
+          t.XTestFakeKeyEvent.argtypes=[C.c_void_p,C.c_uint,C.c_int,C.c_ulong]
+          display=x.XOpenDisplay(None)
+          assert display
+          key=x.XKeysymToKeycode(display,32)
+          assert key
+          def wait(f, label, limit=7):
+              end=time.monotonic()+limit
+              while time.monotonic()<end:
+                  found=f()
+                  if found: return found
+                  time.sleep(.001)
+              raise AssertionError(label)
+          def color_pixel(color):
+              im=ImageGrab.grab().convert("RGB")
+              for y in range(15,160,2):
+                  for x0 in range(12,220,2):
+                      if all(im.getpixel((x0+i,y))==color for i in range(7)):
+                          return x0+3,y
+          def target_pixel(pos):
+              x0,y=pos
+              im=ImageGrab.grab(bbox=(x0-1,y-1,x0+2,y+2)).convert("RGB")
+              values=list(im.getdata())
+              return values[0] if len(set(values))==1 else None
+          def witness(root):
+              f=root/"pty.jsonl"
+              if not f.exists(): return []
+              lines=f.read_text().split("\n")
+              return [json.loads(x0) for x0 in lines[:-1]]
+          def run(mode):
+              root=p/mode
+              root.mkdir()
+              env=dict(os.environ, HOME=str(root), GDK_BACKEND="x11",GSK_RENDERER="cairo",GTK_A11Y="none",
+                       JTERM_GTK_TIMING="1",JTERM_GTK_PRESENTATION_TRACE="1")
+              for suffix in ("CACHE","CONFIG","DATA","STATE","RUNTIME"):
+                  h=root/suffix.lower()
+                  h.mkdir(mode=0o700)
+                  env[f"XDG_{suffix}_DIR" if suffix=="RUNTIME" else f"XDG_{suffix}_HOME"]=str(h)
+              with (root/"gtk.log").open("wb") as log:
+                  proc=subprocess.Popen([binary,p/"producer.py",root],env=env,stdout=log,stderr=log)
+                  try:
+                      pos=wait(lambda:color_pixel(colors[0]),"calibrate real GTK background pixel",20)
+                      win=subprocess.check_output(["xdotool","search","--onlyvisible","--pid",str(proc.pid),"--name","Native PTY pixel timing"],text=True,timeout=4).splitlines()[0]
+                      subprocess.run(["xdotool","windowfocus","--sync",win],check=True,timeout=4)
+                      x.XSync(display,0)
+                      rows=[]
+                      for i in range(46):
+                          assert target_pixel(pos)==colors[i%2],(mode,i,"unexpected starting pixel")
+                          start=time.monotonic_ns()
+                          assert t.XTestFakeKeyEvent(display,key,1,0) and t.XTestFakeKeyEvent(display,key,0,0)
+                          x.XSync(display,0)
+                          at=wait(lambda: time.monotonic_ns() if target_pixel(pos)==colors[(i+1)%2] else None,
+                                  f"{mode}: GTK pixel transition {i+1}",3)
+                          ack=wait(lambda: (a[-1] if (a:=witness(root)) and a[-1]["seq"]==i+1 else None),
+                                   f"{mode}: actual PTY input receipt {i+1}",3)
+                          assert start<=ack["pty_received_ns"]<=at
+                          if i>=6: rows.append(dict(seq=i+1,start_ns=start,first_seen_ns=at,**{k:v for k,v in ack.items() if k!="seq"}))
+                          time.sleep(.011)
+                      assert len(witness(root))==46
+                      if mode=="burst": assert rows[-1]["bursts"]-rows[0]["bursts"]>=25
+                      else: assert rows[-1]["bursts"]==0
+                      (root/"pixel.json").write_text(json.dumps(dict(rows=rows,pixel=pos),indent=2))
+                  finally:
+                      (root/"quit").touch()
+                      try: proc.wait(timeout=5)
+                      except subprocess.TimeoutExpired:
+                          proc.terminate()
+                          proc.wait(timeout=5)
+                  assert proc.returncode==0,proc.returncode
+              def p95(field):
+                  v=sorted(r[field]-r["start_ns"] for r in rows)
+                  return v[math.ceil(.95*len(v))-1]
+              log=(root/"gtk.log").read_text()
+              print(json.dumps({"mode":mode,"sample_count":len(rows),"pixel_p95_ns":p95("first_seen_ns"),
+                  "pty_p95_ns":p95("pty_received_ns"),"burst_in_samples":rows[-1]["bursts"]-rows[0]["bursts"],
+                  "timing_summary_present":"JTERM_GTK_TIMING " in log,"presentation_trace_present":"JTERM_GTK_PRESENTATION_TRACE " in log}))
+          for mode in ("quiet","burst"): run(mode)
+          PY
+          python3 -m py_compile "$out/producer.py" "$out/driver.py"
+          cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example diag_native_pty_pixel_timing
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1200x800x24 -nolisten tcp' /usr/bin/python3 \
+            "$out/driver.py" "$out" crates/jterm_gtk_view/target/release/examples/diag_native_pty_pixel_timing | tee "$out/result.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-pty-pixel-timing
+          path: |
+            ${{ runner.temp }}/native-pty/*.txt
+            ${{ runner.temp }}/native-pty/result.jsonl
+            ${{ runner.temp }}/native-pty/quiet/*.log
+            ${{ runner.temp }}/native-pty/quiet/*.json*
+            ${{ runner.temp }}/native-pty/burst/*.log
+            ${{ runner.temp }}/native-pty/burst/*.json*
+          if-no-files-found: error
