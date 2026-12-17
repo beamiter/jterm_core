@@ -1,0 +1,83 @@
+name: Check alternate geometry using the archived native Vim replay
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-hosted-vim-alternate-geometry.yml']
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Verify primary recovery after resize within Vim alternate screen
+        run: |
+          set -euo pipefail
+          base=91ce608389d699d0e922c08f05ccce138a4c40d6
+          prior=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git rev-parse "$base^1")" = "$prior"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-hosted-vim-alternate-geometry.yml"
+          out="$RUNNER_TEMP/hosted-status"
+          mkdir "$out"
+          git rev-parse HEAD "$base" "$prior" > "$out/source-revisions.txt"
+          rustc --version > "$out/rust.txt"
+          lscpu > "$out/cpu.txt"
+          python3 - "$out" <<'PY'
+          from pathlib import Path
+          import sys
+          Path(sys.argv[1],"resize-observe.rs").write_text("use jterm_engine::terminal::Terminal;\nuse std::{env, fs, io::{self, Write}};\n\nfn observe(terminal: &Terminal, mut out: impl Write) -> Result<(), Box<dyn std::error::Error>> {\n    let frame=terminal.frame()?;\n    let mut view=String::new();\n    for (r,row) in frame.rows().iter().enumerate() {\n        if r>0 { view.push('\\n'); }\n        for (c,cell) in row.cells.iter().enumerate() {\n            if let Some(cluster)=frame.cluster_text(r,c) { view.push_str(cluster); }\n            else { view.push(cell.character); }\n        }\n    }\n    assert_eq!(view,terminal.visible_text(),\"frame and visible text agree\");\n    let mut retained=Vec::new();\n    terminal.write_retained_text(&mut retained)?;\n    for bytes in [view.as_bytes(),retained.as_slice()] {\n        out.write_all(&(bytes.len() as u64).to_le_bytes())?;\n        out.write_all(bytes)?;\n    }\n    Ok(())\n}\n\nfn main()->Result<(),Box<dyn std::error::Error>> {\n    let args:Vec<_>=env::args().collect();\n    let bytes=fs::read(&args[1])?;\n    let stride:usize=args[2].parse()?;\n    let variant:usize=args[3].parse()?;\n    let mut term=Terminal::new(24,80)?;\n    term.enable_grapheme_clusters();\n    term.set_history_row_limit(120);\n    term.feed(b\"\\x1b[HPRIMARY-GEOMETRY-MARKER\\x1b[12;1H\")?;\n    let mut out=io::stdout().lock();\n    let mut enters=0;\n    let mut exits=0;\n    let mut was_active=false;\n    for part in bytes.chunks(stride) {\n        let reply=term.feed(part)?;\n        out.write_all(&(reply.len() as u64).to_le_bytes())?;\n        out.write_all(&reply)?;\n        let active=term.alternate_screen_active();\n        if active && !was_active {\n            enters+=1;\n            let geometries=if variant==0 {[(24,61),(20,61),(18,39),(24,80)]} else {[(16,100),(31,100),(20,56),(24,80)]};\n            for (rows,cols) in geometries {\n                term.resize(rows,cols)?;\n                let frame=term.frame()?;\n                assert_eq!(frame.rows().len(),rows);\n                assert!(frame.rows().iter().all(|row|row.cells.len()==cols));\n                assert!(term.alternate_screen_active());\n                assert!(!term.visible_text().contains(\"PRIMARY-GEOMETRY-MARKER\"));\n                observe(&term,&mut out)?;\n            }\n        }\n        if !active && was_active {\n            exits+=1;\n            assert!(term.visible_text().contains(\"PRIMARY-GEOMETRY-MARKER\"));\n            observe(&term,&mut out)?;\n        }\n        was_active=active;\n    }\n    assert!(enters>0 && enters==exits && !term.alternate_screen_active());\n    observe(&term,&mut out)?;\n    eprintln!(\"VIM_ALT transitions={enters}/{exits} resizes={}\",enters*4);\n    Ok(())\n}\n")
+          PY
+          for arm in prior current; do
+            if [[ "$arm" == prior ]]; then sha="$prior"; else sha="$base"; fi
+            git worktree add --detach "$RUNNER_TEMP/source-$arm" "$sha"
+            target="$RUNNER_TEMP/target-$arm"
+            crate="$RUNNER_TEMP/source-$arm/crates/jterm_engine"
+            test ! -e "$crate/examples/diag_hosted_status_probe.rs"
+            cp "$out/resize-observe.rs" "$crate/examples/diag_hosted_status_probe.rs"
+            cargo build --locked --release --example diag_hosted_status_probe --manifest-path "$crate/Cargo.toml" --target-dir "$target"
+            cp "$target/release/examples/diag_hosted_status_probe" "$out/$arm"
+            sha256sum "$out/$arm" >> "$out/binaries.sha256"
+          done
+          python3 - "$out" <<'PY'
+          import hashlib,json,subprocess,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          captured=Path("crates/jterm_engine/tests/fixtures/vim9-command-alt-excursion.bin")
+          metadata=json.loads(captured.with_suffix(".json").read_text())
+          assert hashlib.sha256(captured.read_bytes()).hexdigest()==metadata["sha256"]
+          receipts=[]
+          for stride in (1,17,511):
+              for variant in range(2):
+                  pair={}
+                  detail={}
+                  for arm in ("prior","current"):
+                      q=subprocess.run([out/arm,captured,str(stride),str(variant)],capture_output=True,timeout=10)
+                      assert q.returncode==0,(arm,stride,variant,q.stderr.decode(errors="replace"))
+                      assert q.stdout
+                      pair[arm]=hashlib.sha256(q.stdout).hexdigest()
+                      detail[arm]=q.stderr.decode().strip()
+                  assert pair["prior"]==pair["current"],(stride,variant,pair,detail)
+                  assert detail["prior"]==detail["current"] and detail["current"].startswith("VIM_ALT transitions=")
+                  item=dict(chunk=stride,geometry=variant,digest=pair["current"],detail=detail["current"])
+                  receipts.append(item)
+                  print("VIM_ALT_REPLAY "+json.dumps(item),flush=True)
+          (out/"vim-alternate-geometry.json").write_text(json.dumps(receipts,indent=2))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: hosted-vim-alternate-geometry
+          path: |
+            ${{ runner.temp }}/hosted-status/*.txt
+            ${{ runner.temp }}/hosted-status/*.json
+            ${{ runner.temp }}/hosted-status/*.sha256
+            ${{ runner.temp }}/hosted-status/*.log
+          if-no-files-found: error
