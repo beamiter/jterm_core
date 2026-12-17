@@ -1,0 +1,106 @@
+name: Profile exact Hosted status and colored-list feeds
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-hosted-status-instructions.yml']
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install Linux instruction profiler
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends valgrind
+      - name: Profile projection-matched inputs in the two exact builds
+        run: |
+          set -euo pipefail
+          base=91ce608389d699d0e922c08f05ccce138a4c40d6
+          prior=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git rev-parse "$base^1")" = "$prior"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-hosted-status-instructions.yml"
+          out="$RUNNER_TEMP/hosted-status"
+          mkdir "$out"
+          git rev-parse HEAD "$base" "$prior" > "$out/source-revisions.txt"
+          rustc --version > "$out/rust.txt"
+          valgrind --version > "$out/valgrind.txt"
+          python3 - "$out" <<'PY'
+          import ast,hashlib,json,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          src=Path("scripts/terminal-performance/hosted-control-panel.py").read_text()
+          gen, = [node for node in ast.parse(src).body if isinstance(node,ast.FunctionDef) and node.name=="edit_inputs"]
+          env={}
+          exec(compile(ast.Module(body=[gen],type_ignores=[]),"edit_inputs","exec"),env)
+          cases=dict(env["edit_inputs"]())
+          for slug,known in (("edits-status","5cc607164d9aff12ecef7ba019914187286c3084a6799525d3fe695edd8ec18f"),
+                             ("edits-colored-list",None)):
+              data=cases[slug]
+              digest=hashlib.sha256(data).hexdigest()
+              if known is not None: assert digest==known,(slug,digest)
+              (out/(slug+".bin")).write_bytes(data)
+              print(json.dumps(dict(case=slug,bytes=len(data),sha256=digest)))
+          src=Path("scripts/terminal-performance/styled-app-native.rs").read_text()
+          loop="\n".join(("    for _ in 0..repeats {", "        for part in payload.chunks(4096) {", "            terminal.feed(part)?;", "        }", "    }"))
+          # The boundary only labels the original feed loop.
+          assert src.count(loop)==1,repr(loop)
+          anchor='fn main() -> Result<(), Box<dyn std::error::Error>> {'
+          assert src.count(anchor)==1
+          src=src.replace(loop,"    measured_feed(&mut terminal, &payload, repeats)?;")
+          wrapper=("#[inline(never)]\nfn measured_feed(terminal: &mut Terminal, payload: &[u8], repeats: usize)\n"
+                   "    -> Result<(), Box<dyn std::error::Error>> {\n"+loop+"\n    Ok(())\n}\n\n")
+          (out/"probe.rs").write_text(src.replace(anchor,wrapper+anchor))
+          PY
+          for arm in prior current; do
+            if [[ "$arm" == prior ]]; then sha="$prior"; else sha="$base"; fi
+            git worktree add --detach "$RUNNER_TEMP/source-$arm" "$sha"
+            target="$RUNNER_TEMP/target-$arm"
+            cargo build --locked --release --lib --manifest-path "$RUNNER_TEMP/source-$arm/crates/jterm_engine/Cargo.toml" --target-dir "$target"
+            rustc --edition=2021 --crate-name hosted_status_probe -Copt-level=3 -Cdebuginfo=1 \
+              -L "dependency=$target/release/deps" --extern "jterm_engine=$target/release/libjterm_engine.rlib" \
+              "$out/probe.rs" -o "$out/$arm"
+            sha256sum "$out/$arm" >> "$out/binaries.sha256"
+          done
+          for subject in edits-status edits-colored-list; do
+            for arm in prior current; do
+              raw="$out/$subject-$arm.projection"
+              valgrind --tool=callgrind --callgrind-out-file="$out/$subject-$arm.callgrind" \
+                --log-file="$out/$subject-$arm.log" "$out/$arm" "$out/$subject.bin" 32 0 --tracked > "$raw"
+              sed -E '1s/^M [0-9]+ [0-9]+ /M <duration> <cpu> /' "$raw" > "$raw.normalized"
+              callgrind_annotate --auto=no --inclusive=yes --tree=both --threshold=99 \
+                "$out/$subject-$arm.callgrind" > "$out/$subject-$arm.txt"
+            done
+            cmp "$out/$subject-prior.projection.normalized" "$out/$subject-current.projection.normalized"
+          done
+          python3 - "$out" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          for subject in ("edits-status","edits-colored-list"):
+              for arm in ("prior","current"):
+                  p=out / (subject+"-"+arm+".txt")
+                  rows=p.read_text().splitlines()
+                  hot=[x.strip() for x in rows if "jterm_engine::" in x or "measured_feed" in x]
+                  assert any("measured_feed" in x for x in hot)
+                  print(json.dumps(dict(case=subject,arm=arm,profile=hot[:18]),ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: hosted-status-instructions
+          path: |
+            ${{ runner.temp }}/hosted-status/*.txt
+            ${{ runner.temp }}/hosted-status/*.callgrind
+            ${{ runner.temp }}/hosted-status/*.projection.normalized
+            ${{ runner.temp }}/hosted-status/*.sha256
+            ${{ runner.temp }}/hosted-status/*.log
+          if-no-files-found: error
