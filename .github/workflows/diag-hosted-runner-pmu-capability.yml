@@ -1,0 +1,41 @@
+name: Check isolated runner hardware counter availability
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-hosted-runner-pmu-capability.yml']
+permissions:
+  contents: read
+jobs:
+  pmu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Probe only this process without privilege changes
+        run: |
+          python3 - <<'PY'
+          import ctypes, errno, fcntl, json, os, platform, struct
+          assert platform.machine() == "x86_64"
+          libc=ctypes.CDLL(None,use_errno=True)
+          events={"cycles":0,"instructions":1,"cache_references":2,"cache_misses":3,"branches":4,"branch_misses":5}
+          results={}
+          for name,num in events.items():
+              attr=ctypes.create_string_buffer(struct.pack("=IIQQQQQIIQ",0,64,num,0,0,0,1 | (1<<5) | (1<<6),0,0,0))
+              fd=libc.syscall(ctypes.c_long(298),ctypes.byref(attr),ctypes.c_int(0),ctypes.c_int(-1),ctypes.c_int(-1),ctypes.c_ulong(8))
+              if fd<0:
+                  n=ctypes.get_errno()
+                  results[name]={"errno":errno.errorcode.get(n,str(n))}
+                  continue
+              try:
+                  fcntl.ioctl(fd,0x2400,0)
+                  value=0
+                  for i in range(100000):
+                      value=(value*33+i)&65535
+                  fcntl.ioctl(fd,0x2401,0)
+                  data=os.read(fd,8)
+                  assert len(data)==8
+                  results[name]={"count":struct.unpack("=Q",data)[0],"control":value}
+              finally:
+                  os.close(fd)
+          print("PMU_SELF_USER "+json.dumps(results,sort_keys=True))
+          print("perf_event_paranoid="+open("/proc/sys/kernel/perf_event_paranoid").read().strip())
+          PY
