@@ -643,6 +643,21 @@ impl CompactAsciiSpans<'_> {
             .collect()
     }
 
+    // Search trims ASCII spaces only on default paper. Unlike copy,
+    // a printed trailing space does not extend the searchable range.
+    pub(super) fn search_end(&self) -> usize {
+        let painted = self
+            .spans
+            .iter()
+            .rev()
+            .find(|span| span.pen.background != Color::Default)
+            .map_or(0, |span| span.end);
+        self.text[painted..]
+            .iter()
+            .rposition(|&byte| byte != b' ')
+            .map_or(painted, |last| painted + last + 1)
+    }
+
     /// Prefix ending at the last stored graphic or explicitly printed space.
     /// Untracked drawn spaces are accounted for by the separate row bitmap.
     pub(super) fn copy_end(&self) -> usize {

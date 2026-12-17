@@ -37,6 +37,30 @@ class HostedControlPanel(unittest.TestCase):
             self.assertIn(b"133;C;", data)
             self.assertIn(b"133;D;", data)
 
+    def test_cursor_suite_has_reproducible_edits_without_scrolling(self):
+        cases = list(PANEL["cases"]("cursor"))
+        self.assertEqual(cases, list(PANEL["cases"]("cursor")))
+        self.assertTrue(all(not history and b"\n" not in data for _, data, history in cases))
+        streams = {name: data for name, data, _ in cases}
+        self.assertEqual(streams["cursor-sparse"].count(b"H"), 2048)
+        self.assertEqual(streams["cursor-relative"].count(b"\x1b[1D"), 2048)
+        self.assertEqual(streams["cursor-dashboard"].count(b"\x1b[K"), 2048)
+        han = streams["cursor-extended-han"].decode()
+        self.assertEqual(sum(ord(char) >= 0x20000 for char in han), 256 * 24)
+
+    def test_edits_change_rows_and_values_without_newlines(self):
+        cases = list(PANEL["cases"]("edits"))
+        self.assertEqual(cases, list(PANEL["cases"]("edits")))
+        self.assertEqual(len(cases), 5)
+        for name, payload, history in cases:
+            self.assertFalse(history)
+            self.assertNotIn(b"\n", payload)
+            self.assertIn(b"00000", payload)
+            self.assertIn(b"07919", payload)
+            self.assertIn(b"\x1b[38;", payload)
+            self.assertEqual(len(payload.split(b"H")), 1025)
+        self.assertIn("e\u0301".encode(), dict((n, p) for n, p, _ in cases)["edits-wide"])
+
     def test_log_controls_vary_bytes_and_rendition_independently(self):
         streams = {name: data.splitlines() for name, data, _ in PANEL["cases"]("logs")}
         self.assertTrue(all(len(lines) == 512 for lines in streams.values()))

@@ -122,6 +122,53 @@ def log_inputs():
         f"\x1b[38;2;22;42;88m{values[i % 8]} stage {i:05}\x1b[m\r\n" for i in range(512)).encode()
 
 
+def cursor_inputs():
+    """Sparse edits and repaints at 120 x 40. No history or query traffic."""
+    rng = random.Random(36512)
+    edits = [(rng.randint(1, 40), rng.randint(1, 115), rng.randint(0, 9999))
+             for _ in range(2048)]
+    yield "cursor-sparse", "".join(
+        f"\x1b[{row};{col}H{value % 10}" for row, col, value in edits).encode()
+    yield "cursor-relative", "".join(
+        f"\x1b[{row};1H{value:04}\x1b[{col % 88 + 1}C*\x1b[1D+\x1b[5G."
+        for row, col, value in edits).encode()
+    yield "cursor-dashboard", "".join(
+        f"\x1b[{row};1H\x1b[3{value % 7 + 1}m{row:02} worker\x1b[m"
+        f"\x1b[18G任务 {value:04}  \x1b[42G{'#' * (value % 24)}\x1b[K"
+        for row, _, value in edits).encode()
+    yield "cursor-extended-han", "".join(
+        f"\x1b[{row};1H" + "".join(chr(base + rng.randrange(256))
+                                  for base in (0x3400, 0x4e00, 0x20000, 0x30000) * 12)
+        for row, _, _ in edits[:256]).encode()
+
+
+def edit_inputs():
+    """Changing incremental application views within a 120 by 40 viewport."""
+    rows = [(i, 1 + i % 38, (i * 7919) % 100000) for i in range(1024)]
+    yield "edits-status", "".join(
+        f"\x1b[{row};1Hworker {row:02}  job={value:05}  "
+        f"cpu={i % 100:02}%\x1b[58Gqueue={i % 17:02}   \x1b[K"
+        for i, row, value in rows).encode()
+    yield "edits-colored-list", "".join(
+        f"\x1b[{row};1H\x1b[3{i % 7 + 1}m{value:05} "
+        f"{('running', 'waiting', 'done')[i % 3]:8}\x1b[m"
+        f"\x1b[30Gsrc/module_{i % 83:02}.rs\x1b[K"
+        for i, row, value in rows).encode()
+    yield "edits-spaces", "".join(
+        f"\x1b[{row};4H{value:05}    {i % 19:02}\x1b[5D  "
+        f"\x1b[42G{'+' * (i % 31):31}\x1b[91G{i % 100:02}"
+        for i, row, value in rows).encode()
+    yield "edits-wide", "".join(
+        f"\x1b[{row};1H任务 {value:05}  "
+        + ("编译中" if i % 2 else "已完成")
+        + f"\x1b[35G界面 e\u0301 {chr(0x4e00 + i % 128)}\x1b[K"
+        for i, row, value in rows).encode()
+    yield "edits-progress", "".join(
+        f"\x1b[{row};1H[{('#' * (i % 51)).ljust(50)}] {i % 101:3}%"
+        f"\x1b[75G{value:05}\x1b[2D..\x1b[K"
+        for i, row, value in rows).encode()
+
+
 def cases(suite):
     standard = runpy.run_path(str(HERE / "native-peer-ingest.py"))["workloads"](
         extended_history=True, dense_cjk=True, archive_variability=True,
@@ -137,6 +184,12 @@ def cases(suite):
     if suite in ("logs", "all"):
         for name, payload in log_inputs():
             yield name, payload, True
+    if suite == "edits":
+        for name, payload in edit_inputs():
+            yield name, payload, False
+    if suite == "cursor":
+        for name, payload in cursor_inputs():
+            yield name, payload, False
     if suite == "commands":
         inputs = dict(scroll_inputs())
         inputs["sustained-history-ascii"] = standard["sustained-history-ascii"][0]
@@ -331,7 +384,7 @@ def main():
     parser.add_argument("--saved-rows", type=int, default=DEFAULT_SAVED)
     parser.add_argument("--match-history", action="store_true",
                         help="calibrate the final saved depth with Ghostty and require equal observed counts")
-    parser.add_argument("--suite", choices=["standard", "scroll", "accents", "logs", "all", "commands"],
+    parser.add_argument("--suite", choices=["standard", "scroll", "accents", "logs", "all", "commands", "cursor", "edits"],
                         default="all")
     parser.add_argument("--case", action="append", help="run only named cases, repeatable")
     mode = parser.add_mutually_exclusive_group()

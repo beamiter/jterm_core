@@ -66,31 +66,58 @@ impl Gate {
         iter: &mut gtk4::TextIter,
         text: &str,
         tags: &[&gtk4::TextTag],
-    ) {
-        let expected = iter.offset().checked_add(text.chars().count() as i32);
-        self.owned(
-            [u64::from(!text.is_empty()), tags.len() as u64, 0, 0, 0, 0],
-            || buffer.insert_with_tags(iter, text, tags),
-        );
-        if expected != Some(iter.offset()) {
+    ) -> bool {
+        let start = iter.offset();
+        let expected = start.checked_add(text.chars().count() as i32);
+        let changes = u64::from(!text.is_empty());
+        let previous = self.counts[0].get();
+        let intact = || self.counts[0].get().checked_sub(previous) == Some(changes);
+        let valid = self.owned([changes, tags.len() as u64, 0, 0, 0, 0], || {
+            // A changed handler may edit the buffer before insert returns.
+            // Never pass a stale endpoint to the next tag operation.
+            buffer.insert(iter, text);
+            if !intact() || Some(iter.offset()) != expected {
+                return false;
+            }
+            if !tags.is_empty() {
+                let first = buffer.iter_at_offset(start);
+                for tag in tags {
+                    buffer.apply_tag(*tag, &first, iter);
+                    if !intact() {
+                        return false;
+                    }
+                }
+            }
+            true
+        });
+        if !valid {
             self.invalid.set(true);
             self.baseline.set(None);
+            let count = buffer.char_count();
+            *iter = buffer.iter_at_offset(expected.unwrap_or(count).min(count));
         }
+        valid
     }
     pub(super) fn delete(
         &self,
         buffer: &gtk4::TextBuffer,
         start: &mut gtk4::TextIter,
         end: &mut gtk4::TextIter,
-    ) {
+    ) -> bool {
         let expected = start.offset().min(end.offset());
-        self.owned([u64::from(start != end), 0, 0, 0, 0, 0], || {
-            buffer.delete(start, end)
-        });
-        if start.offset() != expected || end.offset() != expected {
+        let changes = u64::from(start != end);
+        let previous = self.counts[0].get();
+        self.owned([changes, 0, 0, 0, 0, 0], || buffer.delete(start, end));
+        // A host callback may have edited the buffer again, invalidating
+        // both iterators. Check the change count before reading either.
+        let valid = self.counts[0].get().checked_sub(previous) == Some(changes)
+            && start.offset() == expected
+            && end.offset() == expected;
+        if !valid {
             self.invalid.set(true);
             self.baseline.set(None);
         }
+        valid
     }
 }
 pub(super) struct Trust {
@@ -835,10 +862,15 @@ fn synchronous_publication_reentry_and_later_mutations_fail_closed() {
         match kind {
             "text" => {
                 let once = once.clone();
-                buffer.connect_changed(move |b| {
+                // Let the mounted TextView finish its own insert handler
+                // before the host invalidates the insertion iterator. The
+                // publication is still inside the synchronous insert call.
+                buffer.connect_local("insert-text", true, move |values| {
                     if !once.replace(true) {
+                        let b = values[0].get::<gtk4::TextBuffer>().unwrap();
                         b.insert(&mut b.end_iter(), "Z");
                     }
+                    None
                 });
             }
             "property" => {
@@ -910,6 +942,25 @@ fn synchronous_publication_reentry_and_later_mutations_fail_closed() {
         }
         assert!(!trust.current(), "later mutation {kind}");
     }
+    // Exercise reentry inside the default handler as well. A standalone
+    // buffer avoids invalidating GTK's own pending TextView iterator.
+    let buffer = gtk4::TextBuffer::new(None::<&gtk4::TextTagTable>);
+    let trust = Trust::new(&buffer);
+    let tag = gtk4::TextTag::new(None);
+    buffer.tag_table().add(&tag);
+    trust.gate.baseline.set(Some(trust.observed()));
+    let once = Cell::new(false);
+    buffer.connect_changed(move |buffer| {
+        if !once.replace(true) {
+            buffer.insert(&mut buffer.end_iter(), "Z");
+        }
+    });
+    let mut end = buffer.end_iter();
+    assert!(!trust.gate.insert(&buffer, &mut end, "A", &[&tag]));
+    assert_eq!(end.offset(), 1);
+    assert!(!trust.current());
+    assert!(!buffer.start_iter().has_tag(&tag));
+
     // The signal can complete normally yet a host insert handler can move the
     // mutable iterator. Verify the core operation's actual postcondition too.
     let buffer = gtk4::TextBuffer::new(None::<&gtk4::TextTagTable>);

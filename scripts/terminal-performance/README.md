@@ -3219,3 +3219,136 @@ on a JSON report or a ZIP of JSON reports. It regenerates the current
 input bytes, checks the schedule, compares the recorded projection digests
 and recomputes timing ratios. Replaying the adapters is necessary to
 validate the original state observations independently.
+
+
+### Changing application views and native redraws
+
+Use `--suite edits --tracked` with the Hosted control panel to replay
+changing status, colored task lists, space overwrites, mixed-width labels
+and progress bars. The inputs target 120 × 40 with no scrolling.
+`--suite cursor` keeps the earlier four cursor workloads separate.
+Neither changes the historical `all` corpus. The external projection
+gate and scheduling rules are the same as the other Hosted suites.
+
+`native-redraw.rs` uses the engine's Ember and Frost host interfaces and
+exercises both ordinary and optional grapheme feeds in each process.
+The adapter observes callbacks with `black_box` and verifies final text,
+wide cells and cursor state. See the [recorded samples and build commands](../../docs/benchmarks/native-and-hosted-redraw-20261217/README.md).
+
+
+Use `status-redraw.rs` to compare a status line that saves and restores
+the cursor with one addressed by two CUP commands. It shares the native
+host with `native-redraw.rs` and exercises Hosted and the public scanners.
+`frame-status.rs` measures Hosted feed, capture and delta separately
+and checks sampled delta reconstruction. The
+[paired status measurements](../../docs/benchmarks/status-redraw-20261217/README.md)
+include the build, replay commands and results on two logical CPUs.
+
+
+Use `scroll-feed.rs` to compare Hosted short lines, blank lines,
+positioning and frame capture with separate native screen and grid
+measurements. The [scroll report](../../docs/benchmarks/scroll-feed-20261217/README.md)
+includes a three-build replay of the previous feed regression, two
+measurement series and the native archive comparison.
+
+### Application capture reads and GTK pane readback
+
+`observe-panel.py --suite captures` replays the eight existing PTY captures
+and checks the same per-packet witness as the synthetic observation panel.
+It repeats whole captures up to a minimum of 128 KiB to exercise the longest
+read stride. The default suite remains unchanged.
+
+`gtk-pane-readback.py --host PATH --output FILE` launches the
+`native_rectangle_probe` example and its PTY witness on a private Xvfb
+display. It focuses that process's mapped terminal, calibrates the PTY
+to 120 × 40, then runs the existing XTEST to XGetImage measurement.
+Use `--library-path` if the probe needs a distinct loader search path.
+The default is 30 measured keys after five warmups. The [reader checkpoint](../../docs/benchmarks/visible-and-history-20261217/README.md)
+includes paired samples and their limitations.
+
+
+### GTK refresh and input stages
+
+Use `gtk-pane-readback.py --stage-timing` to join monotonic timestamps for
+XTEST injection, PTY input, output and X11 pixel readback. The optional
+`--renderer` parameter requests a GTK backend. Verify the actual renderer
+independently, since GTK can fall back to Cairo. The default remains Cairo.
+
+`gtk-refresh-panel.py` compares two optimized GTK test binaries containing
+the same `measure_style_refresh` test. It measures synchronous buffer
+preparation and records text changes, excluding parsing and display.
+The [GTK checkpoint](../../docs/benchmarks/gtk-refresh-20261217/README.md)
+includes build instructions, renderer diagnostics and paired raw timings.
+
+### NVIDIA GTK rendering and pixel checks
+
+`gtk-gpu-panel.py` runs only the unmapped GTK terminal readback test. It
+requires the requested GSK renderer and NVIDIA driver diagnostics, alternates
+the two builds, and checks a separate full rebuild against incremental
+frames. Pass both JSON reports to `--verify` to compare backend output and
+recompute all statistics offline. The [hardware results and replay guide](../../docs/benchmarks/hardware-gsk-20261217/README.md)
+include the measured binaries' digests, source delta and raw samples.
+
+For a real PTY round trip use `gtk-gpu-panel.py --pty` on Linux with
+`/usr/bin/python3` and two GTK test binaries containing
+`view::pty_offscreen::gpu_pty_readback`. This runs six alternating pairs
+by default. It measures a short echo, recoloring 16 rows, and changing
+one foreground per row. The extra `input_to_frame` interval starts at
+runtime input submission and ends at the complete numbered response in
+a captured viewport. The default scene probe continues to time the view
+and GPU alone. Compare reports from one mode at a time using `--verify`.
+The [glyph reuse measurements](../../docs/benchmarks/glyph-reuse-20261217/README.md)
+include both hardware backends and a same-binary control.
+
+`gtk-gpu-panel.py --pty --interactive --paired-summary` compares echo,
+append, erase and overwrite responses. It records the 1 ms viewport retry
+count and actual wait per sample. Wait time is already included in the
+input-to-frame interval. The paired summary reports candidate/baseline
+median ratios and counts of faster pairs. Use `--paired-summary --verify`
+with interactive reports to recompute these values offline. The
+[interactive editing reports](../../docs/benchmarks/interactive-edits-20261217/README.md)
+include a comparison against the same executable run twice.
+
+Use `--pty --prompt --rotate --trials 8 --paired-summary` for three
+edits after a multicolor shell prefix and an append after a prefix with
+Han and combining characters. Rotation also works with `--interactive`.
+It advances after each AB/BA pair of trials. Eight trials give all four
+cases the first position once in each build order. The reports include
+the requested rotation. Verification checks it against the observed
+case and sample order. See the [styled prompts and scanner comparison](../../docs/benchmarks/styled-prompts-20261217/README.md).
+
+Use `--pty --unicode --rotate --trials 8` to test Han input and erasure,
+combining sequences and colored command text. The independent `--fixed`
+mode takes a single `--candidate`, `--backend` and fresh `--output`. It
+builds the echo scene once and compares full downloads, caller-owned
+storage and a smaller top region. It times a second read of each texture
+separately. The [Unicode and fixed-scene report](../../docs/benchmarks/unicode-edits-20261217/README.md)
+includes the results, controls, measurement limits and replay commands.
+
+### Mapped Wayland input feedback
+
+`gtk-wayland-panel.py` starts a fresh private headless Weston compositor
+and a mapped production GTK terminal pane with a controlled PTY child.
+Each reply must reach the text buffer before the snapshot can request
+its own surface feedback. Timestamps use the compositor's advertised
+clock. The probe accepts only the requested NVIDIA backend and clean
+process exits. Use `--verify` to recompute one or both saved reports
+offline. The [mapped measurements](../../docs/benchmarks/mapped-and-search-20261217/README.md)
+give the command, observation boundaries and hardware timing limitations.
+
+For mapped scheduling diagnostics, pass `--refresh-mhz 120000` to
+`gtk-wayland-panel.py` for a 120 Hz virtual output. Every reported
+interval must match the request to within one nanosecond. The optional
+`--split` workload adds a status update and a controlled main-thread pause.
+Reports separate the GTK after-paint callback from compositor feedback
+and count intermediate preparations. See the [paired scheduling experiment](../../docs/benchmarks/interactive-scheduling-20261217/README.md)
+for the exact workload and single-write controls.
+
+Use `--burst` for three input calls before GTK dispatch resumes or
+`--stream` for one key followed by 32 status writes and the final reply.
+The modes are mutually exclusive with `--split`. Both retain the first
+input timestamp and report `last_input_to_presented` separately. The
+`batch_work` counters track successful worker captures, replacements
+of a pending response and deliveries taken by GTK. See the
+[burst and stream comparison](../../docs/benchmarks/live-viewport-20261217/README.md)
+for the timing boundaries, raw observations and replay procedure.

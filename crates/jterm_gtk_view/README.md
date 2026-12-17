@@ -7,6 +7,66 @@ action available in the local candidate build. A shared tab uses `TERM=dumb`
 and lasts for the current window. Candidate builds inject dependencies in a
 private manifest and preserve the published application pins.
 
+### Live paint and input feedback
+
+The runtime can notify a pane about output before the worker publishes its
+viewport. For the focused live pane, either notification can trigger an
+early paint once output has followed a local input. A pending or busy poll
+leaves that opportunity available. Only a captured viewport consumes the
+opportunity for the current GDK frame. Selection and scrollback keep their
+normal presentation guards.
+
+After focused input on a visible live grid, a second output packet can
+replace the unconsumed prefetched viewport. Further input can renew this
+permission, up to two replacements per occupied slot. The last paint
+must fit the existing half-refresh budget. The worker preserves the
+previous delivery if a replacement cannot be admitted.
+
+For sustained output, the first GTK refresh of a stale live viewport
+is immediate. Subsequent requests for the same occupied slot coalesce
+until 2 ms after the last replacement. Taking the slot, scrolling or
+closing the session bypasses this delay. Delivery budget retries keep
+their own deadline. The [split reply experiment](../../docs/benchmarks/interactive-scheduling-20261217/README.md)
+and [burst and stream measurements](../../docs/benchmarks/live-viewport-20261217/README.md)
+cover the input latency and capture costs of both policies.
+
+When the GTK buffer still contains the expected text and its tag ranges
+are private, ordinary style changes can replace just the affected tag runs.
+A host edit, an image or concealed text keeps the conservative repair path.
+A dense row can share a Pango layout and GSK nodes with one of the last
+eight rows prepared in the same continuous update. Text, style identities,
+run lengths, context and font map must match. Printable ASCII rows with
+different text can share color attributes when the run boundaries match.
+For unwrapped ASCII with private tag ranges, consecutive equal backgrounds
+need a single fill across the extra line spacing. Selection and copy
+metadata remain per row. See the [GTK refresh measurements](../../docs/benchmarks/gtk-refresh-20261217/README.md)
+and [NVIDIA GL and Vulkan results](../../docs/benchmarks/hardware-gsk-20261217/README.md).
+
+For dense live ASCII rows whose text and style boundaries stay fixed,
+the view can reuse the previous frame's glyphs. Unchanged runs retain
+their GSK node identity. A different font, a new Pango context serial or
+an unexpected node structure sends the row through normal shaping.
+See the [glyph reuse and real PTY measurements](../../docs/benchmarks/glyph-reuse-20261217/README.md)
+for the hardware results and the single-line echo limitation.
+
+For a plain prompt with a block cursor, compatible appends and erases
+can move the existing cursor tag with the text. Changes made by host
+callbacks invalidate partial edits. See the [interactive PTY measurements](../../docs/benchmarks/interactive-edits-20261217/README.md)
+for the paired timings, identical-binary control and remaining variability.
+
+The view can keep the text and tags of an unchanged multicolor prefix
+while editing Unicode input. It measures removed and inserted text
+independently. A wide character and a combining mark consume different
+numbers of terminal cells and GTK characters. Source and tail colors
+are also checked separately. See the [styled prompt comparison](../../docs/benchmarks/styled-prompts-20261217/README.md)
+and [Unicode and fixed-scene measurements](../../docs/benchmarks/unicode-edits-20261217/README.md).
+
+The Linux [mapped presentation test](../../docs/benchmarks/mapped-and-search-20261217/README.md)
+uses the production pane and worker on a private Wayland output. It
+requests compositor feedback for the first snapshot containing each
+expected reply. The timing includes the GTK frame clock and avoids
+synchronous texture downloads. Physical scanout remains unmeasured.
+
 ### Clipboard and keyboard ordering
 
 The shared Shell pane reserves a place for each asynchronous text paste.

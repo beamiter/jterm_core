@@ -403,9 +403,23 @@ enum State {
     },
 }
 
+/// A whole printable token at a native feed boundary.
+pub(crate) enum NativePrint<'a> {
+    Ascii(&'a [u8]),
+    Scalar(char),
+}
+
+/// A complete plain CSI edit, including the length of its ESC [ introducer.
+pub(crate) struct HostedEdit {
+    pub consumed: usize,
+    pub command: u8,
+    pub params: [u16; 2],
+}
+
 #[derive(Debug)]
 struct CsiBuffers {
     raw: Vec<u8>,
+    intermediates: Vec<u8>,
     numbers: Vec<u16>,
     colon_flags: Vec<bool>,
 }
@@ -414,7 +428,9 @@ impl CsiBuffers {
     fn decode(&mut self, bytes: &[u8], profile: ParserProfile) -> (Vec<u16>, Vec<bool>) {
         let mut numbers = std::mem::take(&mut self.numbers);
         let mut colon_flags = std::mem::take(&mut self.colon_flags);
-        decode_csi_fields(bytes, profile, &mut numbers, &mut colon_flags);
+        if bytes.len() > 5 || !decode_short_csi_fields(bytes, &mut numbers, &mut colon_flags) {
+            decode_csi_fields(bytes, profile, &mut numbers, &mut colon_flags);
+        }
         (numbers, colon_flags)
     }
 }
@@ -484,6 +500,7 @@ pub struct Parser {
     repeat_source: bool,
     hosted_c1: bool,
     bounded: bool,
+    reject_csi_overflow: bool,
     apc_bytes: Option<usize>,
     osc52_bytes: Option<usize>,
     rejected: u64,
@@ -526,6 +543,7 @@ impl Parser {
             repeat_source: false,
             hosted_c1: false,
             bounded: false,
+            reject_csi_overflow: false,
             apc_bytes: None,
             osc52_bytes: None,
             rejected: 0,
@@ -553,14 +571,17 @@ impl Parser {
             mut raw_params,
             mut params,
             mut colon_flags,
+            mut intermediates,
             ..
         } = event
         {
             raw_params.clear();
             params.clear();
             colon_flags.clear();
+            intermediates.clear();
             self.csi_buffers = Some(CsiBuffers {
                 raw: raw_params,
+                intermediates,
                 numbers: params,
                 colon_flags,
             });
@@ -610,7 +631,9 @@ impl Parser {
                 .csi_buffers
                 .as_mut()
                 .map_or_else(Vec::new, |buffers| std::mem::take(&mut buffers.raw)),
-            intermediates: Vec::new(),
+            intermediates: self.csi_buffers.as_mut().map_or_else(Vec::new, |buffers| {
+                std::mem::take(&mut buffers.intermediates)
+            }),
         }
     }
 
@@ -636,6 +659,14 @@ impl Parser {
         parser.bounded = true;
         Ok(parser)
     }
+
+    /// Compatibility scanner users can inspect a truncated CSI. A live VT
+    /// must never execute its retained prefix as a different command.
+    pub(crate) fn for_terminal(mut self) -> Self {
+        self.reject_csi_overflow = self.bounded;
+        self
+    }
+
     pub(crate) fn enable_inline_graphics_packets(&mut self) {
         self.apc_bytes = Some(64 * 1024);
     }
@@ -693,6 +724,45 @@ impl Parser {
     /// non-ASCII charset dispatch, preserving its per-glyph capture boundaries.
     pub fn set_ascii_batching(&mut self, enabled: bool) {
         self.ascii_batching = enabled;
+    }
+
+    /// Consume exactly the token the ordinary scanner would emit. The host
+    /// can replace the parser between any two native graphic effects.
+    #[inline]
+    pub(crate) fn take_native_print<'a>(
+        &mut self,
+        input: &'a [u8],
+        offset: usize,
+        profile: ParserProfile,
+    ) -> Option<NativePrint<'a>> {
+        if !self.bounded
+            || self.profile != profile
+            || !matches!(self.state, State::Ground)
+            || !self.utf8.is_empty()
+            || self.replacement_pending
+            || self.capture.is_some()
+            || (self.frost() && self.feed_offset != offset)
+        {
+            return None;
+        }
+        let (len, token) = match *input.first()? {
+            32..=126 if self.ascii_batching => {
+                let len = 1 + printable_ascii_prefix(&input[1..]);
+                (len, NativePrint::Ascii(&input[..len]))
+            }
+            lead @ 0xc2..=0xf4 => {
+                let len = 2 + usize::from(lead >= 0xe0) + usize::from(lead >= 0xf0);
+                let ch = complete_utf8_scalar(input.get(..len)?)?;
+                if self.decodes_hosted_c1(ch) {
+                    return None;
+                }
+                (len, NativePrint::Scalar(ch))
+            }
+            _ => return None,
+        };
+        self.feed_start = false;
+        self.feed_offset += len;
+        Some(token)
     }
 
     /// Take ordinary Hosted output without materializing parser events.
@@ -930,6 +1000,44 @@ impl Parser {
         self.feed_start = false;
         self.feed_offset += end + 3;
         Some((&body[..end], count))
+    }
+
+    /// Recognize plain cursor motions, EL and a single SGR field. Both coordinates fit
+    /// the supported viewport in three digits. Leave longer fields, private
+    /// syntax, C0 interruptions and incomplete input to the normal scanner.
+    #[inline]
+    pub(crate) fn hosted_edit(&self, body: &[u8]) -> Option<HostedEdit> {
+        if !self.bounded || !self.admits_hosted_utf8() {
+            return None;
+        }
+        let mut params = [1; 2];
+        let mut rest = body;
+        for (index, param) in params.iter_mut().enumerate() {
+            let mut value = 0;
+            for _ in 0..3 {
+                let [digit @ b'0'..=b'9', tail @ ..] = rest else {
+                    break;
+                };
+                value = value * 10 + u16::from(digit - b'0');
+                rest = tail;
+            }
+            *param = value;
+            match *rest.first()? {
+                b';' if index == 0 => rest = &rest[1..],
+                final_byte @ (b'A'..=b'H' | b'd' | b'f' | b'K' | b'm')
+                    if index == 0 || matches!(final_byte, b'H' | b'f') =>
+                {
+                    let consumed = body.len() - rest.len() + 3;
+                    return Some(HostedEdit {
+                        consumed,
+                        command: final_byte,
+                        params,
+                    });
+                }
+                _ => return None,
+            }
+        }
+        None
     }
 
     /// The host has identified `ESC ] 8 ;`. Take its bounded fields only
@@ -1244,39 +1352,46 @@ impl Parser {
                             if let Some(capture) = self.capture.as_mut() {
                                 capture.escape = true;
                             }
-                            // A present two-byte introducer has no
-                            // intermediate public event. Enter its active state
-                            // directly instead of moving an empty Escape state
-                            // through another reducer iteration. Split prefixes
-                            // retain the ordinary Escape path below.
-                            let kind = if self.bounded {
-                                match input.get(at) {
-                                    Some(b'[') => {
-                                        at += 1;
-                                        if at < input.len() {
-                                            if let Some((consumed, event)) = complete_short_csi(
-                                                &input[at..],
-                                                self.profile,
-                                                self.csi_buffers.as_mut(),
-                                            ) {
-                                                at += consumed;
-                                                emit!(event);
-                                            }
+                            // Contiguous ESC finals need no intermediate state.
+                            // Only bounded feeds also fold the CSI and string
+                            // introducers. A split ESC still enters Escape.
+                            let kind = match input.get(at) {
+                                Some(b'[') if self.bounded => {
+                                    at += 1;
+                                    if at < input.len() {
+                                        if let Some((consumed, event)) = complete_short_csi(
+                                            &input[at..],
+                                            self.profile,
+                                            self.csi_buffers.as_mut(),
+                                        ) {
+                                            at += consumed;
+                                            emit!(event);
                                         }
-                                        self.state = self.start_csi();
-                                        continue;
                                     }
-                                    Some(b']') => Some(StringKind::Osc),
-                                    Some(b'P') => Some(StringKind::Dcs),
-                                    Some(b'X') => Some(StringKind::Sos),
-                                    Some(b'^') => Some(StringKind::Pm),
-                                    Some(b'_') => Some(StringKind::Apc),
-                                    _ => None,
+                                    self.state = self.start_csi();
+                                    continue;
                                 }
-                            } else {
-                                None
+                                Some(b']') => Some(StringKind::Osc),
+                                Some(b'P') => Some(StringKind::Dcs),
+                                Some(b'X') => Some(StringKind::Sos),
+                                Some(b'^') => Some(StringKind::Pm),
+                                Some(b'_') => Some(StringKind::Apc),
+                                Some(b'[') => None,
+                                Some(&final_byte @ 0x30..=0x7e) => {
+                                    at += 1;
+                                    // Ground has already resolved any pending
+                                    // UTF-8 or replacement before ESC, including RIS.
+                                    debug_assert!(
+                                        self.utf8.is_empty() && !self.replacement_pending
+                                    );
+                                    emit!(Event::Escape {
+                                        intermediates: Vec::new(),
+                                        final_byte,
+                                    });
+                                }
+                                _ => None,
                             };
-                            if let Some(kind) = kind {
+                            if let Some(kind) = kind.filter(|_| self.bounded) {
                                 at += 1;
                                 self.state = State::String {
                                     kind,
@@ -1368,6 +1483,12 @@ impl Parser {
                                 .iter()
                                 .take_while(|&&byte| (0x30..=param_end).contains(&byte))
                                 .count();
+                            if self.reject_csi_overflow && length > limit - params.len() {
+                                at += length;
+                                self.state = State::DiscardCsi;
+                                self.rejected = self.rejected.saturating_add(1);
+                                abandon!(Some(Event::Boundary));
+                            }
                             let retained = length.min(limit - params.len());
                             params.extend_from_slice(&input[at..at + retained]);
                             at += length;
@@ -1376,6 +1497,11 @@ impl Parser {
                         if (0x20..=0x2f).contains(&byte) {
                             if intermediates.len() < 8 {
                                 intermediates.push(byte);
+                            } else if self.reject_csi_overflow {
+                                at += 1;
+                                self.state = State::DiscardCsi;
+                                self.rejected = self.rejected.saturating_add(1);
+                                abandon!(Some(Event::Boundary));
                             }
                             at += 1;
                             continue;
@@ -1445,26 +1571,31 @@ impl Parser {
                     kind,
                     mut previous_escape,
                 } => {
-                    let mut ended = false;
-                    while let Some(&byte) = input.get(at) {
-                        at += 1;
-                        if (previous_escape && byte == b'\\')
-                            || (kind == StringKind::Osc && byte == 7)
-                            || matches!(byte, 0x18 | 0x1a)
-                        {
-                            ended = true;
-                            break;
+                    // The discarded body is opaque. Only ST, CAN, SUB and
+                    // OSC BEL may end it. An embedded ESC cannot restart CSI.
+                    while at < input.len() {
+                        if previous_escape && input[at] == b'\\' {
+                            at += 1;
+                            abandon!(Some(Event::Boundary));
                         }
-                        previous_escape = byte == 0x1b;
-                    }
-                    if !ended {
-                        self.state = State::DiscardString {
-                            kind,
-                            previous_escape,
+                        let Some(skip) =
+                            string_boundary_position(&input[at..], kind == StringKind::Osc)
+                        else {
+                            at = input.len();
+                            previous_escape = false;
+                            break;
                         };
-                        abandon!(None);
+                        at += skip + 1;
+                        if input[at - 1] != 0x1b {
+                            abandon!(Some(Event::Boundary));
+                        }
+                        previous_escape = true;
                     }
-                    abandon!(Some(Event::Boundary));
+                    self.state = State::DiscardString {
+                        kind,
+                        previous_escape,
+                    };
+                    abandon!(None);
                 }
                 discarded @ (State::DiscardCsi | State::DiscardEscape) => {
                     let first_final = if matches!(discarded, State::DiscardCsi) {
@@ -2153,9 +2284,41 @@ pub(crate) fn hosted_text_line(input: &[u8]) -> Option<usize> {
     }
 }
 
+// Find the first byte outside the CSI digit, colon and semicolon range.
+// The caller bounds the lookahead, which can include subsequent commands.
+#[inline]
+fn csi_parameter_boundary(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < 16 {
+        return bytes
+            .iter()
+            .position(|&byte| !(0x30..=0x3b).contains(&byte));
+    }
+    let mut chunks = bytes.chunks_exact(8);
+    let mut offset = 0;
+    for chunk in &mut chunks {
+        let word = u64::from_le_bytes(chunk.try_into().unwrap());
+        // Valid bytes have high nibble 3 and low nibble 0..=11.
+        // Bits 3 and 2 are both set only for low nibbles 12..=15.
+        // The mask selects bit 2 in each byte so adjacent bytes cannot
+        // interfere. Little-endian order puts the first byte at the LSB.
+        let invalid = ((word ^ 0x3030_3030_3030_3030) & 0xf0f0_f0f0_f0f0_f0f0)
+            | (word & (word >> 1) & 0x0404_0404_0404_0404);
+        if invalid != 0 {
+            return Some(offset + invalid.trailing_zeros() as usize / 8);
+        }
+        offset += 8;
+    }
+    chunks
+        .remainder()
+        .iter()
+        .position(|&byte| !(0x30..=0x3b).contains(&byte))
+        .map(|i| offset + i)
+}
+
 // Complete contiguous CSI commands without building parser carry. Include a
 // paired RGB foreground/background and other ordinary rendition fields. Split
-// input, intermediates and longer lists still enter the state machine.
+// input and longer lists still enter the state machine. A single intermediate
+// covers cursor style, mode queries and rectangular operations.
 #[inline(never)]
 fn complete_short_csi<'a>(
     input: &'a [u8],
@@ -2167,28 +2330,35 @@ fn complete_short_csi<'a>(
         [first @ (b'<' | b'=' | b'>' | b'?'), rest @ ..] => (Some(*first), rest),
         _ => (None, input),
     };
-    let end = body
-        .iter()
-        .take(MAX_SHORT_PARAMS + 1)
-        .position(|&byte| !(0x30..=0x3b).contains(&byte))?;
-    let final_byte = body[end];
-    if !(0x40..=0x7e).contains(&final_byte) {
-        return None;
-    }
-    let consumed = end + 1 + usize::from(private_prefix.is_some());
+    let end = csi_parameter_boundary(&body[..body.len().min(MAX_SHORT_PARAMS + 1)])?;
+    let (intermediate, final_byte) = match body[end..] {
+        [final_byte @ 0x40..=0x7e, ..] => (None, final_byte),
+        [byte @ 0x20..=0x2f, final_byte @ 0x40..=0x7e, ..] => (Some(byte), final_byte),
+        _ => return None,
+    };
+    let consumed =
+        end + 1 + usize::from(private_prefix.is_some()) + usize::from(intermediate.is_some());
     let raw = &body[..end];
-    let (raw_params, params, colon_flags) = match buffers {
+    let (raw_params, params, colon_flags, mut intermediates) = match buffers {
         Some(buffers) => {
             let mut raw_params = std::mem::take(&mut buffers.raw);
             raw_params.extend_from_slice(raw);
             let (params, colon_flags) = buffers.decode(raw, profile);
-            (raw_params, params, colon_flags)
+            (
+                raw_params,
+                params,
+                colon_flags,
+                std::mem::take(&mut buffers.intermediates),
+            )
         }
         None => {
             let (params, colon_flags) = parse_profiled_csi_params(raw, profile);
-            (raw.to_vec(), params, colon_flags)
+            (raw.to_vec(), params, colon_flags, Vec::new())
         }
     };
+    if let Some(byte) = intermediate {
+        intermediates.push(byte);
+    }
     Some((
         consumed,
         Event::Csi {
@@ -2196,7 +2366,7 @@ fn complete_short_csi<'a>(
             params,
             colon_flags,
             private_prefix,
-            intermediates: Vec::new(),
+            intermediates,
             final_byte,
         },
     ))
@@ -2293,6 +2463,37 @@ fn short_csi_number(bytes: &[u8]) -> Option<u16> {
     }
 }
 
+#[inline]
+fn decode_short_csi_fields(bytes: &[u8], params: &mut Vec<u16>, flags: &mut Vec<bool>) -> bool {
+    if bytes.is_empty() {
+        return true;
+    }
+    if let Some(number) = short_csi_number(bytes) {
+        params.push(number);
+        flags.push(false);
+        return true;
+    }
+    if let Some(pair) = short_csi_pair(bytes) {
+        params.extend_from_slice(&pair);
+        flags.extend_from_slice(&[false, false]);
+        return true;
+    }
+    false
+}
+
+#[inline]
+fn short_csi_pair(bytes: &[u8]) -> Option<[u16; 2]> {
+    let separator = match bytes {
+        [_, b';', _, ..] if bytes.len() <= 4 => 1,
+        [_, _, b';', _, ..] if bytes.len() <= 5 => 2,
+        _ => return None,
+    };
+    Some([
+        short_csi_number(&bytes[..separator])?,
+        short_csi_number(&bytes[separator + 1..])?,
+    ])
+}
+
 fn parse_profiled_csi_params(bytes: &[u8], profile: ParserProfile) -> (Vec<u16>, Vec<bool>) {
     if bytes.is_empty() {
         return (Vec::new(), Vec::new());
@@ -2300,18 +2501,8 @@ fn parse_profiled_csi_params(bytes: &[u8], profile: ParserProfile) -> (Vec<u16>,
     if let Some(number) = short_csi_number(bytes) {
         return (vec![number], vec![false]);
     }
-    let separator = match bytes {
-        [_, b';', _, ..] if bytes.len() <= 4 => Some(1),
-        [_, _, b';', _, ..] if bytes.len() <= 5 => Some(2),
-        _ => None,
-    };
-    if let Some(index) = separator {
-        if let (Some(left), Some(right)) = (
-            short_csi_number(&bytes[..index]),
-            short_csi_number(&bytes[index + 1..]),
-        ) {
-            return (vec![left, right], vec![false, false]);
-        }
+    if let Some([left, right]) = short_csi_pair(bytes) {
+        return (vec![left, right], vec![false, false]);
     }
     // Long lists can otherwise grow both output buffers several times.
     let mut params = Vec::new();
@@ -2396,6 +2587,114 @@ mod hot_path_parity {
             }
         }
         assert_eq!(first_carriage_return(b"\r\r\r\r\r\r\r\r"), Some(0));
+    }
+
+    #[test]
+    fn native_print_consumes_only_whole_ground_tokens() {
+        let limits = ParserLimits {
+            pending_bytes: 32,
+            kitty_recovery_bytes: 8,
+        };
+        let stream = [
+            "aé界𠀀\x1b[31mxy\x1b]0;title\x07".as_bytes(),
+            b"\xe0\x80\x80z\xe2\x82B\xf4\x90\x80\x80!",
+            b"\x1b[1\n;2Hxy\xc2\x9b2J\x1bPq\x1b\\end",
+        ]
+        .concat();
+        for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+            for split in 0..=stream.len() {
+                let make = || {
+                    let mut parser = Parser::with_bounded_profile(limits, profile).unwrap();
+                    parser.set_hosted_c1(true);
+                    parser
+                };
+                let (mut fast, mut reference) = (make(), make());
+                let mut direct = 0;
+                for input in [&stream[..split], b"", &stream[split..]] {
+                    fast.begin_feed();
+                    reference.begin_feed();
+                    let mut at = 0;
+                    loop {
+                        let bytes = &input[at..];
+                        let expected = reference.next(bytes);
+                        if let Some(token) = fast.take_native_print(bytes, at, profile) {
+                            let (len, event) = match token {
+                                NativePrint::Ascii(run) => (run.len(), Event::Ascii(run)),
+                                NativePrint::Scalar(ch) => (ch.len_utf8(), Event::Print(ch)),
+                            };
+                            direct += 1;
+                            assert_eq!(len, expected.consumed);
+                            assert_eq!(Some(event), expected.event);
+                            assert!(!expected.abandoned_apc);
+                            if profile == ParserProfile::FrostLegacyV1 {
+                                assert_eq!(
+                                    expected.capture,
+                                    Some(CaptureStep {
+                                        started: true,
+                                        end: Some(CaptureEnd::Complete {
+                                            token: Some(CaptureToken {
+                                                prefix: Vec::new(),
+                                                input_range: at..at + len
+                                            }),
+                                            escape: false
+                                        })
+                                    })
+                                );
+                            }
+                        } else {
+                            let step = fast.next(bytes);
+                            assert_eq!(step.consumed, expected.consumed);
+                            assert_eq!(step.event, expected.event);
+                            assert_eq!(step.capture, expected.capture);
+                        }
+                        at += expected.consumed;
+                        assert_eq!(fast.feed_offset, reference.feed_offset);
+                        if expected.event.is_none() {
+                            break;
+                        }
+                    }
+                }
+                assert!(direct > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn intermediate_buffer_survives_plain_and_fragmented_csi() {
+        let limits = ParserLimits {
+            pending_bytes: 128,
+            kitty_recovery_bytes: 32,
+        };
+        for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+            let mut parser = Parser::with_bounded_profile(limits, profile).unwrap();
+            let mut allocation = None;
+            for (input, expected) in [
+                (b"\x1b[?2026$p".as_slice(), b"$".as_slice()),
+                (b"\x1b[6n", b""),
+                (b"\x1b[2 ", b""),
+                (b"q", b" "),
+                (b"\x1b[1;2;3;4;1$r", b"$"),
+            ] {
+                parser.begin_feed();
+                let step = parser.next(input);
+                assert_eq!(step.consumed, input.len());
+                if input.ends_with(b" ") {
+                    assert!(step.event.is_none());
+                    continue;
+                }
+                let event = step.event.unwrap();
+                let Event::Csi { intermediates, .. } = &event else {
+                    panic!("{event:?}")
+                };
+                assert_eq!(intermediates, expected);
+                assert_eq!(
+                    *allocation.get_or_insert(intermediates.as_ptr()),
+                    intermediates.as_ptr()
+                );
+                parser.recycle_csi(event);
+                assert!(parser.next(b"").event.is_none());
+            }
+        }
     }
 
     #[test]
@@ -2872,6 +3171,12 @@ mod hot_path_parity {
                 inputs.push([&[0x1b, introducer], suffix].concat());
             }
         }
+        // Cover the entire ESC final range, including the CSI and
+        // string introducers that must stay on their separate paths.
+        // Embedded C0 has distinct bounded semantics (see below).
+        for final_byte in 0x30..=0x7e {
+            inputs.push(vec![0x1b, final_byte, b'Z']);
+        }
         let all_control_bytes: Vec<_> = (0..=255).collect();
         let mut bounded_control_bytes = all_control_bytes.clone();
         // Complete ESC before the next C0 in the legacy parity vector.
@@ -2956,6 +3261,89 @@ mod hot_path_parity {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn reused_short_csi_fields_match_profile_decoder() {
+    for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+        let mut buffers = CsiBuffers {
+            raw: Vec::new(),
+            intermediates: Vec::new(),
+            numbers: Vec::with_capacity(16),
+            colon_flags: Vec::with_capacity(16),
+        };
+        let addresses = (buffers.numbers.as_ptr(), buffers.colon_flags.as_ptr());
+        let mut check = |bytes: &str| {
+            let mut expected = (Vec::new(), Vec::new());
+            decode_csi_fields(bytes.as_bytes(), profile, &mut expected.0, &mut expected.1);
+            let (mut numbers, mut flags) = buffers.decode(bytes.as_bytes(), profile);
+            assert_eq!(
+                (&numbers, &flags),
+                (&expected.0, &expected.1),
+                "{bytes:?}, {profile:?}"
+            );
+            assert_eq!((numbers.as_ptr(), flags.as_ptr()), addresses);
+            assert_eq!(
+                parse_profiled_csi_params(bytes.as_bytes(), profile),
+                expected
+            );
+            numbers.clear();
+            flags.clear();
+            buffers.numbers = numbers;
+            buffers.colon_flags = flags;
+        };
+        for number in 0..100 {
+            check(&number.to_string());
+        }
+        for left in 0..100 {
+            for right in 0..100 {
+                check(&format!("{left};{right}"));
+            }
+        }
+        for bytes in [
+            "", ";", "1;", ";2", "1:2", "001", "65536", "1;;2", "12;345", "?3", "01;02",
+        ] {
+            check(bytes);
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn csi_parameter_boundary_matches_byte_scan_in_every_lane() {
+    let mut bytes = [b'0'; 65];
+    for (i, byte) in bytes.iter_mut().enumerate() {
+        *byte = b'0' + (i % 12) as u8;
+    }
+    for len in 0..=bytes.len() {
+        let data = &mut bytes[..len];
+        assert_eq!(csi_parameter_boundary(data), None);
+        for at in 0..len {
+            let saved = data[at];
+            for value in 0..=u8::MAX {
+                data[at] = value;
+                let expected = data.iter().position(|b| !(b'0'..=b';').contains(b));
+                assert_eq!(csi_parameter_boundary(data), expected, "{len} {at} {value}");
+            }
+            data[at] = saved;
+        }
+    }
+    for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+        for n in [15, 16, 17, 63, 64, 65] {
+            let input = format!("?{}$pAFTER", "1".repeat(n));
+            let result = complete_short_csi(input.as_bytes(), profile, None);
+            if n > 64 {
+                assert!(result.is_none());
+            } else {
+                let (consumed, event) = result.unwrap();
+                assert_eq!(&input[consumed..], "AFTER");
+                assert!(matches!(event, Event::Csi {
+                    private_prefix: Some(b'?'), final_byte: b'p', raw_params, intermediates, ..
+                } if raw_params.len() == n && intermediates == b"$"));
             }
         }
     }

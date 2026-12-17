@@ -99,10 +99,24 @@ def check_item(case, payload, mib, trials):
         yield item["mode"], item["stride"], medians
 
 
+def workloads(suite):
+    if suite == "captures":
+        source = runpy.run_path(str(HERE / "styled-captures.py"))
+        streams = {}
+        for name in source["CAPTURES"]:
+            data, _ = source["payload"](name)
+            # Keep complete captures. Even short outputs must exercise
+            # several packet boundaries in the untimed witness.
+            streams[name] = data * math.ceil(128 * 1024 / len(data))
+        return streams
+    require(suite == "standard", "unknown observation suite")
+    return {name: data for name, data, _ in PANEL["cases"]("all")}
+
+
 def verify(report):
     require(report["schema"] == "hosted-observation/v1" and report["complete"], "incomplete report")
     require(report["trials"] > 0 and report["mib"] > 0, "invalid parameters")
-    inputs = {name: data for name, data, _ in PANEL["cases"]("all")}
+    inputs = workloads(report.get("suite", "standard"))
     names = [case["name"] for case in report["cases"]]
     require(names and len(set(names)) == len(names), "empty or duplicate inputs")
     for case in report["cases"]:
@@ -116,13 +130,14 @@ def main():
     parser.add_argument("--baseline", type=Path, required=True)
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--cpu", type=int, required=True)
+    parser.add_argument("--suite", choices=("standard", "captures"), default="standard")
     parser.add_argument("--case", action="append")
     parser.add_argument("--mib", type=int, default=4)
     parser.add_argument("--trials", type=int, default=8)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    inputs = {name: data for name, data, _ in PANEL["cases"]("all")}
-    names = args.case or DEFAULTS
+    inputs = workloads(args.suite)
+    names = args.case or (list(inputs) if args.suite == "captures" else DEFAULTS)
     if not set(names) <= set(inputs) or len(set(names)) != len(names):
         parser.error("unknown or duplicate input")
     if args.cpu not in os.sched_getaffinity(0) or args.trials <= 0 or args.mib <= 0:
@@ -132,7 +147,9 @@ def main():
     binaries = (args.baseline.resolve(), args.candidate.resolve())
     scripts = [Path(__file__), HERE / "observe-native.rs", HERE / "hosted-control-panel.py",
                HERE / "native-peer-ingest.py"]
-    report = dict(schema="hosted-observation/v1", cpu=args.cpu, trials=args.trials, mib=args.mib,
+    if args.suite == "captures":
+        scripts.append(HERE / "styled-captures.py")
+    report = dict(schema="hosted-observation/v1", suite=args.suite, cpu=args.cpu, trials=args.trials, mib=args.mib,
                   binaries=dict(zip(("baseline", "candidate"), [sha(b.read_bytes()) for b in binaries])),
                   scripts={script.name: sha(script.read_bytes()) for script in scripts},
                   complete=False, cases=[])

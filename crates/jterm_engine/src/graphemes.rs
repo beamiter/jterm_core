@@ -8,7 +8,7 @@ const CACHE_SLOTS: usize = 1 << PRESENTATION_CACHE_BITS;
 const BREAK_CACHE_SLOTS: usize = 128;
 const LIGHT_SKIN_TONE: char = '\u{1f3fb}';
 
-// The core CJK Unified Ideographs block has fixed width two and GCB Other.
+// The CJK Unified Ideographs blocks have fixed width two and GCB Other.
 // Recheck these properties when the Unicode tables are upgraded.
 pub(crate) const CORE_HAN_HAS_FIXED_LAYOUT: bool =
     matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
@@ -16,7 +16,11 @@ pub(crate) const CORE_HAN_HAS_FIXED_LAYOUT: bool =
 
 #[inline]
 pub(crate) fn is_fixed_wide_ideograph(ch: char) -> bool {
-    CORE_HAN_HAS_FIXED_LAYOUT && matches!(ch, '\u{4e00}'..='\u{9fff}')
+    CORE_HAN_HAS_FIXED_LAYOUT
+        && matches!(ch, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}'
+            | '\u{20000}'..='\u{2a6df}' | '\u{2a700}'..='\u{2b73f}'
+            | '\u{2b740}'..='\u{2b81f}' | '\u{2b820}'..='\u{2ceaf}'
+            | '\u{2ceb0}'..='\u{2ebef}' | '\u{30000}'..='\u{3134f}')
 }
 
 // Keep ASCII between two-byte letters in the same single-column span.
@@ -888,6 +892,26 @@ mod tests {
                     assert_eq!(cache.scalar_extension(base, next, &mut cached), expected);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn extended_han_fast_path_matches_unicode_tables() {
+        let mut buffer = [0; MAX_CLUSTER_BYTES + 4];
+        for scalar in 0x3400..=0x3134f {
+            let Some(ch) = char::from_u32(scalar) else {
+                continue;
+            };
+            if !is_fixed_wide_ideograph(ch) {
+                continue;
+            }
+            assert_eq!(ch.width(), Some(2), "{ch:?}");
+            assert!(!may_contract(ch), "{ch:?}");
+            let mut encoded = [0; 4];
+            let text = ch.encode_utf8(&mut encoded);
+            assert!(extension(text, 'A', &mut buffer).is_none(), "{ch:?}");
+            assert!(extension(text, '界', &mut buffer).is_none(), "{ch:?}");
+            assert!(extension(text, '\u{301}', &mut buffer).is_some(), "{ch:?}");
         }
     }
 }

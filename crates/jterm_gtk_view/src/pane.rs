@@ -852,6 +852,50 @@ struct KeyCommit {
     composed: bool,
 }
 
+// Keep one early presentation opportunity per GDK frame. Output and
+// viewport readiness can arrive in different worker notifications.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum InputFeedback {
+    #[default]
+    Idle,
+    AwaitOutput,
+    AwaitViewport,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct InteractivePaint {
+    feedback: Cell<InputFeedback>,
+    last_frame: Cell<Option<i64>>,
+}
+
+#[cfg(target_os = "linux")]
+impl InteractivePaint {
+    fn input(&self) {
+        self.feedback.set(InputFeedback::AwaitOutput);
+    }
+
+    fn output(&self) {
+        if self.feedback.get() == InputFeedback::AwaitOutput {
+            self.feedback.set(InputFeedback::AwaitViewport);
+        }
+    }
+
+    fn eligible(&self, frame: i64) -> bool {
+        self.feedback.get() == InputFeedback::AwaitViewport && self.last_frame.get() != Some(frame)
+    }
+
+    fn captured(&self, early_frame: Option<i64>, newer_output: bool) {
+        if early_frame.is_some() {
+            self.last_frame.set(early_frame);
+        }
+        if !newer_output && self.feedback.get() == InputFeedback::AwaitViewport {
+            self.feedback.set(InputFeedback::Idle);
+        }
+    }
+}
+
 pub struct TerminalPane<P: Pty> {
     backend: Backend<P>,
     status_text: fn(&str, usize) -> String,
@@ -901,9 +945,7 @@ pub struct TerminalPane<P: Pty> {
     paste_queue: RefCell<std::collections::VecDeque<paste::Step<P>>>,
     input_revision: Cell<u64>,
     #[cfg(target_os = "linux")]
-    painted_input_revision: Cell<u64>,
-    #[cfg(target_os = "linux")]
-    interactive_paint_frame: Cell<Option<i64>>,
+    interactive_paint: InteractivePaint,
 }
 
 impl<P: Pty> TerminalPane<P> {
@@ -1136,9 +1178,7 @@ impl<P: Pty> TerminalPane<P> {
             paste_queue: RefCell::default(),
             input_revision: Cell::new(0),
             #[cfg(target_os = "linux")]
-            painted_input_revision: Cell::new(0),
-            #[cfg(target_os = "linux")]
-            interactive_paint_frame: Cell::new(None),
+            interactive_paint: InteractivePaint::default(),
         });
         if automatic_grid && session.pty().is_some() {
             session.resize(rows, columns, None);
@@ -1303,6 +1343,7 @@ impl<P: Pty> TerminalPane<P> {
             self.dirty.set(true);
         }
         if update.output_changed {
+            self.interactive_paint.output();
             self.notify(PaneEvent::Output);
         }
         self.notify_window(update.window);
@@ -1340,15 +1381,14 @@ impl<P: Pty> TerminalPane<P> {
             owner.prepare_viewport(self.viewport_request(), refresh_stale);
             // Apply the first available update following local input before
             // GTK's next layout pass. Sustained output remains frame paced.
-            if update.output_changed
+            if (update.output_changed || update.viewport_ready)
                 && self.input_focused.get()
                 && self.scroll_top.get().is_none()
-                && self.input_revision.get() != self.painted_input_revision.get()
             {
                 if let Some(clock) = self.view.widget.frame_clock() {
-                    let frame = Some(clock.frame_counter());
-                    if self.interactive_paint_frame.replace(frame) != frame {
-                        self.paint();
+                    let frame = clock.frame_counter();
+                    if self.interactive_paint.eligible(frame) {
+                        self.paint_for_frame(Some(frame));
                         self.sync_input_cursor();
                     }
                 }
@@ -1883,6 +1923,8 @@ impl<P: Pty> TerminalPane<P> {
 
     fn disconnect_frame_clock(&self) {
         #[cfg(target_os = "linux")]
+        self.interactive_paint.last_frame.set(None);
+        #[cfg(target_os = "linux")]
         if let Some(timing) = self.runtime().and_then(|owner| owner.timing()) {
             self.presentation_timing.borrow_mut().detach(timing);
         }
@@ -1927,6 +1969,10 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn paint(&self) {
+        self.paint_for_frame(None);
+    }
+
+    fn paint_for_frame(&self, _early_frame: Option<i64>) {
         if !self.can_paint() {
             return;
         }
@@ -1976,6 +2022,10 @@ impl<P: Pty> TerminalPane<P> {
                 return;
             }
         };
+        // Busy and pending polls returned above. Claim the frame before
+        // GTK callbacks can reenter or admit a new input.
+        #[cfg(target_os = "linux")]
+        self.interactive_paint.captured(_early_frame, newer_output);
         #[cfg(target_os = "linux")]
         let paint_started =
             matches!(&self.backend, Backend::Runtime(_)).then(std::time::Instant::now);
@@ -2015,10 +2065,6 @@ impl<P: Pty> TerminalPane<P> {
         );
         self.painted_source.set(Some((frame.stamp(), history_top)));
         self.dirty.set(newer_output);
-        #[cfg(target_os = "linux")]
-        if !newer_output {
-            self.painted_input_revision.set(self.input_revision.get());
-        }
         self.paint_find();
         // Resize and projection publication can invalidate Find without new
         // child bytes. Refresh after painting, outside the runtime lock.
@@ -2309,6 +2355,8 @@ impl<P: Pty> TerminalPane<P> {
         let revision = self.input_revision.get().wrapping_add(1);
         self.input_revision.set(revision);
         #[cfg(target_os = "linux")]
+        self.interactive_paint.input();
+        #[cfg(target_os = "linux")]
         if let Some(timing) = self.runtime().and_then(|owner| owner.timing()) {
             timing.input_admitted(revision);
         }
@@ -2331,7 +2379,20 @@ impl<P: Pty> TerminalPane<P> {
                 terminal.pty().write(&bytes).map(|()| true)
             }),
             #[cfg(target_os = "linux")]
-            Backend::Runtime(owner) => owner.input(encode),
+            Backend::Runtime(owner) => {
+                // Only light, focused input on the visible live grid can
+                // justify replacing a prefetched response before GTK polls.
+                if self.input_focused.get()
+                    && self.recent_paint_cost.get() <= self.paint_budget.get()
+                    && self.view.widget.is_mapped()
+                    && self.scroll_top.get().is_none()
+                    && !self.has_selection()
+                {
+                    owner.input_with_refresh(encode, true)
+                } else {
+                    owner.input(encode)
+                }
+            }
         }
     }
 
@@ -3358,8 +3419,40 @@ fn mouse_modifiers(modifiers: gdk::ModifierType) -> u8 {
 
 #[cfg(test)]
 mod transcript_tests {
+    #[cfg(target_os = "linux")]
+    mod mapped;
     use super::*;
     use crate::{TranscriptView, TranscriptZoneOrigin};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn early_paint_waits_for_output_and_spends_a_frame_only_on_capture() {
+        let paint = InteractivePaint::default();
+        paint.input();
+        // A resize or other pending capture predates the key response.
+        paint.captured(None, false);
+        assert!(!paint.eligible(7));
+        paint.output();
+        assert!(paint.eligible(7));
+        // A busy or pending poll leaves the same frame available on wake.
+        assert!(paint.eligible(7));
+        paint.captured(Some(7), true);
+        paint.output();
+        assert!(!paint.eligible(7));
+        assert!(paint.eligible(8));
+        paint.captured(None, false);
+        assert!(!paint.eligible(8));
+        paint.output();
+        assert!(!paint.eligible(9));
+        paint.input();
+        paint.output();
+        paint.captured(Some(9), false);
+        paint.input();
+        assert!(!paint.eligible(10));
+        paint.output();
+        assert!(!paint.eligible(9));
+        assert!(paint.eligible(10));
+    }
 
     #[test]
     fn pointer_generation_expires_reports_but_consumes_the_old_physical_release() {
@@ -3603,6 +3696,17 @@ mod transcript_tests {
             .default_height(400)
             .child(&page)
             .build();
+        // A GTK frame clock also ticks for theme transitions. Isolate
+        // terminal scheduling and count actual preparations as well.
+        let settings = gtk4::prelude::WidgetExt::settings(&window);
+        settings.set_gtk_enable_animations(false);
+        settings.set_gtk_cursor_blink(false);
+        let paints = Rc::new(Cell::new(0));
+        let observed = paints.clone();
+        assert!(pane
+            .transcript_painted
+            .set(Box::new(move || observed.set(observed.get() + 1)))
+            .is_ok());
         let buffer = pane.screen().buffer();
         let visible_text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
         let run_for = |duration| {
@@ -3619,7 +3723,7 @@ mod transcript_tests {
             }
         };
 
-        output.apply(b"before map").unwrap();
+        output.apply(b"\x1b[?25lbefore map").unwrap();
         window.present();
         wait_for("initial frame", &|| {
             visible_text().contains("before map") && pane.grid_matches_allocation()
@@ -3634,8 +3738,12 @@ mod transcript_tests {
         run_for(Duration::from_millis(250));
         let clock = pane.screen().frame_clock().unwrap();
         let idle_frame = clock.frame_counter();
+        let idle_paints = paints.get();
+        assert!(idle_paints > 0);
         run_for(Duration::from_millis(300));
-        assert!(clock.frame_counter() - idle_frame <= 2, "idle frames");
+        assert_eq!(paints.get(), idle_paints, "idle terminal preparations");
+        let frames = clock.frame_counter() - idle_frame;
+        assert!(frames <= 2, "{frames} idle frames");
 
         buffer.select_range(&buffer.start_iter(), &buffer.iter_at_offset(4));
         output.apply(b"\r\nafter idle").unwrap();

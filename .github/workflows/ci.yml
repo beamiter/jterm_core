@@ -243,6 +243,14 @@ jobs:
           xvfb-run -a python3 "$suite/query_wire.py" "$output/query-wire" --engine "$engines/pty_replay"
           xvfb-run -a python3 "$suite/compare.py" "$output/reference" --engine "$engines/alternate_reference"
           xvfb-run -a python3 "$suite/vte_clipboard.py" "$output/libvte-copy.json"
+          log="$output/gtk-live-viewport.log"
+          cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib -- --exact \
+            runtime_shell::single_live_input_allows_only_one_unconsumed_replacement \
+            runtime_shell::input_burst_refreshes_the_same_slot_with_a_hard_limit \
+            runtime_shell::repeated_live_refreshes_share_a_deadline_until_the_slot_is_taken \
+            runtime_shell::live_replacement_preserves_held_output_and_admitted_delivery \
+            --test-threads=1 | tee "$log"
+          grep -F '4 passed; 0 failed; 0 ignored;' "$log"
           xvfb-run -a cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib selection_joins_wide_wraps_in_live_and_archived_rows -- --ignored --test-threads=1 | tee "$output/gtk-selection.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-selection.log"
           xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib paste_orders_ime_and_cancels_pending_input_on_focus_loss -- --ignored --test-threads=1 | tee "$output/gtk-paste-order.log"
@@ -251,6 +259,29 @@ jobs:
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-word-selection.log"
           xvfb-run -a env GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes -- --ignored --test-threads=1 | tee "$output/gtk-glyph-admission.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-glyph-admission.log"
+          for probe in \
+            nonadjacent_dense_rows_share_only_matching_text_and_colors \
+            padded_ascii_backgrounds_match_individual_fills_after_a_host_tag \
+            dense_recolor_retains_untouched_glyphs_and_matches_reshaping \
+            prompt_edits_move_the_block_without_replacing_the_row \
+            reentrant_delete_during_prompt_edit_rebuilds_the_buffer \
+            styled_prompt_preserves_prefix_tags_copy_and_cursor_geometry; do
+            log="$output/gtk-$probe.log"
+            xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo \
+              cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+              -- --ignored --exact "view::repaint_probe::$probe" | tee "$log"
+            grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          done
+          log="$output/gtk-reentrant-insert.log"
+          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo G_DEBUG=fatal-warnings \
+            cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+            -- --ignored --exact view::conceal_linear::synchronous_publication_reentry_and_later_mutations_fail_closed | tee "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          log="$output/gtk-grapheme-edit.log"
+          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo G_DEBUG=fatal-warnings \
+            cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+            -- --ignored --exact view::live_update_preserves_unchanged_buffer_rows_and_moves_the_caret | tee "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
           for renderer in cairo ngl; do
             log="$output/gtk-dense-rows-$renderer.log"
             xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER="$renderer" LIBGL_ALWAYS_SOFTWARE=1 cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib dense_rows_match_native_selection_find_and_scroll -- --ignored --test-threads=1 | tee "$log"

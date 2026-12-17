@@ -38,6 +38,8 @@ pub struct RuntimeShell {
     frontend_waiters: Arc<AtomicUsize>,
     worker: OnceCell<Thread>,
     timing: Option<Arc<RuntimeTiming>>,
+    #[cfg(test)]
+    pending_stale: std::cell::Cell<u64>,
     observers: Arc<crate::runtime_observer::ObserverHub>,
 }
 
@@ -55,9 +57,29 @@ struct State {
     captured_viewport: Option<CapturedViewport>,
     viewport_budget: Arc<RetainedBytesBudget>,
     viewport_retry_at: Option<Instant>,
+    // A new input may authorize one refresh. Repeated inputs cannot
+    // accumulate credits or allocate a second queue slot.
+    refresh_live_once: bool,
+    #[cfg(test)]
+    counts: ViewportCounts,
 }
 
+#[cfg(test)]
+#[derive(Default)]
+struct ViewportCounts {
+    captures: u64,
+    replacements: u64,
+    consumed: u64,
+}
+
+// Let a short input burst update an outstanding live frame. Once the
+// limit is reached only GTK can request more work for this slot.
+const MAX_INPUT_REPLACEMENTS: u8 = 2;
+const LIVE_REFRESH_INTERVAL: Duration = Duration::from_millis(2);
+
 struct CapturedViewport {
+    live_replacements: u8,
+    refresh_after: Option<Instant>,
     request: ViewportRequest,
     revision: u64,
     frame: Result<(ViewportFrame, RetainedBytes), String>,
@@ -85,7 +107,7 @@ pub(crate) struct ClipboardWrite {
 #[derive(Default)]
 pub(crate) struct Update {
     pub output_changed: bool,
-    viewport_ready: bool,
+    pub(crate) viewport_ready: bool,
     pub exit_status: Option<PtyExit>,
     pub failure: Option<String>,
     pub stopped: bool,
@@ -385,12 +407,17 @@ impl RuntimeShell {
                 captured_viewport: None,
                 viewport_budget: Arc::clone(process_frame_budget()),
                 viewport_retry_at: None,
+                refresh_live_once: false,
+                #[cfg(test)]
+                counts: ViewportCounts::default(),
             })),
             updates: Arc::new(Mutex::new(Update::default())),
             live_viewport: Arc::new(AtomicBool::new(false)),
             frontend_waiters: Arc::new(AtomicUsize::new(0)),
             worker: OnceCell::new(),
             timing: RuntimeTiming::configured(),
+            #[cfg(test)]
+            pending_stale: std::cell::Cell::new(0),
             observers: Arc::default(),
         })
     }
@@ -430,6 +457,7 @@ impl RuntimeShell {
         state.clipboard_allowed = false;
         state.clipboard_revision = state.clipboard_revision.wrapping_add(1);
         state.session.set_remote_clipboard_write(false, |_| false);
+        state.refresh_live_once = false;
         state.viewport_request = None;
         state.captured_viewport = None;
         state.viewport_retry_at = None;
@@ -564,6 +592,7 @@ impl RuntimeShell {
     pub fn close(&self) {
         if let Ok(mut state) = self.lock() {
             state.shutdown = true;
+            state.refresh_live_once = false;
             state.viewport_request = None;
             state.captured_viewport = None;
             state.close();
@@ -695,24 +724,47 @@ impl RuntimeShell {
         &self,
         encode: impl FnOnce(&Terminal) -> Result<Vec<u8>, String>,
     ) -> Result<bool, String> {
-        self.with_frontend_lock(Stage::InputLockWait, Stage::InputLockHeld, |state| {
-            if !state
-                .attachment
-                .as_ref()
-                .is_some_and(|view| view.attached())
-            {
-                return Err("terminal view is detached".into());
-            }
-            let bytes = encode(state.session.terminal())?;
-            if bytes.is_empty() {
-                return Ok(false);
-            }
-            state.session.submit_input(bytes)?;
+        self.input_with_refresh(encode, false)
+    }
+
+    pub(crate) fn input_with_refresh(
+        &self,
+        encode: impl FnOnce(&Terminal) -> Result<Vec<u8>, String>,
+        refresh: bool,
+    ) -> Result<bool, String> {
+        let submitted =
+            self.with_frontend_lock(Stage::InputLockWait, Stage::InputLockHeld, |state| {
+                if !state
+                    .attachment
+                    .as_ref()
+                    .is_some_and(|view| view.attached())
+                {
+                    return Err("terminal view is detached".into());
+                }
+                let bytes = encode(state.session.terminal())?;
+                if bytes.is_empty() {
+                    return Ok(false);
+                }
+                state.session.submit_input(bytes)?;
+                state.refresh_live_once = refresh
+                    && self.live_viewport.load(Ordering::Relaxed)
+                    && !state.closed
+                    && state.viewport_request.is_none()
+                    && state.viewport_retry_at.is_none()
+                    && state.captured_viewport.as_ref().is_none_or(|old| {
+                        old.request == LIVE_VIEWPORT
+                            && old.frame.is_ok()
+                            && old.live_replacements < MAX_INPUT_REPLACEMENTS
+                    });
+                Ok(true)
+            })?;
+        // The worker needs the session lock on its first turn after wake.
+        if submitted {
             if let Some(worker) = self.worker.get() {
                 worker.unpark();
             }
-            Ok(true)
-        })
+        }
+        Ok(submitted)
     }
 
     pub(crate) fn paste(&self, text: &str) -> Result<bool, String> {
@@ -766,6 +818,7 @@ impl RuntimeShell {
         if grid_changed {
             state.view_revision = state.view_revision.wrapping_add(1);
             state.captured_viewport = None;
+            state.refresh_live_once = false;
             self.observers.request_refresh();
         }
         if let Some(worker) = self.worker.get() {
@@ -779,6 +832,7 @@ impl RuntimeShell {
         state.session.set_history_row_limit(rows);
         state.view_revision = state.view_revision.wrapping_add(1);
         state.captured_viewport = None;
+        state.refresh_live_once = false;
         self.observers.request_refresh();
         if let Some(worker) = self.worker.get() {
             worker.unpark();
@@ -791,6 +845,7 @@ impl RuntimeShell {
         state.session.set_color_defaults(defaults);
         state.view_revision = state.view_revision.wrapping_add(1);
         state.captured_viewport = None;
+        state.refresh_live_once = false;
         self.observers.request_refresh();
         if let Some(worker) = self.worker.get() {
             worker.unpark();
@@ -814,14 +869,21 @@ impl RuntimeShell {
         if state.shutdown {
             return Ok(ViewportPoll::Pending);
         }
+        state.refresh_live_once = false;
         if let Some(captured) = state
             .captured_viewport
             .take()
             .filter(|captured| captured.request == request)
         {
+            #[cfg(test)]
+            if captured.frame.is_ok() {
+                state.counts.consumed += 1;
+            }
             let newer_output = captured.revision != state.view_revision;
             if newer_output {
-                self.queue_viewport(&mut state, request, false);
+                // Taking the slot cancels any live refresh delay. Wake
+                // the worker even if that same request was already queued.
+                self.request_viewport(&mut state, request);
             }
             return captured
                 .frame
@@ -831,9 +893,26 @@ impl RuntimeShell {
         Ok(ViewportPoll::Pending)
     }
 
+    #[cfg(test)]
+    pub(crate) fn viewport_counts(&self) -> (u64, u64, u64) {
+        let state = self.lock().unwrap();
+        let counts = &state.counts;
+        (counts.captures, counts.replacements, counts.consumed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pending_stale_count(&self) -> u64 {
+        self.pending_stale.get()
+    }
+
     pub(crate) fn prepare_viewport(&self, request: ViewportRequest, refresh_stale: bool) {
         if let Ok(mut state) = self.state.try_lock() {
             self.queue_viewport(&mut state, request, refresh_stale);
+            #[cfg(test)]
+            if state.pending_stale_viewport(request) {
+                self.pending_stale
+                    .set(self.pending_stale.get().saturating_add(1));
+            }
         }
     }
 
@@ -856,6 +935,10 @@ impl RuntimeShell {
         {
             return;
         }
+        self.request_viewport(state, request);
+    }
+
+    fn request_viewport(&self, state: &mut State, request: ViewportRequest) {
         state.viewport_request = Some(request);
         if let Some(worker) = self.worker.get() {
             worker.unpark();
@@ -958,15 +1041,57 @@ impl State {
         (read, update)
     }
 
+    #[cfg(test)]
+    fn pending_stale_viewport(&self, request: ViewportRequest) -> bool {
+        request == LIVE_VIEWPORT
+            && !self.closed
+            && !self.shutdown
+            && self.viewport_request == Some(request)
+            && self.viewport_retry_at.is_none()
+            && self.captured_viewport.as_ref().is_some_and(|captured| {
+                captured.request == request
+                    && captured.frame.is_ok()
+                    && captured.revision != self.view_revision
+            })
+    }
+
+    // Only coalesce repeated GTK refreshes of an occupied live slot.
+    // The first capture, input hints, scroll requests and a closed
+    // session bypass this delay. More output never moves the deadline.
+    fn viewport_deadline(&self) -> Option<Instant> {
+        if !self.closed && self.viewport_request == Some(LIVE_VIEWPORT) {
+            self.viewport_retry_at
+                .or_else(|| self.captured_viewport.as_ref()?.refresh_after)
+        } else {
+            self.viewport_retry_at
+        }
+    }
+
     fn capture_viewport(&mut self, prefetch_live: bool, timing: Option<&RuntimeTiming>) -> bool {
+        // Input can refresh a successful live capture. Never override an
+        // explicit request, retry, held publication, error or closed view.
+        let refresh = prefetch_live
+            && self.refresh_live_once
+            && self.viewport_request.is_none()
+            && self.viewport_retry_at.is_none()
+            && !self.closed
+            && self.captured_viewport.as_ref().is_some_and(|old| {
+                old.request == LIVE_VIEWPORT
+                    && old.revision != self.view_revision
+                    && old.frame.is_ok()
+            });
+        if refresh || self.viewport_request.is_some() {
+            self.refresh_live_once = false;
+        }
         let request = self.viewport_request.or_else(|| {
-            (prefetch_live && self.captured_viewport.is_none()).then_some(LIVE_VIEWPORT)
+            (prefetch_live && (self.captured_viewport.is_none() || refresh))
+                .then_some(LIVE_VIEWPORT)
         });
         let Some(request) = request else {
             return false;
         };
         let now = Instant::now();
-        if self.viewport_retry_at.is_some_and(|retry| now < retry) {
+        if self.viewport_deadline().is_some_and(|retry| now < retry) {
             return false;
         }
         let frame = match request.capture_for_paint(self.session.terminal(), self.closed) {
@@ -994,9 +1119,35 @@ impl State {
                 Ok((frame, delivery))
             }
             Ok(None) => return false,
+            // An optional refresh must not evict an already admitted frame.
+            // The ordinary stale poll will request a fresh capture.
+            Err(_) if refresh => return false,
             Err(error) => Err(error),
         };
+        #[cfg(test)]
+        if frame.is_ok() {
+            self.counts.captures += 1;
+            if self
+                .captured_viewport
+                .as_ref()
+                .is_some_and(|old| old.frame.is_ok())
+            {
+                self.counts.replacements += 1;
+            }
+        }
+        let live_replacements = self
+            .captured_viewport
+            .as_ref()
+            .filter(|old| {
+                request == LIVE_VIEWPORT
+                    && old.request == request
+                    && old.frame.is_ok()
+                    && frame.is_ok()
+            })
+            .map_or(0, |old| old.live_replacements.saturating_add(1));
         self.captured_viewport = Some(CapturedViewport {
+            live_replacements,
+            refresh_after: (live_replacements != 0).then_some(now + LIVE_REFRESH_INTERVAL),
             request,
             revision: self.view_revision,
             frame,
@@ -1044,8 +1195,16 @@ fn drive(
             let (read, mut update) = state.poll_session();
             let driven = wait_started.map(|_| Instant::now());
             let backlog = wait_started.and_then(|_| state.session.output_backlog());
-            let prefetch_live = live_viewport.load(Ordering::Relaxed)
-                && (update.output_changed || update.exit_status.is_some() || update.stopped);
+            let live = live_viewport.load(Ordering::Relaxed);
+            if !live {
+                state.refresh_live_once = false;
+            }
+            let prefetch_live =
+                live && (update.output_changed || update.exit_status.is_some() || update.stopped);
+            // Compare retry deadlines with the start of this attempt.
+            // If a live deadline expires during observer work, wake on
+            // return instead of adding the 8 ms held-publication retry.
+            let retry_base = Instant::now();
             update.viewport_ready = state.capture_viewport(prefetch_live, timing.as_deref());
             let captured = wait_started.map(|_| Instant::now());
             observer_dirty |=
@@ -1069,13 +1228,12 @@ fn drive(
                     }
                 }
             }
-            let now = Instant::now();
             let retry_at = runtime_retry_at(
-                now,
+                retry_base,
                 state.session.needs_write_retry(),
                 state
                     .viewport_request
-                    .map(|_| state.viewport_retry_at.unwrap_or(now)),
+                    .map(|_| state.viewport_deadline().unwrap_or(retry_base)),
                 (observers.active() && (observer_dirty || observers.requested()))
                     .then_some(observer_deadline),
             );
@@ -1151,6 +1309,13 @@ fn runtime_wait_uses_pending_deadlines_and_keeps_write_and_held_capture_retries(
     let budget = now + Duration::from_millis(64);
     let fallback = now + Duration::from_millis(8);
     assert_eq!(runtime_retry_at(now, false, None, None), None);
+    let live = now + LIVE_REFRESH_INTERVAL;
+    let wake = runtime_retry_at(now, false, Some(live), Some(short)).unwrap();
+    assert_eq!(wake, live);
+    // An observer finishing after the live deadline leaves no park time.
+    assert!(wake
+        .saturating_duration_since(live + Duration::from_millis(1))
+        .is_zero());
     assert_eq!(
         runtime_retry_at(now, false, Some(budget), None),
         Some(budget)
@@ -1776,4 +1941,305 @@ exit 17"#;
         assert!(!stale);
         assert!(contains(&explicit.frame, "paint-hidden"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn single_live_input_allows_only_one_unconsumed_replacement() {
+    // No worker thread. Advance the same state transitions explicitly so
+    // packet scheduling cannot turn two responses into a single read.
+    let args = ["/bin/sh", "-c", "exec sleep 30"].map(OsString::from);
+    let shell = RuntimeShell::new(Session::spawn_command(3, 20, &args, None, &[]).unwrap());
+    let budget = Arc::new(RetainedBytesBudget::new(1024 * 1024));
+    shell.lock().unwrap().viewport_budget = Arc::clone(&budget);
+    let send = || shell.input_with_refresh(|_| Ok(vec![b'x']), true).unwrap();
+    assert!(send());
+    assert!(!shell.lock().unwrap().refresh_live_once, "hidden input");
+    shell.set_live_viewport(true);
+    assert!(!shell.input_with_refresh(|_| Ok(Vec::new()), true).unwrap());
+    assert!(!shell.lock().unwrap().refresh_live_once, "empty input");
+
+    assert!(send());
+    {
+        let mut state = shell.lock().unwrap();
+        state.view_revision += 1;
+        assert!(state.capture_viewport(true, None));
+        assert!(!state.capture_viewport(true, None), "no new output");
+        let retained = budget.usage().retained_bytes;
+        state.view_revision += 1;
+        assert!(state.capture_viewport(true, None), "second packet");
+        assert_eq!(budget.usage().retained_bytes, retained);
+        state.view_revision += 1;
+        assert!(!state.capture_viewport(true, None), "bounded under load");
+        assert_eq!(state.captured_viewport.as_ref().unwrap().revision, 2);
+    }
+    assert!(matches!(
+        shell.poll_viewport(LIVE_VIEWPORT).unwrap(),
+        ViewportPoll::Ready((_, true, _))
+    ));
+    {
+        let mut state = shell.lock().unwrap();
+        assert!(state.viewport_request == Some(LIVE_VIEWPORT));
+        assert!(state.capture_viewport(false, None));
+    }
+    assert!(matches!(
+        shell.poll_viewport(LIVE_VIEWPORT).unwrap(),
+        ViewportPoll::Ready((_, false, _))
+    ));
+    assert_eq!(budget.usage().retained_bytes, 0);
+
+    assert!(send());
+    {
+        let mut state = shell.lock().unwrap();
+        state.view_revision += 1;
+        assert!(state.capture_viewport(true, None));
+        let original = state.view_revision;
+        let usage = budget.usage();
+        let blocked = budget
+            .reserve(usage.capacity_bytes - usage.retained_bytes)
+            .unwrap();
+        state.view_revision += 1;
+        assert!(!state.capture_viewport(true, None));
+        assert_eq!(state.captured_viewport.as_ref().unwrap().revision, original);
+        drop(blocked);
+        assert!(
+            !state.capture_viewport(true, None),
+            "do not spin on a rejected refresh"
+        );
+    }
+    assert!(matches!(
+        shell.poll_viewport(LIVE_VIEWPORT).unwrap(),
+        ViewportPoll::Ready((_, true, _))
+    ));
+    assert_eq!(budget.usage().retained_bytes, 0);
+    shell.close();
+}
+
+#[cfg(test)]
+#[test]
+fn live_replacement_preserves_held_output_and_admitted_delivery() {
+    // The child sends one packet at a time. Driving the session manually
+    // separates PTY reads without depending on thread or repaint timing.
+    let command = r#"stty -echo
+        printf 'ready'
+        while read -r step; do
+            case "$step" in
+                hold) printf '\033[?2026hH';;
+                release) printf 'R\033[?2026l';;
+                *) printf '%s' "$step";;
+            esac
+        done"#;
+    let argv = ["/bin/sh", "-c", command].map(OsString::from);
+    let session = Session::spawn_command(
+        3,
+        40,
+        &argv,
+        None,
+        &[("PATH".into(), "/usr/bin:/bin".into())],
+    )
+    .unwrap();
+    let shell = RuntimeShell::new(session);
+    let budget = Arc::new(RetainedBytesBudget::new(1024 * 1024));
+    shell.lock().unwrap().viewport_budget = budget.clone();
+    let read = || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let (n, update) = shell.lock().unwrap().poll_session();
+            assert!(update.failure.is_none());
+            if n != 0 {
+                break;
+            }
+            assert!(Instant::now() < deadline, "waiting for PTY response");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let next_packet = |text: &str| {
+        shell
+            .lock()
+            .unwrap()
+            .session
+            .submit_input(format!("{text}\n").into_bytes())
+            .unwrap();
+        read();
+    };
+    let take = |expected: &str, stale: bool| {
+        let ViewportPoll::Ready((viewport, newer, _delivery)) =
+            shell.poll_viewport(LIVE_VIEWPORT).unwrap()
+        else {
+            panic!("missing admitted frame")
+        };
+        let line: String = viewport.frame.rows()[0]
+            .cells
+            .iter()
+            .map(|c| c.character)
+            .collect();
+        assert_eq!(line.trim_end(), expected);
+        assert_eq!(newer, stale);
+    };
+    read();
+    shell.set_live_viewport(true);
+    let begin = || {
+        assert!(shell
+            .input_with_refresh(|_| Ok(b"A\n".to_vec()), true)
+            .unwrap());
+        read();
+        assert!(shell.lock().unwrap().capture_viewport(true, None));
+    };
+    begin();
+    next_packet("B");
+    assert!(shell.lock().unwrap().capture_viewport(true, None));
+    take("readyAB", false);
+
+    begin();
+    next_packet("hold");
+    {
+        let mut state = shell.lock().unwrap();
+        assert!(state.session.terminal().publication_held());
+        assert!(!state.capture_viewport(true, None));
+    }
+    take("readyABA", true);
+    next_packet("release");
+    assert!(shell.lock().unwrap().capture_viewport(true, None));
+    take("readyABAHR", false);
+
+    begin();
+    let usage = budget.usage();
+    let full = budget
+        .reserve(usage.capacity_bytes - usage.retained_bytes)
+        .unwrap();
+    next_packet("B");
+    assert!(!shell.lock().unwrap().capture_viewport(true, None));
+    take("readyABAHRA", true);
+    drop(full);
+    assert!(shell.lock().unwrap().capture_viewport(false, None));
+    take("readyABAHRAB", false);
+    assert_eq!(budget.usage().retained_bytes, 0);
+    shell.close();
+}
+
+#[cfg(test)]
+#[test]
+fn input_burst_refreshes_the_same_slot_with_a_hard_limit() {
+    let args = ["/bin/sh", "-c", "exec sleep 30"].map(OsString::from);
+    let shell = RuntimeShell::new(Session::spawn_command(3, 20, &args, None, &[]).unwrap());
+    shell.set_live_viewport(true);
+    let send = || assert!(shell.input_with_refresh(|_| Ok(vec![b'x']), true).unwrap());
+    for _ in 0..2 {
+        for key in 0..6 {
+            send();
+            let mut state = shell.lock().unwrap();
+            state.view_revision += 1;
+            assert_eq!(state.capture_viewport(true, None), key <= 2);
+            if key == 2 {
+                assert_eq!(
+                    state.captured_viewport.as_ref().unwrap().revision,
+                    state.view_revision
+                );
+            }
+        }
+        assert!(matches!(
+            shell.poll_viewport(LIVE_VIEWPORT).unwrap(),
+            ViewportPoll::Ready((_, true, _))
+        ));
+        send();
+        {
+            let mut state = shell.lock().unwrap();
+            assert!(!state.refresh_live_once, "explicit catch-up has priority");
+            assert!(state.capture_viewport(false, None));
+        }
+        assert!(matches!(
+            shell.poll_viewport(LIVE_VIEWPORT).unwrap(),
+            ViewportPoll::Ready((_, false, _))
+        ));
+    }
+    assert_eq!(shell.viewport_counts(), (8, 4, 4));
+    {
+        let mut state = shell.lock().unwrap();
+        assert!(state.capture_viewport(true, None));
+        state.captured_viewport.as_mut().unwrap().frame = Err("capture failed".into());
+    }
+    send();
+    assert!(!shell.lock().unwrap().refresh_live_once);
+    assert!(matches!(shell.poll_viewport(LIVE_VIEWPORT), Err(error) if error == "capture failed"));
+    shell.close();
+}
+
+#[cfg(test)]
+#[test]
+fn repeated_live_refreshes_share_a_deadline_until_the_slot_is_taken() {
+    let args = ["/bin/sh", "-c", "exec sleep 30"].map(OsString::from);
+    let shell = RuntimeShell::new(Session::spawn_command(3, 20, &args, None, &[]).unwrap());
+    let queue = |state: &mut State| {
+        state.view_revision += 1;
+        shell.queue_viewport(state, LIVE_VIEWPORT, true);
+    };
+    {
+        let mut state = shell.lock().unwrap();
+        assert!(state.capture_viewport(true, None));
+        queue(&mut state);
+        assert_eq!(state.viewport_deadline(), None);
+        assert!(state.capture_viewport(false, None));
+        assert!(state
+            .captured_viewport
+            .as_ref()
+            .unwrap()
+            .refresh_after
+            .is_some());
+        // Move the deadline away from the test itself. No wall-clock
+        // sleeps or assumptions about how fast a worker turn runs.
+        let later = Instant::now() + Duration::from_secs(60);
+        state.captured_viewport.as_mut().unwrap().refresh_after = Some(later);
+        for _ in 0..32 {
+            queue(&mut state);
+            assert!(!state.capture_viewport(true, None));
+            assert_eq!(state.viewport_deadline(), Some(later));
+        }
+        state.captured_viewport.as_mut().unwrap().refresh_after = Some(Instant::now());
+        assert!(state.capture_viewport(false, None), "quiet tail");
+        assert_eq!(
+            state.captured_viewport.as_ref().unwrap().revision,
+            state.view_revision
+        );
+        state.captured_viewport.as_mut().unwrap().refresh_after = Some(later);
+        queue(&mut state);
+        assert!(!state.capture_viewport(true, None));
+    }
+    assert!(matches!(
+        shell.poll_viewport(LIVE_VIEWPORT).unwrap(),
+        ViewportPoll::Ready((_, true, _))
+    ));
+    {
+        let mut state = shell.lock().unwrap();
+        assert_eq!(state.viewport_deadline(), None);
+        assert!(state.capture_viewport(false, None), "empty slot");
+        queue(&mut state);
+        assert!(state.capture_viewport(false, None));
+        let later = Instant::now() + Duration::from_secs(60);
+        state.captured_viewport.as_mut().unwrap().refresh_after = Some(later);
+        queue(&mut state);
+        let history = ViewportRequest {
+            top: Some(jterm_runtime::viewport::ScrollTarget::FromTail(1)),
+            ..LIVE_VIEWPORT
+        };
+        shell.queue_viewport(&mut state, history, false);
+        assert_eq!(state.viewport_deadline(), None, "scroll takes priority");
+        assert!(state.capture_viewport(false, None));
+        assert!(state.captured_viewport.as_ref().unwrap().request == history);
+
+        shell.queue_viewport(&mut state, LIVE_VIEWPORT, false);
+        assert!(state.capture_viewport(false, None));
+        queue(&mut state);
+        assert!(state.capture_viewport(false, None));
+        state.captured_viewport.as_mut().unwrap().refresh_after = Some(later);
+        queue(&mut state);
+        assert_eq!(state.viewport_deadline(), Some(later));
+        state.close();
+        assert_eq!(state.viewport_deadline(), None, "child exit");
+        assert!(state.capture_viewport(false, None));
+        assert_eq!(
+            state.captured_viewport.as_ref().unwrap().revision,
+            state.view_revision
+        );
+    }
+    shell.close();
 }

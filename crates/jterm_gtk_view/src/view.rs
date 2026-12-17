@@ -24,7 +24,7 @@ use crate::pane::{PlainLinkFinder, Theme};
 mod conceal;
 mod conceal_linear;
 mod dense_rows;
-use dense_rows::{DenseRow, DenseRowPart};
+use dense_rows::{DenseReuse, DenseRow, DenseRowPart};
 
 const MARGIN: i32 = 6;
 
@@ -80,6 +80,8 @@ mod imp {
         pub(super) rectangle: RefCell<Option<RectangleSelection>>,
         pub(super) rectangle_active: Cell<bool>,
         pub(super) rectangle_dragging: Cell<bool>,
+        #[cfg(all(test, target_os = "linux"))]
+        pub(crate) on_snapshot: OnceCell<Box<dyn Fn()>>,
         pub(super) rectangle_changed: RefCell<Option<Rc<dyn Fn()>>>,
     }
 
@@ -93,6 +95,10 @@ mod imp {
     impl ObjectImpl for CursorTextView {}
     impl WidgetImpl for CursorTextView {
         fn snapshot(&self, output: &gtk4::Snapshot) {
+            #[cfg(all(test, target_os = "linux"))]
+            if let Some(observe) = self.on_snapshot.get() {
+                observe();
+            }
             let view = self.obj();
             let concealed = live_selection(view.upcast_ref()).is_some_and(|shown| {
                 shown
@@ -100,12 +106,18 @@ mod imp {
                     .as_ref()
                     .is_some_and(|shown| shown.tags.concealed_style_count != 0)
             });
+            let minor = gtk4::minor_version();
             let preserve_paper = gtk4::major_version() == 4
-                && gtk4::minor_version() == 18
+                && matches!(minor, 18 | 20)
                 && view
                     .native()
                     .and_then(|native| native.renderer())
-                    .is_some_and(|renderer| renderer.is::<gsk::GLRenderer>());
+                    .is_some_and(|renderer| {
+                        // Vulkan is optional at GTK build time. Check the actual
+                        // renderer without requiring Vulkan symbols at link time.
+                        (minor == 18 && renderer.is::<gsk::GLRenderer>())
+                            || (minor == 20 && renderer.type_().name() == "GskVulkanRenderer")
+                    });
             if !concealed && !preserve_paper {
                 self.parent_snapshot(output);
                 return;
@@ -136,10 +148,9 @@ mod imp {
                 }
             }
             if preserve_paper {
-                // GTK 4.18 GL can cull the paper behind adjacent fractional
-                // fills even though their antialiased edges need a backdrop.
-                // At full opacity this node blocks that inference while GL
-                // still draws its child directly into the current target.
+                // GTK 4.18 GL and 4.20 Vulkan can cull the paper behind
+                // adjacent fractional fills. Keep their antialiased edges
+                // opaque by isolating the complete scene at full opacity.
                 node = gsk::OpacityNode::new(&node, 1.0).upcast();
             }
             output.append_node(&node);
@@ -539,7 +550,7 @@ struct ArchiveShapes {
     context: pango::Context,
     serial: u32,
     font_serial: Option<u32>,
-    rows: VecDeque<(usize, DenseRow)>,
+    rows: VecDeque<(usize, Rc<DenseRow>)>,
 }
 
 impl ArchiveShapes {
@@ -560,7 +571,7 @@ impl ArchiveShapes {
             && self.font_serial == context.font_map().map(|map| map.serial())
     }
 
-    fn take(&mut self, row: usize, context: &pango::Context) -> Option<DenseRow> {
+    fn take(&mut self, row: usize, context: &pango::Context) -> Option<Rc<DenseRow>> {
         if !self.matches(context) {
             self.rows.clear();
             return None;
@@ -569,7 +580,7 @@ impl ArchiveShapes {
         self.rows.remove(index).map(|(_, dense)| dense)
     }
 
-    fn remember(&mut self, row: usize, dense: DenseRow) {
+    fn remember(&mut self, row: usize, dense: Rc<DenseRow>) {
         if let Some(index) = self.rows.iter().position(|(cached, _)| *cached == row) {
             self.rows.remove(index);
         } else if self.rows.len() == Self::MAX_ROWS {
@@ -833,9 +844,9 @@ impl CursorTextView {
 
 struct PresentedRow {
     conceal_lengths: Option<Vec<i32>>,
-    cursor_run_lengths: Box<[i32]>,
+    native_run_lengths: Box<[i32]>,
     tags: Vec<Rc<StyleTag>>,
-    dense: Option<DenseRow>,
+    dense: Option<Rc<DenseRow>>,
     links: Vec<PresentedLink>,
     column_spans: Vec<ColumnSpan>,
     copy: CopyRow,
@@ -847,6 +858,15 @@ struct PresentedRow {
 }
 
 impl PresentedRow {
+    // Only the live caret row needs this extra record of style boundaries.
+    fn has_prompt_runs(&self) -> bool {
+        self.cursor.is_some()
+            && self.tags.len() > 1
+            && self.tags.len() + 4 < dense_rows::MIN_STYLE_RUNS
+            && self.conceal_lengths.is_none()
+            && self.blank_tail.is_some()
+    }
+
     fn character_offset(&self, column: usize) -> i32 {
         self.character_range(column).start
     }
@@ -2734,7 +2754,7 @@ fn retained_file_reference_needs_a_complete_certain_logical_line() {
     let row =
         |wrapped, uncertain_reference_boundary, unproven_reference_margin, wide| PresentedRow {
             conceal_lengths: None,
-            cursor_run_lengths: Box::default(),
+            native_run_lengths: Box::default(),
             tags: Vec::new(),
             dense: None,
             links: Vec::new(),
@@ -3455,11 +3475,19 @@ fn live_update_preserves_unchanged_buffer_rows_and_moves_the_caret() {
         None,
         None,
     );
+    // The red Y still precedes the edited cell. Only the old scalar
+    // is replaced, and both new scalars inherit the trailing style.
+    assert_eq!(edits(), (2, 1));
+    let at = |offset| first.iter_at_line_offset(3, offset).unwrap();
     assert_eq!(
-        edits(),
-        (19, 18),
-        "a grapheme edit repaints the complete row"
+        first.text(&at(0), &first.end_iter(), true).as_str(),
+        "abcdefghiXYe\u{301}mnopqr"
     );
+    assert_ne!(at(10).tags(), at(11).tags());
+    assert_eq!(at(11).tags(), at(12).tags());
+    assert_eq!(at(12).tags(), at(13).tags());
+    let caret = first.iter_at_mark(&first.get_insert());
+    assert_eq!((caret.line(), caret.line_offset()), (3, 13));
     terminal
         .feed(b"\x1b[4;1Habcdefghijklmnopqr\x1b[4;1H")
         .unwrap();
@@ -4715,13 +4743,20 @@ fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     assert_eq!((inserted.get(), deleted.get()), (0, 0));
     terminal.feed(b"\x1b[?25h\x1b[2 q").unwrap();
     present(&terminal, None);
-    assert!(
-        inserted.get() > 0 && deleted.get() > 0,
-        "Block changes must repaint"
-    );
+    // A block cursor changes the head's paint without replacing the
+    // wide character. The next glyph must keep its own background.
+    let block_color = |offset| {
+        buffer.iter_at_offset(offset).tags().into_iter()
+            .any(|tag| tag.background_rgba() == Some(color))
+    };
+    assert!(stroke().is_none());
+    assert!(block_color(0));
+    assert!(!block_color(1));
+    assert_eq!((inserted.get(), deleted.get()), (0, 0));
     let before_edit = (inserted.get(), deleted.get());
     terminal.feed(b"\x1b[6 q\x1b[1;5HA").unwrap();
     present(&terminal, None);
+    assert!(!block_color(0));
     assert!(
         inserted.get() > before_edit.0 && deleted.get() > before_edit.1,
         "cell edits must repaint"
@@ -5159,7 +5194,7 @@ impl Presentation {
             self.tags.styles.remove(old);
         }
         for row in &mut self.rows {
-            row.cursor_run_lengths = Box::default();
+            row.native_run_lengths = Box::default();
             for tag in &mut row.tags {
                 *tag = replacements[&tag.style].clone();
             }
@@ -5230,15 +5265,19 @@ impl Presentation {
                 .as_ref()
                 .filter(|_| !source.blinking_block(viewport.caret(index)))
                 .and_then(|context| {
-                    DenseRow::new(
+                    DenseRow::prepare(
                         context,
                         theme,
                         source,
                         &text[text_start..],
                         &row.tags,
                         &run_lengths[first_run..],
+                        DenseReuse::recent(&rows),
                     )
                 });
+            if row.has_prompt_runs() {
+                row.native_run_lengths = run_lengths[first_run..].into();
+            }
             rows.push(row);
         }
         let scratch = RowPaintScratch {
@@ -5382,14 +5421,40 @@ impl Presentation {
             end.forward_to_line_end();
             let mut at = start;
             if let Some(dense) = &painted.dense {
-                // Dense rows retain color runs outside the GtkTextBuffer.
-                for (style, &length) in painted.tags.iter().zip(dense.run_lengths.iter()) {
+                // In a printable ASCII row the x coordinates advance in
+                // buffer order. Foreground changes inside a solid background
+                // need neither a GTK position lookup nor another fill node.
+                let merge = dense.ascii
+                    && view.wrap_mode() == gtk4::WrapMode::None
+                    && view.direction() == gtk4::TextDirection::Ltr
+                    && painted
+                        .tags
+                        .windows(2)
+                        .any(|pair| pair[0].style.background == pair[1].style.background)
+                    && self.tags.preserves_dense_text(
+                        &self.buffer,
+                        &start,
+                        &end,
+                        &dense.text(),
+                        dense,
+                    );
+                let mut runs = painted.tags.iter().zip(dense.run_lengths.iter()).peekable();
+                while let Some((style, &length)) = runs.next() {
+                    let background = style.style.background;
+                    let mut count = length;
+                    if merge {
+                        while let Some((_, &extra)) =
+                            runs.next_if(|(tag, _)| tag.style.background == background)
+                        {
+                            count += extra;
+                        }
+                    }
                     let mut next = at;
-                    next.forward_chars(length);
+                    next.forward_chars(count);
                     if next > end {
                         break;
                     }
-                    fill(&at, &next, Some(style.style.background));
+                    fill(&at, &next, Some(background));
                     at = next;
                 }
             } else {
@@ -5650,10 +5715,13 @@ impl Presentation {
                 self.buffer.iter_at_line(old.end as i32)?,
             )
         };
-        if start != end {
-            self.conceal_trust
+        if start != end
+            && !self
+                .conceal_trust
                 .gate
-                .delete(&self.buffer, &mut start, &mut end);
+                .delete(&self.buffer, &mut start, &mut end)
+        {
+            return None;
         }
         let mut painted = Vec::with_capacity(new.len());
         if new.len() > 1 {
@@ -5685,16 +5753,20 @@ impl Presentation {
                                 self.archive_shapes.as_mut()?.take(first + index, context)
                             })
                             .or_else(|| {
-                                DenseRow::new(
+                                DenseRow::prepare(
                                     context,
                                     theme,
                                     source,
                                     &scratch.text[text_start..],
                                     &row.tags,
                                     &scratch.run_lengths[first_run..],
+                                    DenseReuse::recent(&painted),
                                 )
                             })
                     });
+                if row.has_prompt_runs() {
+                    row.native_run_lengths = scratch.run_lengths[first_run..].into();
+                }
                 painted.push(row);
             }
             if !tail {
@@ -5772,6 +5844,9 @@ impl Presentation {
         let mut scratch = None;
         let mut retired = Vec::new();
         let mut repaint_dense_text = false;
+        // Only freshly prepared neighbors can supply an entire styled row.
+        // The previous frame can supply glyphs at the same row index.
+        let mut prepared = 0..0;
         for index in indices {
             let cursor_only = dense_view.is_some()
                 && self.live.as_ref().is_some_and(|(before, gaps)| {
@@ -5814,10 +5889,18 @@ impl Presentation {
                     continue;
                 }
             }
-            if dense_view.is_some() && self.replace_ascii_span(viewport, index, dense_view) {
-                continue;
+            if let Some(view) = dense_view {
+                if let Some(committed) = self.replace_ascii_span(viewport, index, view) {
+                    if !committed {
+                        return false;
+                    }
+                    continue;
+                }
             }
             let scratch = scratch.get_or_insert_with(|| std::mem::take(&mut self.scratch));
+            if prepared.end != index {
+                prepared = index..index;
+            }
             let mut painted = prepare_row(
                 viewport.row(index),
                 theme,
@@ -5825,14 +5908,40 @@ impl Presentation {
                 viewport.caret(index),
                 scratch,
                 dense_context.as_ref(),
+                DenseReuse {
+                    recent: &self.rows[prepared.clone()],
+                    previous: Some(&self.rows[index]),
+                },
             );
-            let native_cursor =
-                cursor_only && self.rows[index].dense.is_none() && painted.dense.is_none();
+            prepared.end = index + 1;
+            let previous = &self.rows[index];
+            let native = previous.dense.is_none() && painted.dense.is_none();
+            // A style-only change must preserve the mounted text, including
+            // the original UTF-8 of wide glyphs and combining sequences.
+            let style_only = !cursor_only
+                && native
+                && dense_view.is_some()
+                && previous.conceal_lengths.is_none()
+                && painted.conceal_lengths.is_none()
+                && previous.tags.len() < dense_rows::MIN_STYLE_RUNS
+                && painted.tags.len() < dense_rows::MIN_STYLE_RUNS
+                && !viewport.row(index).has_image()
+                && self.conceal_trust.gate.current()
+                && self.live.as_ref().is_some_and(|(before, _)| {
+                    before.inline_image_rows(index).next().is_none()
+                        && before.rows()[index]
+                            .cells
+                            .iter()
+                            .zip(viewport.frame.rows()[index].cells.iter())
+                            .all(|(old, new)| old.character == new.character)
+                })
+                && self.line_matches(index, &scratch.text);
+            let can_retag = native && (cursor_only || style_only);
             let materialized =
-                native_cursor && painted.tags.iter().all(|entry| entry.tag.get().is_some());
-            let retag = native_cursor
+                can_retag && painted.tags.iter().all(|entry| entry.tag.get().is_some());
+            let retag = can_retag
                 && (materialized
-                    || (!self.rows[index].column_spans.is_empty()
+                    || ((style_only || !previous.column_spans.is_empty())
                         && self.conceal_trust.private_tag_additions()))
                 && self.conceal_trust.private_tag_ranges();
             if retag && !materialized {
@@ -5850,10 +5959,30 @@ impl Presentation {
             };
             let mut end = start;
             end.forward_to_line_end();
-            if retag {
+            let prompt_edit = if native && !cursor_only && !style_only && dense_view.is_some() {
+                self.edit_prompt(
+                    index,
+                    start,
+                    end,
+                    &painted,
+                    scratch,
+                    paints_block(viewport.frame.cursor()),
+                )
+            } else {
+                None
+            };
+            if let Some(committed) = prompt_edit {
+                if !committed {
+                    return false;
+                }
+            } else if retag {
                 let previous = &self.rows[index];
-                let committed = if previous.column_spans.is_empty() {
-                    self.retag_cursor_row(index, start, end, &painted, &scratch.run_lengths)
+                let committed = if style_only
+                    && previous.native_run_lengths.as_ref() == scratch.run_lengths
+                {
+                    self.retag_changed_runs(index, start, end, &painted)
+                } else if style_only || previous.column_spans.is_empty() {
+                    self.retag_native_row(index, start, end, &painted, &scratch.run_lengths)
                 } else {
                     let old = self.live.as_ref().expect("presented live frame").0.cursor();
                     let ranges = [old, viewport.frame.cursor()].map(|cursor| {
@@ -5879,16 +6008,27 @@ impl Presentation {
             }) {
                 repaint_dense_text = true;
             } else {
-                self.conceal_trust
+                if !self
+                    .conceal_trust
                     .gate
-                    .delete(&self.buffer, &mut start, &mut end);
+                    .delete(&self.buffer, &mut start, &mut end)
+                {
+                    return false;
+                }
                 insert_prepared_row(&self.buffer, &mut start, &painted, &mut self.tags, scratch);
             }
-            if retag
-                && painted.conceal_lengths.is_none()
-                && painted.tags.len() + 4 < dense_rows::MIN_STYLE_RUNS
+            if painted.has_prompt_runs()
+                || (retag
+                    && painted.conceal_lengths.is_none()
+                    && painted.tags.len() + 4 < dense_rows::MIN_STYLE_RUNS)
             {
-                painted.cursor_run_lengths = scratch.run_lengths.clone().into_boxed_slice();
+                let mut lengths = std::mem::take(&mut self.rows[index].native_run_lengths);
+                if lengths.len() == scratch.run_lengths.len() {
+                    lengths.copy_from_slice(&scratch.run_lengths);
+                } else {
+                    lengths = scratch.run_lengths.as_slice().into();
+                }
+                painted.native_run_lengths = lengths;
             }
             let replaced = std::mem::replace(&mut self.rows[index], painted);
             if retired.is_empty() {
@@ -5927,7 +6067,7 @@ impl Presentation {
             || row.conceal_lengths.is_some()
             || row.blank_tail.is_none()
             || row.tags.len() + 4 >= dense_rows::MIN_STYLE_RUNS
-            || row.tags.len() != row.cursor_run_lengths.len()
+            || row.tags.len() != row.native_run_lengths.len()
             || source.has_image()
             || !self.conceal_trust.private_tag_ranges()
         {
@@ -5957,7 +6097,7 @@ impl Presentation {
             let underlines = source.underline_colors();
             let mut offset = 0;
             let mut materialized = true;
-            for (entry, length) in row.tags.iter().zip(row.cursor_run_lengths.iter()) {
+            for (entry, length) in row.tags.iter().zip(row.native_run_lengths.iter()) {
                 let stop = offset + length;
                 while changes
                     .peek()
@@ -6021,16 +6161,71 @@ impl Presentation {
             }
             let row = &mut self.rows[index];
             retired.extend(std::mem::replace(&mut row.tags, tags));
-            row.cursor_run_lengths = lengths.into_boxed_slice();
+            row.native_run_lengths = lengths.into_boxed_slice();
         }
         self.rows[index].cursor = cursor;
         self.rows[index].blank_tail = source.blank_tail(caret);
         Some(true)
     }
 
-    // A native block cursor may change the styles of a row without changing
-    // its text. Keep the existing buffer characters and font range.
-    fn retag_cursor_row(
+    fn line_matches(&self, index: usize, text: &str) -> bool {
+        let Some(start) = self.buffer.iter_at_line(index as i32) else {
+            return false;
+        };
+        let mut end = start;
+        end.forward_to_line_end();
+        self.buffer.text(&start, &end, true).as_str() == text
+    }
+
+    // Both rows have the same run boundaries. Change just the affected
+    // ranges and leave all other tags, marks and the font range in place.
+    fn retag_changed_runs(
+        &self,
+        index: usize,
+        line: gtk4::TextIter,
+        end: gtk4::TextIter,
+        row: &PresentedRow,
+    ) -> bool {
+        let old = &self.rows[index];
+        let gate = &self.conceal_trust.gate;
+        let mut offset = 0;
+        for ((before, after), &length) in old
+            .tags
+            .iter()
+            .zip(&row.tags)
+            .zip(old.native_run_lengths.iter())
+        {
+            if !Rc::ptr_eq(before, after) {
+                let (Some(from), Some(to)) = (before.tag.get(), after.tag.get()) else {
+                    return false;
+                };
+                let mut start = line;
+                start.forward_chars(offset);
+                let mut stop = start;
+                stop.forward_chars(length);
+                if stop > end || stop.offset() - line.offset() != offset + length {
+                    return false;
+                }
+                gate.owned([0, 0, 1, 0, 0, 0], || {
+                    self.buffer.remove_tag(from, &start, &stop)
+                });
+                if !gate.current() {
+                    return false;
+                }
+                gate.owned([0, 1, 0, 0, 0, 0], || {
+                    self.buffer.apply_tag(to, &start, &stop)
+                });
+                if !gate.current() {
+                    return false;
+                }
+            }
+            offset += length;
+        }
+        offset == end.offset() - line.offset()
+    }
+
+    // A cursor move or style change may leave the text unchanged.
+    fn retag_native_row(
         &mut self,
         index: usize,
         mut start: gtk4::TextIter,
@@ -6129,12 +6324,90 @@ impl Presentation {
         true
     }
 
+    // Compare native style runs in GTK character coordinates. Neither
+    // display columns nor UTF-8 byte counts can serve as GTK offsets.
+    // None declines before mutation. Some(false) requests a full repair.
+    fn edit_prompt(
+        &self,
+        index: usize,
+        line: gtk4::TextIter,
+        end: gtk4::TextIter,
+        next: &PresentedRow,
+        scratch: &RowPaintScratch,
+        block_cursor: bool,
+    ) -> Option<bool> {
+        let previous = &self.rows[index];
+        let (from, to) = (previous.cursor?, next.cursor?);
+        if !previous.has_prompt_runs()
+            || !next.has_prompt_runs()
+            || previous.tags.len() != next.tags.len()
+            || !previous
+                .tags
+                .iter()
+                .zip(&next.tags)
+                .all(|(a, b)| Rc::ptr_eq(a, b))
+            || !self.conceal_trust.private_tag_ranges()
+        {
+            return None;
+        }
+
+        let lengths = &scratch.run_lengths;
+        let keep = lengths
+            .len()
+            .checked_sub(if block_cursor { 3 } else { 1 })?;
+        if previous.native_run_lengths.get(..keep)? != &lengths[..keep]
+            || !previous.line_separators.is_empty()
+            || !next.line_separators.is_empty()
+        {
+            return None;
+        }
+        let prefix: i32 = lengths[..keep].iter().sum();
+        let old = self.buffer.text(&line, &end, true);
+        let new = scratch.text.as_str();
+        let (edit, style) = if block_cursor {
+            if from <= prefix || to != prefix + lengths[keep] || lengths[keep + 1] != 1 {
+                return None;
+            }
+            let block = previous.tags[keep + 1].tag.get()?;
+            let mut caret = line;
+            caret.forward_chars(from);
+            let mut after = caret;
+            after.forward_char();
+            if !caret.starts_tag(Some(block)) || !after.ends_tag(Some(block)) {
+                return None;
+            }
+            // Typed input can have a different foreground from the empty
+            // cells replenished by backspace on the other side of the block.
+            let style = if from < to { keep } else { keep + 2 };
+            (PromptEdit::at_block(&old, new, from, to)?, style)
+        } else {
+            (PromptEdit::in_tail(&old, new, prefix)?, keep)
+        };
+        let tag = next.tags[style].tag.get()?;
+        let gate = &self.conceal_trust.gate;
+        let offset = line.offset();
+        if !edit.remove.is_empty() {
+            let mut start = self.buffer.iter_at_offset(offset + edit.remove.start);
+            let mut stop = self.buffer.iter_at_offset(offset + edit.remove.end);
+            if !gate.delete(&self.buffer, &mut start, &mut stop) || !gate.current() {
+                return Some(false);
+            }
+        }
+        if !edit.text.is_empty() {
+            let mut at = self.buffer.iter_at_offset(offset + edit.insert);
+            if !gate.insert(&self.buffer, &mut at, edit.text, &[&self.tags.font, tag]) {
+                return Some(false);
+            }
+        }
+        Some(gate.current())
+    }
+
     fn replace_ascii_span(
         &mut self,
         viewport: ViewportRows<'_>,
         index: usize,
-        view: Option<&CursorTextView>,
-    ) -> bool {
+        view: &CursorTextView,
+    ) -> Option<bool> {
         let painted = &self.rows[index];
         if painted.dense.is_some()
             || painted.tags.len() != 1
@@ -6143,11 +6416,9 @@ impl Presentation {
             || !painted.line_separators.is_empty()
             || painted.blank_tail.is_none()
         {
-            return false;
+            return None;
         }
-        let Some((before, gaps)) = &self.live else {
-            return false;
-        };
+        let (before, gaps) = self.live.as_ref()?;
         let frame = viewport.frame;
         let block_on_row = |cursor: Cursor| {
             cursor.visible
@@ -6158,18 +6429,18 @@ impl Presentation {
             || block_on_row(before.cursor())
             || block_on_row(frame.cursor())
             || before.synthetic_copy_suffix_start(index) != frame.synthetic_copy_suffix_start(index)
-            || RowSource::Live(before, index, *gaps).copy_suffix_start()
-                != viewport.row(index).copy_suffix_start()
-            || before.rows()[index].wrapped != frame.rows()[index].wrapped
+            || before.rows()[index].wrapped
+            || frame.rows()[index].wrapped
             || before.underline_color_runs(index) != frame.underline_color_runs(index)
         {
-            return false;
+            return None;
         }
         let old = &before.rows()[index].cells;
         let new = &frame.rows()[index].cells;
-        let Some(first) = old.iter().zip(new.iter()).position(|(a, b)| a != b) else {
-            return false;
-        };
+        if old.len() != new.len() {
+            return None;
+        }
+        let first = old.iter().zip(new.iter()).position(|(a, b)| a != b)?;
         let end = new.len()
             - old[first..]
                 .iter()
@@ -6178,10 +6449,9 @@ impl Presentation {
                 .take_while(|(a, b)| a == b)
                 .count();
         if first == 0 && end == new.len() {
-            return false;
+            return None;
         }
-        if old.len() != new.len()
-            || before.row_clusters(index).next().is_some()
+        if before.row_clusters(index).next().is_some()
             || frame.row_clusters(index).next().is_some()
             || frame.inline_image_rows(index).next().is_some()
             || old.iter().zip(new.iter()).any(|(a, b)| {
@@ -6194,16 +6464,12 @@ impl Presentation {
                     || !b.hyperlink_id.is_none()
             })
             || self.buffer.tag_table().size() as usize
-                != self.tags.owned_count() + cursor_animation_tag_count(&self.buffer, view)
+                != self.tags.owned_count() + cursor_animation_tag_count(&self.buffer, Some(view))
         {
-            return false;
+            return None;
         }
-        let Some(tag) = painted.tags[0].tag.get() else {
-            return false;
-        };
-        let Some(mut start) = self.buffer.iter_at_line(index as i32) else {
-            return false;
-        };
+        let tag = painted.tags[0].tag.get()?;
+        let mut start = self.buffer.iter_at_line(index as i32)?;
         let mut line_end = start;
         line_end.forward_to_line_end();
         let tags = start.tags();
@@ -6213,18 +6479,22 @@ impl Presentation {
             || !tags.contains(tag)
             || (toggle.forward_to_tag_toggle(None::<&gtk4::TextTag>) && toggle < line_end)
         {
-            return false;
+            return None;
         }
-        // Hosts can edit the mounted TextBuffer directly. Retain the full-row
-        // repair path when its text no longer matches the published row.
-        let text = self.buffer.text(&start, &line_end, true);
-        if text.len() != old.len()
-            || text
-                .bytes()
-                .zip(old.iter())
-                .any(|(byte, cell)| byte != cell.character as u8)
-        {
-            return false;
+        // Outside edits invalidate the counted publication. In that case
+        // check the mounted line before retaining any of its text.
+        let gate = &self.conceal_trust.gate;
+        let trusted = gate.current();
+        if !trusted {
+            let text = self.buffer.text(&start, &line_end, true);
+            if text.len() != old.len()
+                || text
+                    .bytes()
+                    .zip(old.iter())
+                    .any(|(byte, cell)| byte != cell.character as u8)
+            {
+                return None;
+            }
         }
         start.forward_chars(first as i32);
         let mut stop = start;
@@ -6233,19 +6503,98 @@ impl Presentation {
         self.scratch
             .text
             .extend(new[first..end].iter().map(|cell| cell.character));
-        self.conceal_trust
-            .gate
-            .delete(&self.buffer, &mut start, &mut stop);
-        self.conceal_trust.gate.insert(
-            &self.buffer,
-            &mut start,
-            &self.scratch.text,
-            &[&self.tags.font, tag],
-        );
+        if !gate.delete(&self.buffer, &mut start, &mut stop) || (trusted && !gate.current()) {
+            return Some(false);
+        }
+        // Strictly inside one run GTK already extends both tags through
+        // inserted text. At either edge assign the tags explicitly.
+        let explicit = [&self.tags.font, tag];
+        let tags = if trusted && first > 0 && end < new.len() {
+            &[][..]
+        } else {
+            &explicit[..]
+        };
+        if !gate.insert(&self.buffer, &mut start, &self.scratch.text, tags) {
+            return Some(false);
+        }
         let cursor = viewport.caret(index);
+        self.rows[index].copy.suffix_start = viewport.row(index).copy_suffix_start();
         self.rows[index].cursor = cursor.map(|cursor| cursor.paint_position().1 as i32);
         self.rows[index].blank_tail = viewport.row(index).blank_tail(cursor);
-        true
+        Some(!trusted || gate.current())
+    }
+}
+
+// A replacement within a single native style. The removal range belongs
+// to the mounted text. The insertion offset is measured after removal.
+struct PromptEdit<'a> {
+    remove: Range<i32>,
+    insert: i32,
+    text: &'a str,
+}
+
+impl<'a> PromptEdit<'a> {
+    fn split(text: &str, offset: i32) -> Option<(&str, &str)> {
+        let count = usize::try_from(offset).ok()?;
+        if count == 0 || text.is_ascii() {
+            return text.split_at_checked(count);
+        }
+        let mut chars = text.chars();
+        chars.nth(count - 1)?;
+        Some(text.split_at(text.len() - chars.as_str().len()))
+    }
+
+    fn at_block(old: &str, new: &'a str, from: i32, to: i32) -> Option<Self> {
+        let (left, right) = Self::split(old, from)?;
+        let (next_left, next_right) = Self::split(new, to)?;
+        let block = right.chars().next()?;
+        let tail = right.strip_prefix(block)?;
+        let next_tail = next_right.strip_prefix(block)?;
+        // Keep the single tagged cursor character. One Han scalar can
+        // consume two trailing spaces. A combining mark can consume none.
+        if from < to {
+            let count = tail.strip_suffix(next_tail)?.chars().count() as i32;
+            Some(Self {
+                remove: from + 1..from + 1 + count,
+                insert: from,
+                text: next_left.strip_prefix(left)?,
+            })
+        } else if from > to {
+            left.strip_prefix(next_left)?;
+            Some(Self {
+                remove: to..from,
+                insert: to + 1,
+                text: next_tail.strip_suffix(tail)?,
+            })
+        } else {
+            None
+        }
+    }
+
+    fn in_tail(old: &str, new: &'a str, prefix: i32) -> Option<Self> {
+        let (fixed, next) = Self::split(new, prefix)?;
+        let prior = old.strip_prefix(fixed)?;
+        let same = prior
+            .chars()
+            .zip(next.chars())
+            .take_while(|(a, b)| a == b)
+            .count() as i32;
+        let (_, prior) = Self::split(prior, same)?;
+        let (_, next) = Self::split(next, same)?;
+        let end = prior
+            .chars()
+            .rev()
+            .zip(next.chars().rev())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let insert = prefix + same;
+        let removed = (prior.chars().count() - end) as i32;
+        let added = (next.chars().count() - end) as i32;
+        Some(Self {
+            remove: insert..insert + removed,
+            insert,
+            text: Self::split(next, added)?.0,
+        })
     }
 }
 
@@ -6300,7 +6649,18 @@ fn paint_row(
     scratch: &mut RowPaintScratch,
     dense_context: Option<&pango::Context>,
 ) -> PresentedRow {
-    let row = prepare_row(source, theme, tags, cursor, scratch, dense_context);
+    let mut row = prepare_row(
+        source,
+        theme,
+        tags,
+        cursor,
+        scratch,
+        dense_context,
+        DenseReuse::recent(&[]),
+    );
+    if row.has_prompt_runs() {
+        row.native_run_lengths = scratch.run_lengths.as_slice().into();
+    }
     insert_prepared_row(buffer, end, &row, tags, scratch);
     row
 }
@@ -6312,6 +6672,7 @@ fn prepare_row(
     cursor: Option<Cursor>,
     scratch: &mut RowPaintScratch,
     dense_context: Option<&pango::Context>,
+    reuse: DenseReuse<'_>,
 ) -> PresentedRow {
     let RowPaintScratch {
         text,
@@ -6326,7 +6687,9 @@ fn prepare_row(
     });
     row.dense = dense_context
         .filter(|_| !source.blinking_block(cursor))
-        .and_then(|context| DenseRow::new(context, theme, source, text, &row.tags, run_lengths));
+        .and_then(|context| {
+            DenseRow::prepare(context, theme, source, text, &row.tags, run_lengths, reuse)
+        });
     row
 }
 
@@ -6393,7 +6756,7 @@ fn format_row(
             && uniform_ascii.is_none()
             && row.cells.iter().any(|cell| cell.flags.concealed()))
         .then(Vec::new),
-        cursor_run_lengths: Box::default(),
+        native_run_lengths: Box::default(),
         tags: Vec::new(),
         dense: None,
         links: Vec::new(),
@@ -9228,3 +9591,12 @@ fn sparse_cursor_preparation_reuses_native_metadata_until_host_mutation() {
 
 #[cfg(test)]
 mod rendition_peer;
+
+#[cfg(test)]
+mod repaint_probe;
+
+#[cfg(test)]
+mod offscreen;
+
+#[cfg(all(test, target_os = "linux"))]
+mod pty_offscreen;

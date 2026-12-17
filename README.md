@@ -1,9 +1,11 @@
 # jterm_core
 
-`jterm_core` is the UI-independent foundation shared by anvil, ember,
-frost, and forge. It contains terminal protocol, process, persistence,
-AI/Agent, and policy code that must behave identically across GTK, egui, and
-iced frontends.
+`jterm_core` is the UI-independent foundation shared by Anvil, Ember,
+Frost, Forge and Aether. The five terminals use the same
+[`jterm_engine`](crates/jterm_engine/README.md) scanner and VT storage.
+[Production profiles](docs/terminal-plan/profiles.md) describe the differences
+between Hosted (Anvil, Forge and Aether), Ember and FrostLegacy.
+The core also provides process, persistence, AI/Agent and policy code.
 
 The crate deliberately has no GUI-toolkit dependency. Frontends own widgets,
 rendering, and event-loop integration; this crate owns byte-level protocols,

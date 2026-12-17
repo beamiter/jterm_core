@@ -292,6 +292,16 @@ pub(crate) fn dispatch_cursor_csi(
     if private_prefix.is_some() || !intermediates.is_empty() {
         return false;
     }
+    apply_plain_cursor(screen, protocol, cmd, params)
+}
+
+#[inline]
+pub(crate) fn apply_plain_cursor(
+    screen: &mut ScreenState,
+    protocol: &ProtocolState,
+    cmd: u8,
+    params: &[u16],
+) -> bool {
     let first = params.first().copied();
     let count = first.unwrap_or(1).max(1) as usize;
     match cmd {
@@ -1207,40 +1217,13 @@ fn dispatch_local_with_rendition(
                     }
                 }
                 b'K' => {
-                    let mode = first.unwrap_or(0);
-                    if mode == 0 {
-                        if hosted {
-                            screen.materialize_hosted_cursor_column();
-                        }
-                        screen.pending_wrap = false;
-                        if hosted {
-                            // XTerm EL0 breaks the logical continuation even
-                            // when selective erase finds only protected cells.
-                            screen.grid.break_hosted_wrap(screen.cursor_row);
-                        }
-                    }
-                    let column = if hosted {
-                        crate::cursor_report::hosted_cursor_column(screen)
-                    } else {
-                        screen.cursor_col
-                    };
-                    if let Some(span) = erase_line_span(mode, column, screen.grid.row_len()) {
-                        let erased = screen.erase_span(
-                            screen.cursor_row,
-                            span.start,
-                            span.end,
-                            *private_prefix == Some(b'?'),
-                        );
-                        if hosted && mode == 0 {
-                            if let Some(change) = erased.last() {
-                                screen.grid.recertify_right_erased_suffix(
-                                    screen.cursor_row,
-                                    change.changed.clone(),
-                                );
-                            }
-                        }
-                        effects.extend(erased.into_iter().map(Effect::Row));
-                    }
+                    let erased = erase_line(
+                        screen,
+                        first.unwrap_or(0),
+                        *private_prefix == Some(b'?'),
+                        hosted,
+                    );
+                    effects.extend(erased.into_iter().map(Effect::Row));
                 }
                 b'@' | b'P' => {
                     let insert = cmd == b'@';
@@ -1332,6 +1315,60 @@ pub fn frost_legacy_splice_lines(
         }
     }
     cursor..=bottom
+}
+
+/// EL0 breaks the logical continuation even when a selective erase
+/// finds only protected cells. Resolve a pending wide cursor first.
+fn begin_hosted_erase_right(screen: &mut ScreenState) {
+    screen.materialize_hosted_cursor_column();
+    screen.pending_wrap = false;
+    screen.grid.break_hosted_wrap(screen.cursor_row);
+}
+
+/// A complete nonselective EL0 in an edit run needs no host row events.
+/// The grid records damage and repairs a wide partner at the left edge.
+pub(crate) fn erase_hosted_line(screen: &mut ScreenState, mode: u16) {
+    if mode != 0 {
+        erase_line(screen, mode, false, true);
+        return;
+    }
+    begin_hosted_erase_right(screen);
+    let row = screen.cursor_row;
+    screen
+        .grid
+        .erase_hosted_right(row, screen.cursor_col, screen.create_blank_cell());
+}
+
+fn erase_line(
+    screen: &mut ScreenState,
+    mode: u16,
+    selective: bool,
+    hosted: bool,
+) -> SmallVec<[RowMutation; 4]> {
+    if mode == 0 {
+        if hosted {
+            begin_hosted_erase_right(screen);
+        } else {
+            screen.pending_wrap = false;
+        }
+    }
+    let column = if hosted {
+        crate::cursor_report::hosted_cursor_column(screen)
+    } else {
+        screen.cursor_col
+    };
+    if let Some(span) = erase_line_span(mode, column, screen.grid.row_len()) {
+        let erased = screen.erase_span(screen.cursor_row, span.start, span.end, selective);
+        if hosted && mode == 0 {
+            if let Some(change) = erased.last() {
+                screen
+                    .grid
+                    .recertify_right_erased_suffix(screen.cursor_row, change.changed.clone());
+            }
+        }
+        return erased;
+    }
+    SmallVec::new()
 }
 
 fn erase_line_span(mode: u16, column: usize, width: usize) -> Option<Range<usize>> {
@@ -1713,6 +1750,15 @@ pub(crate) fn apply_hosted_short_sgr(
     params: &[u16],
     underline: Option<&mut UnderlinePen>,
 ) {
+    // A single basic field cannot introduce a color group. Keep the two
+    // Hosted underline forms on their component-aware reducer.
+    if let [param] = params {
+        if !matches!(*param, 4 | 21 | 38 | 48 | 58) {
+            Rendition::from_screen(screen, underline.map(|pen| &mut pen.current))
+                .apply(*param, true);
+            return;
+        }
+    }
     let rgb = match params {
         [plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, false)),
         [1, plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, true)),
@@ -2181,6 +2227,10 @@ fn decrqss_reply(
         // XTerm reports the logical DECCOLM setting independently of window
         // width. Hosted currently keeps the default 80-column setting.
         b"$|" if hosted => "\x1bP1$r80$|\x1b\\".to_string(),
+        b"s" if hosted => {
+            let margins = screen.horizontal_margins();
+            format!("\x1bP1$r{};{}s\x1b\\", margins.start + 1, margins.end)
+        }
         b"r" => format!(
             "\x1bP1$r{};{}r\x1b\\",
             screen.scroll_region_top + 1,

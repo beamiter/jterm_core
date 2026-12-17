@@ -360,6 +360,35 @@ mod tests {
     }
 
     #[test]
+    fn full_scroll_recycles_deferred_prefix_without_reviving_old_dense_cells() {
+        let mut grid = TerminalGrid::new(9, 182);
+        for row in 0..9 {
+            grid[row].fill(TerminalCell {
+                character: 'Z',
+                ..TerminalCell::DEFAULT
+            });
+        }
+        batch(&mut grid);
+        let held = grid.capture_row_cells(3);
+        let mut dense = grid.clone();
+        for _ in 0..9 {
+            grid.scroll_up_by(1, TerminalCell::DEFAULT);
+            dense.shift_rows_general::<false, false>(
+                RegionDirection::Up,
+                0..=8,
+                1,
+                TerminalCell::DEFAULT,
+                RegionWrapPolicy::MoveWithRows,
+                || RawRowId::UNTRACKED,
+            );
+            assert!(grid.iter().eq(dense.iter()));
+            assert!(grid[8].iter().all(|c| *c == TerminalCell::DEFAULT));
+        }
+        assert_eq!(held[0].character, 'A');
+        assert!(grid.cells.storage.pending.is_none());
+    }
+
+    #[test]
     fn unobserved_rotations_partial_scroll_and_resize_match_dense_cells() {
         let mut fast = TerminalGrid::new(9, 182);
         let mut dense = fast.clone();

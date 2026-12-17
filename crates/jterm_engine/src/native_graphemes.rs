@@ -17,6 +17,7 @@ use crate::{
     screen::{RowMutation, ScreenState},
     RawRowId, TerminalCell,
 };
+use smallvec::SmallVec;
 use std::{num::NonZeroU64, sync::Arc};
 use unicode_width::UnicodeWidthChar;
 
@@ -73,7 +74,7 @@ pub struct Extension {
     row_id: RawRowId,
     row: usize,
     column: usize,
-    previous: Arc<str>,
+    previous: AnchorText,
     text: Arc<str>,
     width: usize,
     change: WidthChange,
@@ -90,6 +91,14 @@ impl Extension {
     }
 }
 
+// Scalar proposals need the original character for stale-proposal checks,
+// but only a committed multi-scalar cluster has a grid text annotation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum AnchorText {
+    Scalar(char),
+    Cluster(Arc<str>),
+}
+
 struct Anchor {
     scope: NonZeroU64,
     row: usize,
@@ -102,8 +111,8 @@ struct Anchor {
     insert_mode: bool,
     columns: std::ops::Range<usize>,
     cursor: (usize, usize, bool),
-    cells: Vec<TerminalCell>,
-    text: Arc<str>,
+    cells: SmallVec<[TerminalCell; 2]>,
+    text: AnchorText,
 }
 impl Anchor {
     fn valid(&self, scope: NonZeroU64, screen: &ScreenState) -> bool {
@@ -121,14 +130,10 @@ impl Anchor {
                 .row_slice(self.row)
                 .and_then(|r| r.get(self.column..self.column + self.cells.len()))
                 == Some(self.cells.as_slice())
-            && screen
-                .grid
-                .cluster_text(self.row, self.column)
-                .unwrap_or("")
-                == if self.text.chars().count() > 1 {
-                    self.text.as_ref()
-                } else {
-                    ""
+            && screen.grid.cluster_text(self.row, self.column)
+                == match &self.text {
+                    AnchorText::Scalar(_) => None,
+                    AnchorText::Cluster(text) => Some(text.as_ref()),
                 }
     }
 }
@@ -414,7 +419,7 @@ impl NativeGraphemeInput {
         };
         self.invalidate();
         // The shared selector rule has already certified this two-column head.
-        let cells = screen.grid[row][column..column + 2].to_vec();
+        let cells = SmallVec::from_slice(&screen.grid[row][column..column + 2]);
         let stored = screen
             .grid
             .set_cluster_text(row, column, &extension.text)
@@ -432,7 +437,7 @@ impl NativeGraphemeInput {
             columns: screen.write_columns_for(column),
             cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
             cells,
-            text: stored,
+            text: AnchorText::Cluster(stored),
         });
         Ok(Some(mutation))
     }
@@ -517,8 +522,8 @@ impl NativeGraphemeInput {
             insert_mode: screen.insert_mode,
             columns: screen.write_columns_for(column),
             cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
-            cells: screen.grid[row][column..column + 2].to_vec(),
-            text: stored,
+            cells: SmallVec::from_slice(&screen.grid[row][column..column + 2]),
+            text: AnchorText::Cluster(stored),
         });
     }
 
@@ -719,8 +724,8 @@ impl NativeGraphemeInput {
             insert_mode: screen.insert_mode,
             columns: screen.write_columns_for(column),
             cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
-            cells: screen.grid[row][column..column + 1].to_vec(),
-            text: stored,
+            cells: SmallVec::from_slice(&screen.grid[row][column..column + 1]),
+            text: AnchorText::Cluster(stored),
         });
         Ok(Some(mutation))
     }
@@ -902,8 +907,8 @@ impl NativeGraphemeInput {
             insert_mode: screen.insert_mode,
             columns: screen.write_columns_for(column),
             cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
-            cells: screen.grid[row][column..column + 2].to_vec(),
-            text,
+            cells: SmallVec::from_slice(&screen.grid[row][column..column + 2]),
+            text: AnchorText::Cluster(text),
         });
         Ok(Some(mutation))
     }
@@ -1002,8 +1007,8 @@ impl NativeGraphemeInput {
             insert_mode: screen.insert_mode,
             columns: screen.write_columns_for(range.start),
             cursor: (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
-            cells: cells.to_vec(),
-            text: Arc::from(cells[0].character.to_string()),
+            cells: SmallVec::from_slice(cells),
+            text: AnchorText::Scalar(cells[0].character),
         });
         Ok(())
     }
@@ -1025,11 +1030,11 @@ impl NativeGraphemeInput {
             return Admission::Rejected(AdmissionError::StaleAnchor);
         }
         let mut bytes = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
-        let base = anchor.cells[0].character;
-        let candidate = if anchor.text.chars().count() == 1 {
-            self.scalars.scalar_extension(base, translated, &mut bytes)
-        } else {
-            graphemes::extension(&anchor.text, translated, &mut bytes)
+        let candidate = match &anchor.text {
+            AnchorText::Scalar(base) => {
+                self.scalars.scalar_extension(*base, translated, &mut bytes)
+            }
+            AnchorText::Cluster(text) => graphemes::extension(text, translated, &mut bytes),
         };
         let Some(text) = candidate else {
             self.invalidate();
@@ -1120,7 +1125,7 @@ impl NativeGraphemeInput {
                 }
             }
         }
-        anchor.text = stored;
+        anchor.text = AnchorText::Cluster(stored);
         self.generation = next;
         Ok(RowMutation {
             row: anchor.row,
@@ -1393,6 +1398,34 @@ mod tests {
         let hosted = s.grid.archive_row(0, false, &mut vec![]);
         assert_eq!(hosted.row_annotations().unwrap().text(0), Some("e\u{301}"));
     }
+    #[test]
+    fn scalar_anchors_are_inline_and_reject_replaced_text_at_the_same_coordinate() {
+        for profile in [GraphicProfile::Ember, GraphicProfile::FrostLegacy] {
+            for (before, after) in [('e', 'a'), ('界', '𠀀')] {
+                let mut s = screen();
+                let mut left = NativeGraphemeInput::default();
+                let mut right = NativeGraphemeInput::default();
+                let m = write(&mut s, before, profile);
+                left.observe_written(scope(), &s, &m).unwrap();
+                let anchor = left.active.as_ref().unwrap();
+                assert!(!anchor.cells.spilled());
+                assert_eq!(anchor.text, AnchorText::Scalar(before));
+                let old = extension(&mut left, &s, '\u{301}');
+                s.cursor_col = 0;
+                let m = write(&mut s, after, profile);
+                right.observe_written(scope(), &s, &m).unwrap();
+                assert_eq!(
+                    right.commit_unchanged(scope(), &mut s, &old),
+                    Err(AdmissionError::StaleAnchor)
+                );
+                let new = extension(&mut right, &s, '\u{301}');
+                right.commit_unchanged(scope(), &mut s, &new).unwrap();
+                let next = extension(&mut right, &s, '\u{302}');
+                assert_eq!(next.text(), format!("{after}\u{301}\u{302}"));
+            }
+        }
+    }
+
     #[test]
     fn proposals_are_bound_to_the_actual_physical_head() {
         let mut a = screen();

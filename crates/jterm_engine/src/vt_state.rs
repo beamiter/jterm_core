@@ -3,11 +3,11 @@
 use crate::{
     ascii_write::{NativeAsciiStep, NativeAsciiWrite},
     ember_csi::EmberCsiHost,
-    feed::{drive_feed, FeedError, FeedStep, FeedTail},
+    feed::{drive_feed, drive_feed_with, FeedError, FeedStep, FeedTail},
     frost_controls::{FrostStateCommand, FrostStateEffect},
     frost_csi::FrostCsiHost,
     graphic_write::{GraphicProfile, GraphicStep, GraphicWrite},
-    parser::{CaptureEnd, Event, Parser, RejectReason, StringKind},
+    parser::{CaptureEnd, Event, NativePrint, Parser, ParserProfile, RejectReason, StringKind},
     protocol_state::ProtocolState,
     screen::{ScreenState, VerticalMotion},
     semantics::{self, Dispatch, Effects},
@@ -261,7 +261,7 @@ impl VtState {
             profile: VtProfile::Native(profile),
             screen,
             protocol,
-            parser,
+            parser: parser.for_terminal(),
             sync_output: SynchronizedOutput::new(match profile {
                 NativeProfile::Ember => SyncProfile::Ember,
                 NativeProfile::FrostLegacy => SyncProfile::FrostLegacy,
@@ -275,7 +275,7 @@ impl VtState {
             profile: VtProfile::Hosted,
             screen,
             protocol,
-            parser,
+            parser: parser.for_terminal(),
             sync_output: SynchronizedOutput::new(SyncProfile::Hosted),
         }
     }
@@ -297,16 +297,21 @@ impl VtState {
             tail,
             |h| {
                 let state = owner(h);
-                if state.profile == VtProfile::Native(NativeProfile::FrostLegacy) {
-                    state.parser.set_ascii_batching(
-                        state.screen.ascii_graphics() && !state.screen.insert_mode,
-                    );
-                }
-                &mut state.parser
+                Self::parser_for_step(state)
             },
             dispatch,
         )
     }
+
+    #[inline]
+    fn parser_for_step(state: &mut Self) -> &mut Parser {
+        if state.profile == VtProfile::Native(NativeProfile::FrostLegacy) {
+            let batch = state.screen.ascii_graphics() && !state.screen.insert_mode;
+            state.parser.set_ascii_batching(batch);
+        }
+        &mut state.parser
+    }
+
     pub fn feed_ember<H: NativeTerminalHost + EmberCsiHost>(
         host: &mut H,
         input: &[u8],
@@ -316,10 +321,36 @@ impl VtState {
             host.native_terminal().profile,
             VtProfile::Native(NativeProfile::Ember)
         );
-        Self::drive(
+        drive_feed_with(
             host,
             input,
-            |h| h.native_terminal(),
+            FeedTail::DrainPending,
+            |h| Self::parser_for_step(h.native_terminal()),
+            |h, bytes, offset| {
+                let vt = h.native_terminal();
+                if !vt.screen.ascii_graphics() {
+                    return 0;
+                }
+                let Some(token) = Self::parser_for_step(vt).take_native_print(
+                    bytes,
+                    offset,
+                    ParserProfile::EmberV1,
+                ) else {
+                    return 0;
+                };
+                let len = match token {
+                    NativePrint::Ascii(run) => {
+                        Self::ascii_ember(h, run);
+                        run.len()
+                    }
+                    NativePrint::Scalar(ch) => {
+                        Self::write_ember(h, ch);
+                        ch.len_utf8()
+                    }
+                };
+                h.native_effect(NativeEffect::ObserveTakeover);
+                len
+            },
             |h, step| {
                 if step.abandoned_apc {
                     h.native_effect(NativeEffect::AbandonApc);
@@ -593,10 +624,36 @@ impl VtState {
             VtProfile::Native(NativeProfile::FrostLegacy)
         );
         let mut capture_active = false;
-        Self::drive(
+        drive_feed_with(
             host,
             input,
-            |h| h.native_terminal(),
+            FeedTail::DrainPending,
+            |h| Self::parser_for_step(h.native_terminal()),
+            |h, bytes, offset| {
+                let vt = h.native_terminal();
+                let Some(token) = Self::parser_for_step(vt).take_native_print(
+                    bytes,
+                    offset,
+                    ParserProfile::FrostLegacyV1,
+                ) else {
+                    return 0;
+                };
+                let capturing = h.idle_capture_active();
+                let len = match token {
+                    NativePrint::Ascii(run) => {
+                        Self::ascii_frost(h, run);
+                        run.len()
+                    }
+                    NativePrint::Scalar(ch) => {
+                        Self::write_frost(h, ch, true);
+                        ch.len_utf8()
+                    }
+                };
+                if capturing && h.idle_capture_active() {
+                    h.native_effect(NativeEffect::CaptureBytes(Cow::Borrowed(&bytes[..len])));
+                }
+                len
+            },
             |h, step| {
                 if step.abandoned_apc {
                     h.native_effect(NativeEffect::AbandonApc);
@@ -2134,6 +2191,24 @@ mod tests {
     }
 
     #[test]
+    fn native_profiles_reject_horizontal_margin_status_without_advertising_support() {
+        let packet = b"\x1b[?69h\x1b[5;10s\x1bP$qs\x1b\\";
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember::<Host>,
+                NativeProfile::FrostLegacy => VtState::feed_frost::<Host>,
+            };
+            for split in 0..=packet.len() {
+                let mut host = Host::new(profile);
+                feed(&mut host, &packet[..split], None);
+                feed(&mut host, &packet[split..], None);
+                assert_eq!(host.replies, b"\x1bP0$r\x1b\\", "{profile:?} {split}");
+                assert!(!host.vt.screen.horizontal_margin_mode());
+            }
+        }
+    }
+
+    #[test]
     fn native_screen_line_status_reads_the_live_screen_across_partitions() {
         let query = b"\x1bP$q*|\x1b\\";
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
@@ -3389,6 +3464,60 @@ mod tests {
         assert!(host.vt.parser.snapshot().pending_escape.is_empty());
     }
     #[test]
+    fn direct_print_preserves_native_effects_and_capture_at_every_cut() {
+        // For these valid commands the legacy scanner emits the same
+        // tokens and always goes through the general event dispatcher.
+        let stream = concat!(
+            "ABC界éA\u{301}𠀀\x1b[1;2H\x1b[4hxy\x1b[4l",
+            "\x1b(0qx\x1b(B\x1b[6n\x1b[2;3Hend\x1b[31mOK"
+        )
+        .as_bytes();
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember::<Host>,
+                NativeProfile::FrostLegacy => VtState::feed_frost::<Host>,
+            };
+            let parser_profile = match profile {
+                NativeProfile::Ember => ParserProfile::EmberV1,
+                NativeProfile::FrostLegacy => ParserProfile::FrostLegacyV1,
+            };
+            for cut in 0..=stream.len() {
+                let (mut fast, mut ordinary) = (Host::new(profile), Host::new(profile));
+                ordinary.vt.parser = Parser::with_profile(
+                    crate::parser::ParserLimits {
+                        pending_bytes: 4096,
+                        kitty_recovery_bytes: 1024,
+                    },
+                    parser_profile,
+                );
+                for chunk in [&stream[..cut], b"", &stream[cut..]] {
+                    feed(&mut fast, chunk, None);
+                    feed(&mut ordinary, chunk, None);
+                    assert_eq!(fast.trace, ordinary.trace, "{profile:?} cut {cut}");
+                    assert_eq!(fast.raw, ordinary.raw, "{profile:?} cut {cut}");
+                    assert_eq!(fast.replies, ordinary.replies);
+                    let (a, b) = (&fast.vt.screen, &ordinary.vt.screen);
+                    assert_eq!(a.grid.to_vec(), b.grid.to_vec());
+                    assert_eq!(
+                        (
+                            a.cursor_row,
+                            a.cursor_col,
+                            a.pending_wrap,
+                            a.last_printed_char
+                        ),
+                        (
+                            b.cursor_row,
+                            b.cursor_col,
+                            b.pending_wrap,
+                            b.last_printed_char
+                        )
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn frost_owner_dispatch_and_capture_preserve_every_input_partition() {
         let bytes = b"a\x1b(0q\x1b(Bz";
         for split in 0..=bytes.len() {
@@ -3424,6 +3553,91 @@ mod tests {
             _ => VtState::adopt(NativeProfile::FrostLegacy, screen, protocol, parser),
         }
     }
+
+    #[test]
+    fn live_profiles_never_dispatch_a_truncated_csi_prefix() {
+        for (kind, limit) in [(0, 256), (1, 256), (2, 128)] {
+            for (prefix, tail, accepted) in [
+                ("", "6n", true),
+                ("?", "6n", true),
+                ("", "60n", false),
+                ("?", "60n", false),
+                ("", "6        p", true),
+                ("", "6         p", false),
+            ] {
+                let packet = format!(
+                    "\x1b[{prefix}{}{tail}Z",
+                    "0".repeat(limit - 1 - prefix.len())
+                );
+                let bytes = packet.as_bytes();
+                for split in 0..=bytes.len() {
+                    let mut state = state_for(kind);
+                    let mut commands = Vec::new();
+                    let mut printed = Vec::new();
+                    let mut captures = Vec::new();
+                    for chunk in [&bytes[..split], b"", &bytes[split..]] {
+                        VtState::drive(
+                            &mut state,
+                            chunk,
+                            |s| s,
+                            |_, step| {
+                                match step.event {
+                                    Some(Event::Csi { final_byte, .. }) => {
+                                        commands.push(final_byte)
+                                    }
+                                    Some(Event::Ascii(text)) => printed.extend_from_slice(text),
+                                    Some(Event::Boundary) | None => (),
+                                    other => panic!("unexpected {other:?}"),
+                                }
+                                if let Some(CaptureEnd::Complete {
+                                    token: Some(token), ..
+                                }) = step.capture.and_then(|c| c.end)
+                                {
+                                    captures.extend(token.prefix);
+                                    captures.extend_from_slice(&chunk[token.input_range]);
+                                }
+                                Ok::<_, ()>(())
+                            },
+                        )
+                        .unwrap();
+                    }
+                    assert_eq!(state.parser.rejected_count(), u64::from(!accepted));
+                    assert_eq!(state.parser.retained_bytes(), 0);
+                    assert_eq!(commands.len(), usize::from(accepted));
+                    assert_eq!(printed, b"Z");
+                    if kind == 2 && !accepted {
+                        assert_eq!(captures, b"Z", "split {split}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn native_csi_overflow_cannot_move_cursor_and_recovers_at_restart() {
+        for (profile, limit) in [
+            (NativeProfile::Ember, 256),
+            (NativeProfile::FrostLegacy, 128),
+        ] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember::<Host>,
+                NativeProfile::FrostLegacy => VtState::feed_frost::<Host>,
+            };
+            for ending in ["0H", "\x18", "\x1a", "\x1b[1C"] {
+                let packet = format!("A\x1b[{}2;30{ending}Z", "0".repeat(limit - 3));
+                for chunk in [1, 3, 64, packet.len()] {
+                    let mut host = Host::new(profile);
+                    for part in packet.as_bytes().chunks(chunk) {
+                        feed(&mut host, part, None);
+                    }
+                    assert_eq!(host.vt.parser.rejected_count(), 1);
+                    let column = if ending.starts_with('\x1b') { 2 } else { 1 };
+                    assert_eq!(host.vt.screen.grid[0][column].character, 'Z');
+                }
+            }
+        }
+    }
+
     fn reset_from_event(state: &mut VtState, event: &Option<Event<'_>>, kind: u8) {
         if matches!(event,Some(Event::Escape {intermediates,final_byte:b'c'}) if intermediates.is_empty())
         {

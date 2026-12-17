@@ -208,3 +208,174 @@ fn copied_grid_fill_matches_typed_fill_and_every_metadata_reset() {
         }
     }
 }
+
+#[test]
+fn scroll_origins_match_explicit_sources_across_mixed_moves_and_new_bases() {
+    for height in [1usize, 2, 7, 128] {
+        let mut grid = seeded(height, 8);
+        let mut expected: Vec<_> = (0..height).map(Some).collect();
+        let mut base = grid.frame_base_revision;
+        for step in 0..48 {
+            if step == 19 || step == 32 {
+                base += 1;
+                grid.set_frame_base_revision(base);
+                expected = (0..height).map(Some).collect();
+            }
+            let whole = step < 3 || step % 3 == 0 || step >= 32;
+            let top = if whole { 0 } else { height / 3 };
+            let end = if whole {
+                height
+            } else {
+                (height - height / 4).max(top + 1)
+            };
+            let count = match step {
+                0..=8 | 19..=26 => 1 + step % 2,
+                35 => height,
+                _ => [1, 2, height, usize::MAX][step % 4],
+            }
+            .min(end - top);
+            let direction = if step < 3 || step % 2 == 0 || step >= 32 {
+                RegionDirection::Up
+            } else {
+                RegionDirection::Down
+            };
+            let (source, target, blanks) = match direction {
+                RegionDirection::Up => (top + count..end, top, end - count..end),
+                RegionDirection::Down => (top..end - count, top + count, top..top + count),
+            };
+            expected.copy_within(source, target);
+            expected[blanks].fill(None);
+            grid.shift_rows(
+                direction,
+                top..=end - 1,
+                count,
+                TerminalCell::DEFAULT,
+                RegionWrapPolicy::MoveWithRows,
+                || RawRowId::UNTRACKED,
+            );
+            let origins = grid.scroll_origins(base).unwrap();
+            assert_eq!(
+                (0..height)
+                    .map(|r| origins.source(r, height))
+                    .collect::<Vec<_>>(),
+                expected,
+                "height={height} step={step}"
+            );
+            if !(3..32).contains(&step) {
+                assert!(origins.explicit.is_empty());
+            }
+        }
+        grid.resize(height + 1, 9, TerminalCell::DEFAULT);
+        assert!(grid.scroll_origins(base).is_none());
+        grid.set_frame_base_revision(base + 1);
+        grid.scroll_up_by(1, TerminalCell::DEFAULT);
+        let origins = grid.scroll_origins(base + 1).unwrap();
+        assert_eq!(
+            (0..height + 1)
+                .map(|r| origins.source(r, height + 1))
+                .collect::<Vec<_>>(),
+            (1..height + 1).map(Some).chain([None]).collect::<Vec<_>>()
+        );
+    }
+}
+
+#[test]
+fn full_up_one_clear_matches_generic_for_every_tracked_prefix() {
+    for rows in [1usize, 2, 128] {
+        for cols in [1usize, 8, 155] {
+            for prefix in [0, 1, cols / 2, cols] {
+                for blank in [
+                    TerminalCell::DEFAULT,
+                    TerminalCell {
+                        background: Color::Indexed(17),
+                        ..TerminalCell::DEFAULT
+                    },
+                ] {
+                    let mut actual = TerminalGrid::new(rows, cols);
+                    actual.track_archive_content_ends(true, true);
+                    for row in 0..rows {
+                        if prefix != 0 {
+                            actual.row_cells_mut(row, 0..prefix).fill(TerminalCell {
+                                character: 'x',
+                                ..TerminalCell::DEFAULT
+                            });
+                        }
+                    }
+                    let mut expected = actual.clone();
+                    for turn in 0..rows + 2 {
+                        actual.shift_rows_general::<false, true>(
+                            RegionDirection::Up,
+                            0..=rows - 1,
+                            1,
+                            blank,
+                            RegionWrapPolicy::MoveWithRows,
+                            || RawRowId::UNTRACKED,
+                        );
+                        expected.shift_rows_general::<false, false>(
+                            RegionDirection::Up,
+                            0..=rows - 1,
+                            1,
+                            blank,
+                            RegionWrapPolicy::MoveWithRows,
+                            || RawRowId::UNTRACKED,
+                        );
+                        exact(&actual, &expected);
+                        assert!(
+                            actual[rows - 1].iter().all(|c| *c == blank),
+                            "rows={rows} cols={cols} prefix={prefix} turn={turn}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn archive_tail_blocks_never_skip_a_nondefault_cell() {
+    let blank = TerminalCell::DEFAULT;
+    for width in [7, 8, 9, 16, 31, 155, 256] {
+        let mut row = vec![blank; width];
+        for index in 0..width {
+            for last in [
+                TerminalCell {
+                    character: 'x',
+                    ..blank
+                },
+                TerminalCell {
+                    foreground: Color::Rgb(0, 0, 0),
+                    ..blank
+                },
+                TerminalCell {
+                    background: Color::Indexed(0),
+                    ..blank
+                },
+                TerminalCell {
+                    flags: StyleFlags(PRINTED_SPACE_BIT),
+                    ..blank
+                },
+                TerminalCell {
+                    flags: StyleFlags(TAB_PADDING_BIT),
+                    ..blank
+                },
+                TerminalCell {
+                    flags: StyleFlags(PROTECTED_BIT),
+                    ..blank
+                },
+                TerminalCell {
+                    flags: StyleFlags(BLINK_BIT),
+                    ..blank
+                },
+                TerminalCell {
+                    hyperlink_id: HyperlinkId::from_raw(1),
+                    ..blank
+                },
+            ] {
+                row[index] = last;
+                let left = ScrollbackLine::archive_without_default_tail_blocks(&row);
+                assert!(left.len() > index && left.len() - index <= ARCHIVE_ERASE_BLOCK_CELLS);
+                row[index] = blank;
+            }
+        }
+    }
+}

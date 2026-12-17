@@ -142,6 +142,8 @@ pub struct CellFrame {
     annotations: Option<AnnotationRows>,
     paint_colors: Option<Arc<ColorState>>,
     captured: CapturedRows,
+    // Comparison order only. This is not part of paint or delta identity.
+    pub(crate) probe_column: u16,
 }
 
 impl PartialEq for CellFrame {
@@ -550,6 +552,7 @@ impl CellFrame {
             paint_colors: None,
             annotations: None,
             captured: CapturedRows::default(),
+            probe_column: 0,
         })
     }
     /// Exclusive physical copy endpoint of a certified synthetic blank suffix.
@@ -563,6 +566,10 @@ impl CellFrame {
         self.copy_suffixes = suffixes;
         self.captured = CapturedRows::default();
         self
+    }
+
+    pub(crate) fn shared_copy_suffixes(&self) -> Option<&Arc<[Option<usize>]>> {
+        self.copy_suffixes.as_ref()
     }
 
     pub(crate) fn copy_suffixes(&self) -> Option<&[Option<usize>]> {
@@ -719,6 +726,7 @@ impl CellFrame {
             annotations: self.shared_annotations(),
             paint_colors,
             captured: CapturedRows::default(),
+            probe_column: self.probe_column,
         })
     }
 
@@ -889,6 +897,16 @@ impl CellFrame {
             return Ok(delta);
         }
         if let Some(indices) = self.scan_into(next, &mut [0; 128]) {
+            // A full-height scroll often changes every plain row. Fill
+            // the delta directly without looking up two empty metadata
+            // tables or indexing the new frame through the scratch list.
+            if indices.len() == next.rows.len()
+                && next.underline_colors.is_none()
+                && next.annotations.is_none()
+            {
+                delta.rows = next.rows.iter().cloned().enumerate().collect();
+                return Ok(delta);
+            }
             delta.reserve_changed_rows(next, indices);
             for &index in indices {
                 let index = usize::from(index);
@@ -1030,6 +1048,7 @@ impl CellFrame {
     ) -> impl Iterator<Item = (usize, &'a Row)> + 'a {
         let margins = (self.wrap_provenance.synthetic_gaps ^ next.wrap_provenance.synthetic_gaps)
             | (self.wrap_provenance.resized_boundaries ^ next.wrap_provenance.resized_boundaries);
+        let mut comparison = RowComparison::from_column(next.probe_column);
         let mut candidates = next.captured.touched | margins;
         std::iter::from_fn(move || {
             if candidates == 0 {
@@ -1041,7 +1060,7 @@ impl CellFrame {
         })
         .filter_map(move |index| {
             let after = &next.rows[index];
-            (self.rows[index] != *after
+            (!self.rows[index].same_content(after, &mut comparison)
                 || margins & (1 << index) != 0
                 || !same_underline_runs(self.underline_row(index), next.underline_row(index))
                 || self.row_annotations(index) != next.row_annotations(index))
@@ -1236,6 +1255,7 @@ impl CellFrame {
             hyperlinks,
             annotations,
             captured: CapturedRows::default(),
+            probe_column: 0,
         })
     }
 }
@@ -1641,6 +1661,48 @@ fn sparse_delta_shares_untouched_underline_and_cluster_tables() {
     assert_eq!(stripped.rows(), updated.rows());
     assert!(stripped.underline_colors.is_none());
     assert!(stripped.annotations.is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn full_plain_delta_replaces_every_decorated_row_in_order() {
+    let mut terminal = crate::terminal::Terminal::new(12, 16).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    for row in 1..=12 {
+        terminal
+            .feed(format!("\x1b[{row};1H\x1b[4;58;5;33mX\u{301}\x1b[m").as_bytes())
+            .unwrap();
+    }
+    let decorated = terminal.frame().unwrap();
+    assert!(decorated.underline_colors.is_some() && decorated.annotations.is_some());
+    for row in 1..=12 {
+        terminal
+            .feed(format!("\x1b[{row};1Hline {row}").as_bytes())
+            .unwrap();
+    }
+    let plain = terminal.frame().unwrap();
+    assert!(plain.underline_colors.is_none() && plain.annotations.is_none());
+    let delta = decorated.delta_to(&plain).unwrap();
+    assert_eq!(delta.rows.len(), 12);
+    for (i, (index, row)) in delta.rows.iter().enumerate() {
+        assert_eq!(*index, i);
+        assert!(Arc::ptr_eq(&row.cells, &plain.rows()[i].cells));
+    }
+    assert_eq!(
+        decorated
+            .apply(
+                &delta,
+                Limits {
+                    max_rows: 12,
+                    max_cols: 16,
+                    max_cells: 192
+                }
+            )
+            .unwrap(),
+        plain
+    );
+    assert_eq!(decorated.cluster_text(0, 0), Some("X\u{301}"));
 }
 
 #[cfg(test)]

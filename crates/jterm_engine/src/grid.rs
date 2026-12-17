@@ -709,6 +709,41 @@ pub(crate) enum ReplayedLine<'a> {
     Cached(ReplayedRow<'a>),
 }
 
+/// Source positions relative to a captured frame. Full-screen upward
+/// scrolls compose by adding their distances. Mixed moves need an entry
+/// per row, including holes left by rows inserted since that capture.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ScrollOrigins {
+    upward: usize,
+    explicit: Vec<Option<usize>>,
+}
+
+impl ScrollOrigins {
+    #[inline]
+    pub(crate) fn source(&self, row: usize, height: usize) -> Option<usize> {
+        if self.explicit.is_empty() {
+            (row < height - self.upward).then_some(row + self.upward)
+        } else {
+            self.explicit[row]
+        }
+    }
+
+    #[inline]
+    fn shift(&mut self, height: usize, source: Range<usize>, target: usize, blank: Range<usize>) {
+        if self.explicit.is_empty() {
+            if target == 0 && source.end == height {
+                self.upward = (self.upward + source.start).min(height);
+                return;
+            }
+            self.explicit.extend((self.upward..height).map(Some));
+            self.explicit.resize(height, None);
+            self.upward = 0;
+        }
+        self.explicit.copy_within(source, target);
+        self.explicit[blank].fill(None);
+    }
+}
+
 /// A logical row-major grid. Each row occupies one contiguous slice.
 #[derive(Clone)]
 pub struct TerminalGrid {
@@ -750,7 +785,7 @@ pub struct TerminalGrid {
     row_changes: Vec<u64>,
     frame_base_revision: u64,
     scroll_origins_revision: u64,
-    scroll_origins: Vec<Option<usize>>,
+    scroll_origins: ScrollOrigins,
     pub(crate) track_printed_spaces: bool,
 }
 
@@ -779,7 +814,7 @@ impl TerminalGrid {
             row_changes: Vec::new(),
             frame_base_revision: 0,
             scroll_origins_revision: 0,
-            scroll_origins: Vec::new(),
+            scroll_origins: ScrollOrigins::default(),
             track_printed_spaces: false,
         }
     }
@@ -812,9 +847,8 @@ impl TerminalGrid {
 
     /// Source row positions in a captured frame, before subsequent structural
     /// moves. An inserted row has no source even if its cells match old paint.
-    pub(crate) fn scroll_origins(&self, revision: u64) -> Option<&[Option<usize>]> {
-        (revision != 0 && self.scroll_origins_revision == revision)
-            .then_some(self.scroll_origins.as_slice())
+    pub(crate) fn scroll_origins(&self, revision: u64) -> Option<&ScrollOrigins> {
+        (revision != 0 && self.scroll_origins_revision == revision).then_some(&self.scroll_origins)
     }
 
     /// Grid users that do not start capture revisions have no change certificate.
@@ -896,12 +930,15 @@ impl TerminalGrid {
         }
     }
 
-    fn archive_content_end(&self, row: usize, cells: &[TerminalCell]) -> usize {
-        let end = self
-            .archive_content_ends
+    pub(crate) fn visible_cell_end(&self, row: usize) -> usize {
+        self.archive_content_ends
             .get(row)
             .copied()
-            .unwrap_or(cells.len());
+            .unwrap_or(self.cols)
+    }
+
+    fn archive_content_end(&self, row: usize, cells: &[TerminalCell]) -> usize {
+        let end = self.visible_cell_end(row);
         debug_assert!(cells[end..]
             .iter()
             .all(|cell| *cell == TerminalCell::DEFAULT));
@@ -2397,6 +2434,40 @@ impl TerminalGrid {
         Some(ArchiveCertificate::Prefix(certificate))
     }
 
+    /// A complete default prefix was already painted at column zero.
+    /// Reuse it only if no wide, resize or annotation repair is required.
+    #[inline]
+    pub(crate) fn repaint_default_ascii(&mut self, row: usize, bytes: &[u8]) -> bool {
+        if !self.ascii_repaints.matches(
+            &self.cells.storage.text,
+            row,
+            bytes,
+            self.track_printed_spaces,
+        ) || !self.has_utf8_replay_geometry(row)
+        {
+            return false;
+        }
+        self.record_ascii_repaint(row, bytes.len());
+        true
+    }
+
+    #[inline]
+    fn record_ascii_repaint(&mut self, row: usize, len: usize) {
+        // The exact hit and clean geometry prove the cells and sidecars
+        // are unchanged. Maintain the publication and archive bookkeeping
+        // without overwriting any earlier, real damage to this row.
+        debug_assert!(self.has_utf8_replay_geometry(row));
+        self.last_row_change = self.capture_revision;
+        self.extend_archive_content(row, len);
+        if len == self.cols {
+            self.margin_origin[row] = MarginOrigin::Unknown;
+        }
+        if let Some(certificate) = self.archive_certificates.get_mut(row) {
+            *certificate = None;
+        }
+        self.ascii_repaints.restore_prefix(row, len);
+    }
+
     #[inline]
     fn overwrite_ascii_inner<const REPAINT: bool>(
         &mut self,
@@ -2426,8 +2497,7 @@ impl TerminalGrid {
         // without borrowing a mutable cell slice or copying the prefix.
         if hit && self.has_utf8_replay_geometry(row) {
             debug_assert_eq!(col, 0);
-            self.prepare_row_paint(row, 0..bytes.len());
-            self.ascii_repaints.restore_prefix(row, bytes.len());
+            self.record_ascii_repaint(row, bytes.len());
             return 0..bytes.len();
         }
         // The edge check limits recording to plausible repaints. A hit always
@@ -4192,6 +4262,14 @@ impl TerminalGrid {
             RegionDirection::Up => (top + count..end, top, end - count..end),
             RegionDirection::Down => (top..end - count, top + count, top..top + count),
         };
+        // The vacated top row becomes the new bottom row. Keep its
+        // certified default suffix when the erase pen is also default.
+        // Read the bound before the metadata follows the surviving rows.
+        let clear_width = if FULL_UP_ONE && blank == TerminalCell::DEFAULT {
+            self.visible_cell_end(0)
+        } else {
+            self.cols
+        };
         if !self.archive_certificates.is_empty() {
             self.archive_certificates
                 .copy_within(source.clone(), target);
@@ -4225,12 +4303,12 @@ impl TerminalGrid {
             self.last_row_change = self.capture_revision;
             if self.frame_base_revision != 0 {
                 if self.scroll_origins_revision != self.frame_base_revision {
-                    self.scroll_origins.clear();
-                    self.scroll_origins.extend((0..self.rows).map(Some));
+                    self.scroll_origins.upward = 0;
+                    self.scroll_origins.explicit.clear();
                     self.scroll_origins_revision = self.frame_base_revision;
                 }
-                self.scroll_origins.copy_within(source.clone(), target);
-                self.scroll_origins[blank_rows.clone()].fill(None);
+                self.scroll_origins
+                    .shift(self.rows, source.clone(), target, blank_rows.clone());
             }
         }
         if count < height && !self.underline_colors.is_empty() {
@@ -4276,6 +4354,13 @@ impl TerminalGrid {
                     RegionDirection::Up => {
                         if REPAINT {
                             self.cells.start = self.cells.physical_offset(count);
+                        } else if FULL_UP_ONE {
+                            let start = self.cells.start;
+                            GridCells::clear_cells(
+                                &mut self.cells.storage[start..start + clear_width],
+                                blank,
+                            );
+                            self.cells.start = self.cells.physical_offset(self.cols);
                         } else {
                             self.cells.slide_up(cells, count, blank);
                         }
@@ -4557,6 +4642,19 @@ impl TerminalGrid {
         self.mark_row_changed(row);
     }
 
+    /// The copy proof needs the physical damage span only on resized
+    /// or freshly allocated rows. Erasure can materialize fresh padding.
+    pub(crate) fn erase_hosted_right(&mut self, row: usize, start: usize, blank: TerminalCell) {
+        let cols = start..self.cols;
+        let changed = (self.copy_padding.get(row).is_some_and(Option::is_some)
+            || self.fresh_copy_rows.get(row) == Some(&true))
+        .then(|| self.expanded_wide_span(row, cols.clone()));
+        self.erase_cells(row, cols, blank);
+        if let Some(span) = changed {
+            self.recertify_right_erased_suffix(row, span);
+        }
+    }
+
     /// Erase a row span and its wide partners. Callers select any protected runs.
     pub fn erase_cells(&mut self, row: usize, cols: Range<usize>, blank: TerminalCell) {
         let end = cols.end.min(self.cols);
@@ -4580,7 +4678,7 @@ impl TerminalGrid {
             }
             let affected_end = end + usize::from(right_partner);
             self.row_cells_mut(row, start..affected_end).fill(blank);
-            self.set_underline_color(row, start..affected_end, Color::Default);
+            self.apply_painted_underline(row, start..affected_end, Color::Default);
             self.erase_annotations(row, start..affected_end);
             return;
         }
@@ -6240,7 +6338,9 @@ impl ScrollbackLine {
                 && cell.hyperlink_id.is_none()
         };
         let mut scanned_flags = 0;
-        let suffix = if compact {
+        // Long native rows can carry the same untouched default tail
+        // as Hosted rows. A nonblank last character needs no block scan.
+        let suffix = if compact || cells.last().is_some_and(|cell| cell.character == ' ') {
             Self::archive_without_default_tail_blocks(&cells[..archive_end])
         } else {
             cells
@@ -7334,8 +7434,8 @@ impl ScrollbackLine {
     /// 往返。返回(文本, 列映射, 可搜索列数):
     /// - Plain 行只含窄字符(压缩时已排除 wide/wide_continuation),直接借用
     ///   内部字符串,列映射为恒等(None)。
-    /// - Encoded 行解码后与活动网格行走同一条 `searchable_line_text` 路径,
-    ///   列映射跳过宽字符续接单元。
+    /// - Encoded 窄字符紧凑行可借用已校验的文本并保留列映射。
+    ///   稀疏游程按需展开，其它编码行解码后跳过宽字符续接格。
     pub fn search_text(&self) -> (std::borrow::Cow<'_, str>, Option<Vec<usize>>, usize) {
         match self.content() {
             ScrollbackContent::Plain(text, trailing) => {
@@ -7349,11 +7449,83 @@ impl ScrollbackLine {
                 };
                 (std::borrow::Cow::Borrowed(searchable), None, columns)
             }
-            ScrollbackContent::Encoded(_) => {
+            ScrollbackContent::Encoded(data) => {
+                if matches!(data, [0, b'S', ..]) {
+                    if let Some(text) = self.compact_search_text(data) {
+                        let columns = text.chars().count();
+                        return (
+                            std::borrow::Cow::Borrowed(text),
+                            Some((0..columns).collect()),
+                            columns,
+                        );
+                    }
+                } else if data.len() <= self.columns() {
+                    // Few runs or long implicit padding. Avoid allocating
+                    // and populating the full intermediate cell array.
+                    let (text, map, width) = self.search_sparse_runs(data);
+                    return (std::borrow::Cow::Owned(text), Some(map), width);
+                }
                 let cells = self.decompress();
                 let (text, col_map, total_cols) = searchable_line_text(&cells);
                 (std::borrow::Cow::Owned(text), Some(col_map), total_cols)
             }
+        }
+    }
+
+    #[inline(never)]
+    fn search_sparse_runs(&self, data: &[u8]) -> (String, Vec<usize>, usize) {
+        let width = self.columns();
+        let mut text = String::with_capacity(width);
+        let mut map = Vec::with_capacity(width);
+        let mut pos = 0;
+        let mut column = 0;
+        let mut end = (0, 0, 0);
+        while column < width {
+            let Some((cell, count)) = Self::decode_run(data, &mut pos, self.archive_flags) else {
+                break;
+            };
+            let next = column + count.min(width - column);
+            if !cell.flags.wide_continuation() {
+                if count == 1 {
+                    text.push(cell.character);
+                    map.push(column);
+                } else {
+                    text.extend(std::iter::repeat_n(cell.character, next - column));
+                    map.extend(column..next);
+                }
+            }
+            column = next;
+            if !search_padding(&cell) {
+                end = (text.len(), map.len(), column);
+            }
+        }
+        // Keep internal spaces. Omitted cells after the last run are
+        // default blanks and do not contribute to the searched width.
+        text.truncate(end.0);
+        map.truncate(end.1);
+        (text, map, end.2)
+    }
+
+    // Keep compact validation off the RLE and plain-row paths. Search
+    // trims default-background spaces even when they were explicitly drawn.
+    #[inline(never)]
+    fn compact_search_text<'a>(&self, data: &'a [u8]) -> Option<&'a str> {
+        if foreground_runs::is_short(data) {
+            foreground_runs::Runs::parse(data, self.columns(), self.archive_flags)
+                .map(|runs| runs.text.trim_end_matches(' '))
+        } else if compact_ascii_spans::has_tag(data) {
+            compact_ascii_spans::decode(data, self.columns(), self.archive_flags).map(|compact| {
+                std::str::from_utf8(&compact.text[..compact.search_end()]).expect("validated ASCII")
+            })
+        } else {
+            Self::compact_ascii(data, self.columns(), self.archive_flags).map(|compact| {
+                let text = std::str::from_utf8(compact.text).expect("validated ASCII");
+                if compact.pen.background == Color::Default {
+                    text.trim_end_matches(' ')
+                } else {
+                    text
+                }
+            })
         }
     }
 
@@ -7951,22 +8123,21 @@ pub(crate) fn set_copy_space_flags_for_test(flags: &mut StyleFlags, marked: u8) 
     flags.set_tab_padding(marked & 2 != 0);
 }
 
+#[inline]
+fn search_padding(cell: &TerminalCell) -> bool {
+    cell.character == ' '
+        && cell.background == Color::Default
+        && !cell.flags.wide()
+        && !cell.flags.wide_continuation()
+}
+
 /// 将网格行转换为字符串,并返回每个字符对应的网格列号。
 /// 跳过宽字符的续接单元(否则相邻宽字符间会被插入空格导致匹配失败),
 /// 因此字符索引与字节偏移都不再等于列号,需经 col_map 映射。
 pub fn searchable_line_text(line: &[TerminalCell]) -> (String, Vec<usize>, usize) {
     let mut searchable_len = line.len();
-    while searchable_len > 0 {
-        let cell = &line[searchable_len - 1];
-        if cell.character == ' '
-            && cell.background == Color::Default
-            && !cell.flags.wide()
-            && !cell.flags.wide_continuation()
-        {
-            searchable_len -= 1;
-        } else {
-            break;
-        }
+    while searchable_len > 0 && search_padding(&line[searchable_len - 1]) {
+        searchable_len -= 1;
     }
     let line = &line[..searchable_len];
     let mut s = String::with_capacity(searchable_len);
@@ -10727,5 +10898,139 @@ mod frost_live_hard_row_text_end_tests {
         grid.row_wrapped[0] = false;
         grid.row_ids_mut()[0] = other;
         assert_eq!(grid.frost_live_hard_row_text_end(0, row, 8), None);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn encoded_search_matches_materialized_archive() {
+    let verify = |line: ScrollbackLine| {
+        let (text, map, width) = searchable_line_text(&line.decompress());
+        let (actual, columns, count) = line.search_text();
+        assert_eq!((actual.as_ref(), count), (text.as_str(), width));
+        match line.content() {
+            ScrollbackContent::Encoded(_) => assert_eq!(columns, Some(map)),
+            ScrollbackContent::Plain(..) => assert!(columns.is_none()),
+        }
+    };
+    let mut seed = 19u64;
+    for width in [0, 1, 7, 24, 80, 128, 256, 65536] {
+        for phase in 0..12 {
+            let mut cells = vec![TerminalCell::default(); width];
+            for cell in &mut cells {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                cell.character = match seed % 7 {
+                    0 => ' ',
+                    1 => '界',
+                    2 => 'é',
+                    _ => 'a',
+                };
+                if phase % 3 != 0 {
+                    cell.foreground = Color::Rgb(seed as u8, 2, 3);
+                }
+                if phase % 4 == 0 {
+                    cell.background = Color::Blue;
+                }
+                if phase % 5 == 0 {
+                    cell.flags.set_bold(true);
+                }
+            }
+            if width > 4 {
+                cells[1].character = '界';
+                cells[1].flags.set_wide(true);
+                cells[2].character = ' ';
+                cells[2].flags.set_wide_continuation(true);
+            }
+            verify(ScrollbackLine::compress(&cells, false));
+            verify(ScrollbackLine::compress_hosted_preserving_blink(
+                &cells, false,
+            ));
+            verify(ScrollbackLine::compress_frost_legacy(&cells, false));
+        }
+    }
+    for color in [Color::Default, Color::Red] {
+        let cells: Vec<_> = (0..96)
+            .map(|i| TerminalCell {
+                character: if i > 60 { ' ' } else { 'A' },
+                foreground: if i / 12 % 2 == 0 {
+                    Color::Blue
+                } else {
+                    Color::Red
+                },
+                background: color,
+                ..TerminalCell::default()
+            })
+            .collect();
+        let line = ScrollbackLine::compress_hosted_preserving_blink(&cells, false);
+        verify(line.clone());
+        if let ScrollbackContent::Encoded(data) = line.content() {
+            for end in 0..data.len() {
+                let mut damaged = line.clone();
+                damaged.data = CompressedLineData::Encoded(data[..end].into());
+                verify(damaged);
+            }
+        }
+    }
+    // Include runs with internal padding, a wide pair, and a colored
+    // blank after a default-background space. The implicit suffix is empty.
+    let mut cells = [TerminalCell::default(); 256];
+    cells[0].character = 'é';
+    cells[0].foreground = Color::Red;
+    cells[4].character = '界';
+    cells[4].flags.set_wide(true);
+    cells[5].flags.set_wide_continuation(true);
+    cells[10].background = Color::Blue;
+    let sparse = ScrollbackLine::compress(&cells, false);
+    let ScrollbackContent::Encoded(data) = sparse.content() else {
+        panic!("expected run-length encoding");
+    };
+    assert!(data.len() <= sparse.columns());
+    assert_eq!(sparse.search_text().2, 11);
+    for end in 0..=data.len() {
+        let mut line = sparse.clone();
+        line.data = CompressedLineData::Encoded(data[..end].into());
+        verify(line);
+    }
+    for len in 0..32 {
+        let mut line = ScrollbackLine::compress(
+            &[TerminalCell {
+                foreground: Color::Red,
+                ..TerminalCell::default()
+            }; 80],
+            false,
+        );
+        line.data = CompressedLineData::Encoded(vec![0xff; len].into_boxed_slice());
+        verify(line);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn compact_search_borrows_text_but_keeps_the_column_map() {
+    for (background, expected) in [(Color::Default, 92), (Color::Blue, 96)] {
+        let cells: Vec<_> = (0..96)
+            .map(|i| TerminalCell {
+                character: if i >= 92 {
+                    ' '
+                } else {
+                    char::from(b'a' + (i % 26) as u8)
+                },
+                foreground: if i / 12 % 2 == 0 {
+                    Color::Red
+                } else {
+                    Color::Green
+                },
+                background,
+                ..TerminalCell::default()
+            })
+            .collect();
+        let line = ScrollbackLine::compress_hosted_preserving_blink(&cells, false);
+        let (text, map, columns) = line.search_text();
+        assert!(matches!(text, std::borrow::Cow::Borrowed(_)));
+        assert_eq!(columns, expected);
+        assert_eq!(text.len(), expected);
+        assert_eq!(map.unwrap(), (0..expected).collect::<Vec<_>>());
     }
 }

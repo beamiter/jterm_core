@@ -9,6 +9,31 @@ The [wide viewport measurements](benchmarks/hosted-wide-20261214/README.md)
 compare the same streams at 120 × 40 and 182 × 50, with separate controls
 for observation, command tracking, history disabled and captured programs.
 
+The [cursor and control measurements](benchmarks/hosted-cursor-20261217/README.md)
+include tracked Hosted edits, matching external projections, and separate
+bounded scanner measurements for both parser profiles.
+
+The [follow-up measurements](benchmarks/native-and-hosted-redraw-20261217/README.md)
+compare against that cursor checkpoint. They add changing status and
+progress displays, mixed Han redraws and both native grapheme writers.
+
+The [native print and erase measurements](benchmarks/native-print-and-erase-20261217/README.md)
+compare the ordinary native feed, the optional grapheme feed and Hosted
+edits against the preceding redraw checkpoint with the same adapters.
+
+The [short CSI comparison](benchmarks/styled-prompts-20261217/README.md#shared-parser-measurements)
+exercises recycled parser buffers under both native profiles. It includes
+short numeric commands, a mixed RGB and colon control, and empty fields.
+
+The [CSI parameter boundary comparison](benchmarks/unicode-edits-20261217/README.md#shared-parser)
+measures eight-byte boundary scanning against the previous scalar scan
+with short, RGB, indexed color, mixed TUI and empty controls.
+
+The [status update comparison](benchmarks/status-redraw-20261217/README.md)
+exercises contiguous ESC cursor save and restore across Hosted, both
+native profiles and the public scanners. It includes a direct cursor
+positioning control and separate frame publication measurements.
+
 This is a diagnostic baseline, not a CI wall-clock gate and not a claim about terminal drawing, PTY latency, memory RSS, or all four consumers. It measures only the shared `jterm_engine::parser` public framing API. Correctness is checked separately by `parser_conformance`; timing output is never expected protocol output.
 
 Run on an otherwise idle machine:

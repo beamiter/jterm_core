@@ -102,11 +102,13 @@ fn main() {
             }
             glib::ControlFlow::Continue
         });
+        let focused = pane.clone();
         window.connect_close_request(move |_| {
             pane.stop();
             glib::Propagation::Proceed
         });
         window.present();
+        focused.screen().grab_focus();
     });
     app.run_with_args(&["native-rectangle-probe"]);
 }

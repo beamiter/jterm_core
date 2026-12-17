@@ -31,6 +31,17 @@ class ObservationChecks(unittest.TestCase):
     def checked(self, case):
         return list(BENCH["check_item"](case, self.data, 1, 2))
 
+    def test_captures_keep_complete_pty_streams_and_cover_the_longest_stride(self):
+        source = runpy.run_path(str(Path(__file__).with_name("styled-captures.py")))
+        inputs = BENCH["workloads"]("captures")
+        self.assertEqual(list(inputs), list(source["CAPTURES"]))
+        for name, stream in inputs.items():
+            raw, _ = source["payload"](name)
+            self.assertGreaterEqual(len(stream), 128 * 1024)
+            self.assertEqual(stream, raw * (len(stream) // len(raw)))
+        with self.assertRaises(ValueError):
+            BENCH["workloads"]("unknown")
+
     def test_witness_mismatch_prevents_every_timed_run(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(
                 subprocess, "check_output", side_effect=[b"first", b"second"]) as call:

@@ -1,18 +1,28 @@
-# jterm_engine: provisional extraction
+# jterm_engine
 
-This independent crate, distributed at `jterm_core/crates/jterm_engine`, contains
-production code extracted from Ember:
-cell/style/color types, physical grid storage, stable row identity, compressed
-scrollback, bounded search decoding, dirty regions, and an opaque hyperlink ID.
-Ember re-exports these types and uses them in its existing terminal implementation.
-Both Ember and Frost use the shared incremental parser with explicit compatible
-profiles; neither frontend retains a second live byte scanner.
-Frost shares cell/style/color/cursor types and uses one engine grid backing store
-inside a thin wrapper retaining its identity revision and resize policy. Frost
-uses the shared scrollback codec and streamed search decoding. Ember also uses
-the shared VT mode and keyboard protocol state, mouse reporting encoder, and
-GUI-neutral keyboard encoders. Ember owns shortcut routing, IME pairing, and
-text spoof filtering.
+This independent crate in `jterm_core/crates/jterm_engine` owns the VT state
+shared by five terminals. Anvil and Forge use Hosted through the GTK view.
+Aether uses Hosted in its session layer. Ember and Frost use native profiles
+with the same parser, grid, stable row identities and scrollback codec.
+The [profile matrix](../../docs/terminal-plan/profiles.md) describes host policies.
+
+Frost retains its identity revision and resize policy in a grid wrapper.
+Ember re-exports the shared cell types and uses the engine's keyboard,
+mouse and mode state. It owns shortcut routing, IME pairing and text spoof
+filtering. For ordinary native feeds, the scanner can deliver a whole ASCII
+run or a complete UTF-8 scalar directly to the existing graphics writer.
+Each step reacquires the parser from the live owner. Frost samples idle
+capture before and after painting. An interrupted scalar, pending control,
+or nonstandard ASCII mapping still goes through the event dispatcher.
+The optional native grapheme writers keep a scalar and its one
+or two physical cells inline. After a continuation is committed, they
+share the cluster text with the grid.
+
+The parser emits ordinary two-byte ESC commands directly when both
+bytes arrive together. The Hosted frame cache can try the last differing
+column first on a single-row edit. A match at that column still requires
+the ordinary comparison. See the [status and scrolling measurements](../../docs/benchmarks/status-redraw-20261217/README.md)
+for the parser, capture and delta workloads.
 
 The standalone `terminal::Terminal` owns one parser, primary and alternate
 screens, modes, bounded physical history, normalized input encoding, and
@@ -34,6 +44,20 @@ application identity, filesystem and network services. The engine interns
 hyperlink targets under a caller-supplied validation policy. The host owns
 opening links and allocating row IDs. Zero means an untracked row. Fixed-length
 mutable slices support existing region moves while retaining storage invariants.
+
+When building search text, validated compact rows can lend their text
+directly. Sparse run-length encoded rows expand into text and column
+offsets without allocating a complete grid row. Search retains spaces
+with non-default backgrounds and skips wide continuation cells. See the
+[search measurements](../../docs/benchmarks/mapped-and-search-20261217/README.md#scrollback-search)
+for the workloads and API boundaries.
+
+During full-screen upward scrolling the Hosted frame cache tracks a
+distance until a mixed or partial shift needs an explicit source map.
+Recycling a row can preserve certified default padding. The native
+archive codecs also skip verified blocks of untouched trailing cells.
+See the [scroll measurements](../../docs/benchmarks/scroll-feed-20261217/README.md)
+for the three-build comparison and non-scrolling controls.
 
 The visible grid stores one fixed-size ring of contiguous rows. Full-height
 scrolls rotate row order and fill the newly exposed rows. Cell backing uses
@@ -81,6 +105,38 @@ iterator over borrowed row slices in visible order. Explicit read iterator
 types can use `GridRows<'_>` or the iterator traits. The flat `cells_mut()`
 and `iter_mut()` views restore contiguous visible order in the same
 allocation when the ring is wrapped.
+
+## Incremental control handling
+
+A bounded parser adopted by `VtState` rejects a CSI that exceeds the
+profile's raw parameter or intermediate byte limit. It never dispatches
+a truncated command. The [scanner contract](../../docs/PARSER_CONFORMANCE.md)
+covers standalone compatibility behavior and live terminal recovery.
+
+Hosted can apply complete cursor motions, line erases and single-field
+rendition changes in one pass. A second complete edit closes a fitting
+ASCII run. After CRLF, consecutive printable ASCII rows of at least
+32 columns with complete CRLF endings can share one dispatch up to the
+bottom margin. The grid still updates each row and keeps its damage and
+drawn-space metadata. Mixed Han runs use each scalar's UTF-8 length for
+command observer offsets. Incomplete input and active line capture retain
+the ordinary event path where required. See the
+[Hosted and native measurements](../../docs/benchmarks/native-and-hosted-redraw-20261217/README.md)
+and the [ordinary native feed and erase results](../../docs/benchmarks/native-print-and-erase-20261217/README.md).
+
+## Screen and history reads
+
+An exact ASCII repaint with clean row geometry keeps the last cell damage
+revision while updating the publication revision and archive metadata.
+Visible text can borrow a verified ASCII prefix. It reads the remaining
+content from the grid and fills known blank suffixes in bulk. Annotated
+rows retain the complete grapheme text at each head.
+
+Physical history pages made entirely of hard lines reuse the retained
+export formatter. A page containing a soft wrap uses the selection path
+so that internal padding and the last page boundary stay correct.
+Projection decodes only the columns participating in reflow, including
+drawn spaces and underline coverage. See the [read and X11 measurements](../../docs/benchmarks/visible-and-history-20261217/README.md).
 
 ## Validation
 

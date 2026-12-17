@@ -2180,18 +2180,18 @@ impl ScreenState {
         let preserve_margin = self
             .grid
             .preserves_shift_margin(direction, &region, wrap_policy);
-        let removed = removed_rows
-            .map(|row| {
-                let row_id = self.grid.row_id(row);
-                let captured =
-                    capture_outgoing.then(|| self.capture_archive_row(row, preserve_margin));
-                RemovedRow {
-                    original_row: row,
-                    row_id,
-                    captured,
-                }
-            })
-            .collect();
+        let mut remove = |row| RemovedRow {
+            original_row: row,
+            row_id: self.grid.row_id(row),
+            captured: capture_outgoing.then(|| self.capture_archive_row(row, preserve_margin)),
+        };
+        // The ordinary line feed removes exactly one row. Initialize
+        // its inline slot directly, before the allocator reuses that row.
+        let removed = if count == 1 {
+            SmallVec::from_buf([remove(removed_rows.start)])
+        } else {
+            removed_rows.map(remove).collect()
+        };
 
         let blank = self.create_blank_cell();
         let dirty_rows =

@@ -7,6 +7,22 @@ use unicode_properties::{EmojiStatus, UnicodeEmoji};
 pub(super) const MIN_STYLE_RUNS: usize = 32;
 const STYLE_RUNS_PER_SCRIPT_CHANGE: usize = 10;
 const MAX_SCRIPT_CHANGES: usize = 8;
+// Bound the search even for a tall viewport of entirely distinct rows.
+const REUSE_DISTANCE: usize = 8;
+
+pub(super) struct DenseReuse<'a> {
+    pub(super) recent: &'a [PresentedRow],
+    pub(super) previous: Option<&'a PresentedRow>,
+}
+
+impl<'a> DenseReuse<'a> {
+    pub(super) fn recent(recent: &'a [PresentedRow]) -> Self {
+        Self {
+            recent,
+            previous: None,
+        }
+    }
+}
 
 pub(super) enum DenseRowPart {
     Whole,
@@ -15,10 +31,13 @@ pub(super) enum DenseRowPart {
 }
 
 pub(super) struct DenseRow {
+    pub(super) ascii: bool,
     pub(super) run_lengths: Box<[i32]>,
     // The terminal paper when every run uses it.
     pub(super) default_background_only: Option<gdk::RGBA>,
     layout: pango::Layout,
+    context_serial: u32,
+    font_serial: Option<u32>,
     rendered: RefCell<RenderedRow>,
 }
 
@@ -34,18 +53,41 @@ struct RowSplit {
 }
 
 impl DenseRow {
-    pub(super) fn new(
+    pub(super) fn prepare(
         context: &pango::Context,
         theme: &PaintTheme<'_>,
         source: RowSource<'_>,
         text: &str,
         styles: &[Rc<StyleTag>],
         run_lengths: &[i32],
-    ) -> Option<Self> {
+        reuse: DenseReuse<'_>,
+    ) -> Option<Rc<Self>> {
         if styles.len() < MIN_STYLE_RUNS || source.has_image() {
             return None;
         }
         let ascii = text.is_ascii();
+        let mut colors = None;
+        for row in reuse.recent.iter().rev().take(REUSE_DISTANCE) {
+            let Some(dense) = &row.dense else {
+                continue;
+            };
+            if dense.run_lengths.as_ref() != run_lengths
+                || row.tags.len() != styles.len()
+                || !row.tags.iter().zip(styles).all(|(a, b)| Rc::ptr_eq(a, b))
+            {
+                continue;
+            }
+            if dense.ascii == ascii && dense.matches_text(text) && dense.matches_context(context) {
+                return Some(Rc::clone(dense));
+            }
+            // Color ranges are byte offsets. Equal scalar runs are sufficient
+            // for two ASCII rows, even when they need different glyphs.
+            if colors.is_none() && ascii && dense.ascii {
+                if let Some(attributes) = dense.layout.attributes() {
+                    colors = Some((attributes, dense.default_background_only));
+                }
+            }
+        }
         let paper = theme.background();
         if !supports_dense_text(text, ascii, styles.len())
             || !opaque_rgb(paper)
@@ -56,81 +98,52 @@ impl DenseRow {
         let mut font = theme.configured.font.clone();
         font.set_weight(pango::Weight::Normal);
         font.set_style(pango::Style::Normal);
-        let attributes = pango::AttrList::new();
-        // A boundary in one channel does not require another identical
-        // attribute in the other channel.
-        let foreground = styles[0].style.foreground;
-        let background = styles[0].style.background;
-        let uniform_foreground = styles.iter().all(|run| run.style.foreground == foreground);
-        let uniform_background =
-            background != paper && styles.iter().all(|run| run.style.background == background);
-        let whole_row = 0..text.len() as u32;
-        if uniform_foreground {
-            add_color(
-                &attributes,
-                pango::AttrColor::new_foreground,
-                foreground,
-                whole_row.clone(),
-            );
-        }
-        if uniform_background {
-            add_color(
-                &attributes,
-                pango::AttrColor::new_background,
-                background,
-                whole_row,
-            );
-        }
-        // GTK advances through scalars. Pango attributes use UTF-8 byte offsets.
-        let mut start = 0;
-        let mut default_background_only = Some(paper);
-        let mut chars = text.chars();
-        for (run, &length) in styles.iter().zip(run_lengths) {
-            let end = if ascii {
-                start + length as u32
-            } else {
-                chars.nth(length as usize - 1)?;
-                (text.len() - chars.as_str().len()) as u32
-            };
-            if !uniform_foreground {
-                add_color(
-                    &attributes,
-                    pango::AttrColor::new_foreground,
-                    run.style.foreground,
-                    start..end,
-                );
-            }
-            if run.style.background != paper {
-                default_background_only = None;
-                if !uniform_background {
-                    add_color(
-                        &attributes,
-                        pango::AttrColor::new_background,
-                        run.style.background,
-                        start..end,
-                    );
-                }
-            }
-            start = end;
-        }
-        debug_assert_eq!(start as usize, text.len());
+        let (attributes, default_background_only) =
+            colors.or_else(|| color_attributes(text, ascii, styles, run_lengths, paper))?;
         let layout = pango::Layout::new(context);
         layout.set_font_description(Some(&font));
         layout.set_text(text);
         layout.set_single_paragraph_mode(true);
         layout.set_attributes(Some(&attributes));
-        let (ink, logical) = layout.pixel_extents();
-        if ink.y() < logical.y() || ink.y() + ink.height() > logical.y() + logical.height() {
-            return None;
-        }
-        // Pango's missing-glyph placeholders rasterize differently when
-        // clipped into the two paint bands. Keep their native row intact.
-        if layout.unknown_glyphs_count() != 0 {
-            return None;
-        }
-        let node = render(&layout)?;
+        // Keep current attributes even when a previous row supplies the
+        // glyphs. Pango shapes lazily, including after a context change.
+        let cached = reuse.previous.filter(|_| ascii).and_then(|old| {
+            let dense = old.dense.as_ref()?;
+            if !dense.ascii
+                || dense.run_lengths.as_ref() != run_lengths
+                || !dense.matches_text(text)
+                || !dense.matches_context(context)
+                || dense.layout.font_description().as_ref() != Some(&font)
+            {
+                return None;
+            }
+            let rendered = dense.rendered.borrow();
+            if rendered.serial != dense.layout.serial() {
+                return None;
+            }
+            recolor(&rendered.whole, text, &old.tags, styles, run_lengths, paper)
+        });
+        let node = match cached {
+            Some(node) => node,
+            None => {
+                let (ink, logical) = layout.pixel_extents();
+                if ink.y() < logical.y() || ink.y() + ink.height() > logical.y() + logical.height()
+                {
+                    return None;
+                }
+                // Pango's missing-glyph placeholders rasterize differently when
+                // clipped into the two paint bands. Keep their native row intact.
+                if layout.unknown_glyphs_count() != 0 {
+                    return None;
+                }
+                render(&layout)?
+            }
+        };
         let serial = layout.serial();
-        Some(Self {
+        Some(Rc::new(Self {
+            context_serial: context.serial(),
+            font_serial: context.font_map().map(|map| map.serial()),
+            ascii,
             run_lengths: run_lengths.into(),
             default_background_only,
             layout,
@@ -139,11 +152,21 @@ impl DenseRow {
                 whole: node,
                 split: None,
             }),
-        })
+        }))
+    }
+
+    fn matches_context(&self, context: &pango::Context) -> bool {
+        self.layout.context() == *context
+            && self.context_serial == context.serial()
+            && self.font_serial == context.font_map().map(|map| map.serial())
+    }
+
+    pub(super) fn text(&self) -> glib::GString {
+        self.layout.text()
     }
 
     pub(super) fn matches_text(&self, text: &str) -> bool {
-        self.layout.text().as_str() == text
+        self.text().as_str() == text
     }
 
     pub(super) fn snapshot(&self, snapshot: &gtk4::Snapshot, part: DenseRowPart) {
@@ -175,6 +198,136 @@ impl DenseRow {
             snapshot.append_node(node);
         }
     }
+}
+
+// A plain LTR ASCII row may have one text node per style run, preceded
+// by its optional paper rectangle. Require that exact structure. The
+// original glyph positions include kerning and fractional advances, so
+// neither a cell-width estimate nor a second shaping pass is needed.
+fn recolor(
+    node: &gsk::RenderNode,
+    text: &str,
+    old: &[Rc<StyleTag>],
+    styles: &[Rc<StyleTag>],
+    lengths: &[i32],
+    paper: gdk::RGBA,
+) -> Option<gsk::RenderNode> {
+    if old.len() != styles.len() || styles.len() != lengths.len() {
+        return None;
+    }
+    let container = node.downcast_ref::<gsk::ContainerNode>()?;
+    let count = container.n_children();
+    let mut children = (0..count).map(|index| container.child(index));
+    let mut nodes = Vec::with_capacity(count as usize);
+    let mut glyphs = pango::GlyphString::new();
+    let mut bytes = text.as_bytes();
+    for ((before, after), &length) in old.iter().zip(styles).zip(lengths) {
+        let (run, remaining) = bytes.split_at_checked(length as usize)?;
+        bytes = remaining;
+        let (from, to) = (&before.style, &after.style);
+        if (from.background == paper) != (to.background == paper) {
+            return None;
+        }
+        if from.background != paper {
+            let child = children.next()?;
+            let background = child.downcast_ref::<gsk::ColorNode>()?;
+            if from.background == to.background {
+                nodes.push(child);
+            } else {
+                nodes.push(gsk::ColorNode::new(&to.background, &background.bounds()).upcast());
+            }
+        }
+        if run.iter().all(|&ch| ch == b' ') {
+            continue;
+        }
+        let child = children.next()?;
+        let ink = child.downcast_ref::<gsk::TextNode>()?;
+        if ink.num_glyphs() != length as u32 || ink.has_color_glyphs() {
+            return None;
+        }
+        // The source style supplies the color. GTK 4.16–4.20 cannot
+        // reliably return the RGBA value of a text node.
+        if from.foreground == to.foreground {
+            nodes.push(child);
+        } else {
+            glyphs.set_size(length);
+            glyphs.glyph_info_mut().copy_from_slice(&ink.glyphs());
+            let changed = gsk::TextNode::new(&ink.font(), &glyphs, &to.foreground, &ink.offset())?;
+            nodes.push(changed.upcast());
+        }
+    }
+    if children.len() != 0 || !bytes.is_empty() {
+        return None;
+    }
+    Some(gsk::ContainerNode::new(&nodes).upcast())
+}
+
+fn color_attributes(
+    text: &str,
+    ascii: bool,
+    styles: &[Rc<StyleTag>],
+    run_lengths: &[i32],
+    paper: gdk::RGBA,
+) -> Option<(pango::AttrList, Option<gdk::RGBA>)> {
+    let attributes = pango::AttrList::new();
+    // A boundary in one channel does not require another identical
+    // attribute in the other channel.
+    let foreground = styles[0].style.foreground;
+    let background = styles[0].style.background;
+    let uniform_foreground = styles.iter().all(|run| run.style.foreground == foreground);
+    let uniform_background =
+        background != paper && styles.iter().all(|run| run.style.background == background);
+    let whole_row = 0..text.len() as u32;
+    if uniform_foreground {
+        add_color(
+            &attributes,
+            pango::AttrColor::new_foreground,
+            foreground,
+            whole_row.clone(),
+        );
+    }
+    if uniform_background {
+        add_color(
+            &attributes,
+            pango::AttrColor::new_background,
+            background,
+            whole_row,
+        );
+    }
+    // GTK advances through scalars. Pango attributes use UTF-8 byte offsets.
+    let mut start = 0;
+    let mut default_background_only = Some(paper);
+    let mut chars = text.chars();
+    for (run, &length) in styles.iter().zip(run_lengths) {
+        let end = if ascii {
+            start + length as u32
+        } else {
+            chars.nth(length as usize - 1)?;
+            (text.len() - chars.as_str().len()) as u32
+        };
+        if !uniform_foreground {
+            add_color(
+                &attributes,
+                pango::AttrColor::new_foreground,
+                run.style.foreground,
+                start..end,
+            );
+        }
+        if run.style.background != paper {
+            default_background_only = None;
+            if !uniform_background {
+                add_color(
+                    &attributes,
+                    pango::AttrColor::new_background,
+                    run.style.background,
+                    start..end,
+                );
+            }
+        }
+        start = end;
+    }
+    debug_assert_eq!(start as usize, text.len());
+    Some((attributes, default_background_only))
 }
 
 const TEXT_RASTER_MARGIN: f32 = 1.0;

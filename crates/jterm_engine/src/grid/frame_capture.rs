@@ -9,6 +9,35 @@ pub(crate) struct RowComparison {
     column: usize,
 }
 impl RowComparison {
+    /// A saved column changes only comparison order. Frames wider than
+    /// the hint can represent fall back to probing the first column.
+    pub(crate) fn column(&self) -> u16 {
+        u16::try_from(self.column).unwrap_or(0)
+    }
+
+    pub(crate) fn from_column(column: u16) -> Self {
+        Self {
+            column: usize::from(column),
+        }
+    }
+
+    /// Probe a prior capture separately. On a miss, start the usual
+    /// typed comparison at column zero so moving colors need one scan.
+    #[inline]
+    pub(crate) fn differs_at(
+        &mut self,
+        column: u16,
+        a: &[TerminalCell],
+        b: &[TerminalCell],
+    ) -> bool {
+        let column = usize::from(column);
+        if column < a.len() && column < b.len() && a[column] != b[column] {
+            self.column = column;
+            return true;
+        }
+        false
+    }
+
     #[inline]
     pub(crate) fn equal(&mut self, a: &[TerminalCell], b: &[TerminalCell]) -> bool {
         if a.len() != b.len() {
@@ -192,6 +221,20 @@ mod tests {
             assert!(!comparison.equal(&a, &b));
             assert!(!equal_default_rows(&a, &b));
         }
+    }
+
+    #[test]
+    fn row_comparison_checks_differences_outside_the_hint_range() {
+        let mut comparison = RowComparison::default();
+        let a = vec![TerminalCell::default(); usize::from(u16::MAX) + 2];
+        let mut b = a.clone();
+        b.last_mut().unwrap().character = 'x';
+        assert!(!comparison.equal(&a, &b));
+        assert_eq!(comparison.column(), 0);
+        let mut restored = RowComparison::from_column(comparison.column());
+        assert!(!restored.equal(&a, &b));
+        assert!(restored.equal(&a, &a));
+        assert!(!restored.differs_at(5, &a[..3], &b));
     }
 
     #[test]

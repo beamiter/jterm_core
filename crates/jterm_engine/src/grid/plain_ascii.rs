@@ -694,6 +694,15 @@ impl TerminalGrid {
         }
     }
 
+    /// The repaint cache certifies the prefix even when it cannot
+    /// certify the remainder of the row for history or selection.
+    pub(crate) fn visible_ascii_prefix(&self, row: usize) -> &str {
+        match self.ascii_repaints.slots.get(row) {
+            Some(slot) if slot.len > 0 => AsciiRepaints::text(&self.cells.storage.text, slot),
+            _ => "",
+        }
+    }
+
     #[inline]
     pub(crate) fn plain_archive(&self, row: usize) -> Option<PlainArchive<'_>> {
         let saved = self.ascii_repaints.slots.get(row)?;

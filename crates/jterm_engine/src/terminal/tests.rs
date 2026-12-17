@@ -1083,6 +1083,214 @@ fn ordinary_feed(terminal: &mut Terminal, input: &[u8], now: Instant) -> FeedRep
 }
 
 #[test]
+fn edit_run_erase_preserves_wide_partners_wrap_and_copy_after_resize() {
+    let now = Instant::now();
+    for alternate in [false, true] {
+        let setup = || {
+            let mut term = Terminal::new(4, 8).unwrap();
+            term.enable_grapheme_clusters();
+            term.enable_underline_colors();
+            term.track_printed_spaces();
+            if alternate {
+                term.feed(b"\x1b[?1049h").unwrap();
+            }
+            term
+        };
+        let (mut fast, mut ordinary) = (setup(), setup());
+        for (width, text) in [
+            (
+                8,
+                "\x1b[4;58;5;17mAB界e\u{301}XYZ9\x1b[m\x1b[1;4H\x1b[K\x1b[6n",
+            ),
+            (12, "\x1b[1;7H  \x1b[1;7H\x1b[0K\x1b[2;11H界\x1b[K\x1b[6n"),
+            (8, "\x1b[44m\x1b[3;6H界X\x1b[3;7H\x1b[K\x1b[m\x1b[6n"),
+            (16, "\x1b[H\x1b[K\x1b[2;1H\x1b[2K\x1b[4;1H\r\n\x1b[6n"),
+        ] {
+            fast.resize(4, width).unwrap();
+            ordinary.resize(4, width).unwrap();
+            let replies = ordinary_feed(&mut ordinary, text.as_bytes(), now);
+            assert_eq!(fast.feed_at(text.as_bytes(), now).unwrap(), replies.bytes);
+            assert_batch_state(&fast, &ordinary);
+            let (mut a, mut b) = (vec![], vec![]);
+            fast.write_retained_text(&mut a).unwrap();
+            ordinary.write_retained_text(&mut b).unwrap();
+            assert_eq!(a, b);
+        }
+    }
+}
+
+#[test]
+fn cached_redraw_rechecks_changed_text_rendition_and_links() {
+    let now = Instant::now();
+    let setup = || {
+        let mut term = Terminal::new(5, 48).unwrap();
+        term.enable_grapheme_clusters();
+        term.enable_underline_colors();
+        term.enable_hyperlinks(|_, _| true);
+        term.set_history_row_limit(0);
+        term
+    };
+    let (mut fast, mut ordinary) = (setup(), setup());
+    let body = "default ASCII with trailing spaces  \r\n".repeat(4);
+    for control in [
+        "",
+        "",
+        "",
+        "\x1b[2;9H界",
+        "\x1b[4;58;5;27m",
+        "\x1b[m",
+        "\x1b]8;;https://example.test/\x07",
+        "\x1b]8;;\x07",
+    ] {
+        let packet = format!("{control}\x1b[H{body}\x1b[b\x1b[6n");
+        let expected = ordinary_feed(&mut ordinary, packet.as_bytes(), now);
+        assert_eq!(
+            fast.feed_at(packet.as_bytes(), now).unwrap(),
+            expected.bytes
+        );
+        assert_batch_state(&fast, &ordinary);
+    }
+}
+
+#[test]
+fn repaint_lines_match_scalar_with_margins_capture_and_split_controls() {
+    let long = "0123456789 ABCDEFGHIJKLMNOPQRSTU"; // 32 columns
+    let exact = format!("{long}   #");
+    let rows = format!("{long}\r\n{exact}\r\n{long}  \r\n{exact}\r\n");
+    let stream = format!(
+        concat!(
+            "\x1b[3;31H界界\x1b[4;9He\u{301}\x1b[H\x1b[4;58;5;33m{0}\x1b[m\x1b[6n",
+            "\x1b[H{0}\x1b[H{0}\x1b[H{0}\x1b[b\x1b[6n",
+            "\x1b[2;4r\x1b[?6h{0}\x1b[?6l\x1b[r\x1b[?69h\x1b[2;35s{0}\x1b[?69l",
+            "\x1b[H\x1b[4h{0}\x1b[4l\x1b(0{0}\x1b(B\x1b[6n",
+            "\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C;id=one;cmdline_url=run\x07",
+            "{0}𠀀界𰀀㐀\r\n\x1b[?1049h{0}\x1b[6n\x1b[?1049l{0}\x1b]133;D;0;id=one\x07"
+        ),
+        rows
+    );
+    let now = Instant::now();
+    for chunk in [1, 31, 34, 36, 37, 67, 71, 97, 143, 513, stream.len()] {
+        let setup = || {
+            let mut term = Terminal::new(5, 36).unwrap();
+            term.enable_grapheme_clusters();
+            term.enable_underline_colors();
+            term.enable_primary_reflow();
+            term.observe_command_blocks();
+            term
+        };
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        for part in stream.as_bytes().chunks(chunk) {
+            let reply = ordinary_feed(&mut scalar, part, now);
+            assert_eq!(fast.feed_at(part, now).unwrap(), reply.bytes);
+            assert_batch_state(&fast, &scalar);
+        }
+        let a = &fast.completed_command_blocks().unwrap()[0];
+        let b = &scalar.completed_command_blocks().unwrap()[0];
+        assert!(a.output.is_ok());
+        assert_eq!(a.output, b.output);
+        assert_eq!(a.output_source, b.output_source);
+        assert_eq!(a.output_annotations, b.output_annotations);
+    }
+}
+
+#[test]
+fn interleaved_cursor_sgr_and_wide_cells_match_scalar_at_every_cut() {
+    let stream = concat!(
+        "\x1b[4;58;5;33m界界\x1b[H\x1b[31m9\x1b[0m\x1b[4G \x1b[21m#\x1b[4m*\x1b[6n",
+        "\x1b[2;3H\x1b[91m𠀁界㐀𰀁\u{301}\x1b[38m\x1b[2C\x1b[44m9\x1b[K\x1b[m",
+        "\x1b[H\x1b[1m12\x1b[22m3\x1b[4:3m7\x1b[48;5;79m \x1b[K\x1b[m\x1b[b",
+        "\x1b[3;1H\x1b[31m8\u{fe0f}\u{20e3}\x1b[1D4\x1b[?25l\x1b[6n"
+    )
+    .as_bytes();
+    let now = Instant::now();
+    for split in 0..=stream.len() {
+        let setup = || {
+            let mut t = Terminal::new(4, 16).unwrap();
+            t.enable_grapheme_clusters();
+            t.enable_underline_colors();
+            t.track_printed_spaces();
+            t
+        };
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        for part in [&stream[..split], &stream[split..]] {
+            let reply = ordinary_feed(&mut scalar, part, now);
+            assert_eq!(fast.feed_at(part, now).unwrap(), reply.bytes);
+            assert_batch_state(&fast, &scalar);
+        }
+    }
+}
+
+#[test]
+fn cursor_runs_match_ordinary_dispatch_at_every_split() {
+    let stream = concat!(
+        "\x1b[H0\x1b[C1\x1b[D2\x1b[3B#\x1b[A*\x1b[Eabc\x1b[2Fq\x1b[Gz\x1b[d!\x1b[f",
+        "\x1b[;9H42\x1b[2;f8\x1b[0;0H123456789012\x1b[1D9\x1b[b\x1b[6n",
+        "\x1b[;H1\u{fe0f}\u{20e3}\x1b[002;001H界\x1b[2;2H5\x1b[3;3H\x1b[6n",
+        "\x1b[4;58;5;33m\x1b[4;1H##\x1b[;6f*\x1b[1A7\x1b[0m",
+        "\x1b[?69h\x1b[3;10s\x1b[2;4r\x1b[?6h\x1b[H12345678\x1b[3D9\x1b[999G\x1b[6n",
+        "\x1b[4h\x1b[H5\x1b[C6\x1b[4l\x1b(0\x1b[Hqq\x1b[Cq\x1b(B",
+        "\x1b[H123\x1b[K\x1b[4Gxxx\x1b[1K\x1b[H4\x1b[2K\x1b[1;1H#\x1b[?K\x1b[6n",
+        "\x1b[1:2H\x1b[3;4;5H\x1b[0001G\x1b[1\n;2H\x1b[3$H\x1b[6n",
+        "\x1b[?6l\x1b[?69l\x1b[r\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n",
+        "\x1b]133;C;id=one;cmdline_url=cmd\x07before\x1b[?1049h",
+        "\x1b[2;3H012\x1b[5G3\x1b[H\x1b[6n\x1b[?1049lafter\x1b]133;D;0;id=one\x07",
+        "\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=two;cmdline_url=cmd\x07",
+        "text\x1b[H12\x1b[1A\x1b[6n\x1b]133;D;0;id=two\x07"
+    )
+    .as_bytes();
+    let now = Instant::now();
+    for split in 0..=stream.len() {
+        let setup = || {
+            let mut term = Terminal::new(4, 12).unwrap();
+            term.enable_grapheme_clusters();
+            term.enable_underline_colors();
+            term.observe_command_blocks();
+            term
+        };
+        let (mut actual, mut expected) = (setup(), setup());
+        for part in [&stream[..split], &stream[split..]] {
+            let reply = ordinary_feed(&mut expected, part, now);
+            assert_eq!(
+                actual.feed_at(part, now).unwrap(),
+                reply.bytes,
+                "split {split}"
+            );
+            assert_eq!(
+                actual.frame().unwrap(),
+                expected.frame().unwrap(),
+                "split {split}"
+            );
+            assert_eq!(actual.unsupported_events(), expected.unsupported_events());
+            assert_eq!(
+                actual.vt.parser.pending_kind(),
+                expected.vt.parser.pending_kind()
+            );
+            assert_eq!(
+                actual.vt.parser.has_repeat_source(),
+                expected.vt.parser.has_repeat_source()
+            );
+            assert_eq!(
+                actual.vt.screen.last_printed_char,
+                expected.vt.screen.last_printed_char
+            );
+        }
+        let blocks = actual.completed_command_blocks().unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert!(blocks[0].output.is_ok());
+        assert!(blocks[1].output.is_err());
+        for (a, b) in blocks
+            .iter()
+            .zip(expected.completed_command_blocks().unwrap())
+        {
+            assert_eq!(a.output, b.output);
+            assert_eq!(a.output_source, b.output_source);
+        }
+    }
+}
+
+#[test]
 fn direct_han_prefix_matches_scalar_recovery_at_every_split() {
     let mut stream = concat!(
         "\x1b[38;2;51;122;173m一丁七万丈鿿\u{e0100}x\x1b[b\x1b[6n\r\n",

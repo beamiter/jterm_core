@@ -61,6 +61,67 @@ impl Batch {
 }
 
 impl Terminal {
+    /// After CRLF, a fitting ASCII line closed by another CRLF cannot
+    /// extend a grapheme or scroll until it reaches the bottom margin.
+    /// Keep the ordinary row writer and its damage and space tracking.
+    #[inline(never)]
+    pub(super) fn repaint_ascii_lines(&mut self, input: &[u8]) -> usize {
+        let screen = &mut self.vt.screen;
+        if screen.cursor_col != 0
+            || screen.pending_wrap
+            || screen.has_partial_horizontal_margins()
+            || screen.insert_mode
+            || !screen.ascii_graphics()
+            || screen.single_shift_pending()
+            || self
+                .command_blocks
+                .as_ref()
+                .is_some_and(|blocks| !blocks.can_skip_edit_observation(screen.use_alt_buffer))
+        {
+            return 0;
+        }
+        let limit = screen.grid.cols();
+        let plain = screen.current_fg == Color::Default
+            && screen.current_bg == Color::Default
+            && screen.current_flags == Default::default()
+            && screen.current_hyperlink.is_none()
+            && self
+                .underline_pen
+                .as_ref()
+                .is_none_or(|pen| pen.current == Color::Default);
+        let mut tail = input;
+        while screen.cursor_row < screen.scroll_region_bottom {
+            let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(limit + 1)]);
+            if len < 32 || len > limit || !tail[len..].starts_with(b"\r\n") {
+                break;
+            }
+            let row = screen.cursor_row;
+            if plain && screen.grid.repaint_default_ascii(row, &tail[..len]) {
+                // CRLF returns to the same column and cancels any wrap latch.
+                screen.hosted_cir_column = None;
+            } else {
+                screen.write_hosted_ascii_in_row::<true>(&tail[..len], limit);
+                if let Some(pen) = &self.underline_pen {
+                    screen
+                        .grid
+                        .apply_painted_underline(row, 0..len, pen.current);
+                }
+                screen.carriage_return();
+            }
+            screen.cursor_row += 1;
+            tail = &tail[len + 2..];
+        }
+        let consumed = input.len() - tail.len();
+        if consumed != 0 {
+            screen.last_printed_char = Some(char::from(input[consumed - 3]));
+            if let Some(input) = &mut self.graphemes {
+                input.clear_last_cluster();
+            }
+            self.vt.parser.consume_hosted_ground_text(consumed);
+        }
+        consumed
+    }
+
     fn full_ascii_scroll(&self) -> bool {
         let screen = &self.vt.screen;
         screen.cursor_col == 0 && !screen.pending_wrap && self.full_ascii_region()

@@ -313,6 +313,21 @@ impl CommandBlocks {
                 .is_none_or(|active| !active.suspended_alternate)
     }
 
+    /// A cursor motion or EL invalidates live line capture. In a saved alternate
+    /// excursion it leaves the suspended primary capture intact, but the
+    /// first event may still have to retire a prompt.
+    pub(crate) fn can_skip_edit_observation(&self, alternate: bool) -> bool {
+        if alternate {
+            matches!(self.prompt, Prompt::None)
+                && self
+                    .active
+                    .as_ref()
+                    .is_none_or(|active| active.suspended_alternate || active.output.is_err())
+        } else {
+            self.can_skip_text_line()
+        }
+    }
+
     /// A complete primary-screen text line without shell markers can only
     /// affect a live output capture or a pending alternate-screen return.
     pub(crate) fn can_skip_text_line(&self) -> bool {

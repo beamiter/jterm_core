@@ -1,0 +1,36 @@
+GTK 4.20.3. Private Weston headless, Mesa Lavapipe.
+Prior build, pixel comparison
+    llvmpipe (LLVM 21.1.8, 256 bits) (CPU)
+Using Vulkan device 0, queue 0
+assertion `left == right` failed: terminal texture for eight script changes in stage 5
+  left: Some(21655)
+ right: None
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 133 filtered out; finished in 5.10s
+Current build
+    llvmpipe (LLVM 21.1.8, 256 bits) (CPU)
+Using Vulkan device 0, queue 0
+test view::dense_rows_match_native_selection_find_and_scroll ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 136 filtered out; finished in 15.49s
+    llvmpipe (LLVM 21.1.8, 256 bits) (CPU)
+Using Vulkan device 0, queue 0
+renderer=GskVulkanRenderer
+test view::repaint_probe::incremental_recolor_matches_rebuilt_pixels_and_shares_dense_nodes ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 136 filtered out; finished in 0.51s
+    llvmpipe (LLVM 21.1.8, 256 bits) (CPU)
+Using Vulkan device 0, queue 0
+test view::palette_reuse_matches_full_rebuild_pixels_and_coordinates ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 136 filtered out; finished in 3.41s
+    llvmpipe (LLVM 21.1.8, 256 bits) (CPU)
+Using Vulkan device 0, queue 0
+test view::rendition_peer::rendition_storage_pixels ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 136 filtered out; finished in 1.94s
+NVIDIA 570.153.02 hardware diagnostic (not used for timing)
+Private Xvfb
+    NVIDIA GeForce RTX 4090 D (Discrete GPU)
+Using Vulkan device 0, queue 0
+Segmentation fault (core dumped)
+Private Weston headless
+    NVIDIA GeForce RTX 4090 D (Discrete GPU)
+Using Vulkan device 0, queue 0
+renderer=GskCairoRenderer
+double free or corruption (!prev)

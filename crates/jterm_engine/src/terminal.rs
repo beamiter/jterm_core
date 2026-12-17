@@ -15,8 +15,8 @@ use crate::{
     },
     graphemes::{self, MAX_CLUSTER_BYTES},
     grid::{
-        FrameCellBounds, PalettePen, PaletteSpan, PrintCheckpoint, RowComparison, TerminalGrid,
-        WrapCheckpoint,
+        FrameCellBounds, PalettePen, PaletteSpan, PrintCheckpoint, RowComparison, ScrollOrigins,
+        TerminalGrid, WrapCheckpoint,
     },
     history_reflow::{
         history_rows_retained_bytes, HistoryCopyRow, HistoryLayout, HistoryLayoutCache,
@@ -28,7 +28,7 @@ use crate::{
     kitty_graphics::{self, inline::InlineGraphics},
     mouse::{MouseInput, MousePosition},
     native_window_ops::{self, NativeWindowGeometry, NativeWindowPixels, TextAreaSize},
-    parser::{Event, Parser, ParserLimits, ParserProfile, StringKind},
+    parser::{Event, HostedEdit, Parser, ParserLimits, ParserProfile, StringKind},
     protocol_state::{GraphemeClusterMode, ProtocolState},
     retained_history::RetainedHistory,
     row_annotations::{ClusterText, RowAnnotations},
@@ -185,6 +185,7 @@ const MAX_COPY_BYTES: usize = MAX_ROWS * (MAX_COLS * MAX_CLUSTER_BYTES + 1);
 const MAX_HYPERLINK_URL_BYTES: usize = 1024 * 1024;
 
 enum HistoryPageText {
+    Ready(String),
     Include(Option<usize>),
     Omit,
 }
@@ -1040,7 +1041,7 @@ impl FrameLinks {
         table: &HyperlinkTable,
         previous: Option<&CellFrame>,
         rows: &[Row],
-        scroll_origins: Option<&[Option<usize>]>,
+        scroll_origins: Option<&ScrollOrigins>,
     ) -> Option<HyperlinkResources> {
         let previous = previous.filter(|_| self.rows.len() == rows.len());
         if let Some(frame) = previous.filter(|frame| std::ptr::eq(frame.rows(), rows)) {
@@ -1049,7 +1050,8 @@ impl FrameLinks {
         if let Some((previous, origins)) = previous.zip(scroll_origins) {
             self.relocated.resize_with(rows.len(), Vec::new);
             for (index, row) in rows.iter().enumerate() {
-                if let Some(origin) = origins[index]
+                if let Some(origin) = origins
+                    .source(index, rows.len())
                     .filter(|&origin| Arc::ptr_eq(&previous.rows()[origin].cells, &row.cells))
                 {
                     std::mem::swap(&mut self.rows[origin], &mut self.relocated[index]);
@@ -1081,6 +1083,27 @@ impl FrameLinks {
         let before = previous.and_then(CellFrame::shared_hyperlinks);
         table.snapshot_reusing(self.rows.iter().flatten().copied(), before.as_ref())
     }
+}
+
+// Assemble long ASCII spans in blocks. Only the original character is
+// relevant here, including the physical blank behind each wide glyph.
+#[inline]
+fn append_visible_cells(text: &mut String, cells: &[TerminalCell]) {
+    let mut groups = cells.chunks_exact(32);
+    for group in groups.by_ref() {
+        let mut bytes = [0u8; 32];
+        let mut union = 0;
+        for (byte, cell) in bytes.iter_mut().zip(group) {
+            *byte = cell.character as u8;
+            union |= cell.character as u32;
+        }
+        if union < 128 {
+            text.push_str(std::str::from_utf8(&bytes).expect("ASCII group"));
+        } else {
+            text.extend(group.iter().map(|cell| cell.character));
+        }
+    }
+    text.extend(groups.remainder().iter().map(|cell| cell.character));
 }
 
 /// The row table owns independent wrap state and sidecars. Adjacent
@@ -1146,7 +1169,7 @@ impl UnderlineCapture {
 fn capture_scrolled_rows(
     grid: &TerminalGrid,
     previous: &CellFrame,
-    origins: &[Option<usize>],
+    origins: &ScrollOrigins,
     bounds: &FrameCellBounds,
     observed_revision: u64,
     capture_underlines: bool,
@@ -1157,7 +1180,9 @@ fn capture_scrolled_rows(
     let mut capture = capture_cells(grid, u128::MAX >> (128 - grid.rows()));
     let rows = (0..grid.rows())
         .map(|row| {
-            let retained = origins[row].filter(|_| !grid.row_changed_after(row, observed_revision));
+            let retained = origins
+                .source(row, grid.rows())
+                .filter(|_| !grid.row_changed_after(row, observed_revision));
             let original = &previous.rows()[row];
             let cells = if let Some(source) = retained {
                 let cells = &previous.rows()[source].cells;
@@ -3155,6 +3180,30 @@ impl Terminal {
         let offset = offset.min(total_rows);
         let end = total_rows - offset;
         let start = end.saturating_sub(limit);
+        // Hard lines have exactly the same trim rules as retained export.
+        // Wrapped pages still need the selection path for cross-row padding
+        // and a possible soft wrap at the final page boundary.
+        let text = if self.history.range(start..end).any(|line| line.is_wrapped) {
+            HistoryPageText::Include(text_limit)
+        } else {
+            let mut joined = String::new();
+            let mut scratch = String::new();
+            for (index, line) in self.history.range(start..end).enumerate() {
+                let (body, _) = history_view::format_archive_row(line, &mut scratch);
+                let len = joined.len() + usize::from(index != 0) + body.len();
+                if len > MAX_COPY_BYTES {
+                    return Err("selection byte limit".into());
+                }
+                if text_limit.is_some_and(|limit| len > limit) {
+                    return Ok(None);
+                }
+                if index != 0 {
+                    joined.push('\n');
+                }
+                joined.push_str(body);
+            }
+            HistoryPageText::Ready(joined)
+        };
         let mut decoded = Vec::new();
         // Repeated output can share cells without sharing per-line text
         // metadata. Look ahead within this page only, retaining no cache.
@@ -3172,13 +3221,7 @@ impl Terminal {
                 row
             })
             .collect();
-        self.make_history_page::<true>(
-            offset,
-            total_rows,
-            rows,
-            false,
-            HistoryPageText::Include(text_limit),
-        )
+        self.make_history_page::<true>(offset, total_rows, rows, false, text)
     }
 
     fn make_history_page<const RAW_ROWS: bool>(
@@ -3204,6 +3247,7 @@ impl Terminal {
                 };
                 (text, true)
             }
+            HistoryPageText::Ready(text) => (text, true),
             HistoryPageText::Omit => (String::new(), false),
         };
         let hyperlinks = self.hyperlinks.as_ref().and_then(|(_, table)| {
@@ -4780,6 +4824,15 @@ impl Terminal {
                         return consumed;
                     }
                 }
+                if LINE_END
+                    && self.command_blocks.as_ref().is_none_or(|blocks| {
+                        blocks.can_skip_edit_observation(self.vt.screen.use_alt_buffer)
+                    })
+                {
+                    if let Some(first) = self.vt.parser.hosted_edit(body) {
+                        return self.apply_edit_run(input, first);
+                    }
+                }
             }
             if matches!(input.first(), Some(0xc2..=0xf4)) {
                 return self.dispatch_hosted_utf8_text(input, offset, source_base, LINE_END);
@@ -4844,7 +4897,87 @@ impl Terminal {
                 source_base,
             );
             self.line_feed();
+            if line_end == 2
+                && text >= 32
+                && self.vt.screen.cursor_row < self.vt.screen.scroll_region_bottom
+                && matches!(input.get(consumed), Some(b' '..=b'~'))
+            {
+                return consumed + self.repaint_ascii_lines(&input[consumed..]);
+            }
         }
+        consumed
+    }
+
+    /// A second complete cursor motion, EL or SGR closes the intervening ASCII run,
+    /// even when its last digit could otherwise start a keycap grapheme.
+    #[inline(never)]
+    fn apply_edit_run(&mut self, input: &[u8], mut edit: HostedEdit) -> usize {
+        self.finish_grapheme();
+        self.vt.parser.set_repeat_source(false);
+        let mut consumed = 0;
+        loop {
+            let HostedEdit {
+                consumed: size,
+                command: cmd,
+                params,
+            } = edit;
+            let screen = &mut self.vt.screen;
+            match cmd {
+                b'K' => semantics::erase_hosted_line(screen, params[0]),
+                b'm' => semantics::apply_hosted_short_sgr(
+                    screen,
+                    &params[..1],
+                    self.underline_pen.as_mut(),
+                ),
+                _ => {
+                    semantics::apply_plain_cursor(screen, &self.vt.protocol, cmd, &params);
+                }
+            }
+            consumed += size;
+
+            let tail = &input[consumed..];
+            let len = match tail {
+                [b' '..=b'~', 0x1b, ..] => 1,
+                [b' '..=b'~', ..] => crate::parser::printable_ascii_prefix(tail),
+                [0x1b, ..] => 0,
+                _ => break,
+            };
+            let Some(body) = tail[len..].strip_prefix(b"\x1b[") else {
+                break;
+            };
+            let limit = screen.write_column_limit();
+            if len != 0
+                && (screen.pending_wrap
+                    || screen.insert_mode
+                    || !screen.ascii_graphics()
+                    || screen.single_shift_pending()
+                    || screen.cursor_col + len > limit
+                    || screen.grid.has_print_checkpoint_metadata(screen.cursor_row))
+            {
+                break;
+            }
+            let Some(next) = self.vt.parser.hosted_edit(body) else {
+                break;
+            };
+            if len != 0 {
+                let row = screen.cursor_row;
+                let start = screen.cursor_col;
+                let last = char::from(tail[len - 1]);
+                if len == 1 {
+                    screen.write_hosted_fitting_graphic(last, 1, limit);
+                } else {
+                    screen.write_hosted_ascii_in_row::<false>(&tail[..len], limit);
+                }
+                screen.last_printed_char = Some(last);
+                if let Some(input) = &mut self.graphemes {
+                    input.clear_last_cluster();
+                }
+                self.apply_row_underline(row, start..start + len);
+                consumed += len;
+            }
+            edit = next;
+        }
+        self.vt.parser.consume_hosted_ground_text(consumed);
         consumed
     }
 
@@ -5382,7 +5515,7 @@ impl Terminal {
         }
         let consumed = count * 3;
         self.observe_command_event(&Event::Print(glyphs[0]), offset + 3, source_base);
-        self.commit_fixed_run::<2, 3>(&glyphs[..count], limit, offset + 3, source_base);
+        self.commit_fixed_run::<2>(&glyphs[..count], limit, offset + 3, source_base);
         self.vt.parser.consume_hosted_ground_text(consumed);
         self.vt.parser.set_repeat_source(true);
         consumed
@@ -5409,18 +5542,22 @@ impl Terminal {
         // The parser bounds its UTF-8 span. Process at most one row per write.
         let mut glyphs = [first; 43];
         let mut count = 1;
+        // The extended ideograph blocks mix three- and four-byte scalars.
+        // The number of columns is fixed, the source byte stride is not.
+        let mut consumed = 0;
         for (slot, ch) in glyphs[1..room.min(43)].iter_mut().zip(rest.chars()) {
             if !graphemes::is_fixed_wide_ideograph(ch) {
                 break;
             }
             *slot = ch;
+            consumed += ch.len_utf8();
             count += 1;
         }
         if count < 2 {
             return 0;
         }
-        self.commit_fixed_run::<2, 3>(&glyphs[..count], limit, first_end, source_base);
-        (count - 1) * 3
+        self.commit_fixed_run::<2>(&glyphs[..count], limit, first_end, source_base);
+        consumed
     }
 
     #[inline(never)]
@@ -5474,14 +5611,14 @@ impl Terminal {
         }
         let glyphs = &glyphs[..count];
         if consumed == (count - 1) * 2 {
-            self.commit_fixed_run::<1, 2>(glyphs, limit, first_end, source_base);
+            self.commit_fixed_run::<1>(glyphs, limit, first_end, source_base);
         } else {
             self.place_fixed_run::<1, true>(glyphs, limit);
         }
         consumed
     }
 
-    fn commit_fixed_run<const WIDTH: usize, const BYTES: usize>(
+    fn commit_fixed_run<const WIDTH: usize>(
         &mut self,
         glyphs: &[char],
         limit: usize,
@@ -5489,12 +5626,10 @@ impl Terminal {
         source_base: Option<u64>,
     ) {
         if self.needs_text_observation() {
-            for (index, &ch) in glyphs.iter().enumerate().skip(1) {
-                self.observe_command_event(
-                    &Event::Print(ch),
-                    first_end + index * BYTES,
-                    source_base,
-                );
+            let mut end = first_end;
+            for &ch in &glyphs[1..] {
+                end += ch.len_utf8();
+                self.observe_command_event(&Event::Print(ch), end, source_base);
             }
         }
         self.place_fixed_run::<WIDTH, false>(glyphs, limit);
@@ -6168,7 +6303,7 @@ impl Terminal {
                             source_base,
                             mixed_ascii,
                         ),
-                        (2, Some(0xe4..=0xe9)) => self.try_print_following_ideographs(
+                        (2, Some(0xe3..=0xe9 | 0xf0)) => self.try_print_following_ideographs(
                             ch,
                             &text[at..],
                             offset + at,
@@ -6586,12 +6721,6 @@ impl Terminal {
         } = event
         {
             if let Some(selector) = payload.strip_prefix(b"$q") {
-                if selector == b"s" {
-                    let columns = self.vt.screen.horizontal_margins();
-                    let reply = format!("\x1bP1$r{};{}s\x1b\\", columns.start + 1, columns.end);
-                    replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
-                    return Ok(());
-                }
                 if let Some(reply) = self
                     .window
                     .as_ref()
@@ -7205,7 +7334,6 @@ impl Terminal {
             *color_revision = self.color_revision;
             return Ok(frame);
         }
-        let copy_suffixes = grid.copy_suffixes();
         // A hosted frame is at most 128 rows. Compute the candidate rows
         // once, then visit just those rows for cells and both metadata tables.
         const _: () = assert!(MAX_ROWS <= u128::BITS as usize);
@@ -7226,6 +7354,20 @@ impl Terminal {
                 debug_assert_eq!(grid.row_annotations(row), previous.row_annotations(row));
             }
         }
+        // A sparse edit to another row need not rescan or allocate
+        // the synthetic padding table of a widened screen. Recheck
+        // touched rows even when the physical cells compare equal.
+        let copy_suffixes = previous
+            .filter(|_| same_wraps && paint_rows != all_rows)
+            .and_then(CellFrame::shared_copy_suffixes)
+            .filter(|before| {
+                row_indices(paint_rows)
+                    .all(|row| before[row] == grid.synthetic_copy_suffix_start(row))
+            })
+            .cloned()
+            .or_else(|| grid.copy_suffixes());
+        debug_assert_eq!(copy_suffixes.as_deref(), grid.copy_suffixes().as_deref());
+        let mut comparison = RowComparison::default();
         let scroll_origins = previous
             .filter(|frame| {
                 rows_moved && frame.cols() == grid.cols() && frame.rows().len() == grid.rows()
@@ -7257,10 +7399,12 @@ impl Terminal {
                     }
                 }
                 touched = updated;
-                let mut comparison = RowComparison::default();
+                let single_row = updated.is_power_of_two();
                 let changes = row_indices(updated).filter_map(|index| {
                     let row = &previous.rows()[index];
-                    let cells_changed = !bounds.matches(&row.cells, grid, index, &mut comparison);
+                    let cells_changed = (single_row
+                        && comparison.differs_at(previous.probe_column, &row.cells, &grid[index]))
+                        || !bounds.matches(&row.cells, grid, index, &mut comparison);
                     let wrapped = grid.row_wrapped[index];
                     (row.wrapped != wrapped || cells_changed).then(|| {
                         let cells = if cells_changed {
@@ -7328,7 +7472,7 @@ impl Terminal {
         } else {
             None
         };
-        let frame = CellFrame::new_with_underline_colors(
+        let mut frame = CellFrame::new_with_underline_colors(
             Stamp {
                 epoch: self.epoch.get(),
                 revision: self.revision,
@@ -7350,6 +7494,7 @@ impl Terminal {
         .with_annotations(annotations)
         .with_wrap_provenance(wrap_provenance)
         .with_copy_suffixes(copy_suffixes);
+        frame.probe_column = comparison.column();
         let hyperlinks = self
             .hyperlinks
             .as_ref()
@@ -7376,28 +7521,35 @@ impl Terminal {
     /// Physical rows with their complete padding and cluster text. Selection
     /// and retained export apply separate logical-line and margin rules.
     pub fn visible_text(&self) -> String {
+        const BLANKS: &str = match std::str::from_utf8(&[b' '; HOST_MAX_COLS]) {
+            Ok(spaces) => spaces,
+            Err(_) => unreachable!(),
+        };
         let grid = &self.vt.screen.grid;
         let mut text = String::with_capacity(grid.rows() * (grid.cols() + 1));
         for row in 0..grid.rows() {
             if row != 0 {
                 text.push('\n');
             }
-            if let Some(plain) = grid.plain_archive(row) {
-                let written = plain.written_text();
-                text.push_str(written);
-                text.extend(std::iter::repeat_n(' ', grid.cols() - written.len()));
-            } else {
+            let mut start = 0;
+            let mut end = grid.visible_cell_end(row);
+            if let Some(annotations) = grid.row_annotations(row) {
                 let cells = &grid[row];
-                let mut start = 0;
-                if let Some(annotations) = grid.row_annotations(row) {
-                    for (col, cluster) in annotations.texts() {
-                        text.extend(cells[start..col].iter().map(|cell| cell.character));
-                        text.push_str(cluster);
-                        start = col + 1;
-                    }
+                for (col, cluster) in annotations.texts() {
+                    text.extend(cells[start..col].iter().map(|cell| cell.character));
+                    text.push_str(cluster);
+                    start = col + 1;
                 }
-                text.extend(cells[start..].iter().map(|cell| cell.character));
+            } else {
+                let prefix = grid.visible_ascii_prefix(row);
+                text.push_str(prefix);
+                start = prefix.len();
             }
+            end = end.max(start);
+            if start < end {
+                append_visible_cells(&mut text, &grid[row][start..end]);
+            }
+            text.push_str(&BLANKS[..grid.cols() - end]);
         }
         text
     }
@@ -7751,6 +7903,99 @@ mod compact_archive_owner_tests {
 #[cfg(test)]
 mod suffix_recapture_tests {
     use super::*;
+    #[test]
+    fn unrelated_row_edits_reuse_suffixes_until_a_wrap_or_padding_change() {
+        let mut t = Terminal::new(4, 8).unwrap();
+        t.feed(b"\x1b[?1049habcdefghijklmnopq").unwrap();
+        t.resize(4, 12).unwrap();
+        let base = t.frame().unwrap();
+        assert_eq!(
+            base.copy_suffixes().unwrap(),
+            &[Some(8), Some(8), None, None]
+        );
+
+        t.feed(b"\x1b[4;1Hstatus").unwrap();
+        let text = t.frame().unwrap();
+        assert!(Arc::ptr_eq(
+            base.shared_copy_suffixes().unwrap(),
+            text.shared_copy_suffixes().unwrap()
+        ));
+        assert_eq!(base.changed_row_indices(&text).unwrap(), [3]);
+
+        // The legacy wrap flags are mutable without a cell revision.
+        t.begin_revision(t.revision + 1);
+        t.vt.screen.grid.row_wrapped[1] = false;
+        let unwrapped = t.frame().unwrap();
+        assert_eq!(unwrapped.synthetic_copy_suffix_start(1), None);
+        assert_eq!(text.changed_row_indices(&unwrapped).unwrap(), [1]);
+        assert_eq!(text.synthetic_copy_suffix_start(1), Some(8));
+
+        t.begin_revision(t.revision + 1);
+        t.vt.screen.grid.get_mut(0, 9).character = 'x';
+        let overwritten = t.frame().unwrap();
+        assert_eq!(overwritten.synthetic_copy_suffix_start(0), Some(10));
+        assert_eq!(base.synthetic_copy_suffix_start(0), Some(8));
+        let delta = base.delta_to(&overwritten).unwrap();
+        assert_eq!(
+            base.apply(
+                &delta,
+                Limits {
+                    max_rows: 4,
+                    max_cols: 12,
+                    max_cells: 48
+                }
+            )
+            .unwrap(),
+            overwritten
+        );
+        t.feed(b"\x1b[S").unwrap();
+        assert!(t.frame().unwrap().copy_suffixes().is_none());
+    }
+
+    #[test]
+    fn sparse_deltas_check_all_cells_when_the_previous_difference_disappears() {
+        let mut t = Terminal::new(3, 120).unwrap();
+        t.enable_underline_colors();
+        t.enable_grapheme_clusters();
+        t.enable_hyperlinks(|_, _| true);
+        t.feed(b"\x1b[2;112HX").unwrap();
+        let original = t.frame().unwrap();
+        let limits = Limits {
+            max_rows: 3,
+            max_cols: 120,
+            max_cells: 360,
+        };
+        let mut previous = original.clone();
+        let edits = [
+            "\x1b[2;112HY",
+            "\x1b[2;112HX",
+            "\x1b[2;112H\x1b[31mX\x1b[m",
+            "\x1b[2;60H界",
+            "\x1b[2;60H漢",
+            "\x1b[2;12H\x1b]8;;https://example.test/\x1b\\a\x1b]8;;\x1b\\",
+            "\x1b[2;12Ha",
+            "\x1b[2;12Ha\u{301}",
+            "\x1b[2;12Ha\u{302}",
+            "\x1b[2;12H\x1b[4;58;5;10ma",
+            "\x1b[2;12H\x1b[58;5;11ma",
+        ];
+        for (i, edit) in edits.iter().enumerate() {
+            t.feed(edit.as_bytes()).unwrap();
+            let next = t.frame().unwrap();
+            for base in [&previous, &original] {
+                let expected = if i == 1 && base.stamp() == original.stamp() {
+                    &[][..]
+                } else {
+                    &[1][..]
+                };
+                assert_eq!(base.changed_row_indices(&next).unwrap(), expected, "{i}");
+                let delta = base.delta_to(&next).unwrap();
+                assert_eq!(base.apply(&delta, limits).unwrap(), next, "{i}");
+            }
+            previous = next;
+        }
+    }
+
     #[test]
     fn cursor_recapture_retains_suffix_proof_but_identical_rewrite_refreshes_it() {
         let mut terminal = Terminal::new(2, 8).unwrap();

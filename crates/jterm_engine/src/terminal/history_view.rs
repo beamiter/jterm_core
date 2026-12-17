@@ -124,7 +124,10 @@ fn format_streamed_archive_row<'a>(
     (end, text.len() - end + implicit_padding)
 }
 
-fn format_archive_row<'a>(line: &'a ScrollbackLine, text: &'a mut String) -> (&'a str, usize) {
+pub(super) fn format_archive_row<'a>(
+    line: &'a ScrollbackLine,
+    text: &'a mut String,
+) -> (&'a str, usize) {
     let annotations = line.row_annotations().filter(|row| row.has_text());
     match (line.content(), annotations) {
         (ScrollbackContent::Plain(text, trailing), None)
@@ -1012,6 +1015,24 @@ impl<'a> HistoryReader<'a> {
         self
     }
 
+    // Text and paint can alternate on one source. Apply the live screen
+    // protection overlay when either consumer populates the shared prefix.
+    fn decode_prefix(
+        line: &ScrollbackLine,
+        end: usize,
+        protection: Option<&ProtectedColumns>,
+        decoded: &mut Vec<TerminalCell>,
+    ) {
+        line.decompress_prefix_into(end, decoded);
+        if let Some(columns) = protection {
+            for &column in columns {
+                if let Some(cell) = decoded.get_mut(usize::from(column)) {
+                    cell.flags.set_protected(true);
+                }
+            }
+        }
+    }
+
     fn visit_visible_text(
         &mut self,
         row: ProjectedHistoryRow,
@@ -1030,7 +1051,12 @@ impl<'a> HistoryReader<'a> {
         // width-one normalization still use the general projector.
         if width != 0 && !self.single_column && columns.end <= source_end {
             if self.cached != Some(index) {
-                line.decompress_prefix_into(source_end, &mut self.decoded);
+                Self::decode_prefix(
+                    line,
+                    source_end,
+                    self.live_protection.get(index),
+                    &mut self.decoded,
+                );
                 self.cached = Some(index);
             }
             if let Some(cells) = self.decoded.get(columns.clone()) {
@@ -1067,6 +1093,10 @@ impl<'a> HistoryReader<'a> {
         if !columns.is_empty()
             && !self.single_column
             && self.cached != Some(index)
+            && self
+                .live_protection
+                .get(index)
+                .is_none_or(|columns| columns.is_empty())
             && line.underline_color_runs().is_empty()
             && columns.end <= source_columns(line)
         {
@@ -1139,16 +1169,16 @@ impl<'a> HistoryReader<'a> {
         while cells.len() < width {
             let line = &self.raw[index];
             if self.cached != Some(index) {
-                line.decompress_into(&mut self.decoded);
-                if let Some(columns) = self.live_protection.get(index) {
-                    for &column in columns {
-                        self.decoded[usize::from(column)].flags.set_protected(true);
-                    }
-                }
+                Self::decode_prefix(
+                    line,
+                    source_columns(line),
+                    self.live_protection.get(index),
+                    &mut self.decoded,
+                );
                 self.cached = Some(index);
             }
             let source = &self.decoded;
-            let source_end = source_columns(line).min(source.len());
+            let source_end = source.len();
             let source_start = column.min(source_end);
             let source_annotations = line.row_annotations();
             let source_underline = line.underline_color_runs();
@@ -1823,9 +1853,9 @@ mod underline_projection_tests {
             let base = reader.decoded.as_ptr();
             assert_eq!(*buffer.get_or_insert(base), base);
 
-            // Alternate the two consumers on both a prefix and a full cache.
+            // Alternate text and paint consumers on the same decoded prefix.
             let expected = full.read(row);
-            assert_eq!(full.decoded.len(), raw[0].columns());
+            assert_eq!(full.decoded.len(), end);
             assert_eq!(reader.read_visible(row).row, expected.row);
             assert!(full.visit_visible_text(row, &mut |text| {
                 assert_eq!(text.cells, expected.row.cells.as_ref());
@@ -1949,6 +1979,24 @@ mod underline_projection_tests {
         assert_eq!(reader.projected.capacity(), 0);
         reader.decoded.fill(TerminalCell::default());
         assert_eq!(first.row.cells.as_ref(), &cells[1..4]);
+    }
+
+    #[test]
+    fn text_first_projection_keeps_protection_inside_the_decoded_prefix() {
+        let mut t = Terminal::new(2, 120).unwrap();
+        t.feed(b"short text\r\nsecond\r\n").unwrap();
+        let raw = &t.history;
+        let layout = HistoryLayout::new(raw, 0..1, 7);
+        let protection = [ProtectedColumns::from_slice(&[0, 9, 99])];
+        let mut reader = HistoryReader::new(raw, &layout).with_live_protection(&protection);
+        let first = layout.projected_row(0).unwrap();
+        let second = layout.projected_row(1).unwrap();
+        assert!(reader.visit_visible_text(first, &mut |_| true));
+        assert!(reader.project(first).cells[0].flags.protected());
+        assert!(reader.project(second).cells[2].flags.protected());
+        assert_eq!(reader.decoded.len(), 10);
+        let mut cold = HistoryReader::new(raw, &layout).with_live_protection(&protection);
+        assert_eq!(cold.read_visible(first).row, reader.read_visible(first).row);
     }
 
     #[test]

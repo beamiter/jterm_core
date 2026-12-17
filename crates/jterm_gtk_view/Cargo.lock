@@ -590,7 +590,9 @@ dependencies = [
  "jterm_protocol",
  "jterm_runtime",
  "pcre2",
+ "rustix",
  "unicode-properties",
+ "wayland-protocols",
 ]
 
 [[package]]

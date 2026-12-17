@@ -145,3 +145,23 @@ These checks cover shared parser primitives, not consumer integration or the
 five terminals' host behavior. They do not make silently truncating arbitrary
 CSI inputs a universal security policy; downstream command semantics remain
 separate, and unsupported syntax behavior is outside these fixtures.
+
+## Live terminal CSI limits
+
+When `VtState::adopt` or `adopt_hosted` takes ownership of a bounded
+parser, it enables whole-command rejection. The standalone constructors
+retain the compatibility behavior described above. Hosted and Ember accept
+256 raw parameter bytes, FrostLegacy accepts 128, and all three accept
+eight intermediate bytes. A private prefix counts toward the parameter
+limit. Numeric fields within those byte limits still saturate at 65535.
+
+On the first excess parameter or intermediate byte, the parser releases
+the partial command, counts one resource rejection and abandons the Frost
+capture. The existing CSI discard state executes embedded C0 controls,
+resumes at the next final byte, cancels on CAN or SUB, and accepts a new
+ESC introducer. Overflow cannot turn a longer number into an erase, a
+cursor query or an alternate-screen switch. Tests in
+[`vt_state.rs`](../crates/jterm_engine/src/vt_state.rs) exercise all three
+owners at every split, including empty feeds. The
+[Hosted wire test](../crates/jterm_engine/tests/csi_overflow.rs) checks
+visible output and reply bytes.
