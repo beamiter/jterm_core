@@ -1,0 +1,128 @@
+name: Diagnostic replay chunk geometry with physical controls
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-replay-chunk-geometry.yml']
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Build exact master engine and replay fixture
+        run: |
+          set -euo pipefail
+          base=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/diag-replay-chunk-geometry.yml
+          mkdir receipt
+          git rev-parse HEAD HEAD^1 > receipt/revisions.txt
+          rustc --version > receipt/rustc.txt
+          cargo build --locked -p jterm_engine --release --example pty_replay
+      - name: Compare replies, retained bytes and geometry at every phase
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import random
+          import subprocess
+          from pathlib import Path
+          
+          stages = [
+              (None, b"".join(
+                  f"\x1b[38;2;149;51;202mrow-{i:04} 界e\u0301 👩\u200d💻 \x1b[0mend\r\n".encode()
+                  for i in range(128)
+              ) + b"\x1b[3;7H\x1b[6n", b"\x1b[3;7R"),
+              ((14, 51), "\x1b[?1049hALT-ONLY 界e\u0301\x1b[4;8H\x1b[6n".encode(), b"\x1b[4;8R"),
+              ((14, 33), "\x1b[5;9H👩\u200d💻\x1b[5;19H\x1b[6n".encode(), b"\x1b[5;19R"),
+              ((18, 81), b"\x1b[?1049l\x1b[2;9H\x1b[6n", b"\x1b[2;9R"),
+          ]
+          fixtures = b"".join(b for _, b, _ in stages)
+          assert len(fixtures) > 4096
+          height_control = [(None if geometry is None else (18, geometry[1]), data, expected)
+                            for geometry, data, expected in stages]
+          variants = [(f"fixed-{n}", (n,)) for n in (1, 2, 7, 64, 255, 1024, 4096)]
+          rng = random.Random(20261217)
+          variants += [("deterministic-jitter", tuple(rng.randint(1, 67) for _ in range(257)))]
+          variants += [("whole-stage", (1 << 20,))]
+          def chunks(data, widths):
+              offset = 0
+              index = 0
+              while offset < len(data):
+                  width = widths[index % len(widths)]
+                  yield data[offset:offset+width]
+                  offset += width
+                  index += 1
+          def run(policy, widths, phases, scenario):
+              cmd = []
+              for geometry, data, _ in phases:
+                  if geometry:
+                      cmd.append(f"R {geometry[0]} {geometry[1]}")
+                  cmd += ["F " + part.hex() for part in chunks(data, widths)]
+                  cmd.append("S")
+              argv = ["target/release/examples/pty_replay", "18", "81"]
+              if policy == "physical-history-backfill":
+                  argv.append("--physical-history-backfill")
+              p = subprocess.run(argv, input="\n".join(cmd)+"\n", text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 timeout=40, check=True)
+              reply = bytearray()
+              receipts = []
+              assert len(p.stdout.splitlines()) == len(cmd), (policy, len(cmd))
+              for command, line in zip(cmd, p.stdout.splitlines(), strict=True):
+                  if command.startswith("F "):
+                      assert line.startswith("F "), line
+                      reply += bytes.fromhex(line[2:])
+                  elif command == "S":
+                      tag, alternate, history, row, column, unsupported, body = line.split(" ", 6)
+                      assert tag == "S", line
+                      receipts.append(dict(alternate=alternate == "true", cursor=[int(row), int(column)],
+                                           history=int(history), unsupported=int(unsupported),
+                                           body=bytes.fromhex(body), reply=bytes(reply)))
+                      reply.clear()
+                  else:
+                      assert line == "R", line
+              assert len(receipts) == 4 and not reply
+              for i, (receipt, (_, _, expected)) in enumerate(zip(receipts, phases, strict=True)):
+                  assert receipt["reply"] == expected, (policy, i, receipt["reply"], expected)
+                  assert receipt["alternate"] == (i in (1, 2)), (policy, i)
+                  assert (b"ALT-ONLY" in receipt["body"]) == receipt["alternate"], (policy, i)
+              assert receipts[0]["history"] > 0 and b"row-0000" in receipts[0]["body"]
+              assert b"row-0127" in receipts[0]["body"], (policy, scenario, "seed marker missing")
+              assert b"row-0100" in receipts[3]["body"], (policy, scenario, "archive marker missing")
+              if policy == "primary-reflow" or scenario == "width-only":
+                  assert b"row-0127" in receipts[3]["body"], (policy, scenario, "document tail missing")
+              # A physical height shrink in alternate mode follows the active
+              # cursor's gravity, unlike primary reflow. Comparing intact
+              # marker bytes across fragmentations is independent of that policy.
+              return receipts
+          output = {"sha256": hashlib.sha256(fixtures).hexdigest(), "bytes": len(fixtures), "scenarios": {}}
+          for scenario, phases in [("height-and-width",stages),("width-only", height_control)]:
+              output["scenarios"][scenario] = {}
+              for policy in ["primary-reflow", "physical-history-backfill"]:
+                  results = {}
+                  output["scenarios"][scenario][policy] = results
+                  expect = run(policy, (1 << 20,), phases, scenario)
+                  markers = [f"row-{i:04d}" for i in range(120,128)
+                             if f"row-{i:04d}".encode() in expect[-1]["body"]]
+                  print(scenario,policy,"final-tail-markers",markers,flush=True)
+                  for label, widths in variants:
+                      got = run(policy, widths, phases, scenario)
+                      serial = [{**v, "body": v["body"].hex(), "reply": v["reply"].hex()} for v in got]
+                      verdict = got == expect
+                      results[label] = {"exact_match": verdict, "phases": serial, "final_tail_markers":markers}
+                      print(scenario,policy,label,verdict,flush=True)
+          Path("receipt/matrix.json").write_text(json.dumps(output, ensure_ascii=False, indent=2))
+          assert all(v["exact_match"] for s in output["scenarios"].values() for p in s.values() for v in p.values())
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: replay-chunk-geometry-receipt
+          path: receipt
