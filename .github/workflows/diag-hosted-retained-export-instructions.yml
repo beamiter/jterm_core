@@ -1,0 +1,99 @@
+name: Profile hosted retained text export on real PTY replays
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-hosted-retained-export-instructions.yml']
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_RELEASE_DEBUG: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install Linux instruction profiler
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends valgrind
+      - name: Profile projection-matched inputs in the two exact builds
+        run: |
+          set -euo pipefail
+          base=91ce608389d699d0e922c08f05ccce138a4c40d6
+          prior=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git rev-parse "$base^1")" = "$prior"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-hosted-retained-export-instructions.yml"
+          out="$RUNNER_TEMP/hosted-status"
+          mkdir "$out"
+          git rev-parse HEAD "$base" "$prior" > "$out/source-revisions.txt"
+          rustc --version > "$out/rust.txt"
+          valgrind --version > "$out/valgrind.txt"
+          python3 - "$out" <<'PY'
+          import hashlib,json,math,runpy,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          workloads=runpy.run_path("scripts/terminal-performance/observe-panel.py")["workloads"]("captures")
+          for name in ("ripgrep","git"):
+              data=workloads[name]
+              repeat=math.ceil(4*2**20/len(data))
+              (out/(name+".bin")).write_bytes(data)
+              (out/(name+".repeat.txt")).write_text(str(repeat))
+              print(json.dumps(dict(case=name,bytes=len(data),sha256=hashlib.sha256(data).hexdigest(),repeat=repeat)))
+          src=Path("scripts/terminal-performance/observe-native.rs").read_text()
+          src=src.replace("../../crates/jterm_engine/examples/support/operation_clock.rs","support/operation_clock.rs")
+          anchor="fn record(out: &mut impl Write, bytes: &[u8]) -> io::Result<()> {"
+          call="terminal.write_retained_text(&mut export)?;"
+          assert src.count(anchor)==src.count(call)==1
+          wrapper="#[inline(never)]\nfn measured_export(terminal: &Terminal, out: &mut Vec<u8>) -> io::Result<()> {\n    terminal.write_retained_text(out)\n}\n\n"
+          (out/"probe.rs").write_text(src.replace(call,"measured_export(&terminal, &mut export)?;").replace(anchor,wrapper+anchor))
+          PY
+          for arm in prior current; do
+            if [[ "$arm" == prior ]]; then sha="$prior"; else sha="$base"; fi
+            git worktree add --detach "$RUNNER_TEMP/source-$arm" "$sha"
+            target="$RUNNER_TEMP/target-$arm"
+            crate="$RUNNER_TEMP/source-$arm/crates/jterm_engine"
+            test ! -e "$crate/examples/diag_hosted_status_probe.rs"
+            cp "$out/probe.rs" "$crate/examples/diag_hosted_status_probe.rs"
+            cargo build --locked --release --example diag_hosted_status_probe --manifest-path "$crate/Cargo.toml" --target-dir "$target"
+            cp "$target/release/examples/diag_hosted_status_probe" "$out/$arm"
+            sha256sum "$out/$arm" >> "$out/binaries.sha256"
+          done
+          for subject in ripgrep git; do
+            for arm in prior current; do
+              raw="$out/$subject-$arm.projection"
+              valgrind --tool=callgrind --callgrind-out-file="$out/$subject-$arm.callgrind" \
+                --log-file="$out/$subject-$arm.log" "$out/$arm" "$out/$subject.bin" "$(cat "$out/$subject.repeat.txt")" export 8 > "$raw"
+              python3 -c 'import sys; b=open(sys.argv[1],"rb").read(); h,body=b.split(b"\n",1); f=h.split(); assert len(f)==8 and f[0]==b"M" and int(f[4])>0 and body; sys.stdout.buffer.write(b" ".join([f[0],f[3],f[4],f[7]])+b"\n"+body)' "$raw" > "$raw.normalized"
+              callgrind_annotate --auto=no --inclusive=yes --tree=both --threshold=99 \
+                "$out/$subject-$arm.callgrind" > "$out/$subject-$arm.txt"
+            done
+            cmp "$out/$subject-prior.projection.normalized" "$out/$subject-current.projection.normalized"
+          done
+          python3 - "$out" <<'PY'
+          import json,re,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          for subject in ("ripgrep","git"):
+              for arm in ("prior","current"):
+                  p=out / (subject+"-"+arm+".txt")
+                  rows=p.read_text().splitlines()
+                  hot=[x.strip() for x in rows if "jterm_engine::" in x or "measured_export" in x]
+                  assert any("measured_export" in x for x in hot)
+                  print(json.dumps(dict(case=subject,arm=arm,profile=hot[:125]),ensure_ascii=False))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: hosted-retained-export-instructions
+          path: |
+            ${{ runner.temp }}/hosted-status/*.txt
+            ${{ runner.temp }}/hosted-status/*.callgrind
+            ${{ runner.temp }}/hosted-status/*.projection.normalized
+            ${{ runner.temp }}/hosted-status/*.sha256
+            ${{ runner.temp }}/hosted-status/*.log
+          if-no-files-found: error
