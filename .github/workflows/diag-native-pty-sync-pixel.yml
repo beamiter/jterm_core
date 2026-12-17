@@ -1,0 +1,268 @@
+name: Native X11 synchronized PTY reply and silent final paint
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-native-pty-sync-pixel.yml']
+permissions:
+  contents: read
+jobs:
+  timing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install isolated native test dependencies
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev xvfb xauth dbus fonts-dejavu-core fonts-noto-cjk xdotool python3-pil libxtst6
+      - name: Build and exercise the exact GTK runtime under Xvfb
+        run: |
+          set -euo pipefail
+          base=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-native-pty-sync-pixel.yml"
+          out="$RUNNER_TEMP/native-pty"
+          mkdir "$out"
+          git rev-parse HEAD HEAD^1 > "$out/source-revisions.txt"
+          pkg-config --modversion gtk4 > "$out/gtk-version.txt"
+          cat > crates/jterm_gtk_view/examples/diag_native_pty_pixel_timing.rs <<'RUST'
+          //! Native width-reflow regression using the normal GTK terminal widget.
+          use gtk4::glib;
+          use gtk4::prelude::*;
+          use gtk4::{gdk, pango};
+          use jterm_gtk_view::{default_ansi_palette, LinkActions, RuntimeShell, TerminalPane, Theme};
+          use std::{ffi::CString, path::PathBuf, rc::Rc};
+          
+          struct RuntimeOnly;
+          impl jterm_gtk_view::Pty for RuntimeOnly {
+              fn write(&self, _: &[u8]) -> Result<(), String> { unreachable!() }
+              fn resize(&self, _: u16, _: u16) -> Result<(), String> { unreachable!() }
+              fn stop(&self) { unreachable!() }
+              fn start_reader(
+                  &self,
+                  _: impl FnMut(Vec<u8>) + 'static,
+                  _: impl FnOnce(jterm_gtk_view::PtyExit) + 'static,
+              ) -> Result<(), String> {
+                  unreachable!()
+              }
+          }
+          
+          fn main() {
+              let args: Vec<_> = std::env::args().skip(1).collect();
+              assert_eq!(args.len(), 2, "synthetic producer plus private root");
+              let root = PathBuf::from(&args[1]);
+              let app = gtk4::Application::builder()
+                  .application_id("io.github.beamiter.NativePtyPixelTiming")
+                  .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
+                  .build();
+              app.connect_activate(move |app| {
+                  let argv = vec!["/usr/bin/python3".into(), args[0].clone(), args[1].clone()];
+                  let runtime = RuntimeShell::spawn_program(
+                      &argv, &root, vec![CString::new(format!("HOME={}", root.display())).unwrap()],
+                  ).unwrap();
+                  let (widget, pane): (_, Rc<TerminalPane<RuntimeOnly>>) = TerminalPane::<RuntimeOnly>::with_runtime(
+                      runtime,
+                      Theme {
+                          font: pango::FontDescription::from_string("Monospace 10"),
+                          foreground: gdk::RGBA::WHITE,
+                          background: gdk::RGBA::BLACK,
+                          palette: default_ansi_palette(),
+                          cursor: None,
+                      },
+                      |s, _| s.into(),
+                      LinkActions { admit: |_, _| false, find_plain: None, attach_opener: |_| Box::new(|_| {}) },
+                      |_| {},
+                  ).unwrap();
+                  let window = gtk4::ApplicationWindow::builder()
+                      .application(app)
+                      .title("Native PTY pixel timing")
+                      .default_width(1000)
+                      .default_height(550)
+                      .child(&widget)
+                      .build();
+                  let private = root.clone();
+                  let view = window.downgrade();
+                  glib::timeout_add_local(std::time::Duration::from_millis(20), move || {
+                      let Some(win) = view.upgrade() else { return glib::ControlFlow::Break; };
+                      if private.join("quit").exists() {
+                          win.close();
+                          return glib::ControlFlow::Break;
+                      }
+                      glib::ControlFlow::Continue
+                  });
+                  let focus = pane.clone();
+                  window.connect_close_request(move |_| {
+                      pane.stop();
+                      glib::Propagation::Proceed
+                  });
+                  window.present();
+                  focus.screen().grab_focus();
+              });
+              app.run_with_args(&["native-pty-pixel-timing"]);
+          }
+          RUST
+          cat > "$out/producer.py" <<'PY'
+          import json,os,select,sys,time,tty
+          from pathlib import Path
+          root=Path(sys.argv[1])
+          tty.setraw(0)
+          colors=((50,200,37),(227,39,143))
+          def signal(seq):
+              r,g,b=colors[seq % 2]
+              return f"\x1b[1;1H\x1b[48;2;{r};{g};{b}m{' '*28}\x1b[0m".encode()
+          def write_receipt(name, data):
+              temp=root/(name+".tmp")
+              temp.write_text(json.dumps(data))
+              temp.replace(root/name)
+          def await_request(path,limit=8):
+              end=time.monotonic()+limit
+              while not path.is_file():
+                  assert time.monotonic()<end,path
+                  time.sleep(.001)
+          os.write(1,b"\x1b[?25l"+signal(0))
+          expected=b"\x1b[11;7R"
+          for seq in range(1,25):
+              request=root/f"step-{seq}"
+              await_request(request)
+              mode=request.read_text()
+              assert mode in ("control","sync")
+              event=dict(seq=seq,mode=mode,started_ns=time.monotonic_ns())
+              if mode=="sync": os.write(1,b"\x1b[?2026h")
+              os.write(1,signal(seq))
+              event["query_sent_ns"]=time.monotonic_ns()
+              os.write(1,b"\x1b[11;7H\x1b[6n")
+              reply=bytearray()
+              deadline=time.monotonic()+.8
+              while len(reply)<len(expected):
+                  left=deadline-time.monotonic()
+                  assert left>0 and select.select([0],[],[],left)[0], (seq,bytes(reply))
+                  data=os.read(0,64)
+                  assert data
+                  reply.extend(data)
+              event["query_received_ns"]=time.monotonic_ns()
+              event["wire_hex"]=reply.hex()
+              write_receipt(f"reply-{seq}.json",event)
+              assert reply==expected,(seq,bytes(reply))
+              if mode=="sync":
+                  await_request(root/f"release-{seq}")
+                  release=time.monotonic_ns()
+                  os.write(1,b"\x1b[?2026l")
+                  write_receipt(f"release-{seq}.json",dict(seq=seq,release_ns=release))
+              # No PTY writes scheduled while waiting for the next file.
+          time.sleep(7)
+          PY
+          cat > "$out/driver.py" <<'PY'
+          import json,math,os,subprocess,sys,time
+          from pathlib import Path
+          from PIL import ImageGrab
+          p=Path(sys.argv[1]).resolve()
+          binary=Path(sys.argv[2]).resolve()
+          root=p/"sync"
+          root.mkdir()
+          colors=((50,200,37),(227,39,143))
+          def wait(f,label,limit=10):
+              end=time.monotonic()+limit
+              while time.monotonic()<end:
+                  val=f()
+                  if val:return val
+                  time.sleep(.001)
+              raise AssertionError(label)
+          def calibration():
+              pix=ImageGrab.grab().convert("RGB")
+              for y in range(15,160,2):
+                  for x in range(12,220,2):
+                      if all(pix.getpixel((x+dx,y))==colors[0] for dx in range(7)):
+                          return x+3,y
+          def pixel(x,y):
+              pix=ImageGrab.grab(bbox=(x-1,y-1,x+2,y+2)).convert("RGB")
+              values=list(pix.getdata())
+              return values[0] if len(set(values))==1 else None
+          def read(name):
+              path=root/name
+              return json.loads(path.read_text()) if path.is_file() else None
+          def signal(name, value=""):
+              tmp=root/(name+".tmp")
+              tmp.write_text(value)
+              tmp.replace(root/name)
+          env=dict(os.environ, HOME=str(root), GDK_BACKEND="x11", GSK_RENDERER="cairo",
+                   GTK_A11Y="none", JTERM_GTK_TIMING="1", JTERM_GTK_PRESENTATION_TRACE="1")
+          for suffix in ("CACHE","CONFIG","DATA","STATE","RUNTIME"):
+              location=root/suffix.lower()
+              location.mkdir(mode=0o700)
+              env[f"XDG_{suffix}_DIR" if suffix=="RUNTIME" else f"XDG_{suffix}_HOME"]=str(location)
+          with (root/"gtk.log").open("wb") as log:
+              proc=subprocess.Popen([binary,p/"producer.py",root],env=env,stdout=log,stderr=log)
+              try:
+                  xy=wait(calibration,"calibrate RGB witness",20)
+                  out=[]
+                  for seq in range(1,25):
+                      # C,S,S,C balances phase and color between cases.
+                      mode=("control","sync","sync","control")[(seq-1)%4]
+                      old,new=colors[(seq-1)%2],colors[seq%2]
+                      assert pixel(*xy)==old,(seq,mode,"wrong initial pixel")
+                      signal(f"step-{seq}",mode)
+                      if mode=="sync":
+                          seen=[]
+                          until=time.monotonic()+.080
+                          while time.monotonic()<until:
+                              val=pixel(*xy)
+                              seen.append({"ns":time.monotonic_ns(),"value":val})
+                              assert val==old,(seq,"intermediate synchronized frame",val)
+                              time.sleep(.001)
+                          reply=read(f"reply-{seq}.json")
+                          assert reply and reply["seq"]==seq,(seq,"CPR did not arrive during hold")
+                          assert any(x["ns"]>reply["query_received_ns"] for x in seen),(seq,"no old-pixel sample after CPR")
+                          assert pixel(*xy)==old,(seq,"pixel released before producer")
+                          signal(f"release-{seq}")
+                          at=wait(lambda:time.monotonic_ns() if pixel(*xy)==new else None,
+                                  f"sync final paint without new PTY input {seq}",.150)
+                          release=wait(lambda:read(f"release-{seq}.json"),f"release {seq}")["release_ns"]
+                          assert reply["query_received_ns"]<release<=at<=release+150_000_000,(reply,release,at)
+                      else:
+                          seen=[]
+                          at=wait(lambda:time.monotonic_ns() if pixel(*xy)==new else None,f"control paint {seq}",.150)
+                          reply=wait(lambda:read(f"reply-{seq}.json"),f"control reply {seq}")
+                          release=None
+                      assert reply["wire_hex"]=="1b5b31313b3752"
+                      out.append(dict(**reply,first_matching_pixel_ns=at,release_ns=release,hold_samples=seen))
+                      (root/"receipt.json").write_text(json.dumps(dict(pixel=xy,observations=out),indent=2))
+                      # No second key, byte, or driver action for a dedicated silent interval.
+                      time.sleep(.040)
+                  for mode in ["control","sync"]:
+                      rows=[r for r in out if r["mode"]==mode]
+                      assert len(rows)==12
+                      def q(values):
+                          return sorted(values)[math.ceil(.95*len(values))-1]
+                      print(json.dumps(dict(mode=mode,observations=len(rows),
+                          cpr_p95_ns=q([r["query_received_ns"]-r["query_sent_ns"] for r in rows]),
+                          first_pixel_p95_ns=q([r["first_matching_pixel_ns"]-
+                              (r["release_ns"] if r["release_ns"] is not None else r["started_ns"]) for r in rows]),
+                          min_hold_samples=min(len(r["hold_samples"]) for r in rows))))
+              finally:
+                  (root/"quit").touch()
+                  try: proc.wait(timeout=5)
+                  except subprocess.TimeoutExpired:
+                      proc.terminate()
+                      proc.wait(timeout=5)
+              assert proc.returncode==0,proc.returncode
+          PY
+          python3 -m py_compile "$out/producer.py" "$out/driver.py"
+          cargo build --locked --manifest-path crates/jterm_gtk_view/Cargo.toml --release --example diag_native_pty_pixel_timing
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1200x800x24 -nolisten tcp' /usr/bin/python3 \
+            "$out/driver.py" "$out" crates/jterm_gtk_view/target/release/examples/diag_native_pty_pixel_timing | tee "$out/result.jsonl"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-pty-sync-pixel-receipt
+          path: |
+            ${{ runner.temp }}/native-pty/sync/*.log
+            ${{ runner.temp }}/native-pty/sync/*.json
+            ${{ runner.temp }}/native-pty/*.txt
+            ${{ runner.temp }}/native-pty/result.jsonl
+            ${{ runner.temp }}/native-pty/quiet/*.log
+            ${{ runner.temp }}/native-pty/quiet/*.json*
+            ${{ runner.temp }}/native-pty/burst/*.log
+            ${{ runner.temp }}/native-pty/burst/*.json*
+          if-no-files-found: error
