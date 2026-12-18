@@ -518,7 +518,56 @@ fn stream_series(smoke: bool, append: bool) {
     assert_eq!(process_history_usage().retained_bytes, 0);
 }
 
+
+fn resize_stages() {
+    let mut f = fixture(360, true);
+    let original = f.terminal.history_layout().unwrap();
+    let oldest = original.anchor_at(0).unwrap();
+    // Check all retained source rows through the copy witness in bounded spans.
+    // The public primary-text API deliberately rejects one large range.
+    let mut endpoints = vec![oldest];
+    for row in ((oldest.row + 16)..f.copy_end.row).step_by(16) {
+        endpoints.push(HistoryAnchor { row, column: 0 });
+    }
+    endpoints.push(f.copy_end);
+    let exact: Vec<_> = endpoints.windows(2).map(|pair| {
+        f.terminal.primary_text_range(pair[0], pair[1]).unwrap()
+    }).collect();
+    assert!(exact[0].contains("row=0000000 present-token"));
+    println!("cycle,width,resize_wall_ns,resize_cpu_ns,viewport_wall_ns,viewport_cpu_ns,rows,retained_bytes,viewport_delivery_bytes");
+    for cycle in 0..32 {
+        for cols in [80, 120] {
+            f.terminal.release_history_viewport();
+            let resize = OperationClock::start();
+            f.terminal.resize(40, cols).unwrap();
+            let (resize_wall, resize_cpu) = resize.finish();
+            let pull = OperationClock::start();
+            let layout = f.terminal.history_layout_for_viewport().unwrap();
+            let page = f.terminal.projected_history_viewport_page(
+                &layout, layout.len().saturating_sub(40), 40
+            ).unwrap();
+            let page = black_box(page);
+            let (view_wall, view_cpu) = pull.finish();
+            let page_bytes = page.retained_delivery_bytes();
+            drop(page);
+            assert_eq!(layout.anchor_at(0).unwrap(), oldest);
+            for (pair, expected) in endpoints.windows(2).zip(&exact) {
+                assert_eq!(&f.terminal.primary_text_range(pair[0], pair[1]).unwrap(), expected);
+            }
+            assert_eq!(f.terminal.primary_text_range(f.copy_start, f.copy_end).unwrap(), f.expected_copy);
+            println!(
+                "{cycle},{cols},{resize_wall},{resize_cpu},{view_wall},{view_cpu},{},{},{}",
+                layout.len(), f.terminal.history_retained_bytes(), page_bytes
+            );
+        }
+    }
+}
+
 fn main() {
+    if std::env::args().any(|arg| arg == "--resize-stages") {
+        resize_stages();
+        return;
+    }
     let smoke = std::env::args().any(|argument| argument == "--smoke");
     if std::env::args().any(|argument| argument == "--query-series") {
         query_series(smoke);
