@@ -976,6 +976,99 @@ fn add_path(entry: &mut Entry, path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn synthetic_stdio_two_project_lifecycle() {
+        use std::fs;
+        let root = std::path::PathBuf::from(std::env::var_os("JTERM_SYNTHETIC_ROOT").unwrap());
+        let a = root.join("one");
+        let b = root.join("two");
+        fs::create_dir(&a).unwrap();
+        fs::create_dir(&b).unwrap();
+        let stub = r#"
+import json, os, pathlib, select, signal, sys, time
+root = pathlib.Path.cwd()
+def reply(msg, result):
+    wire = json.dumps({"id":msg["id"],"result":result}) + "\n"
+    split = len(wire) // 2
+    sys.stdout.write(wire[:split]); sys.stdout.flush(); time.sleep(0.015)
+    sys.stdout.write(wire[split:]); sys.stdout.flush()
+def stopped(*args):
+    (root/"terminated").write_text("TERM")
+    sys.exit(0)
+signal.signal(signal.SIGTERM, stopped)
+buffer = b""
+while True:
+    if (root/"close-stdout").exists():
+        break
+    if b"\n" not in buffer:
+        if not select.select([0], [], [], 0.04)[0]:
+            continue
+        chunk = os.read(0, 8192)
+        if not chunk:
+            break
+        buffer += chunk
+        continue
+    line, buffer = buffer.split(b"\n", 1)
+    msg = json.loads(line)
+    if msg["method"] == "initialize":
+        reply(msg, {"userAgent":"local-fixture"})
+    elif msg["method"] == "initialized":
+        continue
+    elif msg["method"] == "thread/list":
+        assert msg["params"]["cwd"] == str(root)
+        own = dict(cwd=str(root), id=root.name+"-owned", name="Exact")
+        peer = root.with_name("two" if root.name == "one" else "one")
+        foreign = dict(cwd=str(peer), id=peer.name+"-owned", name="Foreign")
+        reply(msg, {"data":[foreign, own]})
+    else:
+        (root/"unexpected").write_text(msg["method"])
+        sys.exit(50)
+"#;
+        let start = |project: &std::path::Path| {
+            let mut command = Command::new("/usr/bin/python3");
+            command
+                .args(["-u", "-c", stub])
+                .current_dir(project)
+                .env_clear()
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .process_group(0);
+            Client::spawn(command, project.to_str().unwrap().to_owned()).unwrap()
+        };
+        fn wait(label: &str, predicate: impl Fn() -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while !predicate() {
+                assert!(Instant::now() < deadline, "{label}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+        let first = start(&a);
+        let second = start(&b);
+        wait("both projects initialize", || first.snapshot().ready && second.snapshot().ready);
+        for (client, folder, own, foreign) in [
+            (&first, &a, "one-owned", "two-owned"),
+            (&second, &b, "two-owned", "one-owned"),
+        ] {
+            let view = client.snapshot();
+            assert_eq!(view.root, folder.to_str().unwrap());
+            assert_eq!(view.threads.len(), 1);
+            assert_eq!(view.threads[0].id, own);
+            assert!(client.resume(foreign).is_err());
+        }
+        fs::write(a.join("close-stdout"), "").unwrap();
+        wait("first process disconnects", || {
+            let view = first.snapshot();
+            !view.ready && !view.running && view.approval.is_none() && view.error.is_some()
+        });
+        assert!(first.send("fixture-only").is_err());
+        assert!(second.snapshot().ready);
+        drop(second);
+        wait("second subprocess group receives TERM", || b.join("terminated").is_file());
+        assert!(!a.join("unexpected").exists() && !b.join("unexpected").exists());
+        println!("SYNTHETIC_STDIO ready=2 exact_roots=2 cross_resume_refused=2 peer_survives=true term_observed=true");
+    }
+
     fn running() -> Session {
         let mut c = Session::new(Snapshot {
             root: "/work".into(),
