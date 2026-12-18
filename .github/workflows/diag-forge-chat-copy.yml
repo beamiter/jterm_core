@@ -1,0 +1,92 @@
+name: Check Forge Chat pointer selection and clipboard on private Wayland
+on:
+  push:
+    branches: [diag/forge-chat-copy-dec19]
+    paths: ['.github/workflows/diag-forge-chat-copy.yml']
+permissions:
+  contents: read
+jobs:
+  canvas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    env:
+      CARGO_INCREMENTAL: "0"
+      CORE: 2188e919faef79d2169802bcae5e27cd7e9bab5c
+      PRODUCT: 00044ffaffb3cd01cfdeb3c9c6044ea3f91da99a
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/forge
+          ref: ${{ env.PRODUCT }}
+          path: product
+          persist-credentials: false
+      - name: Install build and private Wayland dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev libpcre2-dev at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11 sway wtype wl-clipboard libwayland-dev libwayland-bin libxkbcommon-dev fonts-dejavu-core fonts-noto-color-emoji vim-nox neovim less htop tmux ncurses-term grim python3-pil python3-numpy
+      - name: Build locked Forge and verify Core sources
+        working-directory: product
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PRODUCT"
+          test "$(git -C .. rev-parse HEAD^1)" = "$CORE"
+          python3 - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+          pin = os.environ["CORE"]
+          entries = [p for p in tomllib.loads(Path("Cargo.lock").read_text())["package"]
+                     if "github.com/beamiter/jterm_core" in p.get("source", "")]
+          assert {"jterm_core", "jterm_gtk_view", "jterm_engine", "jterm_runtime"} <= {p["name"] for p in entries}
+          assert all(p["source"] == f"git+https://github.com/beamiter/jterm_core.git?rev={pin}#{pin}" for p in entries)
+          PY
+          cargo build --release --locked --features shared-terminal --bin forge
+      - name: Exercise current Forge Chat with unmodified controls and diagnostic captures
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          actual="$(git diff --name-only HEAD^1 HEAD)"
+          expected="$(printf '%s\n' '.github/workflows/diag-forge-chat-copy.yml' 'crates/jterm_gtk_view/tests/native_wayland.py')"
+          test "$actual" = "$expected"
+          git show HEAD^1:crates/jterm_gtk_view/tests/native_wayland.py > "$RUNNER_TEMP/original-native-wayland.py"
+          suite="$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests"
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 2 --max-time 60 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o wlroots.tar.gz
+          echo 'b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  wlroots.tar.gz' | sha256sum --check
+          tar xzf wlroots.tar.gz wlroots-0.17.1/protocol/input-method-unstable-v2.xml wlroots-0.17.1/protocol/wlr-virtual-pointer-unstable-v1.xml wlroots-0.17.1/protocol/virtual-keyboard-unstable-v1.xml wlroots-0.17.1/protocol/wlr-screencopy-unstable-v1.xml
+          bash "$suite/build-wayland-fixtures.sh" wlroots-0.17.1/protocol "$RUNNER_TEMP/clients"
+          binary="$GITHUB_WORKSPACE/product/target/release/forge"
+          sha256sum "$binary"
+          do_trial() {
+            local label="$1" fixture="$2" capture="$3" offset="$4" status=0
+            JTERM_DIAG_COPY_DY="$offset" JTERM_DIAG_COPY_CAPTURE="$capture" PYTHONPATH="$suite" \
+              dbus-run-session -- /usr/bin/python3 -B "$fixture" forge "$binary" \
+                --structured-pane chat --keyboard-disambiguation --output "$RUNNER_TEMP/chat-$label" \
+                --ime-client "$RUNNER_TEMP/clients/native-ime-client" \
+                --pointer-client "$RUNNER_TEMP/clients/native-pointer" || status=$?
+            printf 'Chat case %s, offset %s, exit %s\n' "$label" "$offset" "$status" | tee -a "$RUNNER_TEMP/chat-receipts.txt"
+            return "$status"
+          }
+          failures=0
+          do_trial control-1 "$RUNNER_TEMP/original-native-wayland.py" 0 0 || failures=$((failures+1))
+          do_trial control-2 "$RUNNER_TEMP/original-native-wayland.py" 0 0 || failures=$((failures+1))
+          do_trial actual "$suite/native_wayland.py" 1 0 || true
+          do_trial above "$suite/native_wayland.py" 1 -28 || true
+          do_trial below "$suite/native_wayland.py" 1 15 || true
+          cat "$RUNNER_TEMP/chat-receipts.txt"
+          test "$failures" = 0
+      - name: Keep synthetic display and protocol evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: forge-chat-wayland-evidence
+          path: |
+            ${{ runner.temp }}/chat-*/forge.log
+            ${{ runner.temp }}/chat-*/pointer.log
+            ${{ runner.temp }}/chat-*/before-copy.png
+            ${{ runner.temp }}/chat-receipts.txt
+          if-no-files-found: warn

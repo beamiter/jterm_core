@@ -242,7 +242,12 @@ def exercise(args, process, root, env, ime, control, pointer_client, spawn):
         origin_x, origin_y = map(int, origins[-1])
         x, y, _, height = rectangles[-1]
         with window_pointer(root, app, env, pointer_client, spawn, "pointer", logical_width, logical_height) as click:
-            click(x - origin_x + 32, y - origin_y + height // 2)
+            px = x - origin_x + 32
+            py = y - origin_y + height // 2 + int(os.environ.get("JTERM_DIAG_COPY_DY", "0"))
+            if os.environ.get("JTERM_DIAG_COPY_CAPTURE") == "1":
+                print(f"Chat click cursor={rectangles[-1]} origin={(origin_x, origin_y)} output={(px, py)}", flush=True)
+                subprocess.run(["grim", str(root / "before-copy.png")], env=env, check=True)
+            click(px, py)
             key("-M", "ctrl", "-M", "shift", "-k", "c", "-m", "shift", "-m", "ctrl")
             wait_for("Wayland clipboard contains the selected terminal word", lambda: clipboard() == witness.encode())
             assert receipt.read_bytes() == expected, receipt.read_bytes()
