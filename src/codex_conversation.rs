@@ -39,6 +39,36 @@ fn unsafe_char(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// Split optional trailing `:line` or `:line:col` suffixes from a local file
+/// reference. Rejects zero line/column numbers and leaves malformed paths intact.
+pub fn strip_line_col(target: &str) -> (&str, Option<usize>, Option<usize>) {
+    let mut parts = [None, None];
+    let mut path = target;
+    let mut found = 0;
+    for slot in &mut parts {
+        let Some((head, tail)) = path.rsplit_once(':') else {
+            break;
+        };
+        if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_digit()) {
+            break;
+        }
+        let Ok(number) = tail.parse::<usize>() else {
+            break;
+        };
+        if number == 0 {
+            return (target, None, None);
+        }
+        *slot = Some(number);
+        path = head;
+        found += 1;
+    }
+    match found {
+        2 => (path, parts[1], parts[0]),
+        1 => (path, parts[0], None),
+        _ => (target, None, None),
+    }
+}
+
 fn reference(value: &str) -> Option<Link> {
     let target = value.strip_prefix("sandbox:").unwrap_or(value);
     if target.is_empty()
@@ -52,18 +82,7 @@ fn reference(value: &str) -> Option<Link> {
     {
         return None;
     }
-    let mut path = target;
-    for _ in 0..2 {
-        if let Some((p, n)) = path.rsplit_once(':') {
-            if n.is_empty()
-                || !n.bytes().all(|b| b.is_ascii_digit())
-                || n.parse::<usize>().ok()? == 0
-            {
-                return None;
-            }
-            path = p;
-        }
-    }
+    let (path, _, _) = strip_line_col(target);
     if path.contains(':') {
         return None;
     }
@@ -396,10 +415,9 @@ impl Activity {
 }
 
 fn requires_input(s: &str) -> bool {
-    let lower = s.to_ascii_lowercase();
-    [
-        "would you like to",
-        "do you want to",
+    let trimmed = s.trim_start();
+    let lower = trimmed.to_ascii_lowercase();
+    let strict_modal = [
         "yes, proceed",
         "esc to cancel",
         "press enter to confirm",
@@ -407,13 +425,34 @@ fn requires_input(s: &str) -> bool {
         "approve this",
         "1. yes",
         "allow once",
+        "按 esc 取消",
+        "允许一次",
+        "确认执行",
+        "是否要运行",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle));
+    if strict_modal {
+        return true;
+    }
+    // Ordinary assistant bullet prose (e.g. "• Would you like to ...") is not a
+    // modal terminal prompt and must not collapse the conversation reader.
+    if heading(trimmed).is_some() {
+        return false;
+    }
+    [
+        "would you like to run",
+        "would you like to allow",
+        "would you like to apply",
+        "would you like to proceed",
+        "would you like to edit",
+        "do you want to run",
+        "do you want to allow",
+        "do you want to apply",
+        "do you want to proceed",
         "select an option",
         "需要批准",
         "是否允许",
-        "是否要运行",
-        "确认执行",
-        "按 esc 取消",
-        "允许一次",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -542,6 +581,30 @@ mod tests {
         ] {
             assert!(screen(&format!("• Ran ls\n{s}")).blocked);
         }
+        for prose in [
+            "• Would you like to add more tests?",
+            "• Do you want to explore another module?",
+            "• 如果需要，请问是否允许继续重构？",
+        ] {
+            assert!(!screen(&format!("• Ran ls\n{prose}")).blocked, "{prose}");
+        }
+    }
+
+    #[test]
+    fn strip_line_col_parses_valid_suffixes() {
+        assert_eq!(
+            strip_line_col("src/main.rs:42:7"),
+            ("src/main.rs", Some(42), Some(7))
+        );
+        assert_eq!(
+            strip_line_col("src/main.rs:12"),
+            ("src/main.rs", Some(12), None)
+        );
+        assert_eq!(strip_line_col("src/main.rs"), ("src/main.rs", None, None));
+        assert_eq!(
+            strip_line_col("src/main.rs:0"),
+            ("src/main.rs:0", None, None)
+        );
     }
 
     #[test]
