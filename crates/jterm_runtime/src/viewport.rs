@@ -480,3 +480,41 @@ fn tallest_grid_keeps_a_bounded_extra_paint_row() {
         .projected_history_canvas_rows(&history.layout, 0, 130)
         .is_err());
 }
+
+#[cfg(test)]
+#[test]
+fn canvas_overscan_preserves_existing_rows_after_reflow() {
+    let mut terminal = Terminal::new(128, 127).unwrap();
+    let input = (0..480)
+        .map(|i| format!("row{i:04} {} 界e\u{301}🙂 \x1b[31mred\x1b[0m\r\n", "abc".repeat(42)))
+        .collect::<String>();
+    terminal.feed(input.as_bytes()).unwrap();
+    let mut checked = 0;
+    let mut full_edges = 0;
+    for width in [127, 61, 127] {
+        terminal.resize(128, width).unwrap();
+        for distance in [1, 127, 128, 129, 180] {
+            let request = ViewportRequest { top: Some(ScrollTarget::FromTail(distance)), painted_history: None };
+            let regular = request.capture_for_paint(&terminal, false).unwrap().unwrap();
+            let canvas = request.capture_for_canvas(&terminal, false).unwrap().unwrap();
+            assert_eq!(regular.frame.rows().len(), 128);
+            assert_eq!(canvas.frame.rows().len(), 128);
+            let rp = regular.history.unwrap().page.unwrap();
+            let cp = canvas.history.unwrap().page.unwrap();
+            assert_eq!(rp.row_count, distance.min(128));
+            assert_eq!(cp.row_count, distance.min(129));
+            for i in 0..rp.row_count {
+                assert_eq!(&*rp.row(i).unwrap().cells, &*cp.row(i).unwrap().cells);
+                assert_eq!(rp.has_uncertain_reference_boundary(i), cp.has_uncertain_reference_boundary(i));
+                checked += 1;
+            }
+            if cp.row_count == 129 {
+                assert!(cp.row(128).is_some() && cp.has_uncertain_reference_boundary(128));
+                full_edges += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 1536);
+    assert_eq!(full_edges, 6);
+    println!("CANVAS_REFLOW width_transitions=3 offsets=15 unchanged_rows={checked} bounded_edge_pages={full_edges}");
+}
