@@ -1,0 +1,37 @@
+name: Verify current Vimrc native fold support
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-vimrc-folds-current-reference.yml']
+permissions:
+  contents: read
+jobs:
+  folds:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    env:
+      VIM9_TEST_VIMRC: ${{ github.workspace }}/.providers/vimrc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Checkout exact current Vimrc source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/vimrc
+          ref: 556fb17134bf4c8c7a9f5bce3b83e0bf1595b9e0
+          path: .providers/vimrc
+          persist-credentials: false
+      - name: Install native Vim from the runner distribution
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq vim-nox
+      - name: Exercise exact fold-capable and fallback host negotiations
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD^1)" = "91ce608389d699d0e922c08f05ccce138a4c40d6"
+          test "$(git diff --name-only "91ce608389d699d0e922c08f05ccce138a4c40d6" HEAD)" = ".github/workflows/diag-vimrc-folds-current-reference.yml"
+          test "$(git -C "$VIM9_TEST_VIMRC" rev-parse HEAD)" = "556fb17134bf4c8c7a9f5bce3b83e0bf1595b9e0"
+          grep -F VimrcFoldText "$VIM9_TEST_VIMRC/config/core.vim"
+          vim --version | sed -n '1,4p'
+          python3 runtime/vim9/test_render_folds.py -v
