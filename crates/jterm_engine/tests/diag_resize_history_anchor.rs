@@ -1,0 +1,53 @@
+use jterm_engine::terminal::{HistoryPage, Terminal};
+
+fn at(t: &Terminal, id: u64) -> HistoryPage {
+    let extent = t.history_extent();
+    assert!(extent.contains(&id), "raw id {id} outside {extent:?}");
+    t.history_page((extent.end - id - 1) as usize, 1).unwrap()
+}
+
+fn selection(p: &HistoryPage) -> String {
+    p.selection_text(0, 0, 0, 6).unwrap()
+}
+
+#[test]
+fn archived_coordinates_keep_exact_copy_bytes_across_column_resize() {
+    let mut t = Terminal::new(40, 120).unwrap();
+    t.enable_primary_reflow();
+    t.set_history_row_limit(1024);
+    let mut payload = String::new();
+    for i in 0..48 {
+        let width = if i % 2 == 0 { 103 } else { 45 };
+        payload.push_str(&format!("\x1b[1;38;2;18;91;143m{i:05}|{}  \x1b[0m\r\n", "x".repeat(width - 8)));
+    }
+    t.feed(payload.as_bytes()).unwrap();
+    let before = t.history_extent();
+    assert!(before.end - before.start >= 2);
+    let old = before.start + 1;
+    let old_page = at(&t, old);
+    let old_text = selection(&old_page);
+    assert_eq!(old_text, "00001|");
+    let old_row_width = old_page.row(0).unwrap().cells.len();
+
+    t.resize(40, 80).unwrap();
+    let narrow = t.history_extent();
+    assert_eq!(before.start, narrow.start);
+    assert_eq!(selection(&at(&t, old)), old_text);
+    assert_eq!(at(&t, old).row(0).unwrap().cells.len(), old_row_width);
+    let transferred = (before.end..narrow.end)
+        .find(|&id| selection(&at(&t, id)) == "00012|")
+        .expect("row 12 must have moved to history");
+    let transferred_page = at(&t, transferred);
+    let transferred_text = selection(&transferred_page);
+    let transferred_width = transferred_page.row(0).unwrap().cells.len();
+
+    t.resize(40, 120).unwrap();
+    let wide = t.history_extent();
+    assert_eq!(selection(&at(&t, old)), old_text);
+    assert_eq!(selection(&at(&t, transferred)), transferred_text);
+    assert_eq!(at(&t, old).row(0).unwrap().cells.len(), old_row_width);
+    assert_eq!(at(&t, transferred).row(0).unwrap().cells.len(), transferred_width);
+    assert_eq!(selection(&old_page), old_text);
+    assert_eq!(selection(&transferred_page), transferred_text);
+    println!("raw anchor proof initial={before:?} narrow={narrow:?} wide={wide:?}; old={old}:{old_text}:{old_row_width} transferred={transferred}:{transferred_text}:{transferred_width}");
+}
