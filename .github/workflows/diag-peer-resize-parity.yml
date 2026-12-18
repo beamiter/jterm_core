@@ -1,0 +1,94 @@
+name: Validate exact retained resize projection against signed Ghostty
+on:
+  push:
+    branches: [diag/peer-resize-parity-dec19]
+    paths: ['.github/workflows/diag-peer-resize-parity.yml', 'crates/jterm_engine/examples/native_peer_ingest.rs', 'scripts/terminal-performance/native_peer_ingest.c']
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Build and verify the signed libghostty-vt release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = "2188e919faef79d2169802bcae5e27cd7e9bab5c"
+          test "$(git diff --name-only HEAD^1 HEAD)" = "$(printf '%s\n' '.github/workflows/diag-peer-resize-parity.yml' 'crates/jterm_engine/examples/native_peer_ingest.rs' 'scripts/terminal-performance/native_peer_ingest.c')"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign pkg-config
+          work="$RUNNER_TEMP/ghostty-grid"
+          mkdir -p "$work/receipt" "$work/pkg"
+          cd "$work"
+          printf '%s\n' "$GITHUB_SHA" > receipt/source.txt
+          url=https://release.files.ghostty.org/libghostty-vt/1.0.2
+          for name in SHA256SUMS SHA256SUMS.minisig libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
+            curl --fail --silent --show-error --location --retry 2 --max-time 120 "$url/$name" -o "$name"
+          done
+          minisign -V -P RWQlAjJC23149WL2sEpT/l0QKy7hMIFhYdQOFy0Z7z7PbneUgvlsnYcV -m SHA256SUMS
+          for name in libghostty-vt-1.0.2.tar.gz libghostty-vt-1.0.2-deps.tar.gz; do
+            grep -E "^[[:xdigit:]]{64}  ${name//./\\.}$" SHA256SUMS > "$name.sha"
+            sha256sum -c "$name.sha"
+            tar -xzf "$name"
+          done
+          cp SHA256SUMS SHA256SUMS.minisig receipt/
+          curl --fail --silent --show-error --location --retry 2 --max-time 120 https://ziglang.org/download/0.17.0/zig-x86_64-linux-0.17.0.tar.xz -o zig.tar.xz
+          printf '%s  %s\n' 1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026 zig.tar.xz | sha256sum -c -
+          tar -xJf zig.tar.xz
+          cd libghostty-vt-1.0.2
+          zig="$work/zig-x86_64-linux-0.17.0/zig"
+          "$zig" version | tee "$work/receipt/zig.txt"
+          ZIG_GLOBAL_CACHE_DIR="$work/zig-cache" "$zig" build --prefix "$work/pkg" \
+            --system "$work/libghostty-vt-1.0.2-deps" -Doptimize=ReleaseFast -Dcpu=baseline
+      - name: Verify shared input and exact untimed output at all widths
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/ghostty-grid"
+          export PKG_CONFIG_PATH="$work/pkg/lib/pkgconfig" LD_LIBRARY_PATH="$work/pkg/lib"
+          test "$(pkg-config --modversion libghostty-vt)" = 1.0.2
+          cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml --example native_peer_ingest --target-dir "$work/rust"
+          cc -std=c11 -O2 -Wall -Wextra -Werror 'scripts/terminal-performance/native_peer_ingest.c' $(pkg-config --cflags --libs libghostty-vt) -o "$work/peer"
+          ldd "$work/peer" > "$work/receipt/ldd.txt"
+          grep -F "$work/pkg/lib/libghostty-vt" "$work/receipt/ldd.txt"
+          python3 - "$work/fixture" <<'PY'
+          from pathlib import Path
+          import sys
+          for kind in ('short','wrap'):
+              with (Path(sys.argv[1] + '-' + kind)).open('wb') as out:
+                  for i in range(400):
+                      width = 103 if kind == 'wrap' and i % 2 == 0 else 45
+                      text = f'{i:05d}|'.ljust(width - 2, 'x') + '  '
+                      out.write(b'\x1b[1;38;2;18;91;143m' + text.encode('ascii') + b'\x1b[0m\r\n')
+          PY
+          failed=0
+          for kind in short wrap; do
+            payload="$work/fixture-$kind"
+            sha256sum "$payload" | tee "$work/receipt/$kind-input.sha256"
+            "$work/rust/release/examples/native_peer_ingest" --resize-parity "$payload" > "$work/receipt/$kind-jterm.csv"
+            "$work/peer" --resize-parity "$payload" > "$work/receipt/$kind-ghostty.csv"
+            for f in "$work/receipt/$kind-jterm.csv" "$work/receipt/$kind-ghostty.csv"; do
+              test "$(grep -c '^#stage,' "$f")" = 3
+              test "$(grep -c '^#wrap,' "$f")" -gt 1000
+            done
+            if cmp -s "$work/receipt/$kind-jterm.csv" "$work/receipt/$kind-ghostty.csv"; then
+              echo "$kind exact three-width physical cell and wrap parity"
+            else
+              echo "$kind differs; excluded from any speed comparison"
+              diff -u "$work/receipt/$kind-jterm.csv" "$work/receipt/$kind-ghostty.csv" | head -80 || true
+              failed=1
+            fi
+          done
+          test "$failed" = 0
+      - name: Retain both raw projections regardless of parity
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ghostty-resize-parity
+          path: ${{ runner.temp }}/ghostty-grid/receipt/
+          if-no-files-found: warn
