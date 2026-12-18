@@ -1,0 +1,114 @@
+name: Measure separate resize and frame capture latency
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-hosted-resize-timings.yml']
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Compare exact resize and frame timings with byte parity
+        run: |
+          set -euo pipefail
+          base=91ce608389d699d0e922c08f05ccce138a4c40d6
+          prior=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git rev-parse "$base^1")" = "$prior"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-hosted-resize-timings.yml"
+          out="$RUNNER_TEMP/hosted-status"
+          mkdir "$out"
+          git rev-parse HEAD "$base" "$prior" > "$out/source-revisions.txt"
+          rustc --version > "$out/rust.txt"
+          lscpu > "$out/cpu.txt"
+          python3 - "$out" <<'PY'
+          from pathlib import Path
+          import sys
+          out=Path(sys.argv[1])
+          s=Path("scripts/terminal-performance/observe-native.rs").read_text()
+          s=s.replace("../../crates/jterm_engine/examples/support/operation_clock.rs","support/operation_clock.rs")
+          s=s.replace("max_cols: 120","max_cols: 121").replace("max_cells: 4800","max_cells: 4840")
+          old="            if mode == \"feed\" || packets % stride != 0 {"
+          assert s.count(old)==1
+          insert=(
+              '            if mode == "witness" && packets % 8 == 0 {\n'
+              '                for width in [121, 61, 39, 121, 120] {\n'
+              '                    let at = Instant::now();\n'
+              '                    terminal.resize(40, width)?;\n'
+              '                    let resize_ns = at.elapsed().as_nanos();\n'
+              '                    let at = Instant::now();\n'
+              '                    let frame = terminal.frame()?;\n'
+              '                    eprintln!("TIMING {width} {resize_ns} {}", at.elapsed().as_nanos());\n'
+              '                    check_frame(&terminal, None, &frame);\n'
+              '                    project(&terminal, &mut out)?;\n'
+              '                }\n'
+              '                previous = None;\n'
+              '            }\n'
+          )
+          (out/"resize-observe.rs").write_text(s.replace(old,insert+old))
+          PY
+          for arm in prior current; do
+            if [[ "$arm" == prior ]]; then sha="$prior"; else sha="$base"; fi
+            git worktree add --detach "$RUNNER_TEMP/source-$arm" "$sha"
+            target="$RUNNER_TEMP/target-$arm"
+            crate="$RUNNER_TEMP/source-$arm/crates/jterm_engine"
+            test ! -e "$crate/examples/diag_hosted_status_probe.rs"
+            cp "$out/resize-observe.rs" "$crate/examples/diag_hosted_status_probe.rs"
+            cargo build --locked --release --example diag_hosted_status_probe --manifest-path "$crate/Cargo.toml" --target-dir "$target"
+            cp "$target/release/examples/diag_hosted_status_probe" "$out/$arm"
+            sha256sum "$out/$arm" >> "$out/binaries.sha256"
+          done
+          python3 - "$out" <<'PY'
+          import hashlib,json,math,os,runpy,statistics,subprocess,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          source=runpy.run_path("scripts/terminal-performance/observe-panel.py")
+          workloads=source["workloads"]("captures")
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          cases={}
+          def percent(x,p):
+              return sorted(x)[math.ceil(len(x)*p)-1]
+          for name in ("ripgrep","jq","word-diff"):
+              data=workloads[name]
+              fixture=out/"input.bin"
+              fixture.write_bytes(data)
+              widths=[121,61,39,121,120]*((2*math.ceil(len(data)/4096))//8)
+              pairs=[]
+              digest=None
+              for trial in range(6):
+                  pair={}
+                  for arm in (("prior","current") if trial%2==0 else ("current","prior")):
+                      p=subprocess.run([out/arm,fixture,"2","witness","1"],capture_output=True,timeout=50)
+                      if p.returncode: raise SystemExit(f"{name}/{arm}: {p.stderr.decode(errors='replace')}")
+                      d=hashlib.sha256(p.stdout).hexdigest()
+                      if digest is None: digest=d
+                      assert digest==d and p.stdout,(name,arm,trial)
+                      ts=[list(map(int,x.split()[1:])) for x in p.stderr.decode().splitlines() if x.startswith("TIMING ")]
+                      assert [x[0] for x in ts]==widths and min(min(x[1:]) for x in ts)>0
+                      pair[arm]=ts
+                  pairs.append(pair)
+              stat={arm:{label:[statistics.median(percent([s[i] for s in p[arm]],q) for p in pairs) for q in (.5,.95)] for i,label in enumerate(("resize","frame"),1)} for arm in ("prior","current")}
+              print("TIME_RESIZE "+json.dumps(dict(case=name,count=len(widths),digest=digest,summary_ns=stat)))
+              cases[name]=dict(count=len(widths),digest=digest,summary_ns=stat,pairs=pairs)
+          (out/"resize-timing.json").write_text(json.dumps(dict(cpu=cpu,cases=cases),indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: hosted-real-capture-resize-timing
+          path: |
+            ${{ runner.temp }}/hosted-status/*.txt
+            ${{ runner.temp }}/hosted-status/*.json
+            ${{ runner.temp }}/hosted-status/*.sha256
+            ${{ runner.temp }}/hosted-status/*.log
+          if-no-files-found: error
