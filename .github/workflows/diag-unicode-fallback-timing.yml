@@ -1,0 +1,104 @@
+name: Measure the cost of Unicode version fallback
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-unicode-fallback-timing.yml']
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Compare exact lock-only release performance on one pinned CPU
+        run: |
+          set -euo pipefail
+          base=91ce608389d699d0e922c08f05ccce138a4c40d6
+          prior=793a5b7058f5223798062b44a6b9a570b6249afa
+          test "$(git rev-parse HEAD^1)" = "$base"
+          test "$(git rev-parse "$base^1")" = "$prior"
+          test "$(git diff --name-only "$base" HEAD)" = ".github/workflows/diag-unicode-fallback-timing.yml"
+          out="$RUNNER_TEMP/hosted-status"
+          mkdir "$out"
+          git rev-parse HEAD "$base" "$prior" > "$out/source-revisions.txt"
+          rustc --version > "$out/rust.txt"
+          lscpu > "$out/cpu.txt"
+          for arm in prior current; do
+            sha="$base"
+            git worktree add --detach "$RUNNER_TEMP/source-$arm" "$sha"
+            if [[ "$arm" == current ]]; then
+              python3 - "$RUNNER_TEMP/source-$arm/crates/jterm_engine/Cargo.lock" <<'PY'
+          from pathlib import Path
+          import sys
+          p=Path(sys.argv[1])
+          s=p.read_text()
+          old='name = "unicode-segmentation"\nversion = "1.13.3"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8"'
+          new=old.replace("1.13.3","1.14.0").replace("c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8","8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc")
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          PY
+              test "$(git -C "$RUNNER_TEMP/source-$arm" diff --name-only)" = "crates/jterm_engine/Cargo.lock"
+            fi
+            target="$RUNNER_TEMP/target-$arm"
+            crate="$RUNNER_TEMP/source-$arm/crates/jterm_engine"
+            test ! -e "$crate/examples/diag_hosted_status_probe.rs"
+            sed 's#../../crates/jterm_engine/examples/support/operation_clock.rs#support/operation_clock.rs#' \
+              scripts/terminal-performance/observe-native.rs > "$crate/examples/diag_hosted_status_probe.rs"
+            grep -F '#[path = "support/operation_clock.rs"]' "$crate/examples/diag_hosted_status_probe.rs"
+            cargo build --locked --release --example diag_hosted_status_probe --manifest-path "$crate/Cargo.toml" --target-dir "$target"
+            cp "$target/release/examples/diag_hosted_status_probe" "$out/$arm"
+            sha256sum "$out/$arm" >> "$out/binaries.sha256"
+          done
+          python3 - "$out" <<'PY'
+          import json,math,os,runpy,statistics,subprocess,sys
+          from pathlib import Path
+          out=Path(sys.argv[1])
+          panel=runpy.run_path("scripts/terminal-performance/observe-panel.py")
+          raw=panel["workloads"]("captures")
+          inputs={key:raw[key] for key in ("grep","jq","ripgrep")}
+          inputs["han"]=(("\x1b[38;5;2m终端等宽文字漢字中文字样终端反复渲染\x1b[0m\r\n").encode()*2048)
+          inputs["emoji"]=(("\x1b[38;5;2m👩\u200d💻 ♥\ufe0f 👩\u200d🔬 👩\u200d💻 ♥\ufe0f 👩\u200d🔬\x1b[0m\r\n").encode()*2048)
+          inputs["indexed-repaint"]=(("\x1b[1;1H\x1b[38;5;201m 👩\u200d💻 ♥\ufe0f 👩\u200d🔬 界汉字 \x1b[0m\x1b[K\x1b[2;1H e\u0301 \x1b[4m β \x1b[0m\r\n").encode()*1536)
+          cpu=min(os.sched_getaffinity(0))
+          os.sched_setaffinity(0,{cpu})
+          rows=[]
+          for name,data in inputs.items():
+              path=out/"payload.bin"
+              path.write_bytes(data)
+              ref,trial=[subprocess.check_output([str(out/a),str(path),"1","witness","1"],timeout=90) for a in ("prior","current")]
+              assert ref and ref==trial,(name,"per-packet state")
+              repeats=math.ceil(12*2**20/len(data))
+              for mode,stride in (("feed",1),("visible",16)):
+                  pairs=[]
+                  for i in range(8):
+                      pair={}
+                      for arm in (("prior","current") if i%2==0 else ("current","prior")):
+                          report=subprocess.check_output([str(out/arm),str(path),str(repeats),mode,str(stride)],timeout=120)
+                          pair[arm]=panel["read_record"](report)
+                      for key in ("packets","observations","total","state_sha256"):
+                          assert pair["prior"][key]==pair["current"][key],(name,mode,i,key)
+                      pairs.append(pair)
+                  values=[(p["current"]["cpu_ns"]/p["prior"]["cpu_ns"]-1)*100 for p in pairs]
+                  summary=dict(case=name,mode=mode,paired_cpu_delta_percent=statistics.median(values),candidate_slower=sum(x>0 for x in values))
+                  print("UNICODE_FALLBACK "+json.dumps(summary),flush=True)
+                  rows.append(dict(summary=summary,paired_samples=pairs))
+          assert len(rows)==12
+          (out/"unicode-fallback-timing.json").write_text(json.dumps(dict(cpu=cpu,cases=rows),indent=2)+"\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: unicode-fallback-timing
+          path: |
+            ${{ runner.temp }}/hosted-status/*.txt
+            ${{ runner.temp }}/hosted-status/*.json
+            ${{ runner.temp }}/hosted-status/*.sha256
+            ${{ runner.temp }}/hosted-status/*.log
+          if-no-files-found: error
