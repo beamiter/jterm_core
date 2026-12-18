@@ -14,6 +14,7 @@ use jterm_engine::{
 enum HistoryCapture {
     Text,
     Paint,
+    Canvas,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,6 +28,14 @@ pub struct HistoricalWindow {
     palette_revision: u64,
     reverse_video: bool,
     capture: HistoryCapture,
+}
+
+impl HistoricalWindow {
+    /// Number of rows to paint, including a possible lower edge row.
+    /// This does not change the terminal grid or the scrollbar page size.
+    pub fn paint_rows(self) -> usize {
+        self.rows
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,6 +110,17 @@ impl ViewportRequest {
         self.capture_with_history(terminal, exited, HistoryCapture::Paint)
     }
 
+    /// A fractional pixel offset reveals one additional row at the bottom.
+    /// The row can be archived or live. Account for it in both the delivery
+    /// budget and the window key so that cached pages never alias a shorter one.
+    pub fn capture_for_canvas(
+        self,
+        terminal: &Terminal,
+        exited: bool,
+    ) -> Result<Option<ViewportFrame>, String> {
+        self.capture_with_history(terminal, exited, HistoryCapture::Canvas)
+    }
+
     fn capture_with_history(
         self,
         terminal: &Terminal,
@@ -154,7 +174,7 @@ impl ViewportRequest {
             _ => top,
         };
         let available = layout.len() - first;
-        let rows = frame.rows().len();
+        let rows = frame.rows().len() + usize::from(capture == HistoryCapture::Canvas);
         let window = HistoricalWindow {
             top,
             rows,
@@ -170,6 +190,9 @@ impl ViewportRequest {
             .then(|| match capture {
                 HistoryCapture::Text => {
                     terminal.projected_history_viewport_page(&layout, first, window.history_rows)
+                }
+                HistoryCapture::Canvas => {
+                    terminal.projected_history_canvas_rows(&layout, first, window.history_rows)
                 }
                 HistoryCapture::Paint => {
                     terminal.projected_history_viewport_rows(&layout, first, window.history_rows)
@@ -393,4 +416,67 @@ fn paint_and_text_windows_share_rows_without_reusing_the_wrong_payload() {
     drop(lease);
     assert_eq!(budget.usage().retained_bytes, 0);
     assert!(restored.reserve_delivery(&budget).is_none());
+}
+
+#[test]
+fn canvas_edge_row_respects_the_live_seam_and_cache_identity() {
+    let mut terminal = Terminal::new(3, 12).unwrap();
+    terminal.feed(b"a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng").unwrap();
+    let mut request = ViewportRequest {
+        top: Some(ScrollTarget::FromTail(4)),
+        painted_history: None,
+    };
+    let regular = request
+        .capture_for_paint(&terminal, false)
+        .unwrap()
+        .unwrap();
+    request.painted_history = Some(regular.history.unwrap().window);
+    let canvas = request
+        .capture_for_canvas(&terminal, false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(canvas.frame.rows().len(), 3);
+    let history = canvas.history.unwrap();
+    assert_eq!(history.window.paint_rows(), 4);
+    assert_eq!(history.page.unwrap().row_count, 4);
+    request.painted_history = Some(history.window);
+    let repeated = request
+        .capture_for_canvas(&terminal, false)
+        .unwrap()
+        .unwrap();
+    assert!(repeated.history.unwrap().page.is_none());
+    request.top = Some(ScrollTarget::FromTail(1));
+    let seam = request
+        .capture_for_canvas(&terminal, false)
+        .unwrap()
+        .unwrap();
+    let history = seam.history.unwrap();
+    assert_eq!(history.window.history_rows, 1);
+    assert_eq!(history.window.paint_rows(), 4);
+    assert_eq!(seam.frame.rows().len(), 3);
+}
+
+#[cfg(test)]
+#[test]
+fn tallest_grid_keeps_a_bounded_extra_paint_row() {
+    let mut terminal = Terminal::new(128, 12).unwrap();
+    terminal.feed(&b"test\r\n".repeat(300)).unwrap();
+    let request = ViewportRequest {
+        top: Some(ScrollTarget::FromTail(150)),
+        painted_history: None,
+    };
+    let canvas = request
+        .capture_for_canvas(&terminal, false)
+        .unwrap()
+        .unwrap();
+    let history = canvas.history.unwrap();
+    let page = history.page.unwrap();
+    assert_eq!(page.row_count, 129);
+    assert!(page.has_uncertain_reference_boundary(128));
+    assert!(terminal
+        .projected_history_viewport_rows(&history.layout, 0, 129)
+        .is_err());
+    assert!(terminal
+        .projected_history_canvas_rows(&history.layout, 0, 130)
+        .is_err());
 }

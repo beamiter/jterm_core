@@ -188,6 +188,7 @@ enum HistoryPageText {
     Ready(String),
     Include(Option<usize>),
     Omit,
+    Canvas,
 }
 
 /// Owned immutable primary-history snapshot. Coordinates address original
@@ -3248,7 +3249,7 @@ impl Terminal {
                 (text, true)
             }
             HistoryPageText::Ready(text) => (text, true),
-            HistoryPageText::Omit => (String::new(), false),
+            HistoryPageText::Omit | HistoryPageText::Canvas => (String::new(), false),
         };
         let hyperlinks = self.hyperlinks.as_ref().and_then(|(_, table)| {
             if cached_links {

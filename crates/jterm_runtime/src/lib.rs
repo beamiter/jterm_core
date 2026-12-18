@@ -44,5 +44,6 @@ pub mod supervised;
 pub mod terminal;
 #[cfg(all(target_os = "linux", feature = "linux-pty"))]
 pub mod terminal_profile;
+pub mod transcript_canvas;
 #[cfg(feature = "terminal")]
 pub mod viewport;

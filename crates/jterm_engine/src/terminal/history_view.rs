@@ -785,6 +785,19 @@ impl Terminal {
             .map(|page| page.expect("row capture returns a page"))
     }
 
+    /// Paint one grid plus the bottom edge revealed by fractional scrolling.
+    /// Only this presentation path may read one row past the grid limit. The
+    /// underlying PTY, clipboard pages and reference mask retain their bounds.
+    pub fn projected_history_canvas_rows(
+        &self,
+        layout: &HistoryLayout,
+        first: usize,
+        limit: usize,
+    ) -> Result<HistoryPage, String> {
+        self.read_projected_history_page(layout, first, limit, true, HistoryPageText::Canvas)
+            .map(|page| page.expect("row capture returns a page"))
+    }
+
     /// Reuse viewport rows while honoring a caller's copy-text byte budget.
     /// An oversized page returns `None` without assembling its remaining text.
     pub fn projected_history_viewport_page_with_text_limit(
@@ -867,8 +880,13 @@ impl Terminal {
         use_cache: bool,
         text: HistoryPageText,
     ) -> Result<Option<HistoryPage>, String> {
-        let end = self.projected_history_page_end(layout, first, limit)?;
+        let edge = usize::from(matches!(text, HistoryPageText::Canvas) && limit == MAX_ROWS + 1);
+        let end = self.projected_history_page_end(layout, first, limit - edge)?;
+        let end = (end + edge).min(layout.len());
+        // HistoryPage::has_uncertain_reference_boundary conservatively rejects
+        // the overscan row beyond the mask, even on a fully wrapped line.
         let uncertain_reference_rows = (first..end)
+            .take(u128::BITS as usize)
             .enumerate()
             .filter(|&(_, index)| {
                 layout

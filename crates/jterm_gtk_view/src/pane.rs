@@ -1,3 +1,4 @@
+mod canvas;
 mod paste;
 
 #[cfg(target_os = "linux")]
@@ -639,10 +640,14 @@ impl<P: Pty> EmbeddedTerminal<P> {
         if stamp.screen != Screen::Primary {
             return None;
         }
-        let (column, row) = self
-            .pane
-            .view
-            .cell_at((x, y), self.pane.dimensions.get(), false)?;
+        let (column, row) = self.pane.view.cell_at(
+            (x, y),
+            {
+                let (rows, cols) = self.pane.dimensions.get();
+                (rows + usize::from(top.is_some()), cols)
+            },
+            false,
+        )?;
         self.inspect(|terminal| {
             if terminal.frame().ok()?.stamp() != stamp {
                 return None;
@@ -868,6 +873,7 @@ enum InputFeedback {
 struct InteractivePaint {
     feedback: Cell<InputFeedback>,
     last_frame: Cell<Option<i64>>,
+    host_pending: Cell<bool>,
 }
 
 #[cfg(target_os = "linux")]
@@ -904,7 +910,7 @@ pub struct TerminalPane<P: Pty> {
     plain_links: Option<PlainLinkFinder>,
     status: gtk4::Label,
     event_handler: OnceCell<OnEvent>,
-    viewport: glib::WeakRef<gtk4::ScrolledWindow>,
+    viewport: glib::WeakRef<canvas::HistoryClip>,
     dimensions: Cell<(usize, usize)>,
     #[cfg(target_os = "linux")]
     align_overlay_rows: bool,
@@ -918,7 +924,8 @@ pub struct TerminalPane<P: Pty> {
     history_search: OnceCell<Rc<HistorySearchView>>,
     terminal_find: RefCell<Weak<crate::terminal_find::TerminalFind<P>>>,
     scroll_update: Cell<bool>,
-    wheel_rows: Cell<f64>,
+    motion: RefCell<canvas::ScrollMotion>,
+    ticking: Cell<bool>,
     pointer: Cell<PointerState>,
     pointer_wheel: Cell<(f64, f64)>,
     painted_history: Cell<Option<HistoricalWindow>>,
@@ -1096,7 +1103,8 @@ impl<P: Pty> TerminalPane<P> {
         view.attach_preedit(&viewport);
         let body = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         body.set_vexpand(true);
-        body.append(&viewport);
+        let clip = canvas::HistoryClip::new(&viewport);
+        body.append(&clip);
         if automatic_grid {
             body.append(&scrollbar);
         }
@@ -1137,7 +1145,7 @@ impl<P: Pty> TerminalPane<P> {
             plain_links: links.find_plain,
             status,
             event_handler: OnceCell::new(),
-            viewport: scroll.downgrade(),
+            viewport: clip.downgrade(),
             dimensions: Cell::new((rows, columns)),
             #[cfg(target_os = "linux")]
             align_overlay_rows: matches!(grid_size, GridSize::AlignedOverlay),
@@ -1151,7 +1159,8 @@ impl<P: Pty> TerminalPane<P> {
             history_search: OnceCell::new(),
             terminal_find: RefCell::new(Weak::new()),
             scroll_update: Cell::new(false),
-            wheel_rows: Cell::new(0.0),
+            motion: RefCell::default(),
+            ticking: Cell::new(false),
             pointer: Cell::new(PointerState::default()),
             pointer_wheel: Cell::new((0.0, 0.0)),
             painted_history: Cell::new(None),
@@ -1315,15 +1324,59 @@ impl<P: Pty> TerminalPane<P> {
         }
     }
 
-    fn observe_host(&self, update: TerminalUpdate) {
+    fn observe_host(self: &Rc<Self>, update: TerminalUpdate) {
         self.invalidate();
         match update {
             TerminalUpdate::Output(window) => {
+                #[cfg(target_os = "linux")]
+                {
+                    self.interactive_paint.output();
+                    self.schedule_host_feedback();
+                }
                 self.notify(PaneEvent::Output);
                 self.notify_window(window);
             }
             TerminalUpdate::Exited(status) => self.report_exit(status),
         }
+    }
+
+    // Embedded terminals receive their PTY bytes on the GTK thread. Leave
+    // the host's parser and block-state callbacks before touching TextView.
+    // Coalesce fragments of the same response ahead of GTK's layout phase.
+    // Ordinary streaming stays on the frame clock.
+    #[cfg(target_os = "linux")]
+    fn schedule_host_feedback(self: &Rc<Self>) {
+        let feedback = &self.interactive_paint;
+        if feedback.feedback.get() != InputFeedback::AwaitViewport
+            || feedback.host_pending.get()
+            || !self.input_focused.get()
+            || !self.can_paint()
+            || !self.view.widget.is_mapped()
+            || self.scroll_top.get().is_some()
+        {
+            return;
+        }
+        feedback.host_pending.set(true);
+        let weak = Rc::downgrade(self);
+        glib::idle_add_local_full(glib::Priority::HIGH_IDLE, move || {
+            if let Some(pane) = weak.upgrade() {
+                pane.interactive_paint.host_pending.set(false);
+                if pane.can_paint()
+                    && pane.input_focused.get()
+                    && pane.scroll_top.get().is_none()
+                    && pane.view.widget.is_mapped()
+                    && !pane.exited.get()
+                {
+                    if let Some(clock) = pane.view.widget.frame_clock() {
+                        let frame = clock.frame_counter();
+                        if pane.interactive_paint.eligible(frame) {
+                            pane.paint_for_frame(Some(frame));
+                        }
+                    }
+                }
+            }
+            glib::ControlFlow::Break
+        });
     }
 
     #[cfg(target_os = "linux")]
@@ -1498,12 +1551,14 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     pub fn set_font(&self, font: &pango::FontDescription) {
+        self.motion.borrow_mut().cancel();
         self.view.set_font(font);
         self.painted_history.set(None);
         self.invalidate();
     }
 
     pub fn set_line_height_scale(&self, scale: f64) {
+        self.motion.borrow_mut().cancel();
         self.view.set_line_height_scale(scale);
         self.invalidate();
     }
@@ -1613,6 +1668,7 @@ impl<P: Pty> TerminalPane<P> {
         let ticket = owner.switch_view(expected, attach)?;
         self.view_attached.set(attach);
         if !attach {
+            self.motion.borrow_mut().cancel();
             self.view.cancel_rectangle();
         }
         let mut pointer = self.pointer.get();
@@ -1866,6 +1922,7 @@ impl<P: Pty> TerminalPane<P> {
             Backend::Runtime(owner) => owner.resize(rows, columns, pixels),
         }?;
         if self.dimensions.replace((rows, columns)) != (rows, columns) || pixels.is_none() {
+            self.motion.borrow_mut().cancel();
             self.invalidate();
         }
         self.window_pixels.set(pixels);
@@ -1979,15 +2036,17 @@ impl<P: Pty> TerminalPane<P> {
         let exited = self.exited.get();
         let request = self.viewport_request();
         let snapshot = match &self.backend {
-            Backend::Host { terminal, .. } => terminal.viewport_for_paint(request).map(|frame| {
-                frame.map(|frame| {
-                    (
-                        frame,
-                        false,
-                        None::<jterm_engine::retained_bytes::RetainedBytes>,
-                    )
-                })
-            }),
+            Backend::Host { terminal, .. } => terminal
+                .inspect(|terminal| request.capture_for_canvas(terminal, exited))
+                .map(|frame| {
+                    frame.map(|frame| {
+                        (
+                            frame,
+                            false,
+                            None::<jterm_engine::retained_bytes::RetainedBytes>,
+                        )
+                    })
+                }),
             #[cfg(target_os = "linux")]
             Backend::Runtime(owner) => match owner.poll_viewport(request) {
                 Ok(ViewportPoll::Ready((frame, newer, delivery))) => {
@@ -2048,9 +2107,22 @@ impl<P: Pty> TerminalPane<P> {
         };
         let total = rail.len();
         self.history_rail.replace(rail);
+        if history.is_none() || evicted_anchor {
+            self.motion.replace(canvas::ScrollMotion::default());
+        }
+        self.present_offset(history.is_some());
         self.sync_scrollback(total, history_top, frame.rows().len());
         self.view
             .present(&frame, live_margin_gaps, history.as_ref(), colors.as_ref());
+        if history.as_ref().is_some_and(|history| history.page.is_some()) {
+            // TextView normally validates newly spliced rows on an idle turn.
+            // The transformed parent can snapshot first and reuse stale
+            // lines. Validate the bounded projection and invalidate its node
+            // before presenting the new fractional offset in the same frame.
+            let text = &self.view.widget;
+            text.line_yrange(&text.buffer().end_iter());
+            text.queue_draw();
+        }
         if !self.align_overlay_rows {
             self.view.schedule_row_fit();
         }
@@ -2060,7 +2132,7 @@ impl<P: Pty> TerminalPane<P> {
             &frame,
             history
                 .as_ref()
-                .map(|history| (history.window.history_rows, history.page.as_ref())),
+                .map(|history| (history.window, history.page.as_ref())),
             || self.view.cell_metrics(),
         );
         self.painted_source.set(Some((frame.stamp(), history_top)));
@@ -2148,8 +2220,9 @@ impl<P: Pty> TerminalPane<P> {
 
     fn sync_scrollback(&self, total: usize, top: Option<usize>, rows: usize) {
         self.scroll_update.set(true);
+        let value = top.unwrap_or(total) as f64 + self.motion.borrow().fraction();
         self.scrollback.configure(
-            top.unwrap_or(total) as f64,
+            value,
             0.0,
             total as f64 + rows as f64,
             1.0,
@@ -2160,6 +2233,18 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn set_scroll_top(&self, top: Option<ScrollTarget>) {
+        self.motion.replace(canvas::ScrollMotion::default());
+        if top == self.scroll_top.get() && top.is_some() {
+            self.present_offset(true);
+            let row = self.history_rail.borrow().row_of(top);
+            self.scroll_update.set(true);
+            self.scrollback.set_value(row as f64);
+            self.scroll_update.set(false);
+        }
+        self.request_scroll_top(top);
+    }
+
+    fn request_scroll_top(&self, top: Option<ScrollTarget>) {
         if self.scroll_top.replace(top) != top {
             if top.is_some() && self.input_focused.get() {
                 self.reset_preedit();
@@ -2278,11 +2363,18 @@ impl<P: Pty> TerminalPane<P> {
             else {
                 return;
             };
+            let value = adjustment.value();
             let target = session
                 .history_rail
                 .borrow()
-                .target_at(adjustment.value().round() as usize);
-            session.set_scroll_top(target);
+                .target_at(value.floor() as usize);
+            let fraction = if target.is_some() { value.fract() } else { 0.0 };
+            session.motion.borrow_mut().seek_fraction(fraction);
+            if target == session.scroll_top.get() {
+                session.present_offset(target.is_some());
+            } else {
+                session.request_scroll_top(target);
+            }
         });
 
         let wheel = gtk4::EventControllerScroll::new(gtk4::EventControllerScrollFlags::BOTH_AXES);
@@ -2299,7 +2391,7 @@ impl<P: Pty> TerminalPane<P> {
                     | gdk::ModifierType::SUPER_MASK
                     | gdk::ModifierType::HYPER_MASK,
             ) {
-                session.wheel_rows.set(0.0);
+                session.motion.borrow_mut().cancel();
                 session.pointer_wheel.set((0.0, 0.0));
                 return glib::Propagation::Proceed;
             }
@@ -2317,18 +2409,10 @@ impl<P: Pty> TerminalPane<P> {
                 return glib::Propagation::Proceed;
             }
             if session.history_rail.borrow().extent.is_empty() {
-                session.wheel_rows.set(0.0);
+                session.motion.borrow_mut().cancel();
                 return glib::Propagation::Proceed;
             }
-            let lines = if controller.unit() == gdk::ScrollUnit::Surface {
-                dy / session.view.row_height()
-            } else {
-                dy * 3.0
-            };
-            let position = session.wheel_rows.get() + lines;
-            let whole = position.trunc();
-            session.wheel_rows.set(position - whole);
-            session.scroll_rows(whole as i64);
+            session.wheel_canvas(dy, controller.unit() == gdk::ScrollUnit::Surface);
             glib::Propagation::Stop
         });
         scroll.add_controller(wheel);
@@ -2560,6 +2644,10 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn report_pointer(&self, event: &gdk::Event) -> bool {
+        if event.event_type() == gdk::EventType::ButtonPress {
+            // Stop before GTK starts a drag, not after its threshold is crossed.
+            self.motion.borrow_mut().cancel();
+        }
         if let Some(handled) = self.rectangle_pointer(event) {
             return handled;
         }
@@ -3259,6 +3347,7 @@ impl<P: Pty> TerminalPane<P> {
         let weak = Rc::downgrade(self);
         self.view.widget.connect_unmap(move |_| {
             if let Some(session) = weak.upgrade() {
+                session.motion.borrow_mut().cancel();
                 session.disconnect_frame_clock();
                 session.set_input_focus(false);
                 #[cfg(target_os = "linux")]
@@ -3649,6 +3738,152 @@ mod transcript_tests {
         output.apply(b"\x1b[?1049h./other.md").unwrap();
         pane.paint();
         assert!(hit(0, 1).is_none(), "the alternate screen owns its UI");
+        window.close();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires an isolated GTK display"]
+    fn embedded_input_feedback_coalesces_and_yields_to_a_reader() {
+        gtk4::init().unwrap();
+        let (widget, terminal, output) = attach_test(
+            24,
+            4,
+            Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: crate::default_ansi_palette(),
+                cursor: None,
+            },
+            LinkActions {
+                admit: |_, _| false,
+                find_plain: None,
+                attach_opener: |_| Box::new(|_| {}),
+            },
+        );
+        let pane = terminal.pane();
+        let window = gtk4::Window::builder().child(&widget).build();
+        window.present();
+        let drain = || {
+            let loop_ = glib::MainLoop::new(None, false);
+            let quit = loop_.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(80), move || quit.quit());
+            loop_.run();
+        };
+        drain();
+        pane.set_input_focus(true);
+        let feedback = &pane.interactive_paint;
+        let buffer = pane.screen().buffer();
+        let text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), false);
+        output
+            .apply(b"one\r\ntwo\r\nthree\r\nfour\r\nfive")
+            .unwrap();
+        assert!(!feedback.host_pending.get(), "streaming without input");
+        drain();
+        pane.write_input(vec![b'x']).unwrap();
+        output.apply(b"-res").unwrap();
+        output.apply(b"ponse").unwrap();
+        assert!(feedback.host_pending.get());
+        assert!(!text().contains("response"), "no host reentry");
+        drain();
+        assert!(!feedback.host_pending.get());
+        assert!(text().contains("five-response"));
+        assert!(feedback.feedback.get() == InputFeedback::Idle);
+
+        pane.write_input(vec![b'y']).unwrap();
+        output.apply(b"-tail").unwrap();
+        assert!(feedback.host_pending.get());
+        pane.scroll_rows(-1);
+        drain();
+        assert!(!feedback.host_pending.get());
+        assert!(pane.scroll_top.get().is_some());
+        assert!(text().starts_with("one"));
+
+        pane.set_scroll_top(None);
+        drain();
+        pane.write_input(vec![b'z']).unwrap();
+        window.set_visible(false);
+        output.apply(b"-hidden").unwrap();
+        assert!(!feedback.host_pending.get());
+        assert!(!text().contains("hidden"));
+        window.close();
+    }
+
+    #[test]
+    #[ignore = "requires an isolated GTK display"]
+    fn fractional_history_keeps_grid_selection_and_source_anchor() {
+        gtk4::init().unwrap();
+        let (widget, terminal, output) = attach_test(
+            16,
+            4,
+            Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: crate::default_ansi_palette(),
+                cursor: None,
+            },
+            LinkActions {
+                admit: |_, _| false,
+                find_plain: None,
+                attach_opener: |_| Box::new(|_| {}),
+            },
+        );
+        let pane = terminal.pane();
+        let window = gtk4::Window::builder()
+            .default_width(280)
+            .default_height(96)
+            .child(&widget)
+            .build();
+        let drain = || {
+            let loop_ = glib::MainLoop::new(None, false);
+            let quit = loop_.clone();
+            glib::timeout_add_local_once(std::time::Duration::from_millis(90), move || quit.quit());
+            loop_.run();
+        };
+        output
+            .apply(b"one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven\r\neight")
+            .unwrap();
+        window.present();
+        drain();
+        let grid = pane.dimensions.get();
+        let clip = pane.viewport.upgrade().unwrap();
+        let stride = f64::from(pane.view.text_grid_metrics().3);
+        let origin = || {
+            pane.screen()
+                .compute_point(&clip, &graphene::Point::new(0.0, 0.0))
+                .unwrap()
+                .y()
+        };
+        let baseline = origin();
+        pane.wheel_canvas(-0.375, true);
+        drain();
+        assert_eq!(pane.dimensions.get(), grid);
+        let buffer = pane.screen().buffer();
+        assert_eq!(buffer.line_count(), 5, "overscan without a PTY resize");
+        let y = origin();
+        assert!((f64::from(baseline - y) - (stride - 0.375)).abs() < 0.001);
+        assert!(buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .starts_with("four"));
+        output.apply(b"\r\nnine").unwrap();
+        drain();
+        assert_eq!(origin(), y);
+        assert!(buffer
+            .text(&buffer.start_iter(), &buffer.end_iter(), false)
+            .starts_with("four"));
+        pane.scrollback.set_value(1.25);
+        drain();
+        assert!((f64::from(baseline - origin()) - 0.25 * stride).abs() < 0.001);
+        let start = buffer.iter_at_line(1).unwrap();
+        buffer.select_range(&start, &buffer.iter_at_line_offset(1, 5).unwrap());
+        assert_eq!(pane.selected_text().as_deref(), Some("three"));
+        pane.set_scroll_top(None);
+        drain();
+        assert_eq!(buffer.line_count(), 4);
+        assert_eq!(origin(), baseline);
+        assert!(!pane.ticking.get());
         window.close();
     }
 

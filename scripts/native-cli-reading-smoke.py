@@ -51,7 +51,7 @@ try:
         # Known inline agents may request mouse reports. Wheel history must
         # still have the same owner and range as the host scrollbar.
         sys.stdout.write('\033[?1000h\033[?1006h')
-    rows(220)
+    rows(int(os.environ.get('CLI_READING_INITIAL_LINES', '220')))
     if os.environ.get('CLI_READING_SESSION_SCOPE') == '1':
         # Repaint transient UI with real synchronized-output sequences. These
         # frames must not become copies of old composers in reading history.
@@ -146,12 +146,11 @@ trap '__probe_start' DEBUG
 '''
 
 
-def visible_rows(frame):
+def visible_rows(frame, crop_left=330, crop_right=600, *, grid=None):
     """Decode 10-bit row IDs and their actual screen positions from color bars."""
     # Sample just the fixture's bar columns. Full-window color arithmetic can
     # consume most of a frame on software-rendered CI and miss real motion.
-    crop_left = 330
-    pixels = np.asarray(frame)[:, crop_left:600, :3].astype(np.int16)
+    pixels = np.asarray(frame)[:, crop_left:crop_right, :3].astype(np.int16)
     pink = np.max(np.abs(pixels - COLORS[0]), axis=2) < 10
     ys = np.flatnonzero(pink.sum(axis=1) > 18)
     groups = np.split(ys, np.flatnonzero(np.diff(ys) > 1) + 1)
@@ -167,6 +166,14 @@ def visible_rows(frame):
         # The two sentinel cells at either end establish all 14 cell centers.
         cell = (int(xs[-1]) + 1 - int(xs[0])) / 14
         x = int(xs[0])
+        # A pinned command label may occlude the right sentinel while all
+        # ten data cells remain visible. Reuse a complete row's measured
+        # pitch only at the same left edge and with both leading cells.
+        if grid is not None and x + crop_left == grid['x']:
+            pitch = grid['cell']
+            if (x + 12 * pitch <= pixels.shape[1]
+                    and all(pink[y, int(x + i * pitch)] for i in (.5, 1.5))):
+                cell = pitch
         value = 0
         valid = True
         for bit in range(10):
@@ -185,9 +192,12 @@ def visible_rows(frame):
     return decoded
 
 
-def main():
+def main(argv=None, *, long_history=False):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('app', choices=['anvil', 'forge', 'ember', 'frost'])
+    frontends = ['anvil', 'forge', 'ember', 'frost']
+    if long_history:
+        frontends.insert(0, 'aether')
+    parser.add_argument('app', choices=frontends)
     parser.add_argument('mode', choices=['block', 'chat'])
     parser.add_argument('--provider', choices=['codex', 'claude'], default='codex')
     parser.add_argument('--direct', action='store_true',
@@ -196,7 +206,22 @@ def main():
                         help='verify session-only history, repaint exclusion and wheel ownership')
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    args = parser.parse_args()
+    if long_history:
+        parser.add_argument('--lines', type=int, default=100000)
+        parser.add_argument('--wheel-trials', type=int, default=0, choices=range(0, 31),
+                            metavar='0..30', help='additional idle wheel trials (python-xlib)')
+    args = parser.parse_args(argv)
+    if long_history and not 1000 <= args.lines <= 1000000:
+        parser.error('--lines must be between 1000 and 1000000')
+    if args.app == 'aether' and args.direct:
+        parser.error('Aether startup requires creating a shell tab, so --direct is unsupported')
+    return run_probe(args, long_history=long_history)
+
+
+def run_probe(args, *, long_history=False):
+    """Run native input/pixel checks, with an explicit limited long-history scope."""
+    initial_lines = args.lines if long_history else 220
+    scope = 'through-wheel-up' if long_history else 'full-cli-reading'
     os.umask(0o077)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -236,6 +261,7 @@ def main():
                CLI_READING_PROBE=str(out), SHELL='/bin/bash', LANG='C.UTF-8',
                LIBGL_ALWAYS_SOFTWARE='1', GDK_BACKEND='x11', GSK_RENDERER='cairo',
                ICED_BACKEND='tiny-skia', RUST_LOG='warn')
+    env['CLI_READING_INITIAL_LINES'] = str(initial_lines)
     if args.session_scope:
         env['CLI_READING_SESSION_SCOPE'] = '1'
     # Make discovery possible before the frontend prepares the child's PATH
@@ -258,6 +284,13 @@ def main():
     result = {'app': args.app, 'mode': args.mode, 'provider': args.provider, 'direct': args.direct,
               'session_scope': args.session_scope,
               'renderer': 'Xvfb/software',
+              'scope': scope, 'generated_lines': initial_lines,
+              'full_cli_reading_suite': not long_history,
+              'skipped_checks': ['page-down', 'scrollbar-drag', 'session-boundary',
+                                 'received-input'] if long_history else [],
+              'row_id_encoding': '10-bit modulo 1024' if long_history else '10-bit',
+              'history_retention': 'bounded by frontend configuration',
+              'measurement': 'Xvfb software display, input dispatch through observed pixels',
               'binary_sha256': hashlib.sha256(args.binary.read_bytes()).hexdigest()}
     processes, logs = [], []
 
@@ -283,41 +316,77 @@ def main():
             time.sleep(0.05)
         raise AssertionError('timed out waiting for ' + description)
 
+    def decode(frame):
+        return visible_rows(frame, 165, 750) if args.app == 'aether' else visible_rows(frame)
+
+    def consecutive(ids):
+        expected = range(ids[0], ids[0] + len(ids))
+        return ids == ([n % 1024 for n in expected] if long_history else list(expected))
+
     def rows(name):
-        decoded = visible_rows(capture(name))
+        decoded = decode(capture(name))
         assert len(decoded) >= 4, f'{name}: fewer than four visible transcript rows'
         ids = [r['id'] for r in decoded]
-        assert ids == list(range(ids[0], ids[0] + len(ids))), f'{name}: discontinuous rows: {ids}'
+        assert consecutive(ids), f'{name}: discontinuous rows: {ids}'
         result[name] = decoded
         return decoded
 
     def sample_motion(name, action):
         before = rows(name + '-before')
-        action()
         start = time.monotonic()
-        samples, frames = [], []
-        for _ in range(30):
-            frame = capture()
-            decoded = visible_rows(frame)
+        action()
+        # Keep expensive PNG and marker decoding outside the sampling loop.
+        # Waiting an additional 1/90 s *after* decoding hid the motion itself
+        # on slower hosts. Pace each capture from the start of the previous one.
+        samples, frames, times = [], [], []
+        # Keep the original observation horizon as well as the denser
+        # samples. Software renderers can deliver the last intermediate frame
+        # after 330 ms. A bounded loop avoids waiting for an expected result.
+        while len(frames) < 60:
+            previous = time.monotonic()
+            frames.append(capture())
+            times.append(time.monotonic() - start)
+            if len(frames) >= 30 and times[-1] >= 0.65:
+                break
+            time.sleep(max(0.0, previous + 1 / 90 - time.monotonic()))
+        for frame, elapsed in zip(frames, times):
+            decoded = decode(frame)
             assert len(decoded) >= 4, name + ': blank intermediate frame'
             ids = [r['id'] for r in decoded]
-            assert ids == list(range(ids[0], ids[0] + len(ids))), name + ': discontinuous intermediate frame'
-            samples.append({'seconds': time.monotonic() - start, 'rows': decoded})
-            frames.append(frame)
-            time.sleep(1 / 90)
+            assert consecutive(ids), name + ': discontinuous intermediate frame'
+            samples.append({'seconds': elapsed, 'rows': decoded})
         frames[0].save(out / (name + '.gif'), save_all=True, append_images=frames[1:],
                        duration=18, loop=0)
         after = rows(name + '-after')
         signatures = {(s['rows'][0]['id'], s['rows'][0]['y'], s['rows'][0]['height']) for s in samples}
-        result[name] = {'positions': len(signatures), 'samples': samples}
+        result[name] = {'positions': len(signatures), 'samples': samples,
+            'input_to_first_observed_change_ms': next((sample['seconds'] * 1000 for sample in samples
+                if (sample['rows'][0]['id'], sample['rows'][0]['y']) !=
+                   (before[0]['id'], before[0]['y'])), None)}
         assert before[0]['id'] != after[0]['id'], name + ': history did not move'
+        if name == 'wheel-up':
+            # Counting distinct positions alone can reward a stale text node
+            # sliding in the wrong direction at a whole-row boundary. Follow
+            # one exact middle row from the input frame to the settled view.
+            witness = before[len(before) // 2]
+            trajectory = [witness['y']]
+            for frame_rows in [sample['rows'] for sample in samples] + [after]:
+                point = next((row for row in frame_rows if row['id'] == witness['id']), None)
+                assert point is not None, 'wheel lost the middle reading anchor'
+                trajectory.append(point['y'])
+            result[name].update(tracked_row=witness['id'], tracked_y=trajectory)
+            assert trajectory[-1] > trajectory[0], 'wheel travelled in the wrong direction'
+            assert all(b >= a - 1 for a, b in zip(trajectory, trajectory[1:])), (
+                f'wheel moved backwards across a row boundary: {trajectory}')
         return before, after
 
     def thumb(frame, document):
         pixels = np.asarray(frame)[:, :, :3].astype(np.int16)
         low = document[0]['y']
         row_height = document[1]['y'] - low
-        high = min(730, document[-1]['y'] + 2 * row_height)
+        # The last marker is followed by the live prompt and up to one blank
+        # allocation row. Include the full thumb when it reaches the rail end.
+        high = min(730, document[-1]['y'] + 4 * row_height)
         strip = pixels[low:high, 1020:1095]
         minimum, maximum, spread = strip.min(2), strip.max(2), np.ptp(strip, axis=2)
         neutral = (((minimum > 65) & (maximum < 210) & (spread < 65))
@@ -330,8 +399,19 @@ def main():
                     candidates.append((len(group), x + 1020, int(group[0]) + low,
                                        int(group[-1]) + low))
         assert candidates, 'visible draggable native session scrollbar'
-        length, x, top, bottom = max(candidates)
-        columns = [c[1] for c in candidates if c[0] >= length - 2 and abs(c[2] - top) <= 2]
+        # GTK can expose both the outer transcript scrollbar and a much
+        # thinner inner active-session thumb. The latter is the leftmost
+        # vertical band in this fixture's otherwise empty right margin.
+        # Taking the tallest band can drag the outer document instead.
+        if args.app in ['anvil', 'forge']:
+            first = min(candidates, key=lambda item: item[1])
+            band = [item for item in candidates if abs(item[2] - first[2]) <= 2
+                    and abs(item[3] - first[3]) <= 2]
+            length, x, top, bottom = max(band)
+        else:
+            band = candidates
+            length, x, top, bottom = max(band)
+        columns = [c[1] for c in band if c[0] >= length - 2 and abs(c[2] - top) <= 2]
         return int(np.median(columns)), (top + bottom) // 2
 
     def drag_scrollbar(name, target_y):
@@ -380,51 +460,76 @@ def main():
         xdo('windowmove', window, 0, 0)
         xdo('windowsize', window, 1100, 760)
         xdo('windowfocus', '--sync', window)
-        ready = 'state.json' if args.direct else 'shell-ready'
-        wait_for(lambda: (out / ready).exists(), 'initial child readiness')
-        time.sleep(0.7)
-        if args.app in ['ember', 'frost']:
-            # Startup may show the API-chat pane while the shell is ready in
-            # the background. Select the first real terminal through its
-            # public tab shortcut before exercising native CLI ownership.
-            xdo('key', '--clearmodifiers', 'Escape', 'ctrl+1')
-            time.sleep(0.5)
-        if args.app == 'ember':
-            # Ember keeps its API panel selected across session shortcuts.
-            # In this empty fixed-size workspace, the first terminal is the
-            # sidebar row below TERMINALS (no live conversations above it).
-            xdo('mousemove', 85, 352)
-            time.sleep(0.2)
-            xdo('mousedown', 1)
-            time.sleep(0.1)
-            xdo('mouseup', 1)
-            time.sleep(0.3)
-        capture('startup')
-        if not args.direct:
-            if args.session_scope:
-                xdo('type', '--clearmodifiers', '--delay', 20, '--', 'session-prelude')
-                xdo('key', '--clearmodifiers', 'Return')
-                wait_for(lambda: (out / 'shell-ready').read_text().strip() == '1',
-                         'separate shell command before the active CLI')
-                time.sleep(.3)
-                capture('before-session')
-            xdo('type', '--clearmodifiers', '--delay', 30, '--', args.provider)
+        if args.app == 'aether':
+            # Aether opens the startup workspace before creating its first PTY.
+            time.sleep(1.4)
+            xdo('key', '--clearmodifiers', 'ctrl+shift+t')
+            time.sleep(1.2)
+            if args.mode == 'chat':
+                xdo('mousemove', 906, 20)
+                xdo('click', 1)
+                time.sleep(.5)
+            capture('startup')
+            launch_env = ['env', 'CLI_READING_PROBE=' + str(out)]
+            if args.provider == 'claude':
+                launch_env.append('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1')
+            launch = shlex.join(launch_env + [str(fixture)] +
+                                (['--no-alt-screen'] if args.provider == 'codex' else []))
+            xdo('type', '--clearmodifiers', '--delay', 2, '--', launch)
             xdo('key', '--clearmodifiers', 'Return')
-        wait_for(lambda: (out / 'state.json').exists(), 'active raw-TTY CLI')
+        else:
+            ready = 'state.json' if args.direct else 'shell-ready'
+            wait_for(lambda: (out / ready).exists(), 'initial child readiness')
+            time.sleep(0.7)
+            if args.app in ['ember', 'frost']:
+                # Startup may show the API-chat pane while the shell is ready in
+                # the background. Select the first real terminal through its
+                # public tab shortcut before exercising native CLI ownership.
+                xdo('key', '--clearmodifiers', 'Escape', 'ctrl+1')
+                time.sleep(0.5)
+            if args.app == 'ember':
+                # Ember keeps its API panel selected across session shortcuts.
+                # In this empty fixed-size workspace, the first terminal is the
+                # sidebar row below TERMINALS (no live conversations above it).
+                xdo('mousemove', 85, 352)
+                time.sleep(0.2)
+                xdo('mousedown', 1)
+                time.sleep(0.1)
+                xdo('mouseup', 1)
+                time.sleep(0.3)
+            capture('startup')
+            if not args.direct:
+                if args.session_scope:
+                    xdo('type', '--clearmodifiers', '--delay', 20, '--', 'session-prelude')
+                    xdo('key', '--clearmodifiers', 'Return')
+                    wait_for(lambda: (out / 'shell-ready').read_text().strip() == '1',
+                             'separate shell command before the active CLI')
+                    time.sleep(.3)
+                    capture('before-session')
+                if long_history:
+                    # Give the selected terminal an input/focus turn before
+                    # the launch text. Clear the harmless readiness character.
+                    xdo('type', '--clearmodifiers', '--delay', 100, '--', ' ')
+                    xdo('key', '--clearmodifiers', 'ctrl+u')
+                    time.sleep(.3)
+                xdo('type', '--clearmodifiers', '--delay', 100 if long_history else 30,
+                    '--', args.provider)
+                xdo('key', '--clearmodifiers', 'Return')
+        wait_for(lambda: (out / 'state.json').exists(), 'active raw-TTY CLI', 90 if long_history else 15)
         launch = json.loads((out / 'state.json').read_text())
         if args.provider == 'codex':
             assert '--no-alt-screen' in launch['argv'], 'Codex launch retains main-screen history'
         else:
             assert launch['claude_classic'] == '1', 'Claude launch selects classic main-screen renderer'
-        time.sleep(1)
+        time.sleep(3 if long_history else 1)
         initial = rows('initial')
-        assert initial[-1]['id'] == 219, 'starts at live edge'
+        assert initial[-1]['id'] == (initial_lines - 1) % 1024, 'starts at live edge'
         before, after = sample_motion('page-up', lambda: xdo('key', '--clearmodifiers', 'Prior'))
         assert {r['id'] for r in before} & {r['id'] for r in after}, 'page-up needs reading overlap'
         read_anchor = after
         with (out / 'control').open('w') as control:
             control.write('append 24\n')
-        wait_for(lambda: json.loads((out / 'state.json').read_text())['rows'] == 244, 'streamed output')
+        wait_for(lambda: json.loads((out / 'state.json').read_text())['rows'] == initial_lines + 24, 'streamed output')
         time.sleep(0.6)
         appended = rows('streaming-history')
         anchor = next(row for row in read_anchor if row['id'] == read_anchor[len(read_anchor) // 2]['id'])
@@ -433,7 +538,17 @@ def main():
         pointer = appended[len(appended) // 2]
         xdo('mousemove', pointer['x'] + int(pointer['cell'] * 7), pointer['y'] + 5)
         sample_motion('wheel-up', lambda: xdo('mousedown', 4, 'mouseup', 4))
+        if long_history and args.wheel_trials:
+            from native_wheel_trials import measure
+            result['wheel_trials'] = measure(env['DISPLAY'], args.wheel_trials,
+                                              capture, decode, visible_rows)
         assert result['wheel-up']['positions'] >= 4, 'wheel must paint intermediate pixel positions'
+        if long_history:
+            # This intentionally omits scrollbar and session-boundary checks on
+            # every frontend. The result records the reduced scope explicitly.
+            result['continuous_wheel'] = True
+            result['status'] = 'pass'
+            return result
         sample_motion('page-down', lambda: xdo('key', '--clearmodifiers', 'Next'))
         current = rows('before-drag')
         _, thumb_y = thumb(capture(), current)
@@ -443,7 +558,7 @@ def main():
         # about y=704. A directly launched child can leave unused blank rows
         # after an initial resize; its last glyph is not the rail's bottom.
         _, latest = drag_scrollbar('drag-latest', 700)
-        assert latest[-1]['id'] == 243, 'dragging scrollbar to bottom reveals latest output'
+        assert latest[-1]['id'] == (initial_lines + 23) % 1024, 'dragging scrollbar to bottom reveals latest output'
         if args.session_scope:
             _, first = drag_scrollbar('drag-session-start', 70)
             assert first[0]['id'] == 0, 'scrollbar top must be the active CLI session start'

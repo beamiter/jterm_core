@@ -397,7 +397,7 @@ impl InlineImages {
     pub(crate) fn present(
         &mut self,
         frame: &CellFrame,
-        history: Option<(usize, Option<&HistoryPage>)>,
+        history: Option<(crate::viewport::HistoricalWindow, Option<&HistoryPage>)>,
         metrics: impl FnOnce() -> (i32, i32, i32, i32),
     ) {
         if self.retained.is_empty()
@@ -447,8 +447,10 @@ impl InlineImages {
         } else {
             self.archived.clear();
         }
-        let archived_rows = history.map_or(0, |(rows, _)| rows);
-        let live_rows = frame.rows().len().saturating_sub(archived_rows);
+        let archived_rows = history.map_or(0, |(window, _)| window.history_rows);
+        let live_rows = history.map_or(frame.rows().len(), |(window, _)| {
+            window.paint_rows() - archived_rows
+        });
         for row in 0..live_rows {
             for (_, image, _) in frame.inline_images(row) {
                 Self::raster_texture(image, &mut self.raster_textures, &mut textures);

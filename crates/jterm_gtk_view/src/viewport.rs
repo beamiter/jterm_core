@@ -20,6 +20,19 @@ impl HistoryRail {
             })
     }
 
+    pub fn row_of(&self, current: Option<ScrollTarget>) -> usize {
+        if let Some(layout) = &self.layout {
+            return current.map_or(layout.len(), |target| target.row(layout));
+        }
+        match current {
+            None => self.len(),
+            Some(ScrollTarget::Source(anchor)) => {
+                (anchor.row.clamp(self.extent.start, self.extent.end) - self.extent.start) as usize
+            }
+            Some(ScrollTarget::FromTail(distance)) => self.len().saturating_sub(distance as usize),
+        }
+    }
+
     pub fn target_at(&self, row: usize) -> Option<ScrollTarget> {
         if let Some(layout) = &self.layout {
             return layout.anchor_at(row).map(ScrollTarget::Source);

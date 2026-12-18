@@ -604,6 +604,13 @@ struct ViewportRows<'a> {
 }
 
 impl<'a> ViewportRows<'a> {
+    fn height(self) -> usize {
+        self.history
+            .map_or(self.frame.rows().len(), |(history, _)| {
+                history.window.paint_rows()
+            })
+    }
+
     fn archived_rows(self) -> usize {
         self.history.map_or(0, |(_, page)| page.row_count)
     }
@@ -622,8 +629,7 @@ impl<'a> ViewportRows<'a> {
     }
 
     fn live_snapshot(self) -> Option<(CellFrame, u128)> {
-        (self.archived_rows() < self.frame.rows().len())
-            .then(|| (self.frame.clone(), self.margin_gaps))
+        (self.archived_rows() < self.height()).then(|| (self.frame.clone(), self.margin_gaps))
     }
 
     fn history_position(self) -> Option<HistoryPosition> {
@@ -1951,7 +1957,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         let current = previous
             .take_if(|previous| {
                 previous.buffer == buffer
-                    && buffer.line_count() as usize == frame.rows().len()
+                    && buffer.line_count() as usize == viewport.height()
                     && ((same_appearance && previous.update(viewport, &theme, dense_view))
                         || (same_configuration
                             && !same_palette
@@ -5230,7 +5236,7 @@ impl Presentation {
             styles: HashMap::new(),
         };
         let dense_context = tags.dense_context(&buffer, dense_view);
-        let height = viewport.frame.rows().len();
+        let height = viewport.height();
         let archive_shapes = dense_context
             .as_ref()
             .filter(|_| viewport.history.is_some())
@@ -5585,7 +5591,7 @@ impl Presentation {
         if !Arc::ptr_eq(&layout, &after.layout) {
             return None;
         }
-        let height = viewport.frame.rows().len();
+        let height = viewport.height();
         let start = before.first.max(after.first);
         let end = before.first.min(after.first) + height;
         let live_top = after.layout.len();
@@ -5616,7 +5622,7 @@ impl Presentation {
         let dense_context = self.tags.dense_context(&self.buffer, dense_view);
         let mut scratch = std::mem::take(&mut self.scratch);
         let mut old_end = self.rows.len();
-        let height = viewport.frame.rows().len();
+        let height = viewport.height();
         if let Some(cache) = &mut self.archive_shapes {
             if dense_context
                 .as_ref()
@@ -5697,7 +5703,7 @@ impl Presentation {
                 self.archive_shapes.is_some()
                     && dense_context.is_some()
                     && self.live.is_none()
-                    && page.row_count == viewport.frame.rows().len()
+                    && page.row_count == viewport.height()
             })
             .map(|(before, (after, _))| (before.first + old.start, after.first));
         let tail = old.end == self.rows.len();

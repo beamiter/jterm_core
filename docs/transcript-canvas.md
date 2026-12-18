@@ -90,6 +90,27 @@ and treats externally moved adjustments as direct user control. Existing card
 virtualization keeps the full history's layout height while mounting content
 near the viewport.
 
+The shared GTK pane used by Anvil and Forge has a second path for the running
+terminal. Its wheel controller keeps a fractional row relative to the requested
+source anchor. A discrete notch targets three rows. Surface events and thumb
+drags interrupt the animation directly. The native frame clock advances the
+same spring as the outer transcript, now shared through the runtime and
+re-exported at the existing Core API. Crossing a whole row requests a new
+projection. Between crossings, GTK translates a clipped child containing the
+text view, selection, highlights and images. The parent still sizes the PTY.
+
+The canvas capture includes a lower edge row on historical frames, which can
+come from the archive or the live grid. At the 128-row grid limit this is a
+129-row display-only page. The terminal and ordinary history page limits stay
+at 128. Reference hits outside the 128-bit certainty mask are refused. A
+separate window identity keeps cached normal and overscanned pages distinct.
+
+Aether's inline Codex reader uses a frozen live frame plus retained history.
+Precise wheel deltas move the canvas and selection together. Discrete wheel
+steps use the browser frame clock. A page key or pointer press interrupts the
+animation, and hiding the document cancels pending movement. Reduced motion
+selects the direct path.
+
 Ember and Frost keep their existing terminal-backed row/provenance projection.
 Each session adds a continuous pixel coordinate. Only crossing a whole-row
 boundary changes the projected row window; the remainder is a shared render
@@ -249,3 +270,129 @@ display-backed `conventional_vte_pages_locally_preserves_streaming_reader_and_yi
 test. It uses the production opt-in adapter with a real VTE and scrollbar,
 including output before the first motion frame, anchor retention, direct
 adjustment interruption and actual alternate-screen transitions.
+
+
+## Five-frontend long-history regression
+
+Run the same generated primary-screen workload in Block and Chat. Use the
+actual local binary paths, including tauri-terminal-lab for Aether. Each run
+opens an isolated Xvfb server, a new home and a synthetic foreground process.
+The output directory must be new.
+
+```sh
+for mode in block chat; do
+  for app in aether anvil ember forge frost; do
+    binary="$app"
+    if [ "$app" = aether ]; then binary=tauri-terminal-lab; fi
+    python3 scripts/native-long-history-smoke.py "$app" "$mode" \
+      --binary "../$app/target/release/$binary" \
+      --output "/tmp/reading-$app-$mode" --lines 100000
+  done
+done
+```
+
+The probe checks arrival at the live edge, page overlap, contiguous markers,
+a stable reading position during a 24-line append, and at least four distinct
+positions during a wheel event. It also tracks a middle marker through each
+frame and rejects backward jumps larger than one raster pixel. Captures
+are timed before marker decoding so image processing cannot block the next
+sample. The marker sequence wraps every 1,024 lines.
+Generated line count measures traffic through the terminal. Each frontend
+keeps its configured retention budget. A position count includes sampled
+endpoints and is sensitive to capture timing. Use it as a continuity check
+only. It cannot establish display frame rate or touchpad latency.
+
+For the four hosts with the standard shell fixture, also run
+`scripts/native-cli-reading-smoke.py --session-scope` as described above.
+That longer protocol checks scrollbar movement, the session boundary and
+application input ownership. The short-history origin check remains in
+`scripts/native-transcript-canvas-smoke.py`.
+
+### After an idle interval
+
+A new discrete wheel gesture begins with up to 8.333 ms of the analytic
+trajectory. The GTK controller records how much time was integrated, so an
+early callback cannot advance twice. An input arriving during existing travel
+retargets the motion without starting a new interval. Direct surface movement,
+selection, navigation, reduced motion and unmap still interrupt motion.
+
+For a focused, visible embedded GTK screen, the first output after admitted
+input can prepare its response before GTK layout. A single high-priority idle
+callback lets the host finish the current parser and widget callbacks first.
+A second output fragment shares that opportunity. A held selection, reading
+history, a hidden pane or an already serviced frame prevents an extra paint.
+Ordinary output continues to use the frame clock.
+
+To reproduce the idle wheel check, install python-xlib in the test environment
+and add `--wheel-trials 8` to the long-history probe. It waits at least 400 ms
+between notches, uses XTEST and samples a small strip of the private Xvfb root
+at a requested 4 ms interval. The target is one specific numbered row.
+The result includes the delay to the first changed pixel, first displacement,
+settled distance, changed positions and individual traces. A movement that
+jumps straight to the destination can have a low delay, so inspect both
+distance and elapsed time. These numbers include compositor and capture work.
+
+### Finger travel on a native Wayland connection
+
+Run `native-wayland-scroll-smoke.py` on Linux with a private output. The
+probe starts a headless Sway instance and injects only into that instance.
+It uses the GTK fixtures' virtual keyboard and pointer clients, a local raw
+PTY with numbered rows, and grim readback. It requires Sway, wtype, grim,
+Pillow, NumPy and the build dependencies of the fixture builder. The protocol
+directory must contain the wlroots virtual pointer and virtual keyboard XML
+files as well as the input method protocol used by that builder.
+
+```sh
+bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh "$protocols" "$clients"
+python3 scripts/native-wayland-scroll-smoke.py ember chat \
+  --clients "$clients" --binary ../ember/target/release/ember \
+  --scale 1.5 --append-during-scroll \
+  --output /tmp/ember-chat-finger --drm-device /dev/dri/renderD128
+```
+
+Use a fresh output directory for each run. The probe supports 1× (default),
+1.5× and 2× while keeping the logical desktop at 1280×960. It reads row
+coordinates at the physical output resolution and divides their displacement
+by the reported compositor scale. The chosen middle row must move by the
+cumulative logical distance within one logical pixel at each checkpoint.
+The first 3-pixel movement is delivered alone. Later batches
+include fractional movements, a direction reversal and the 10-pixel case that
+can carry the same legacy browser wheel value as a mouse notch. A separate
+notch and its inverse must still move history and return to the original row.
+With `--append-during-scroll` the foreground fixture prints 24 more rows
+before the gesture reverses. The same row must stay in place while that
+output arrives and still return to its original position on reversal.
+
+The test uses an emulated finger axis. It does not reproduce hardware gesture
+recognition, physical panel timing, or operating system kinetic scrolling.
+The renderer choice for the private compositor is independent of the
+rendering backend actually used by each application.
+
+Forge Block and Chat start from the first typed command alone. This is
+the default and can be requested explicitly with `--require-startup-focus`.
+On timeout, inspect `launch-failure.png` for a lost leading character.
+Use `--focus-composer` only to diagnose older Forge Chat builds. That
+setup click is recorded separately from unaided startup.
+Frost also supports `--window-size 1260x930` to exercise a large viewport.
+Its timing runs verify the requested logical dimensions after the initial
+Wayland configure, retrying the resize once if the first request raced
+with the initial layout.
+
+### Finger response time
+
+To build the optional `native-row` reader, place
+`wlr-screencopy-unstable-v1.xml` in the same protocol directory before
+running the fixture builder. Pass `--measure-finger` to the Wayland probe
+for a separate latency run. Keep the ordinary travel test as well.
+
+The reader decodes one numbered row inside a 210×84 logical pixel crop.
+Five initial samples must be stationary. Every input starts from a verified
+position. The probe requests new captures until that row reaches its expected
+position within half a logical pixel. It alternates 3, 8 and 10 pixel moves
+with their inverses twice, then verifies the final finger stop.
+
+The elapsed time starts before input dispatch and ends on the local
+monotonic clock after decoding the matching frame. This includes compositor
+and readback overhead. The protocol timestamp is retained separately.
+Use serial runs at matching scale, refresh rate and window size to compare
+versions. Check the individual observations as well as the median.

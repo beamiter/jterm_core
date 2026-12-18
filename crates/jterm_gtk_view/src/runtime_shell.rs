@@ -1094,7 +1094,7 @@ impl State {
         if self.viewport_deadline().is_some_and(|retry| now < retry) {
             return false;
         }
-        let frame = match request.capture_for_paint(self.session.terminal(), self.closed) {
+        let frame = match request.capture_for_canvas(self.session.terminal(), self.closed) {
             Ok(Some(frame)) => {
                 let Some(delivery) = frame.reserve_delivery(&self.viewport_budget) else {
                     if let Some(timing) = timing {

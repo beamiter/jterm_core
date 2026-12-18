@@ -29,3 +29,7 @@ if [[ -f "$protocols/virtual-keyboard-unstable-v1.xml" ]]; then
     read -r -a keyboard_flags <<< "$(pkg-config --cflags --libs xkbcommon)"
     build_client wayland_keyboard.c virtual-keyboard-unstable-v1 native-keyboard "${keyboard_flags[@]}"
 fi
+
+if [[ -f "$protocols/wlr-screencopy-unstable-v1.xml" ]]; then
+    build_client wayland_row.c wlr-screencopy-unstable-v1 native-row -Wno-unused-parameter
+fi

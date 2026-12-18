@@ -25,6 +25,8 @@ def main():
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    # The native hosts reject group-writable profiles, even in private displays.
+    os.umask(0o077)
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
     task_home = out / "home"
