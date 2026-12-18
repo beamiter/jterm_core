@@ -1,0 +1,585 @@
+//! Read-only projection of the recent, already decoded rows of a Codex CLI.
+//! Callers establish the live session and input boundary. This module reads
+//! no files, sends no terminal input, and never rewrites the backing grid.
+use std::collections::{hash_map::DefaultHasher, HashMap};
+use std::hash::{Hash, Hasher};
+
+const ROW_LIMIT: usize = 256;
+const BYTE_LIMIT: usize = 96 * 1024;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Conversation {
+    pub items: Vec<Item>,
+    pub groups: usize,
+    /// Pass control back to the original UI for approvals and modal prompts.
+    pub blocked: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Item {
+    User(String),
+    Assistant(String),
+    Activity {
+        id: u64,
+        summary: String,
+        details: Vec<String>,
+    },
+}
+
+/// A reference to offer for an explicit preview. This is not authorization
+/// to read the path. Resolve it in the originating session's preview handler.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    pub target: String,
+    pub label: String,
+    pub image: bool,
+}
+
+fn unsafe_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn reference(value: &str) -> Option<Link> {
+    let target = value.strip_prefix("sandbox:").unwrap_or(value);
+    if target.is_empty()
+        || target.len() > 2048
+        || target.starts_with(['-', '~'])
+        || target.starts_with("//")
+        || target.contains("://")
+        || target.contains(['\\', '?', '#', '$', '|', '<', '>'])
+        || target.chars().any(unsafe_char)
+        || target.split('/').any(|s| s == "..")
+    {
+        return None;
+    }
+    let mut path = target;
+    for _ in 0..2 {
+        if let Some((p, n)) = path.rsplit_once(':') {
+            if n.is_empty()
+                || !n.bytes().all(|b| b.is_ascii_digit())
+                || n.parse::<usize>().ok()? == 0
+            {
+                return None;
+            }
+            path = p;
+        }
+    }
+    if path.contains(':') {
+        return None;
+    }
+    let label = path.rsplit('/').next()?;
+    let ext = label
+        .rsplit_once('.')
+        .map_or("", |(_, ext)| ext)
+        .to_ascii_lowercase();
+    let image = matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" | "tiff"
+    );
+    if !image
+        && !matches!(
+            ext.as_str(),
+            "rs" | "toml"
+                | "lock"
+                | "md"
+                | "markdown"
+                | "txt"
+                | "json"
+                | "jsonl"
+                | "yaml"
+                | "yml"
+                | "ini"
+                | "conf"
+                | "cfg"
+                | "ts"
+                | "tsx"
+                | "js"
+                | "mjs"
+                | "cjs"
+                | "jsx"
+                | "vue"
+                | "svelte"
+                | "html"
+                | "css"
+                | "xml"
+                | "csv"
+                | "tsv"
+                | "log"
+                | "diff"
+                | "patch"
+                | "py"
+                | "pyi"
+                | "sh"
+                | "bash"
+                | "zsh"
+                | "go"
+                | "java"
+                | "kt"
+                | "c"
+                | "cc"
+                | "cpp"
+                | "h"
+                | "hpp"
+                | "lua"
+                | "rb"
+                | "swift"
+                | "sql"
+                | "nix"
+                | "dart"
+                | "zig"
+                | "cs"
+                | "ipynb"
+                | "svg"
+                | "pdf"
+                | "r"
+                | "tex"
+                | "php"
+                | "proto"
+                | "gradle"
+                | "scss"
+                | "razor"
+                | "ex"
+                | "exs"
+                | "fish"
+                | "ps1"
+                | "properties"
+                | "graphql"
+                | "dockerfile"
+                | "scala"
+                | "kts"
+                | "envrc"
+        )
+        && !matches!(
+            label,
+            "Makefile" | "Dockerfile" | "README" | "LICENSE" | "CHANGELOG"
+        )
+    {
+        return None;
+    }
+    if label.starts_with('.') || label.contains(['[', ']', '`']) {
+        return None;
+    }
+    Some(Link {
+        target: target.to_owned(),
+        label: target.rsplit('/').next()?.to_owned(),
+        image,
+    })
+}
+
+fn markdown_destination(tail: &str) -> Option<&str> {
+    let end = tail
+        .as_bytes()
+        .iter()
+        .take(513)
+        .position(|b| matches!(b, b']' | b'[' | b'\n'))?;
+    tail[end..].strip_prefix("](")
+}
+
+/// Extract bounded local references, including Markdown destinations with
+/// spaces. A remote Markdown URL must never fall back to its display label.
+pub fn links(text: &str) -> Vec<Link> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() && out.len() < 12 {
+        let token;
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        if let Some(tail) = rest.strip_prefix("![").or_else(|| rest.strip_prefix('[')) {
+            if let Some(dest) = markdown_destination(tail) {
+                if let Some((path, after)) = dest.split_once(')') {
+                    token = path.trim().trim_matches(['<', '>']);
+                    rest = after;
+                } else {
+                    break;
+                }
+            } else {
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                (token, rest) = rest.split_at(end);
+            }
+        } else if let Some((path, after)) = rest.strip_prefix('`').and_then(|s| s.split_once('`')) {
+            token = path;
+            rest = after;
+        } else {
+            let end = rest
+                .find(|c: char| {
+                    c.is_whitespace()
+                        || matches!(
+                            c,
+                            '，' | '。' | '、' | '（' | '）' | '：' | '！' | '；' | '`' | '[' | '!'
+                        )
+                })
+                .unwrap_or(rest.len());
+            if end == 0 {
+                rest = &rest[rest.chars().next().unwrap().len_utf8()..];
+                continue;
+            }
+            (token, rest) = rest.split_at(end);
+        }
+        let token = token
+            .trim_matches(['(', ')', ',', ';', '\'', '"', '*', '[', ']'])
+            .trim_end_matches('.');
+        if let Some(link) = reference(token) {
+            if !out.contains(&link) {
+                out.push(link);
+            }
+        }
+    }
+    out
+}
+
+#[derive(Default)]
+struct Activity {
+    lines: Vec<String>,
+    edits: usize,
+    reads: usize,
+    commands: usize,
+    tools: usize,
+    searches: usize,
+    explored: bool,
+    diff: bool,
+    branch: bool,
+    timing: Option<String>,
+}
+
+fn heading(s: &str) -> Option<&str> {
+    let s = s.trim_start();
+    ["• ", "◦ ", "● "]
+        .iter()
+        .find_map(|prefix| s.strip_prefix(prefix))
+        .map(str::trim_start)
+}
+
+fn with_arg(s: &str, commands: &[&str]) -> bool {
+    commands.iter().any(|cmd| {
+        s.strip_prefix(cmd)
+            .is_some_and(|v| v.starts_with(' ') && !v.trim().is_empty())
+    })
+}
+
+impl Activity {
+    fn absorb(&mut self, line: &str) -> bool {
+        let trimmed = line.trim();
+        if trimmed.starts_with('─') {
+            let elapsed = trimmed.trim_matches('─').trim();
+            if elapsed.starts_with("Worked for ")
+                || elapsed.starts_with("工作用时 ")
+                || elapsed.starts_with("用时 ")
+            {
+                self.timing = Some(elapsed.to_string());
+                self.lines.push(line.into());
+                return true;
+            }
+        }
+        if let Some(text) = heading(line) {
+            let edit = with_arg(
+                text,
+                &[
+                    "Edited",
+                    "Added",
+                    "Deleted",
+                    "Created",
+                    "Modified",
+                    "已编辑",
+                    "已添加",
+                    "已删除",
+                ],
+            ) && (text.contains(" (+")
+                || text.contains(" files")
+                || text.contains(" 个文件")
+                || !links(text).is_empty());
+            if edit {
+                self.edits += text
+                    .split_whitespace()
+                    .nth(1)
+                    .and_then(|n| n.parse::<usize>().ok())
+                    .filter(|n| (1..=10000).contains(n) && text.contains(" files"))
+                    .unwrap_or(1);
+            } else if with_arg(text, &["Ran", "Running", "已运行", "正在运行"])
+                && !text.starts_with("Ran into ")
+            {
+                self.commands += 1;
+            } else if text == "Explored" || text == "已浏览" {
+                self.explored = true;
+            } else if with_arg(text, &["Read", "Viewed", "已读取"]) && !links(text).is_empty() {
+                self.reads += 1;
+            } else if with_arg(text, &["Search", "Searched", "Listed", "已搜索"]) {
+                self.searches += 1;
+            } else if with_arg(
+                text,
+                &[
+                    "Called",
+                    "Calling",
+                    "Used tool",
+                    "已调用",
+                    "正在调用",
+                    "Spawned",
+                    "Waited for",
+                    "Sent input to",
+                    "Closed agent",
+                    "Viewed Image",
+                ],
+            ) {
+                self.tools += 1;
+            } else {
+                return false;
+            }
+            self.branch = false;
+            self.diff = edit;
+        } else if !self.lines.is_empty() && line.starts_with(' ') {
+            let branch = trimmed.starts_with(['└', '├', '│', '┌', '┊', '┆', '↳', '…']);
+            let body = trimmed
+                .trim_start_matches(['└', '├', '│', '┌', '┊', '┆', '↳'])
+                .trim_start();
+            let detail = branch
+                || (self.branch && line.starts_with("    "))
+                || (self.diff
+                    && (trimmed.starts_with(['+', '-', '@'])
+                        || trimmed.as_bytes().first().is_some_and(u8::is_ascii_digit)));
+            if !detail {
+                return false;
+            }
+            if self.explored {
+                if with_arg(body, &["Read", "View", "读取"]) {
+                    self.reads += body.split(',').count().min(100);
+                } else if with_arg(body, &["Search", "List", "搜索", "列出"]) {
+                    self.searches += 1;
+                }
+            }
+            self.branch |= branch;
+        } else {
+            return false;
+        }
+        self.lines.push(line.into());
+        true
+    }
+
+    fn finish(&mut self, result: &mut Conversation, seen: &mut HashMap<String, usize>) {
+        let Some(first) = self.lines.first() else {
+            return;
+        };
+        let n = seen.entry(first.clone()).or_default();
+        let mut h = DefaultHasher::new();
+        first.hash(&mut h);
+        n.hash(&mut h);
+        *n += 1;
+        let mut parts = Vec::new();
+        if self.edits != 0 {
+            parts.push(format!("已编辑 {} 个文件", self.edits));
+        }
+        if self.reads != 0 {
+            parts.push(format!("已浏览 {} 个文件", self.reads));
+        } else if self.explored && self.searches == 0 {
+            parts.push("已浏览工作区".into());
+        }
+        if self.searches != 0 {
+            parts.push(format!("搜索或列出 {} 次", self.searches));
+        }
+        if self.commands != 0 {
+            parts.push(format!("命令 {} 条", self.commands));
+        }
+        if self.tools != 0 {
+            parts.push(format!("工具 {} 次", self.tools));
+        }
+        if let Some(time) = self.timing.take() {
+            parts.push(time);
+        }
+        result.items.push(Item::Activity {
+            id: h.finish(),
+            summary: parts.join(" · "),
+            details: std::mem::take(&mut self.lines),
+        });
+        result.groups += 1;
+        *self = Self::default();
+    }
+}
+
+fn requires_input(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    [
+        "would you like to",
+        "do you want to",
+        "yes, proceed",
+        "esc to cancel",
+        "press enter to confirm",
+        "enter to confirm",
+        "approve this",
+        "1. yes",
+        "allow once",
+        "select an option",
+        "需要批准",
+        "是否允许",
+        "是否要运行",
+        "确认执行",
+        "按 esc 取消",
+        "允许一次",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
+}
+
+/// Project only the bounded tail, never parsing raw escapes. An unfamiliar
+/// bullet starts a visible message. Tool details require explicit structure.
+pub fn project(lines: &[String]) -> Conversation {
+    let mut start = lines.len();
+    let mut bytes = 0;
+    for s in lines.iter().rev().take(ROW_LIMIT) {
+        bytes += s.len();
+        if bytes > BYTE_LIMIT {
+            break;
+        }
+        start -= 1;
+    }
+    let lines = &lines[start..];
+    let mut result = Conversation {
+        blocked: lines.iter().rev().take(18).any(|row| requires_input(row)),
+        ..Conversation::default()
+    };
+    let mut activity = Activity::default();
+    let mut seen = HashMap::new();
+    let mut separate = true;
+    let mut fenced = false;
+    for line in lines {
+        let clean = line.trim_end().replace(unsafe_char, "");
+        let s = clean.trim();
+        if s.is_empty() {
+            separate = true;
+            activity.branch = false;
+            continue;
+        }
+        if !fenced && activity.absorb(&clean) {
+            continue;
+        }
+        activity.finish(&mut result, &mut seen);
+        if !fenced {
+            if let Some(question) = s.strip_prefix("› ").or_else(|| s.strip_prefix("❯ ")) {
+                result.items.push(Item::User(question.to_owned()));
+                separate = false;
+                continue;
+            }
+            if matches!(s, "›" | "❯") || s.chars().all(|c| matches!(c, '─' | '━')) {
+                separate = true;
+                continue;
+            }
+        }
+        let message = if fenced { None } else { heading(&clean) };
+        if message.unwrap_or(s).starts_with("```") {
+            fenced = !fenced;
+        }
+        let body = message.unwrap_or(&clean);
+        match result.items.last_mut() {
+            Some(Item::Assistant(last)) if message.is_none() && !separate => {
+                last.push('\n');
+                last.push_str(body);
+            }
+            Some(Item::User(last)) if message.is_none() && !separate && clean.starts_with("  ") => {
+                last.push('\n');
+                last.push_str(s);
+            }
+            _ => result.items.push(Item::Assistant(body.to_owned())),
+        }
+        separate = false;
+    }
+    activity.finish(&mut result, &mut seen);
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen(text: &str) -> Conversation {
+        project(&text.lines().map(str::to_owned).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn consecutive_actions_share_one_disclosure_without_absorbing_prose() {
+        let c=screen("› 修复测试\n\n• Explored\n  └ Read a.rs, b.rs\n    Search tests in src\n\n• Edited src/a.rs (+2 -1)\n  8 + new\n• Ran cargo test\n  └ passed\n• Called local.show\n─ Worked for 9s ─\n\n• 已修复。\n  见 `src/a.rs:8`。");
+        assert!(!c.blocked);
+        assert_eq!(c.groups, 1);
+        let [Item::User(user), Item::Activity {
+            summary, details, ..
+        }, Item::Assistant(reply)] = &c.items[..]
+        else {
+            panic!("{c:?}")
+        };
+        assert_eq!(user, "修复测试");
+        assert_eq!(details.len(), 9);
+        assert_eq!(summary,"已编辑 1 个文件 · 已浏览 2 个文件 · 搜索或列出 1 次 · 命令 1 条 · 工具 1 次 · Worked for 9s");
+        assert_eq!(reply, "已修复。\n  见 `src/a.rs:8`。");
+    }
+
+    #[test]
+    fn ids_survive_appends_and_distinguish_repeated_commands() {
+        let a = screen("• Ran ls");
+        let b = screen("• Ran ls\n  └ foo\n• Ran pwd\n• Answer\n• Ran ls");
+        let id = |item: &Item| match item {
+            Item::Activity { id, .. } => *id,
+            _ => panic!(),
+        };
+        assert_eq!(id(&a.items[0]), id(&b.items[0]));
+        assert_ne!(id(&b.items[0]), id(&b.items[2]));
+    }
+
+    #[test]
+    fn ordinary_bullets_code_and_approval_prompts_remain_accessible() {
+        for s in [
+            "• Ran into a problem",
+            "• Updated the plan",
+            "• Read this first",
+            "• Created a new branch",
+            "• ```text\n• Ran rm\n```",
+            "non-Codex output",
+        ] {
+            assert_eq!(screen(s).groups, 0, "{s}");
+        }
+        for s in [
+            "Would you like to run the following command?",
+            "  › 1. Yes, proceed (y)",
+            "是否允许执行？",
+            "Esc to cancel",
+        ] {
+            assert!(screen(&format!("• Ran ls\n{s}")).blocked);
+        }
+    }
+
+    #[test]
+    fn files_and_images_are_explicit_local_references_only() {
+        let refs=links("见 `src/main.rs:9:2`、![设计稿](sandbox:/tmp/示意 图.PNG) [README](docs/guide.md)。 src/main.rs:9:2");
+        assert_eq!(refs.len(), 3);
+        assert_eq!(refs[0].target, "src/main.rs:9:2");
+        assert_eq!(refs[0].label, "main.rs:9:2");
+        assert_eq!(refs[1].target, "/tmp/示意 图.PNG");
+        assert!(refs[1].image);
+        assert_eq!(refs[2].target, "docs/guide.md");
+        for text in [
+            "[local.rs](https://host/remote.png)",
+            "ssh://host/a.rs",
+            "../escape.rs",
+            "file:///etc/a.md",
+            "//remote/a.png",
+            "`bad\u{202e}.txt`",
+            "src/foo.rs:0",
+            "~/.ssh/a.png",
+        ] {
+            assert!(links(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn work_and_display_are_bounded_even_for_a_large_buffer() {
+        let mut lines = vec!["• Ran old".to_owned(); 12000];
+        lines.push("• New reply".to_owned());
+        let c = project(&lines);
+        let Item::Activity { details, .. } = &c.items[0] else {
+            panic!()
+        };
+        assert_eq!(details.len(), ROW_LIMIT - 1);
+        assert_eq!(
+            links(&(0..100).map(|i| format!("f{i}.rs ")).collect::<String>()).len(),
+            12
+        );
+        assert!(project(&["a".repeat(BYTE_LIMIT + 1)]).items.is_empty());
+    }
+}
