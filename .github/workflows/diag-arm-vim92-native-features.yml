@@ -1,0 +1,128 @@
+name: Native ARM64 Vim 9.2 feature coverage
+on:
+  push:
+    branches: [diag/gtk-visible-history-resize-dec16]
+    paths: ['.github/workflows/diag-arm-vim92-native-features.yml']
+permissions:
+  contents: read
+concurrency:
+  group: diag-arm-vim92-native-features-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-input:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 22
+    env:
+      VIM9_SIMPLECC_ROOT: ${{ github.workspace }}/.providers/simplecc
+      VIM9_SIMPLEGIT_ROOT: ${{ github.workspace }}/.providers/simplegit
+      VIM9_TEST_SIMPLE_ROOT: ${{ github.workspace }}/.providers
+      VIM9_TEST_VIMRC: ${{ github.workspace }}/.providers/vimrc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check out audited SimpleCC popup provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplecc
+          ref: 51f0dde41ba2e84eea4dda1b853a158570b5592a
+          path: .providers/simplecc
+          persist-credentials: false
+      - name: Check out audited SimpleGit popup provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplegit
+          ref: af06c595809241c0e403c4f988bd90818af4602b
+          path: .providers/simplegit
+          persist-credentials: false
+      - name: Check out audited Vim workbench configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/vimrc
+          ref: a53367a5ae86a0f75bd7d2450a39577e3e158e5f
+          path: .providers/vimrc
+          persist-credentials: false
+      - name: Check out audited SimpleWhichKey provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplewhichkey
+          ref: 365c9c34a68dded6c65ca0163f2443e880306b8a
+          path: .providers/simplewhichkey
+          persist-credentials: false
+      - name: Check out audited SimplePlug workbench provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpleplug
+          ref: 8f1b16113b45e075e6636faff82cd7aa1ccc7327
+          path: .providers/simpleplug
+          persist-credentials: false
+      - name: Check out audited SimpleTree provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpletree
+          ref: 9e1556c4a653649a0382d13f0f6ea8579d2bd4fc
+          path: .providers/simpletree
+          persist-credentials: false
+      - name: Check out audited SimpleLine provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpleline
+          ref: e7ab08e8bb71a2f48e815278a436f850e459ad16
+          path: .providers/simpleline
+          persist-credentials: false
+      - name: Check out upstream Vim 9.2.0106
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: vim/vim
+          ref: 648240fe9a0013354a0a15777d0d5c8eb203df3d
+          path: .vim-upstream
+          persist-credentials: false
+      - name: Build the exact Vim patch level without installing it
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libncurses-dev ripgrep
+          test "$(git -C .vim-upstream rev-parse HEAD)" = "648240fe9a0013354a0a15777d0d5c8eb203df3d"
+          cd .vim-upstream
+          ./configure --with-features=huge --disable-gui --without-x
+          make -j2
+          printf '%s\n' "$PWD/src" >> "$GITHUB_PATH"
+          printf 'VIMRUNTIME=%s\n' "$PWD/runtime" >> "$GITHUB_ENV"
+      - run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          test "$(git rev-parse HEAD^1)" = "91ce608389d699d0e922c08f05ccce138a4c40d6"
+          test "$(git diff --name-only "91ce608389d699d0e922c08f05ccce138a4c40d6" HEAD)" = ".github/workflows/diag-arm-vim92-native-features.yml"
+          test "$(command -v vim)" = "$GITHUB_WORKSPACE/.vim-upstream/src/vim"
+          vim --version | sed -n '1,6p'
+          python3 runtime/vim9/test_capture_diagnostics.py
+          python3 runtime/vim9/test_pixel_input.py
+          python3 runtime/vim9/test_quick_navigation.py
+          python3 runtime/vim9/test_overscan.py
+          python3 runtime/vim9/test_render_delta.py
+          python3 runtime/vim9/test_render_windows.py
+          python3 runtime/vim9/test_render_matches.py
+          python3 runtime/vim9/test_render_cursor.py
+          python3 runtime/vim9/test_render_columns.py
+          python3 runtime/vim9/test_render_wincolor.py
+          python3 runtime/vim9/test_render_scratch.py
+          python3 runtime/vim9/test_render_special.py
+          python3 runtime/vim9/test_render_listchars.py
+          python3 runtime/vim9/test_render_completion.py
+          python3 runtime/vim9/test_render_popups.py
+          python3 runtime/vim9/test_render_virtual_text.py
+          python3 runtime/vim9/test_render_folds.py
+          python3 runtime/vim9/test_render_wrap.py
+          python3 runtime/vim9/test_simple_popups.py
+          python3 runtime/vim9/test_simple_code_lens.py
+          python3 runtime/vim9/test_simple_diagnostics.py
+          python3 runtime/vim9/test_simple_inlay_hints.py
+          python3 runtime/vim9/test_simple_navigation.py
+          python3 runtime/vim9/test_semantic_editing.py
+          python3 runtime/vim9/test_code_action_identity.py
+          python3 runtime/vim9/test_render_popup_cards.py
+          python3 runtime/vim9/test_lsp_popup_cards.py
+          python3 runtime/vim9/test_vimrc_workbench.py
+          python3 runtime/vim9/test_simple_ecosystem.py
+          python3 runtime/vim9/test_six_experience.py
