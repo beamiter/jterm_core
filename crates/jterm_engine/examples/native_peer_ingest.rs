@@ -152,8 +152,47 @@ fn dump_row<'a>(
     Ok(())
 }
 
+fn resize_parity(payload: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    let mut terminal = Terminal::new(ROWS, COLS)?;
+    terminal.enable_primary_reflow();
+    terminal.set_history_row_limit(1024);
+    terminal.feed(payload)?;
+    assert_eq!(terminal.unsupported_count(), 0);
+    let mut output = io::BufWriter::new(io::stdout().lock());
+    for (stage, width) in [COLS, 80, COLS].into_iter().enumerate() {
+        if stage != 0 { terminal.resize(ROWS, width)?; }
+        let layout = terminal.history_layout()?;
+        let frame = terminal.frame()?;
+        writeln!(output, "#stage,{stage},{width},{}", layout.len())?;
+        for start in (0..layout.len()).step_by(ROWS) {
+            let count = ROWS.min(layout.len() - start);
+            let page = terminal.projected_history_page(&layout, start, count)?;
+            for row in 0..count {
+                let line = page.row(row).ok_or("missing projected row")?;
+                assert!(line.cells.len() <= width);
+                // Projected history is sparse: its omitted right tail is
+                // unstyled blank view padding, not copied terminal text.
+                let mut physical = line.cells.to_vec();
+                physical.resize(width, TerminalCell::default());
+                writeln!(output, "#wrap,history,{},{}", start + row, u8::from(line.wrapped))?;
+                dump_row("history", start + row, &physical, |col| page.cluster_text(row, col), &mut output)?;
+            }
+        }
+        for (row, line) in frame.rows().iter().enumerate() {
+            assert_eq!(line.cells.len(), width);
+            writeln!(output, "#wrap,active,{row},{}", u8::from(line.wrapped))?;
+            dump_row("active", row, &line.cells, |col| frame.cluster_text(row, col), &mut output)?;
+        }
+    }
+    output.flush()?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
+    if args.len() == 3 && args[1] == "--resize-parity" {
+        return resize_parity(&fs::read(&args[2])?);
+    }
     let dump = args
         .get(4)
         .is_some_and(|value| value == "--dump-rendition-v1");
