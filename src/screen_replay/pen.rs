@@ -356,10 +356,7 @@ impl SgrCodes {
         }
     }
 
-    /// Emit only the changes. Return whether any attribute may need a
-    /// reset, in which case a restart from plain could be shorter.
-    fn relative(&mut self, from: &Pen, to: &Pen) -> bool {
-        self.clear();
+    fn push_flag_changes(&mut self, from: &Pen, to: &Pen) {
         let intensity = BOLD | DIM;
         if from.flags & intensity != to.flags & intensity {
             // SGR 22 clears bold and dim together, so re-add whichever survives.
@@ -387,6 +384,15 @@ impl SgrCodes {
         }
         if from.underline() != to.underline() {
             self.push_underline(to.underline());
+        }
+    }
+
+    /// Emit only the changes. Return whether any attribute may need a
+    /// reset, in which case a restart from plain could be shorter.
+    fn relative(&mut self, from: &Pen, to: &Pen) -> bool {
+        self.clear();
+        if from.flags != to.flags {
+            self.push_flag_changes(from, to);
         }
         let mut resets = from.flags & !to.flags != 0;
         if from.fg != to.fg {

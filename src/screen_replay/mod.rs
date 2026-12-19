@@ -386,7 +386,7 @@ impl Replay {
 
     fn to_ansi_with_budget(&self, max_bytes: usize) -> Option<String> {
         let mut out = String::new();
-        let mut scratch = SgrScratch::default();
+        let mut scratch = AnsiScratch::default();
         let mut pen = Pen::default();
         for (index, (row, end, continued)) in self.painted_rows().enumerate() {
             if index > 0 && !continued {
@@ -411,7 +411,7 @@ impl Replay {
                 // row with the current background (bce); do not let a
                 // coloured tail bleed into the next row.
                 let plain = Pen::default();
-                write_sgr_transition(&mut out, &mut scratch, &pen, &plain);
+                write_sgr_transition(&mut out, &mut scratch.sgr, &pen, &plain);
                 pen = plain;
             }
             if out.len() > max_bytes {
@@ -433,6 +433,23 @@ struct RowPen {
     id: Option<u32>,
 }
 
+/// One instance per append-only export. Interned pens (including links)
+/// cannot change during export, so a given pair always produces the same
+/// escape bytes. Store offsets in the output rather than copying strings.
+#[derive(Default)]
+struct AnsiScratch {
+    sgr: SgrScratch,
+    transitions: [Transition; 16],
+}
+
+#[derive(Default, Copy, Clone)]
+struct Transition {
+    from: u32,
+    to: u32,
+    start: usize,
+    end: usize,
+}
+
 impl RowPen {
     fn new(current: Pen) -> Self {
         Self { current, id: None }
@@ -443,7 +460,7 @@ impl RowPen {
     fn write_cells<I: Iterator<Item = (grid::Cell, bool)>>(
         &mut self,
         out: &mut String,
-        scratch: &mut SgrScratch,
+        scratch: &mut AnsiScratch,
         tables: &Tables,
         cells: &[grid::Cell],
         painted: impl FnOnce(usize) -> I,
@@ -480,11 +497,36 @@ impl RowPen {
     }
 
     #[inline]
-    fn select(&mut self, out: &mut String, scratch: &mut SgrScratch, tables: &Tables, id: u32) {
+    fn select(&mut self, out: &mut String, scratch: &mut AnsiScratch, tables: &Tables, id: u32) {
         if self.id == Some(id) {
             return;
         }
         let next = tables.pen(id);
+        if let Some(from) = self.id {
+            // A collision just replaces the old entry. Equal ids returned
+            // above, so the initial (0, 0) entries never match.
+            let slot = id.wrapping_mul(2).wrapping_add(from) as usize % scratch.transitions.len();
+            let cached = &mut scratch.transitions[slot];
+            if (cached.from, cached.to) == (from, id) {
+                out.extend_from_within(cached.start..cached.end);
+            } else {
+                let start = out.len();
+                self.transition(out, &mut scratch.sgr, tables, next);
+                *cached = Transition {
+                    from,
+                    to: id,
+                    start,
+                    end: out.len(),
+                };
+            }
+        } else {
+            self.transition(out, &mut scratch.sgr, tables, next);
+        }
+        self.current = *next;
+        self.id = Some(id);
+    }
+
+    fn transition(&self, out: &mut String, scratch: &mut SgrScratch, tables: &Tables, next: &Pen) {
         if self.current.link != next.link {
             out.push_str("\x1b]8;");
             out.push_str(if next.link == 0 {
@@ -495,8 +537,6 @@ impl RowPen {
             out.push_str("\x1b\\");
         }
         write_sgr_transition(out, scratch, &self.current, next);
-        self.current = *next;
-        self.id = Some(id);
     }
 }
 
@@ -511,13 +551,26 @@ fn ascii_prefix(cells: &[grid::Cell], pen: Option<u32>) -> usize {
 }
 
 fn push_ascii(out: &mut String, cells: &[grid::Cell]) {
-    // The caller checked every code. The mask tells the encoder each
-    // character occupies just one byte, and extend reserves the whole row.
-    out.extend(
-        cells
-            .iter()
-            .map(|cell| char::from((cell.code & 0x7f) as u8)),
-    );
+    // Small runs cost less to append directly than to pack and validate.
+    if cells.len() < 32 {
+        out.extend(
+            cells
+                .iter()
+                .map(|cell| char::from((cell.code & 0x7f) as u8)),
+        );
+        return;
+    }
+    out.reserve(cells.len());
+    // Gather ASCII into a small byte buffer so the compiler can vectorize
+    // the low-byte extraction and append a full block at once.
+    let mut block = [0; 128];
+    for chunk in cells.chunks(block.len()) {
+        let bytes = &mut block[..chunk.len()];
+        for (dst, cell) in bytes.iter_mut().zip(chunk) {
+            *dst = cell.code as u8;
+        }
+        out.push_str(std::str::from_utf8(bytes).expect("validated ASCII"));
+    }
 }
 
 /// Appends what a (non-fragment) cell displays; never-written cells read as

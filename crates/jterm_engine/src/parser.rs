@@ -3163,6 +3163,16 @@ mod hot_path_parity {
         for len in [16, 17] {
             inputs.push([b"\x1b[?".as_slice(), &b"0".repeat(len), b"mX"].concat());
         }
+        // Exercise both scalar and vector string scans. Every split also
+        // checks payload ownership, cancellation and the following token.
+        for (len, end) in [
+            (15, b"\x07X".as_slice()),
+            (31, b"\x1b\\X"),
+            (32, b"\x18X"),
+            (33, b"\x1b[6n"),
+        ] {
+            inputs.push([b"\x1b]".as_slice(), &[b'x'; 33][..len], end].concat());
+        }
         // Every folded introducer, including prefix-only EOF, terminal and
         // cancelled payloads. The existing matrix also splits after ESC and
         // after the introducer, tests empty feeds, and compares capture/ownership.

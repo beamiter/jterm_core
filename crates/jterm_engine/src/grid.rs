@@ -4766,53 +4766,53 @@ impl TerminalGrid {
                 Arc::make_mut(padding).cells.resize(new_cols, false);
             }
         }
-        let mut new_cells = vec![default_cell; new_rows * new_cols];
+        // Copy each surviving row in logical ring order. Only new columns
+        // and rows need the erase pen, not every cell we are about to copy.
+        let mut new_cells = Vec::with_capacity(new_rows * new_cols);
         let copy_rows = self.rows.min(new_rows);
         let copy_cols = self.cols.min(new_cols);
         for row in 0..copy_rows {
-            let src_start = row * self.cols;
-            let dst_start = row * new_cols;
-            new_cells[dst_start..dst_start + copy_cols]
-                .copy_from_slice(&self.cells[src_start..src_start + copy_cols]);
+            let start = row * self.cols;
+            // A mutable slice materializes deferred ASCII in the retiring
+            // storage instead of allocating a snapshot just for this copy.
+            let source = &mut self.cells[start..start + copy_cols];
+            new_cells.extend_from_slice(source);
+            if copy_cols < new_cols {
+                new_cells.resize((row + 1) * new_cols, default_cell);
+            }
         }
-        if width_changed {
-            let blank_origin = Self::new_margin_origin(default_cell);
-            let mut origins = vec![blank_origin; new_rows];
-            if new_cols < self.cols {
-                for (row, origin) in origins.iter_mut().take(copy_rows).enumerate() {
-                    // Narrowing changes which old cell is the margin. Only
-                    // a still-virgin blank row proves that new edge unused.
-                    if self.row_wrapped[row]
-                        || !matches!(self.margin_origin[row], MarginOrigin::VirginDefault)
-                        || self[row]
-                            .iter()
-                            .any(|cell| *cell != TerminalCell::default())
-                    {
-                        *origin = MarginOrigin::Unknown;
-                    }
+        new_cells.resize(new_rows * new_cols, default_cell);
+        let blank_origin = Self::new_margin_origin(default_cell);
+        self.margin_origin.resize(new_rows, blank_origin);
+        if new_cols < self.cols && blank_origin == MarginOrigin::VirginDefault {
+            // Narrowing changes which old cell is the margin. Only a
+            // still-virgin blank row proves that new edge unused.
+            for row in 0..copy_rows {
+                if self.row_wrapped[row]
+                    || self.margin_origin[row] != MarginOrigin::VirginDefault
+                    || self[row]
+                        .iter()
+                        .any(|cell| *cell != TerminalCell::default())
+                {
+                    self.margin_origin[row] = MarginOrigin::Unknown;
                 }
             }
-            self.margin_origin = origins;
-        } else {
-            self.margin_origin
-                .resize(new_rows, Self::new_margin_origin(default_cell));
-            if new_rows < self.rows && new_rows > 0 {
-                self.margin_origin[new_rows - 1] = MarginOrigin::Unknown;
-            }
+        } else if width_changed {
+            self.margin_origin.fill(blank_origin);
+        } else if new_rows < self.rows && new_rows > 0 {
+            self.margin_origin[new_rows - 1] = MarginOrigin::Unknown;
         }
         self.cells = GridCells::new(new_cells);
-        let mut new_wrapped = vec![false; new_rows];
-        new_wrapped[..copy_rows].copy_from_slice(&self.row_wrapped[..copy_rows]);
-        self.row_wrapped = new_wrapped;
+        // Legacy hosts can leave extra entries in this public vector.
+        self.row_wrapped.truncate(copy_rows);
+        self.row_wrapped.resize(new_rows, false);
         if !self.cursor_wrapped.is_empty() {
             self.cursor_wrapped.resize(new_rows, false);
         }
         if !self.resized_wrap_boundaries.is_empty() {
             self.resized_wrap_boundaries.resize(new_rows, None);
         }
-        let mut new_row_ids = vec![RawRowId::UNTRACKED; new_rows];
-        new_row_ids[..copy_rows].copy_from_slice(&self.row_ids[..copy_rows]);
-        self.row_ids = new_row_ids;
+        self.row_ids.resize(new_rows, RawRowId::UNTRACKED);
         if !self.underline_colors.is_empty() {
             self.underline_colors.resize_with(new_rows, || None);
             for colors in self.underline_colors.iter_mut().flatten() {
@@ -5552,6 +5552,51 @@ fn scroll_ring_preserves_flat_access_through_wrap_and_resize() {
     assert_eq!(grid.cells.start, 0);
     assert_eq!(&grid[0], &expected[..cols - 1]);
     assert_eq!(&grid[1], &expected[cols..2 * cols - 1]);
+}
+
+#[cfg(test)]
+#[test]
+fn resize_copies_pending_ring_rows_and_erases_only_exposed_cells() {
+    let blank = TerminalCell {
+        background: Color::Rgb(10, 20, 30),
+        ..TerminalCell::default()
+    };
+    for (rows, cols) in [(7, 3), (12, 20), (8, 11), (9, 16)] {
+        let mut grid = TerminalGrid::with_row_ids(9, 16, RawRowId::allocate_process_unique);
+        grid.track_printed_spaces = true;
+        grid.scroll_ascii_lines(
+            &[b"A B ", b"Second", b"THIRD", b"four", b"Last"],
+            6,
+            TerminalCell::DEFAULT,
+            TerminalCell::DEFAULT,
+            true,
+            RawRowId::allocate_process_unique,
+        );
+        grid.row_wrapped[4] = true;
+        grid.row_wrapped.push(true); // Not a physical row, even after growth.
+        let held = grid.capture_row_cells(3);
+        let before = grid.clone();
+        grid.resize(rows, cols, blank);
+        assert_eq!(grid.cells.storage.capacity(), rows * cols);
+        assert_eq!(held.as_ref(), &before[3]);
+        assert_eq!(
+            grid.wrap_margin(4),
+            if cols == 16 {
+                WrapMargin::Unknown
+            } else {
+                WrapMargin::Resized
+            }
+        );
+        for row in 0..rows {
+            let kept = if row < before.rows() { cols.min(16) } else { 0 };
+            if kept != 0 {
+                assert_eq!(&grid[row][..kept], &before[row][..kept]);
+            }
+            assert!(grid[row][kept..].iter().all(|cell| *cell == blank));
+            assert_eq!(grid.row_id(row), before.row_id(row));
+            assert_eq!(grid.row_wrapped[row], row == 4);
+        }
+    }
 }
 
 #[cfg(test)]

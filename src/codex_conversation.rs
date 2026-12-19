@@ -71,33 +71,28 @@ pub fn strip_line_col(target: &str) -> (&str, Option<usize>, Option<usize>) {
 
 fn reference(value: &str) -> Option<Link> {
     let target = value.strip_prefix("sandbox:").unwrap_or(value);
-    if target.is_empty()
-        || target.len() > 2048
-        || target.starts_with(['-', '~'])
-        || target.starts_with("//")
-        || target.contains("://")
-        || target.contains(['\\', '?', '#', '$', '|', '<', '>'])
-        || target.chars().any(unsafe_char)
-        || target.split('/').any(|s| s == "..")
-    {
+    if target.is_empty() || target.len() > 2048 {
         return None;
     }
+    // Most tokens in a streamed reply are ordinary words. Reject unknown
+    // filenames before checking the entire target for unsafe characters.
     let (path, _, _) = strip_line_col(target);
-    if path.contains(':') {
-        return None;
-    }
     let label = path.rsplit('/').next()?;
-    let ext = label
-        .rsplit_once('.')
-        .map_or("", |(_, ext)| ext)
-        .to_ascii_lowercase();
+    let ext = label.rsplit_once('.').map_or("", |(_, ext)| ext);
+    let lower;
+    let ext = if ext.bytes().any(|c| c.is_ascii_uppercase()) {
+        lower = ext.to_ascii_lowercase();
+        lower.as_str()
+    } else {
+        ext
+    };
     let image = matches!(
-        ext.as_str(),
+        ext,
         "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico" | "tiff"
     );
     if !image
         && !matches!(
-            ext.as_str(),
+            ext,
             "rs" | "toml"
                 | "lock"
                 | "md"
@@ -175,7 +170,16 @@ fn reference(value: &str) -> Option<Link> {
     {
         return None;
     }
-    if label.starts_with('.') || label.contains(['[', ']', '`']) {
+    if target.starts_with(['-', '~'])
+        || path.contains(':')
+        || target.starts_with("//")
+        || target.contains("://")
+        || target.contains(['\\', '?', '#', '$', '|', '<', '>'])
+        || target.chars().any(unsafe_char)
+        || target.split('/').any(|s| s == "..")
+        || label.starts_with('.')
+        || label.contains(['[', ']', '`'])
+    {
         return None;
     }
     Some(Link {

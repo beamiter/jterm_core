@@ -158,11 +158,22 @@ impl Active {
         let excess = (output.len() + text.len()).saturating_sub(MAX_OUTPUT_BYTES);
         let evicted = excess.min(output.len());
         if excess != 0 {
+            if self.output_omitted_bytes == 0 {
+                // These offsets can no longer be published. Drop the owned
+                // link targets now, even if this command runs indefinitely.
+                self.output_annotations = ArchiveAnnotationBuilder::default();
+            }
             output.drain(..evicted);
             self.output_omitted_bytes = self.output_omitted_bytes.saturating_add(excess);
         }
         let start = output.len();
-        output.extend(&text.as_bytes()[excess - evicted..]);
+        let retained = &text.as_bytes()[excess - evicted..];
+        // A non-power-of-two first run can make the last doubling almost
+        // twice the text limit. Completed blocks keep this buffer as well.
+        if start + retained.len() > output.capacity() && output.capacity() > MAX_OUTPUT_BYTES / 2 {
+            output.reserve_exact(MAX_OUTPUT_BYTES - start);
+        }
+        output.extend(retained);
         // Spans and links use absolute offsets in the original text.
         if self.output_omitted_bytes == 0 {
             self.output_annotations
@@ -173,6 +184,7 @@ impl Active {
     fn unavailable(&mut self) {
         if self.output.is_ok() {
             self.output = Err(OutputUnavailable::ScreenOperation);
+            self.output_annotations = ArchiveAnnotationBuilder::default();
             self.output_omitted_bytes = 0;
         }
     }

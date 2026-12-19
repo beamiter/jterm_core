@@ -158,10 +158,9 @@ impl Emulator {
     }
 
     pub(super) fn snapshot_ansi_with_limit(&self, limit: usize) -> Option<String> {
-        use super::pen::SgrScratch;
         use std::fmt::Write as _;
         let mut out = String::from("\x1b[?2026l\x1bc\x1b[?7l\x1b[?6l\x1b[4l");
-        let mut scratch = SgrScratch::default();
+        let mut scratch = super::AnsiScratch::default();
         for index in [NORMAL, ALTERNATE] {
             if index == ALTERNATE {
                 out.push_str("\x1b[?47h\x1b[2J");

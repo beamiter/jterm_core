@@ -153,6 +153,50 @@ impl OutputBuffer {
         }
         self.append(&mut other);
     }
+
+    /// Fill a partial frame directly from one reader span. Keep the unread
+    /// suffix in its original allocation. Let append handle span merging,
+    /// unknown origins and provenance overflow.
+    #[cfg(all(unix, feature = "session-actor"))]
+    pub(crate) fn try_fill_from(&mut self, other: &mut Self, budget: usize) -> bool {
+        let take = budget.saturating_sub(self.len());
+        if take == 0
+            || take > other.len() / 2
+            || self.spans.len() >= MAX_ORIGIN_SPANS
+            || other.spans.len() != 1
+        {
+            return false;
+        }
+        let span = other.spans[0];
+        if span.origin.is_none()
+            || self
+                .spans
+                .back()
+                .is_some_and(|last| last.origin == span.origin)
+        {
+            return false;
+        }
+
+        self.bytes.extend(&other.as_bytes()[..take]);
+        self.bytes.make_contiguous();
+        self.spans.push_back(OriginSpan { len: take, ..span });
+        other.bytes.drain(..take);
+        other.spans[0].offset += take;
+        other.spans[0].len -= take;
+        true
+    }
+
+    /// Only keep a modest scratch buffer between slices of the same batch.
+    #[cfg(all(unix, feature = "session-actor"))]
+    pub(crate) fn recycle_prefix(mut self) -> Self {
+        if self.bytes.capacity() > 64 * 1024 || self.spans.capacity() > 4 {
+            return Self::default();
+        }
+        self.bytes.clear();
+        self.spans.clear();
+        self
+    }
+
     pub fn append(&mut self, other: &mut Self) {
         self.bytes.append(&mut other.bytes);
         self.bytes.make_contiguous();
@@ -307,6 +351,32 @@ mod tests {
         assert_eq!(data.spans.len(), 2);
         assert!(data.spans[1].origin.is_some());
     }
+    #[cfg(all(unix, feature = "session-actor"))]
+    #[test]
+    fn frame_scratch_reuses_small_slices_and_releases_large_allocations() {
+        let mut source = OutputSource::default();
+        let mut large = source.batch(vec![7; 1024 * 1024], Instant::now());
+        let mut frame = OutputBuffer::default();
+        assert!(frame.try_fill_from(&mut large, 4096));
+        let bytes = frame.as_bytes().as_ptr();
+        let spans = frame.spans.as_slices().0.as_ptr();
+        frame = frame.recycle_prefix();
+        assert!(frame.try_fill_from(&mut large, 4096));
+        assert_eq!(frame.as_bytes().as_ptr(), bytes);
+        assert_eq!(frame.spans.as_slices().0.as_ptr(), spans);
+        assert_eq!(frame.fragments().next().unwrap().offset, 4096);
+        frame = frame.recycle_prefix();
+        assert!(frame.try_fill_from(&mut large, 65537));
+        assert_eq!(frame.recycle_prefix().bytes.capacity(), 0);
+
+        let mut many = OutputBuffer::default();
+        for _ in 0..MAX_ORIGIN_SPANS {
+            many.extend(source.batch(vec![1], Instant::now()));
+        }
+        assert!(!many.try_fill_from(&mut large, MAX_ORIGIN_SPANS + 1));
+        assert_eq!(many.recycle_prefix().spans.capacity(), 0);
+    }
+
     #[test]
     fn every_split_point_preserves_bytes_and_source_spans() {
         let mut source = OutputSource::default();

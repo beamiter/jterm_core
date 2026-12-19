@@ -209,10 +209,28 @@ fn patch_row_metadata<T: ?Sized>(
     patches: &[(usize, Arc<T>)],
     row_count: usize,
 ) -> Option<RowMetadata<T>> {
-    if patches.is_empty()
-        && before.is_none_or(|table| edited.iter().all(|(index, _)| table[*index].is_none()))
-    {
-        return before.cloned();
+    if patches.is_empty() {
+        if edited.len() == row_count {
+            return None;
+        }
+        if before.is_none_or(|table| edited.iter().all(|(index, _)| table[*index].is_none())) {
+            return before.cloned();
+        }
+    } else if let Some(table) = before {
+        // Patches are unique and validated against the edit set, even for
+        // reordered rows. Every decoration must match, and no other edited
+        // row can have a decoration that would be cleared by its replacement.
+        let unchanged = patches.iter().all(|(index, value)| {
+            table[*index]
+                .as_ref()
+                .is_some_and(|old| Arc::ptr_eq(old, value))
+        });
+        if unchanged
+            && (patches.len() == edited.len()
+                || patches.len() == edited.iter().filter(|(i, _)| table[*i].is_some()).count())
+        {
+            return Some(table.clone());
+        }
     }
     // delta_to emits metadata in row order. A complete replacement can
     // fill the final allocation from the patch values directly.
@@ -1218,18 +1236,26 @@ impl CellFrame {
             HyperlinkDelta::Snapshot(resources) => resources,
         };
         let hyperlinks = resources.as_ref().and_then(|resources| {
+            // On dense redraws with repeated links, a full check can find
+            // all targets long before visiting every changed cell.
+            let compare_links = delta.rows.len() <= resources.len();
             if self
                 .hyperlinks
                 .as_ref()
                 .is_some_and(|old| Arc::ptr_eq(old, resources))
-                && delta.rows.iter().all(|(index, _)| {
+                && delta.rows.iter().all(|(index, row)| {
                     self.rows[*index]
                         .cells
                         .iter()
-                        .all(|cell| cell.hyperlink_id.is_none())
+                        .zip(row.cells.iter())
+                        .all(|(old, new)| {
+                            old.hyperlink_id.is_none()
+                                || (compare_links && old.hyperlink_id == new.hyperlink_id)
+                        })
                 })
             {
-                // Every target in the base is still referenced by an unchanged row.
+                // All old links survive, including links on a partially
+                // rewritten row. A removed or moved ID needs a full check.
                 Some(resources.clone())
             } else {
                 retain_delta_hyperlinks(resources, &rows)
@@ -1661,6 +1687,70 @@ fn sparse_delta_shares_untouched_underline_and_cluster_tables() {
     assert_eq!(stripped.rows(), updated.rows());
     assert!(stripped.underline_colors.is_none());
     assert!(stripped.annotations.is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn status_edits_share_unchanged_decorations_but_recheck_removed_links() {
+    let mut terminal = crate::terminal::Terminal::new(4, 16).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_hyperlinks(|_, _| true);
+    for row in [2, 4] {
+        terminal
+            .feed(
+                format!(
+                    "\x1b[{row};1H\x1b]8;;https://example.test/{row}\x07build\x1b]8;;\x07\x1b[4;58;5;33me\u{301}\x1b[0m"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+    }
+    let limits = Limits {
+        max_rows: 4,
+        max_cols: 16,
+        max_cells: 64,
+    };
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[1;8Hdone\x1b[4;8Hqueued").unwrap();
+    let after = terminal.frame().unwrap();
+    let mut delta = before.delta_to(&after).unwrap();
+    delta.rows.reverse();
+    let applied = before.apply(&delta, limits).unwrap();
+    assert_eq!(applied, after);
+    assert!(Arc::ptr_eq(
+        before.underline_colors.as_ref().unwrap(),
+        applied.underline_colors.as_ref().unwrap(),
+    ));
+    assert!(Arc::ptr_eq(
+        before.annotations.as_ref().unwrap(),
+        applied.annotations.as_ref().unwrap(),
+    ));
+
+    // A raw edit without metadata clears the original decoration even
+    // when every explicit patch still shares its Arc with the base.
+    delta.rows[1] = (1, before.rows()[1].clone());
+    let cleared = before.apply(&delta, limits).unwrap();
+    assert_eq!(cleared.cluster_text(1, 5), None);
+    assert!(cleared.underline_color_runs(1).is_empty());
+    assert_eq!(cleared.cluster_text(3, 5), Some("e\u{301}"));
+
+    // Public row patches can change after capture. An erased link must
+    // release its target even when the delta carries the base's link table.
+    let removed = before.rows()[3].cells[0].hyperlink_id;
+    let retained = before.rows()[1].cells[0].hyperlink_id;
+    assert_eq!(delta.rows[0].0, 3);
+    Arc::make_mut(&mut delta.rows[0].1.cells)[..5].fill(TerminalCell::default());
+    let stripped = before.apply(&delta, limits).unwrap();
+    assert_eq!(stripped.hyperlink_target(removed), None);
+    assert_eq!(
+        stripped.hyperlink_target(retained),
+        Some("https://example.test/2")
+    );
+    assert_eq!(
+        applied.hyperlink_target(removed),
+        Some("https://example.test/4")
+    );
 }
 
 #[cfg(test)]

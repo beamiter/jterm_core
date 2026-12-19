@@ -87,6 +87,16 @@ impl Params {
         self.current = (value * 10 + i32::from(digit)).min(MAX_PARAM_VALUE);
     }
 
+    /// The contiguous ASCII range 0x30..=0x3b contains exactly the digits
+    /// and the two CSI parameter separators.
+    fn push_parameter_byte(&mut self, byte: u8) {
+        if byte <= b'9' {
+            self.push_digit(byte - b'0');
+        } else {
+            self.finish_param(byte == b':');
+        }
+    }
+
     fn finish_param(&mut self, colon: bool) {
         self.started = true;
         if self.len < MAX_PARAMS {
@@ -259,6 +269,30 @@ impl Utf8 {
     }
 }
 
+const HIGH_BITS: u64 = 0x8080_8080_8080_8080;
+
+fn printable_ascii_len(mut bytes: &[u8]) -> usize {
+    let mut len = 0;
+    while let Some(block) = bytes.first_chunk::<8>() {
+        let word = u64::from_ne_bytes(*block);
+        // Reject high bytes, ASCII controls (borrow into bit 7) and DEL
+        // (carry into bit 7). Any cross-byte borrow or carry already
+        // implies at least one invalid byte, so retry that block bytewise.
+        let check = word
+            | word.wrapping_sub(0x2020_2020_2020_2020)
+            | word.wrapping_add(0x0101_0101_0101_0101);
+        if check & HIGH_BITS != 0 {
+            break;
+        }
+        bytes = &bytes[8..];
+        len += 8;
+    }
+    len + bytes
+        .iter()
+        .take_while(|&&b| (0x20..0x7f).contains(&b))
+        .count()
+}
+
 pub(super) struct Parser {
     state: State,
     utf8: Utf8,
@@ -354,15 +388,49 @@ impl Parser {
     pub(super) fn advance<P: Perform>(&mut self, performer: &mut P, bytes: &[u8]) {
         let mut i = 0;
         while i < bytes.len() {
-            if self.state == State::Ground && self.utf8.idle() {
-                // The hot path: plain text is by far the bulk of any capture,
-                // so hand whole printable-ASCII runs over at once.
-                let start = i;
-                while i < bytes.len() && (0x20..0x7f).contains(&bytes[i]) {
-                    i += 1;
+            if self.utf8.idle() {
+                let rest = &bytes[i..];
+                match self.state {
+                    State::Ground if (0x20..0x7f).contains(&rest[0]) => {
+                        let n = printable_ascii_len(rest);
+                        performer.print_ascii(&rest[..n]);
+                        i += n;
+                        continue;
+                    }
+                    State::Ground
+                        if rest[0] >= 0xc3
+                            && rest.first_chunk::<8>().is_some_and(|word| {
+                                u64::from_ne_bytes(*word) & HIGH_BITS == HIGH_BITS
+                            }) =>
+                    {
+                        // Decode dense non-ASCII text in bounded batches. Stop
+                        // before C1 controls, invalid sequences and partial scalars
+                        // so the incremental decoder retains all recovery semantics.
+                        let window = &rest[..rest.len().min(128)];
+                        let text = window.utf8_chunks().next().unwrap().valid();
+                        let start = i;
+                        for ch in text.chars().take_while(|&ch| ch >= '\u{a0}') {
+                            performer.print(ch);
+                            i += ch.len_utf8();
+                        }
+                        if i > start {
+                            continue;
+                        }
+                    }
+                    State::CsiEntry | State::CsiParam if (b'0'..=b';').contains(&rest[0]) => {
+                        // Leave the first non-parameter byte to the state machine.
+                        self.state = State::CsiParam;
+                        for &byte in rest.iter().take_while(|&&b| (b'0'..=b';').contains(&b)) {
+                            self.params.push_parameter_byte(byte);
+                            i += 1;
+                        }
+                        continue;
+                    }
+                    _ => {}
                 }
-                if i > start {
-                    performer.print_ascii(&bytes[start..i]);
+                if rest[0].is_ascii() {
+                    self.code_point(performer, u32::from(rest[0]));
+                    i += 1;
                     continue;
                 }
             }
@@ -496,16 +564,8 @@ impl Parser {
             },
             State::CsiEntry | State::CsiParam => match code {
                 0x00..=0x1f => performer.execute(code),
-                0x30..=0x39 => {
-                    self.params.push_digit((code - 0x30) as u8);
-                    self.state = State::CsiParam;
-                }
-                0x3a => {
-                    self.params.finish_param(true);
-                    self.state = State::CsiParam;
-                }
-                0x3b => {
-                    self.params.finish_param(false);
+                0x30..=0x3b => {
+                    self.params.push_parameter_byte(code as u8);
                     self.state = State::CsiParam;
                 }
                 0x3c..=0x3f => {
@@ -569,6 +629,26 @@ impl Parser {
                     self.state = State::Escape;
                     self.code_point(performer, code);
                 }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn printable_ascii_blocks_stop_at_every_nonprintable_byte() {
+        for index in 0..24 {
+            for byte in u8::MIN..=u8::MAX {
+                let mut input = *b"~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ ~ x";
+                input[index] = byte;
+                let expected = input
+                    .iter()
+                    .position(|b| !(0x20..0x7f).contains(b))
+                    .unwrap_or(input.len());
+                assert_eq!(printable_ascii_len(&input), expected, "{byte} at {index}");
             }
         }
     }

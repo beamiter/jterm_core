@@ -33,6 +33,9 @@ pub struct OutputProgress {
 pub struct OrderedOutput {
     events: Receiver<SessionEvent>,
     pub(super) ended: Arc<AtomicBool>,
+    // When one more reader batch crosses the budget, keep the earlier
+    // bytes separate until admission. Reuse the prefix for later slices.
+    prefix: OutputBuffer,
     buffered: OutputBuffer,
     notice: Option<OutputNotice>,
     finished: bool,
@@ -44,6 +47,7 @@ impl OrderedOutput {
         Self {
             events,
             ended: Arc::new(AtomicBool::new(false)),
+            prefix: OutputBuffer::default(),
             buffered: OutputBuffer::default(),
             notice: None,
             finished: false,
@@ -52,7 +56,7 @@ impl OrderedOutput {
     }
 
     pub(super) fn buffered_bytes(&self) -> usize {
-        self.buffered.len()
+        self.prefix.len() + self.buffered.len()
     }
 
     pub(super) fn is_finished(&self) -> bool {
@@ -83,9 +87,16 @@ impl OrderedOutput {
 
         // Collect at most one reader chunk beyond the budget, retaining its
         // origin and offset if the parser has to consume it across polls.
-        while self.buffered.len() < budget && self.notice.is_none() {
+        while self.buffered_bytes() < budget && self.notice.is_none() {
             let notice = match self.events.try_recv() {
                 Ok(SessionEvent::Output(batch)) => {
+                    if !self.buffered.is_empty()
+                        && batch.len() > budget - self.buffered.len()
+                        && self.prefix.is_empty()
+                    {
+                        self.prefix = std::mem::replace(&mut self.buffered, batch);
+                        break;
+                    }
                     self.buffered.extend(batch);
                     continue;
                 }
@@ -109,7 +120,23 @@ impl OrderedOutput {
             self.notice = Some(notice);
         }
 
-        if budget == 0 || (!self.buffered.is_empty() && !admit()) {
+        let admitted = budget != 0 && (self.buffered.is_empty() || admit());
+        let mut prefix = std::mem::take(&mut self.prefix);
+        if admitted && prefix.try_fill_from(&mut self.buffered, budget) {
+            // A nonempty suffix remains. Any exit notice must wait for it.
+            apply(&prefix, true);
+            self.prefix = prefix.recycle_prefix();
+            return OutputProgress {
+                bytes_applied: budget,
+                has_more: true,
+                ..OutputProgress::default()
+            };
+        }
+        if !prefix.is_empty() {
+            prefix.extend(std::mem::take(&mut self.buffered));
+            self.buffered = prefix;
+        }
+        if !admitted {
             self.buffered.quarantine();
             return OutputProgress {
                 has_more: self.has_pending(),
@@ -206,6 +233,89 @@ mod tests {
         assert!(!output.has_pending());
         let done = output.advance(16, || unreachable!(), |_, _| unreachable!());
         assert!(done.notice.is_none());
+    }
+
+    #[test]
+    fn mixed_budget_keeps_the_large_suffix_in_place_and_preserves_its_origin() {
+        let (sender, receiver) = bounded(3);
+        let mut output = OrderedOutput::new(receiver);
+        let mut source = OutputSource::default();
+        let at = Instant::now();
+        let owner = crate::reply_owner::ReplyOwner {
+            source: source.epoch().unwrap(),
+            epoch: 7,
+        };
+        let large = source.coalesced_owned(vec![42; 65536], Some(at), Some(owner));
+        let original = large.as_bytes().as_ptr();
+        let origin = large.fragments().next().unwrap().origin;
+        sender
+            .send(SessionEvent::Output(source.batch(b"first".to_vec(), at)))
+            .unwrap();
+        sender.send(SessionEvent::Output(large)).unwrap();
+        sender.send(SessionEvent::Exit(17)).unwrap();
+        let applied = output.advance(
+            4096,
+            || sender.len() == 1,
+            |data, more| {
+                assert!(more);
+                let fragments: Vec<_> = data.fragments().collect();
+                assert_eq!(fragments.len(), 2);
+                assert_eq!(fragments[0].bytes, b"first");
+                assert_eq!(fragments[1].bytes, &[42; 4091]);
+                assert_eq!(fragments[1].offset, 0);
+                assert_eq!(fragments[1].origin, origin);
+            },
+        );
+        assert_eq!(applied.bytes_applied, 4096);
+        assert!(applied.has_more && applied.notice.is_none());
+        assert_eq!(output.buffered_bytes(), 65536 - 4091);
+        let last = output.advance(
+            65536,
+            || true,
+            |data, more| {
+                assert!(!more);
+                let part = data.fragments().next().unwrap();
+                assert_eq!(part.bytes.as_ptr(), original.wrapping_add(4091));
+                assert_eq!(part.offset, 4091);
+                assert_eq!(part.origin, origin);
+                assert!(!part.quarantined);
+            },
+        );
+        assert!(matches!(
+            last.notice,
+            Some(OutputNotice::Exited { code: Some(17), .. })
+        ));
+    }
+
+    #[test]
+    fn closed_gate_parks_both_sides_of_a_mixed_budget_boundary() {
+        let (sender, receiver) = bounded(3);
+        let mut output = OrderedOutput::new(receiver);
+        let mut source = OutputSource::default();
+        for data in [b"a".as_slice(), b"bcdefghi", b"later"] {
+            sender
+                .send(SessionEvent::Output(
+                    source.batch(data.to_vec(), Instant::now()),
+                ))
+                .unwrap();
+        }
+        let held = output.advance(3, || false, |_, _| unreachable!());
+        assert!(held.parked && held.has_more);
+        assert_eq!(output.buffered_bytes(), 9);
+        assert_eq!(sender.len(), 1);
+        let released = output.advance(
+            32,
+            || true,
+            |data, _| {
+                assert_eq!(data.as_bytes(), b"abcdefghilater");
+                let parts = data.fragments().collect::<Vec<_>>();
+                assert_eq!(parts.len(), 3);
+                assert!(parts[0].quarantined && parts[1].quarantined);
+                assert_eq!(parts[1].bytes, b"bcdefghi");
+                assert!(!parts[2].quarantined);
+            },
+        );
+        assert!(!released.has_more);
     }
 
     #[test]

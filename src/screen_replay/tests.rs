@@ -414,6 +414,60 @@ fn sgr_carries_across_rows_and_diffs_minimally() {
 }
 
 #[test]
+fn repeated_transitions_reuse_exact_osc_and_sgr_bytes_within_budget() {
+    let open = "\x1b]8;id=1;https://example.test/路径\x1b\\";
+    let close = "\x1b]8;;\x1b\\";
+    let pair = format!("{open}\x1b[1;38;2;9;100;255m界{close}\x1b[0m.");
+    let line = pair.repeat(24);
+    let mut live = ScreenReplay::new(80, 4);
+    let ansi = format!("{line}\r\n{line}");
+    live.feed(ansi.as_bytes());
+    let snapshot = live.snapshot_ansi();
+    assert!(live.snapshot_ansi_bounded(snapshot.len() - 1).is_err());
+    assert_eq!(
+        live.snapshot_ansi_bounded(snapshot.len()).unwrap(),
+        snapshot
+    );
+    let out = live.finish();
+    assert_eq!(out.to_ansi(), ansi);
+    assert_eq!(out.to_ansi_with_budget(ansi.len()).unwrap(), ansi);
+    assert!(out.to_ansi_with_budget(ansi.len() - 1).is_none());
+}
+
+#[test]
+fn repeated_and_colliding_palette_pairs_keep_both_pen_identities() {
+    // More than a full cache's worth of styles, all with the same destination.
+    let mut ansi = String::new();
+    for index in (0..32).chain(0..32).chain((0..32).rev()) {
+        write!(ansi, "\x1b[38;5;{index}mA\x1b[38;5;255mB").unwrap();
+    }
+    ansi.push_str("\x1b[0m");
+    assert_eq!(replay(240, 2, ansi.as_bytes()).to_ansi(), ansi);
+}
+
+#[test]
+fn bulk_decoding_keeps_split_controls_csi_and_invalid_utf8() {
+    let mut input = format!(
+        "01234567\x7f ~abc\x1b[38:2::10:99:200;4:3m{}\u{9b}0m!",
+        "界📦e\u{301}".repeat(20),
+    )
+    .into_bytes();
+    input.extend_from_slice(b"\xe4\xb8?\xff\x1b[6553501;:;3;2;1mxyz\x1b[38:2::");
+    let mut whole = ScreenReplay::new(80, 6);
+    whole.feed(&input);
+    let snapshot = whole.snapshot_ansi();
+    let ansi = whole.finish().to_ansi();
+    for chunk_len in 1..=input.len() {
+        let mut split = ScreenReplay::new(80, 6);
+        for chunk in input.chunks(chunk_len) {
+            split.feed(chunk);
+        }
+        assert_eq!(split.snapshot_ansi(), snapshot, "chunk={chunk_len}");
+        assert_eq!(split.finish().to_ansi(), ansi, "chunk={chunk_len}");
+    }
+}
+
+#[test]
 fn sgr_per_cell_colours_keep_exact_decimal_parameters() {
     let mut ansi = String::new();
     for n in 0..=u8::MAX {

@@ -319,6 +319,45 @@ struct Pending {
     ui: Approval,
 }
 
+struct Record {
+    key: String,
+    item: Entry,
+    // Derived from the exact assistant text on first publication. Keep these
+    // separate from source paths so they do not change history eviction.
+    assistant_paths: Option<Vec<String>>,
+}
+
+impl Record {
+    fn append_delta(&mut self, delta: &str, output: bool) {
+        if output {
+            append(&mut self.item.details, delta, MAX_DETAIL);
+        } else {
+            let len = self.item.text.len();
+            append(&mut self.item.text, delta, MAX_TEXT);
+            if self.item.text.len() != len {
+                self.assistant_paths = None;
+            }
+        }
+    }
+
+    fn project(&mut self) -> Entry {
+        let mut entry = self.item.clone();
+        if entry.kind == "activity" {
+            entry.details = format!("{}\n{}", entry.text, entry.details);
+        } else if entry.kind == "assistant" {
+            if let Some(paths) = &self.assistant_paths {
+                entry.paths.clone_from(paths);
+            } else {
+                for link in crate::codex_conversation::links(&entry.text) {
+                    add_path(&mut entry, &link.target);
+                }
+                self.assistant_paths = Some(entry.paths.clone());
+            }
+        }
+        entry
+    }
+}
+
 struct Session {
     view: Snapshot,
     seq: u64,
@@ -328,7 +367,7 @@ struct Session {
     turn: Option<String>,
     cancel: bool,
     approvals: VecDeque<Pending>,
-    records: VecDeque<(String, Entry)>,
+    records: VecDeque<Record>,
     file_changes: HashMap<String, Value>,
     streamed_outputs: HashMap<String, String>,
     history_cursor: Option<String>,
@@ -345,29 +384,30 @@ fn bounded_text(text: &str, max: usize) -> String {
     while !text.is_char_boundary(n) {
         n -= 1
     }
-    let mut value = text[..n].replace(
-        |c: char| {
-            (c.is_control() && !matches!(c, '\t' | '\n'))
-                || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-        },
-        "",
-    );
+    let mut value = text[..n].replace(unsafe_char, "");
     if n < text.len() {
         value.push('…')
     }
     value
 }
 
+fn unsafe_char(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\t' | '\n'))
+        || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
 fn contains_unsafe_char(text: &str) -> bool {
-    text.chars().any(|c| {
-        (c.is_control() && !matches!(c, '\t' | '\n'))
-            || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
-    })
+    text.chars().any(unsafe_char)
 }
 
 fn append(out: &mut String, text: &str, max: usize) {
     if out.len() < max {
-        out.push_str(&bounded_text(text, max - out.len()))
+        let room = max - out.len();
+        if text.len() <= room && !contains_unsafe_char(text) {
+            out.push_str(text);
+        } else {
+            out.push_str(&bounded_text(text, room));
+        }
     }
 }
 
@@ -1142,13 +1182,8 @@ impl Session {
                         let stream = self.streamed_outputs.entry(key.clone()).or_default();
                         append(stream, delta, MAX_DETAIL);
                     }
-                    if let Some((_, entry)) = self.records.iter_mut().rev().find(|(k, _)| *k == key)
-                    {
-                        if is_output {
-                            append(&mut entry.details, delta, MAX_DETAIL)
-                        } else {
-                            append(&mut entry.text, delta, MAX_TEXT)
-                        }
+                    if let Some(record) = self.records.iter_mut().rev().find(|r| r.key == key) {
+                        record.append_delta(delta, is_output);
                         self.changed = true;
                     } else if method == "item/commandExecution/outputDelta" {
                         self.item(
@@ -1160,10 +1195,8 @@ impl Session {
                             &turn,
                             &json!({"type":"fileChange","status":"inProgress","changes":[],"id":item_id}),
                         );
-                        if let Some((_, entry)) =
-                            self.records.iter_mut().rev().find(|(k, _)| *k == key)
-                        {
-                            append(&mut entry.details, delta, MAX_DETAIL);
+                        if let Some(record) = self.records.iter_mut().rev().find(|r| r.key == key) {
+                            record.append_delta(delta, true);
                             self.changed = true;
                         }
                     } else if method == "item/plan/delta" {
@@ -1405,13 +1438,13 @@ impl Session {
             }
             return;
         }
-        let existing_keys: HashSet<String> = self.records.iter().map(|(k, _)| k.clone()).collect();
         let tail = std::mem::take(&mut self.records);
+        let existing_keys: HashSet<_> = tail.iter().map(|r| r.key.as_str()).collect();
         for turn in turns {
             let id = s(turn, "id");
             for item in turn["items"].as_array().into_iter().flatten() {
                 let item_id = s(item, "id");
-                if existing_keys.contains(&format!("{id}:{item_id}")) {
+                if existing_keys.contains(format!("{id}:{item_id}").as_str()) {
                     continue;
                 }
                 self.item(id, item);
@@ -1689,7 +1722,8 @@ impl Session {
         }
         data.text = bounded_text(&data.text, MAX_TEXT);
         data.details = bounded_text(&data.details, MAX_DETAIL);
-        if let Some((_, prev)) = self.records.iter_mut().rev().find(|(k, _)| *k == key) {
+        if let Some(record) = self.records.iter_mut().rev().find(|r| r.key == key) {
+            let prev = &mut record.item;
             if data.kind == "activity"
                 && data.details.ends_with('\n')
                 && prev.details.starts_with(&data.details)
@@ -1698,9 +1732,14 @@ impl Session {
             }
             data.id = prev.id;
             *prev = data;
+            record.assistant_paths = None;
         } else {
             data.id = self.next();
-            self.records.push_back((key, data));
+            self.records.push_back(Record {
+                key,
+                item: data,
+                assistant_paths: None,
+            });
         }
         self.trim();
         self.changed = true;
@@ -1713,7 +1752,8 @@ impl Session {
             .iter()
             .rev()
             .take(MAX_ITEMS)
-            .take_while(|(_, e)| {
+            .take_while(|record| {
+                let e = &record.item;
                 used +=
                     e.text.len() + e.details.len() + e.paths.iter().map(String::len).sum::<usize>();
                 used <= MAX_HISTORY
@@ -1721,9 +1761,9 @@ impl Session {
             .count();
         let drop_count = self.records.len().saturating_sub(keep);
         if drop_count > 0 {
-            for (k, _) in self.records.drain(..drop_count) {
-                self.file_changes.remove(&k);
-                self.streamed_outputs.remove(&k);
+            for record in self.records.drain(..drop_count) {
+                self.file_changes.remove(&record.key);
+                self.streamed_outputs.remove(&record.key);
             }
         }
     }
@@ -1731,17 +1771,24 @@ impl Session {
     fn publish(&mut self, output: &Mutex<Arc<Snapshot>>, busy: &AtomicBool) {
         self.trim();
         self.view.revision += 1;
-        self.view.entries.clear();
-        self.view.approval = self.approvals.front().map(|a| a.ui.clone());
-        self.view.approvals_pending = self.approvals.len();
-        for (_, item) in &self.records {
+        // The session stores metadata and raw records. Build the published
+        // entries once, directly in the immutable snapshot given to the UI.
+        let mut snapshot = self.view.clone();
+        snapshot.entries =
+            Vec::with_capacity(self.records.len() + usize::from(self.pending_user.is_some()));
+        snapshot.approval = self.approvals.front().map(|a| a.ui.clone());
+        snapshot.approvals_pending = self.approvals.len();
+        for record in &mut self.records {
+            let item = &record.item;
             if item.kind == "activity" {
-                if let Some(prev) = self.view.entries.last_mut().filter(|e| {
+                if let Some(prev) = snapshot.entries.last_mut().filter(|e| {
                     e.kind == "activity"
                         && e.details.len() + item.details.len() + item.text.len() < 4 * MAX_DETAIL
                 }) {
-                    prev.details
-                        .push_str(&format!("\n\n{}\n{}", item.text, item.details));
+                    prev.details.push_str("\n\n");
+                    prev.details.push_str(&item.text);
+                    prev.details.push('\n');
+                    prev.details.push_str(&item.details);
                     for path in &item.paths {
                         add_path(prev, path)
                     }
@@ -1751,27 +1798,20 @@ impl Session {
                         .and_then(|n| n.parse::<usize>().ok())
                         .unwrap_or(1)
                         + 1;
-                    prev.item_type = "activityGroup".into();
-                    if item.status == "inProgress" {
+                    if prev.item_type != "activityGroup" {
+                        prev.item_type = "activityGroup".into();
+                    }
+                    if item.status == "inProgress" && prev.status != "inProgress" {
                         prev.status = "inProgress".into();
                     }
                     prev.text = format!("{count} 项操作");
                     continue;
                 }
             }
-            let mut entry = item.clone();
-            if entry.kind == "activity" {
-                entry.details = format!("{}\n{}", entry.text, entry.details);
-            }
-            if entry.kind == "assistant" {
-                for link in crate::codex_conversation::links(&entry.text) {
-                    add_path(&mut entry, &link.target)
-                }
-            }
-            self.view.entries.push(entry);
+            snapshot.entries.push(record.project());
         }
         if let Some((text, images)) = &self.pending_user {
-            self.view.entries.push(Entry {
+            snapshot.entries.push(Entry {
                 id: 0,
                 kind: "user".into(),
                 item_type: "userMessage".into(),
@@ -1781,7 +1821,14 @@ impl Session {
                 paths: images.clone(),
             });
         }
-        *output.lock().unwrap_or_else(|p| p.into_inner()) = Arc::new(self.view.clone());
+        let snapshot = Arc::new(snapshot);
+        // The last reader of a long transcript may be this publisher. Free
+        // the old copy after releasing the lock used by Client::snapshot.
+        let previous = {
+            let mut slot = output.lock().unwrap_or_else(|p| p.into_inner());
+            std::mem::replace(&mut *slot, snapshot)
+        };
+        drop(previous);
         if self.view.ready && !self.view.running {
             busy.store(false, Ordering::Release)
         }
@@ -1794,7 +1841,7 @@ fn add_path(entry: &mut Entry, path: &str) {
         && path.len() <= 2048
         && entry.paths.len() < 24
         && !entry.paths.iter().any(|p| p == path)
-        && bounded_text(path, 2048) == path
+        && !contains_unsafe_char(path)
     {
         entry.paths.push(path.into());
     }
@@ -1955,6 +2002,62 @@ mod tests {
         c.receive(json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"turn","status":"completed"}}})).unwrap();
         assert!(!c.view.running);
         assert!(snapshot(&mut c).approval.is_none());
+    }
+
+    #[test]
+    fn assistant_paths_follow_streamed_edits_without_mutating_older_snapshots() {
+        let mut c = running();
+        let chunk = |delta: &str| {
+            json!({
+                "method":"item/agentMessage/delta",
+                "params":{"threadId":"a","turnId":"turn","itemId":"msg","delta":delta}
+            })
+        };
+        c.receive(chunk("src/lib.")).unwrap();
+        assert!(snapshot(&mut c).entries[0].paths.is_empty());
+        c.receive(chunk("r")).unwrap();
+        assert_eq!(snapshot(&mut c).entries[0].paths, ["src/lib.r"]);
+        c.receive(chunk("s")).unwrap();
+        let first = snapshot(&mut c);
+        assert_eq!(first.entries[0].paths, ["src/lib.rs"]);
+        assert_eq!(snapshot(&mut c).entries, first.entries);
+
+        c.receive(chunk("x")).unwrap();
+        assert!(snapshot(&mut c).entries[0].paths.is_empty());
+        for path in ["src/one.rs", "src/two.rs"] {
+            c.item(
+                "turn",
+                &json!({"type":"agentMessage","id":"msg","text":path}),
+            );
+            let after = snapshot(&mut c);
+            assert_eq!(after.entries[0].id, first.entries[0].id);
+            assert_eq!(after.entries[0].paths, [path]);
+        }
+        assert_eq!(first.entries[0].text, "src/lib.rs");
+        assert_eq!(first.entries[0].paths, ["src/lib.rs"]);
+    }
+
+    #[test]
+    fn publishing_derived_assistant_paths_does_not_consume_the_source_history_budget() {
+        let mut c = running();
+        let count = MAX_HISTORY.div_ceil(MAX_TEXT);
+        for i in 0..count {
+            let size = MAX_TEXT.min(MAX_HISTORY - i * MAX_TEXT);
+            let text = format!("a.rs {}", "x".repeat(size - 5));
+            c.item(
+                "turn",
+                &json!({"type":"agentMessage","id":i.to_string(),"text":text}),
+            );
+        }
+        let first = snapshot(&mut c);
+        assert_eq!(first.entries.len(), count);
+        assert!(first.entries.iter().all(|e| e.paths == ["a.rs"]));
+        assert_eq!(snapshot(&mut c).entries, first.entries);
+        c.item(
+            "turn",
+            &json!({"type":"agentMessage","id":"extra","text":"!"}),
+        );
+        assert_eq!(snapshot(&mut c).entries[0].id, first.entries[1].id);
     }
 
     #[test]

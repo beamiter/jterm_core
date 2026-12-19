@@ -30,26 +30,42 @@ def enable_subreaper():
 
 def child_identity(pid):
     """Read one known child's PPID and immutable process birth marker."""
-    fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
-    return {'pid': pid, 'parent_pid': int(fields[1]), 'start_ticks': fields[19]}
+    # A process name need not be UTF-8. Decode only the numeric fields.
+    fields = Path(f'/proc/{pid}/stat').read_bytes().rsplit(b')', 1)[1].split()
+    return {'pid': pid, 'parent_pid': int(fields[1]), 'start_ticks': fields[19].decode('ascii')}
 
 
 def owned_child_pids():
     """Enumerate this process's direct children, including adopted helpers."""
     children = set()
+    candidates = children
     for thread in Path('/proc/self/task').iterdir():
         try:
             children.update(int(pid) for pid in (thread / 'children').read_text().split())
         except FileNotFoundError:
-            # A collector thread can finish while its child list is sampled.
-            continue
+            if not thread.exists():
+                continue
+            # Linux without CONFIG_PROC_CHILDREN requires a process census
+            # during sampling and teardown. Match the RSS collector's bound.
+            candidates = children.copy()
+            for path in Path('/proc').iterdir():
+                if path.name.isdecimal():
+                    candidates.add(int(path.name))
+                    if len(candidates) > 65536:
+                        raise RuntimeError('process census exceeds safety limit')
+            break
     owned = []
-    for pid in sorted(children):
+    for pid in sorted(candidates):
         try:
             if child_identity(pid)['parent_pid'] == os.getpid():
                 owned.append(pid)
-        except FileNotFoundError:
+        except (FileNotFoundError, ProcessLookupError):
             continue
+        except PermissionError:
+            # Unrelated processes can restrict stat access. Never silently
+            # lose a child already identified by a task's children file.
+            if pid in children:
+                raise
     return owned
 
 

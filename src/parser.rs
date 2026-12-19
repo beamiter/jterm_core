@@ -7,6 +7,7 @@
 /// OSC carries titles and clipboard data. One MiB is ample for supported
 /// payloads while bounding malformed strings that never send a terminator.
 const MAX_OSC_PAYLOAD_BYTES: usize = 1024 * 1024;
+const MAX_CSI_PARAMS: usize = 4096;
 
 /// Per-field cap for app-driven desktop notifications (OSC 9 / OSC 777),
 /// matching the frost in-engine limit so the family behaves identically.
@@ -481,12 +482,41 @@ fn is_mouse_mode(mode: u32) -> bool {
     )
 }
 
-fn alt_screen_mode(params: &[u8]) -> Option<u32> {
-    match params {
-        b"?47" => Some(47),
-        b"?1047" => Some(1047),
-        b"?1049" => Some(1049),
-        _ => None,
+/// Coalesce complete numeric SGR and cursor edits with the surrounding
+/// display text. The ASCII final also ends any pending UTF-8 prefix. Leave
+/// partial, private, malformed and overlong CSI to the state machine, as
+/// well as commands with host side effects (notably ED, DA and DSR).
+fn next_ground_boundary(data: &[u8]) -> Option<usize> {
+    if data.len() < 3 {
+        return data.iter().position(|&byte| matches!(byte, 0x1b | 0x9b));
+    }
+    let mut start = 0;
+    loop {
+        let esc = start + memchr::memchr2(0x1b, 0x9b, &data[start..])?;
+        // A C1 lookalike can be part of ordinary UTF-8 (e.g. 書).
+        // For shorter prefixes the previous feed can affect its meaning.
+        if data[esc] == 0x9b {
+            if esc >= 3 {
+                let mut tail = GroundUtf8Tail::default();
+                tail.extend(&data[esc - 3..esc]);
+                if classify_ground_c1(&tail) == C1GroundRole::Utf8Continuation {
+                    start = esc + 1;
+                    continue;
+                }
+            }
+            return Some(esc);
+        }
+        let Some(body) = data[esc..].strip_prefix(b"\x1b[") else {
+            return Some(esc);
+        };
+        let mut params = 0;
+        while params < MAX_CSI_PARAMS && matches!(body.get(params), Some(b'0'..=b';')) {
+            params += 1;
+        }
+        match body.get(params) {
+            Some(b'm' | b'A'..=b'I' | b'K' | b'f' | b'd') => start = esc + 3 + params,
+            _ => return Some(esc),
+        }
     }
 }
 
@@ -511,25 +541,6 @@ fn is_erase_display(params: &[u8]) -> bool {
 
 fn is_erase_scrollback(params: &[u8]) -> bool {
     is_ordinary_numeric_param(params, 3)
-}
-
-fn is_mouse_reporting_mode(params: &[u8]) -> bool {
-    matches!(
-        params,
-        b"?9"
-            | b"?1000"
-            | b"?1001"
-            | b"?1002"
-            | b"?1003"
-            | b"?1005"
-            | b"?1006"
-            | b"?1015"
-            | b"?1016"
-    )
-}
-
-fn is_focus_reporting_mode(params: &[u8]) -> bool {
-    matches!(params, b"?1004")
 }
 
 /// A small decimal CSI parameter. Non-digits end the number; an absent one is
@@ -657,42 +668,30 @@ impl Parser {
     /// Apply each `?N` token from a `CSI ? Pm h/l` to the snooped state.
     /// `enable` = true for `h`, false for `l`. Unknown modes are ignored —
     /// they still pass through to the VTE.
-    fn update_dec_private_modes(&mut self, params: &[u8], enable: bool) -> Vec<u32> {
-        let mut modes = Vec::new();
-        for token in params.split(|&c| c == b';') {
-            // Each token may itself start with `?` if the shell sent
-            // `CSI ?1;?2 h`; tolerate that.
-            let token = token.strip_prefix(b"?").unwrap_or(token);
-            let n: u32 = match std::str::from_utf8(token).ok().and_then(|s| s.parse().ok()) {
-                Some(n) => n,
-                None => continue,
-            };
-            modes.push(n);
-            let (flags, bit) = match n {
-                2004 => {
-                    self.bracketed_paste = enable;
-                    continue;
-                }
-                1004 => {
-                    self.focus_events = enable;
-                    continue;
-                }
-                9 => (&mut self.mouse_tracking, 1),
-                1000 => (&mut self.mouse_tracking, 2),
-                1002 => (&mut self.mouse_tracking, 4),
-                1003 => (&mut self.mouse_tracking, 8),
-                1005 => (&mut self.mouse_encoding, 1),
-                1015 => (&mut self.mouse_encoding, 2),
-                1006 => (&mut self.mouse_encoding, 4),
-                _ => continue,
-            };
-            if enable {
-                *flags |= bit;
-            } else {
-                *flags &= !bit;
+    fn update_dec_private_mode(&mut self, mode: u32, enable: bool) {
+        let (flags, bit) = match mode {
+            2004 => {
+                self.bracketed_paste = enable;
+                return;
             }
+            1004 => {
+                self.focus_events = enable;
+                return;
+            }
+            9 => (&mut self.mouse_tracking, 1),
+            1000 => (&mut self.mouse_tracking, 2),
+            1002 => (&mut self.mouse_tracking, 4),
+            1003 => (&mut self.mouse_tracking, 8),
+            1005 => (&mut self.mouse_encoding, 1),
+            1015 => (&mut self.mouse_encoding, 2),
+            1006 => (&mut self.mouse_encoding, 4),
+            _ => return,
+        };
+        if enable {
+            *flags |= bit;
+        } else {
+            *flags &= !bit;
         }
-        modes
     }
 
     pub fn feed(&mut self, data: &[u8], events: &mut Vec<ParserEvent>) {
@@ -804,7 +803,7 @@ impl Parser {
         let len = data.len();
         while i < len {
             if matches!(self.state, State::Ground) {
-                match memchr::memchr2(0x1b, 0x9b, &data[i..]) {
+                match next_ground_boundary(&data[i..]) {
                     Some(off) => {
                         if off > 0 {
                             let plain = &data[i..i + off];
@@ -967,10 +966,7 @@ impl Parser {
                                                 continue;
                                             }
                                             let token = mode.to_string();
-                                            self.update_dec_private_modes(
-                                                token.as_bytes(),
-                                                b == b'h',
-                                            );
+                                            self.update_dec_private_mode(mode, b == b'h');
                                             events.push(ParserEvent::DecsetMode {
                                                 mode,
                                                 set: b == b'h',
@@ -986,16 +982,8 @@ impl Parser {
                                     }
                                     continue;
                                 }
-                            }
-                        }
-                        let alt_mode = alt_screen_mode(&params);
-                        if (b == b'h' || b == b'l') && alt_mode.is_none() {
-                            if let Some(modes) = private_modes(&params) {
                                 for mode in modes {
-                                    self.update_dec_private_modes(
-                                        mode.to_string().as_bytes(),
-                                        b == b'h',
-                                    );
+                                    self.update_dec_private_mode(mode, b == b'h');
                                     events.push(ParserEvent::DecsetMode {
                                         mode,
                                         set: b == b'h',
@@ -1021,26 +1009,7 @@ impl Parser {
                             sequence.extend_from_slice(&params);
                             sequence.push(b);
                             events.push(ParserEvent::Bytes(sequence));
-                        }
-                        if let (b'h', Some(mode)) = (b, alt_mode) {
-                            // Recognized alt-screen enter: drop the sequence bytes
-                            // (never passed through) and emit the exact DEC mode.
-                            flush!();
-                            events.push(ParserEvent::AltScreenEnter(mode));
-                        } else if let (b'l', Some(mode)) = (b, alt_mode) {
-                            flush!();
-                            events.push(ParserEvent::AltScreenLeave(mode));
-                        } else if !self.config.mouse_reporting
-                            && (b == b'h' || b == b'l')
-                            && is_mouse_reporting_mode(&params)
-                        {
-                            // Drop: keep VTE out of mouse reporting mode.
-                        } else if !self.config.focus_reporting
-                            && (b == b'h' || b == b'l')
-                            && is_focus_reporting_mode(&params)
-                        {
-                            // Drop: keep VTE out of focus reporting mode.
-                        } else if !erase_barrier {
+                        } else {
                             // Detect terminal-capability handshakes. The byte
                             // stream itself is still passed through, and the live
                             // VTE answers the ones libvte implements (DA1/2/3,
@@ -1132,7 +1101,7 @@ impl Parser {
                         buf.push(b);
                         // Bound malformed CSI without feeding an unfiltered
                         // prefix into VTE or exposing its suffix as display text.
-                        if buf.len() > 4096 {
+                        if buf.len() > MAX_CSI_PARAMS {
                             self.state = State::CsiDiscard;
                         }
                     }
@@ -1660,6 +1629,52 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn display_runs_preserve_utf8_and_host_events_across_every_split() {
+        let text = "a\x1b[38:2::3:4:5m書\x1b[H\x1b[2K\x1b[0m".as_bytes();
+        let stream = [text, b"\x9b?2004h\x1b[?4m\x1b[2J", text].concat();
+        for split in 0..=stream.len() {
+            let mut parser = Parser::new();
+            let mut events = Vec::new();
+            parser.feed(&stream[..split], &mut events);
+            parser.feed(&stream[split..], &mut events);
+            assert!(parser.bracketed_paste());
+            assert_eq!(collect_bytes(&events), stream, "split {split}");
+            events.retain(|event| !matches!(event, ParserEvent::Bytes(_)));
+            assert_eq!(
+                events,
+                [
+                    ParserEvent::DecsetMode {
+                        mode: 2004,
+                        set: true
+                    },
+                    ParserEvent::KeyboardProtocolQuery(KeyboardProtocolQuery::ModifyOtherKeysQuery),
+                    ParserEvent::EraseDisplay,
+                ],
+                "split {split}"
+            );
+        }
+    }
+
+    #[test]
+    fn numeric_display_runs_obey_the_same_parameter_limit_when_fragmented() {
+        for len in [MAX_CSI_PARAMS, MAX_CSI_PARAMS + 1] {
+            let data = [b"\x1b[".as_slice(), &vec![b'1'; len], b"mvisible"].concat();
+            for split in [0, 1, len, data.len()] {
+                let mut parser = Parser::new();
+                let mut events = Vec::new();
+                parser.feed(&data[..split], &mut events);
+                parser.feed(&data[split..], &mut events);
+                let expected = if len == MAX_CSI_PARAMS {
+                    data.as_slice()
+                } else {
+                    b"visible"
+                };
+                assert_eq!(events, [ParserEvent::Bytes(expected.to_vec())]);
+            }
+        }
     }
 
     #[test]

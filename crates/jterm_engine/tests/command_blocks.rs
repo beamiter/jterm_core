@@ -248,6 +248,23 @@ fn long_outputs_retain_the_exact_utf8_tail_across_feeds_and_reset_at_completion(
 }
 
 #[test]
+fn uneven_ascii_runs_do_not_double_the_retained_output_budget() {
+    let mut terminal = Terminal::new(5, 100).unwrap();
+    terminal.observe_command_blocks();
+    let bytes = "a".repeat(MAX_OUTPUT_BYTES + 79);
+    terminal.feed(START).unwrap();
+    for chunk in bytes.as_bytes().chunks(4093) {
+        terminal.feed(chunk).unwrap();
+    }
+    terminal.feed(END).unwrap();
+    let record = &terminal.completed_command_blocks().unwrap()[0];
+    let text = record.output.as_ref().unwrap();
+    assert_eq!(text, &bytes[79..]);
+    assert_eq!(record.output_omitted_bytes, 79);
+    assert!(text.capacity() <= MAX_OUTPUT_BYTES);
+}
+
+#[test]
 fn repeated_size_preserves_the_active_command_output() {
     let mut terminal = Terminal::new(3, 8).unwrap();
     terminal.observe_command_blocks();

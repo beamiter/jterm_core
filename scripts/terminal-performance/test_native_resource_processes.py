@@ -1,11 +1,14 @@
 """Exercise helper cleanup in a separate subreaper process."""
 
 import json
+import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
 import textwrap
 import unittest
+from unittest.mock import patch
 
 
 MODULE = Path(__file__).with_name('native-resource-processes.py')
@@ -57,6 +60,24 @@ class NativeResourceProcessTests(unittest.TestCase):
             [sys.executable, '-c', program, str(MODULE), 'ignore' if ignore_term else 'normal'],
             check=True, text=True, capture_output=True, timeout=8)
         return json.loads(completed.stdout)
+
+    def test_missing_thread_child_files_still_find_only_direct_children(self):
+        helper = runpy.run_path(str(MODULE))
+        with subprocess.Popen([sys.executable, '-c', 'import sys; sys.stdin.read()'],
+                              stdin=subprocess.PIPE) as child:
+            with patch.object(Path, 'read_text', side_effect=FileNotFoundError):
+                owned = helper['owned_child_pids']()
+            self.assertIn(child.pid, owned)
+            self.assertNotIn(os.getpid(), owned)
+            self.assertNotIn(os.getppid(), owned)
+            child.communicate(timeout=5)
+
+    def test_known_child_with_unreadable_identity_fails_the_census(self):
+        helper = runpy.run_path(str(MODULE))
+        with patch.object(Path, 'read_text', return_value='123'), \
+                patch.object(Path, 'read_bytes', side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                helper['owned_child_pids']()
 
     def test_detached_helper_is_adopted_and_reaped_by_exact_identity(self):
         observed = self.exercise()
