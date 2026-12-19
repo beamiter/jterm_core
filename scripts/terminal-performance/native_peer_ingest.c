@@ -147,10 +147,13 @@ static void dump_cell(GhosttyTerminal terminal, GhosttyPointTag tag,
             ghostty_cell_get(cell, GHOSTTY_CELL_DATA_WIDE, &width) == GHOSTTY_SUCCESS &&
             ghostty_grid_ref_style(&ref, &style) == GHOSTTY_SUCCESS,
             "could not read diagnostic cell");
-    require(width != GHOSTTY_CELL_WIDE_SPACER_HEAD, "unexpected early wrap spacer");
+    // Keep the early-wrap padding as its original width tag; do not
+    // normalize it to an ordinary printable blank in the diagnostic.
     style = physical_style(style, cell);
     printf("%s,%" PRIu32 ",%u,%u,", space, y, x, (unsigned)width);
-    if (width != GHOSTTY_CELL_WIDE_SPACER_TAIL) {
+    if (width == GHOSTTY_CELL_WIDE_SPACER_HEAD) {
+        printf("20");
+    } else if (width != GHOSTTY_CELL_WIDE_SPACER_TAIL) {
         uint32_t scalars[16];
         size_t count;
         require(ghostty_grid_ref_graphemes(&ref, scalars, 16, &count) == GHOSTTY_SUCCESS,
@@ -179,7 +182,65 @@ static unsigned long long count(const char *arg) {
     return value;
 }
 
+static void dump_resize_row(GhosttyTerminal term, GhosttyPointTag tag, const char *space,
+                            uint32_t y, uint16_t cols) {
+    GhosttyPoint pos = {.tag = tag, .value = {.coordinate = {.x = 0, .y = y}}};
+    GhosttyGridRef ref = {0};
+    GhosttyRow row;
+    bool wrap;
+    require(ghostty_terminal_grid_ref(term, pos, &ref) == GHOSTTY_SUCCESS &&
+            ghostty_grid_ref_row(&ref, &row) == GHOSTTY_SUCCESS &&
+            ghostty_row_get(row, GHOSTTY_ROW_DATA_WRAP, &wrap) == GHOSTTY_SUCCESS,
+            "could not read projected wrap");
+    printf("#wrap,%s,%" PRIu32 ",%u\n", space, y, (unsigned)wrap);
+    for (uint16_t x = 0; x < cols; x++)
+        dump_cell(term, tag, space, x, y);
+}
+
+static int resize_parity(const char *name) {
+    FILE *file = fopen(name, "rb");
+    require(file != NULL, "open shared corpus");
+    GhosttyTerminal term;
+    size_t bytes = SIZE_MAX, keep = 1024;
+    require(ghostty_terminal_new(NULL, &term, COLS, ROWS) == GHOSTTY_SUCCESS &&
+            ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &bytes) == GHOSTTY_SUCCESS &&
+            ghostty_terminal_set(term, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &keep) == GHOSTTY_SUCCESS,
+            "initialize peer geometry");
+    uint8_t buf[4096];
+    size_t size;
+    while ((size = fread(buf, 1, sizeof(buf), file)) != 0)
+        ghostty_terminal_vt_write(term, buf, size);
+    require(!ferror(file), "read shared corpus");
+    fclose(file);
+    const uint16_t widths[] = { COLS, 80, COLS };
+    for (size_t stage = 0; stage < 3; stage++) {
+        uint16_t cols = widths[stage];
+        if (stage) require(ghostty_terminal_resize(term, cols, ROWS, 8, 16) == GHOSTTY_SUCCESS,
+                           "resize peer");
+        size_t history = 0;
+        require(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &history) == GHOSTTY_SUCCESS
+                && history < 1024, "history outside parity bound");
+        printf("#stage,%zu,%u,%zu\n", stage, cols, history);
+        uint16_t x, y;
+        bool pending;
+        require(ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x) == GHOSTTY_SUCCESS &&
+                ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y) == GHOSTTY_SUCCESS &&
+                ghostty_terminal_get(term, GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP,
+                                     &pending) == GHOSTTY_SUCCESS, "read resize cursor");
+        printf("#cursor,%u,%u,%u\n", y, x, (unsigned)pending);
+        for (uint32_t y = 0; y < history; y++)
+            dump_resize_row(term, GHOSTTY_POINT_TAG_HISTORY, "history", y, cols);
+        for (uint32_t y = 0; y < ROWS; y++)
+            dump_resize_row(term, GHOSTTY_POINT_TAG_ACTIVE, "active", y, cols);
+    }
+    require(fflush(stdout) == 0, "write parity output");
+    ghostty_terminal_free(term);
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "--resize-parity") == 0)
+        return resize_parity(argv[2]);
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         puts(ghostty_version());
         return 0;
