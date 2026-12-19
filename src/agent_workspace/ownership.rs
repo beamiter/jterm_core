@@ -625,8 +625,10 @@ mod tests {
         let unrelated = std::thread::spawn(move || {
             let ready_fd = ready_write.as_raw_fd();
             let gate_fd = gate_read.as_raw_fd();
-            let mut command = std::process::Command::new("sleep");
-            command.arg("5");
+            let mut command = std::process::Command::new("sh");
+            command
+                .args(["-c", "printf x; exec sleep 5"])
+                .stdout(std::process::Stdio::piped());
             // Deliberately do NOT configure_child: this process inherits only
             // the parent's ordinary CLOEXEC descriptor during fork.
             unsafe {
@@ -682,6 +684,17 @@ mod tests {
         .is_err());
         gate_write.write_all(&[1]).unwrap();
         let mut unrelated = unrelated.join().unwrap().unwrap();
+        // spawn can return as soon as the exec error pipe closes, while the
+        // kernel is still releasing other CLOEXEC references. Wait for the
+        // new program itself to run, without waiting for the child to exit.
+        let mut started = [0];
+        unrelated
+            .stdout
+            .take()
+            .unwrap()
+            .read_exact(&mut started)
+            .unwrap();
+        assert_eq!(started, *b"x");
         assert!(unrelated.try_wait().unwrap().is_none());
         let released = NativeSessionLease::acquire_at(
             root.join("state"),

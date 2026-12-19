@@ -5406,7 +5406,7 @@ impl Terminal {
 
     #[inline(never)]
     fn try_print_before_short_sgr(&mut self, tail: &[u8], params: &mut [u16]) -> Option<usize> {
-        let [byte @ (b'#' | b'*' | b'0'..=b'9'), 0x1b, b'[', body @ ..] = tail else {
+        let [byte @ b'!'..=b'~', 0x1b, b'[', body @ ..] = tail else {
             return None;
         };
         let graphemes = self.graphemes.as_mut()?;

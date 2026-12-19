@@ -273,6 +273,32 @@ pub(crate) fn emoji_cache_simple_following(ch: char) -> bool {
 // These ranges are Extended_Pictographic in the pinned Unicode tables.
 #[inline]
 fn joined_emoji_pictograph(ch: char) -> bool {
+    // Keep the sparse supplementary-plane ranges in a compact bit set.
+    // Both sides of a ZWJ sequence query the same immutable table.
+    const START: u32 = 0x1f200;
+    const WORDS: usize = (0x1fb00 - START as usize) / 64;
+    const BITS: [u64; WORDS] = {
+        let mut bits = [0u64; WORDS];
+        let mut offset = 0;
+        while offset < WORDS * 64 {
+            if let Some(ch) = char::from_u32(START + offset as u32) {
+                if joined_emoji_range(ch) {
+                    bits[offset / 64] |= 1 << (offset % 64);
+                }
+            }
+            offset += 1;
+        }
+        bits
+    };
+    if ch <= '\u{ffff}' {
+        return joined_emoji_range(ch);
+    }
+    let i = (ch as u32).wrapping_sub(START) as usize;
+    BITS.get(i / 64)
+        .is_some_and(|word| word & (1 << (i % 64)) != 0)
+}
+
+const fn joined_emoji_range(ch: char) -> bool {
     matches!(
         ch,
         '\u{2640}' | '\u{2642}' | '\u{2695}' | '\u{26a7}' | '\u{2764}'
@@ -598,6 +624,7 @@ mod tests {
         use unicode_segmentation::UnicodeSegmentation;
 
         for glyph in (0..=0x10ffff).filter_map(char::from_u32) {
+            assert_eq!(joined_emoji_pictograph(glyph), joined_emoji_range(glyph));
             if !joined_emoji_pictograph(glyph) {
                 continue;
             }
