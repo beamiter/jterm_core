@@ -1,0 +1,33 @@
+name: Ghostty 1.4 native archived Find navigation witness
+on:
+  push:
+    branches: [diag/ghostty-14-native-preflight-dec20]
+permissions:
+  contents: read
+jobs:
+  peer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prove exact signed peer finds an archived visible witness
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = "064123578b5b0a16f020e19250f0055b1a7caa7d"
+          bash -n 'tools/diag-ghostty-14-native.sh'
+          image='docker.io/library/archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c'
+          evidence="$RUNNER_TEMP/ghostty-native-find"
+          mkdir -p "$evidence"
+          chmod 777 "$evidence"
+          docker pull "$image"
+          docker run --rm --mount "type=bind,src=$PWD/tools/diag-ghostty-14-native.sh,dst=/peer-check.sh,readonly" \
+            --mount "type=bind,src=$evidence,dst=/evidence" "$image" bash /peer-check.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ghostty-1-4-x11-native-archived-find
+          path: ${{ runner.temp }}/ghostty-native-find
+          if-no-files-found: warn
