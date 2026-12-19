@@ -1,0 +1,84 @@
+name: Compare the actual mixed-style history workload on matched source revisions
+on:
+  push:
+    branches: [diag/history-real-workload-dec19]
+    paths: ['.github/workflows/diag-history-real-workload.yml']
+permissions:
+  contents: read
+jobs:
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Build exact baseline and current benchmarks
+        run: |
+          set -euo pipefail
+          c=064123578b5b0a16f020e19250f0055b1a7caa7d
+          b=f30e3a28704bbf0726ab9b374d2f475b056c90b6
+          test "$(git rev-parse HEAD^1)" = "$c"
+          test "$(git diff --name-only HEAD^1 HEAD)" = ".github/workflows/diag-history-real-workload.yml"
+          test "$(git rev-parse "$b:crates/jterm_engine/examples/history_operation_baseline.rs")" = "$(git rev-parse "$c:crates/jterm_engine/examples/history_operation_baseline.rs")"
+          o="$RUNNER_TEMP/history-proof"
+          mkdir "$o"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/history-cargo"
+          for role in a b; do
+            ref="$b"; if [[ "$role" == b ]]; then ref="$c"; fi
+            git worktree add --detach "$RUNNER_TEMP/work-$role" "$ref"
+            test "$(git -C "$RUNNER_TEMP/work-$role" rev-parse HEAD)" = "$ref"
+            cargo build --release --locked --manifest-path "$RUNNER_TEMP/work-$role/crates/jterm_engine/Cargo.toml" --example history_operation_baseline
+            cp "$CARGO_TARGET_DIR/release/examples/history_operation_baseline" "$o/$role"
+          done
+      - name: Interleave releases on one runner and validate identical fixture outcomes
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/history-proof"
+          ./a --mixed-style >/dev/null
+          ./b --mixed-style >/dev/null
+          n=0
+          for role in a b b a b a a b; do
+            "./$role" --mixed-style > "$n-$role.csv"
+            n=$((n + 1))
+          done
+          python3 - <<'PY'
+          import csv, statistics, glob, collections, json, math
+          oracle=None
+          totals=collections.defaultdict(list)
+          metrics=collections.defaultdict(list)
+          fields=('input_lines','corpus','operation','sample','steps','matches','retained_rows','extent_start','extent_end','input_bytes')
+          for path in sorted(glob.glob('*.csv')):
+              arm=path.split('-')[1][0]
+              with open(path, newline='') as f:
+                  rows=list(csv.DictReader(f))
+              assert len(rows)==100,(path,len(rows))
+              identity=[tuple(row[k] for k in fields) for row in rows]
+              if oracle is None:
+                  oracle=identity
+              assert identity==oracle,(path,'semantic receipt mismatch')
+              assert {row['input_lines'] for row in rows}=={'10000'}
+              assert {row['corpus'] for row in rows}=={'mixed_style_public'}
+              for row in rows:
+                  assert int(row['thread_cpu_ns'])>=0 and int(row['nanoseconds'])>0
+                  totals[arm,row['operation']].append(int(row['thread_cpu_ns']))
+                  metrics[arm,row['operation']].append((int(row['retained_bytes']),int(row['page_bytes'])))
+          def summary(values):
+              values=sorted(values)
+              return {'n':len(values), 'p50_ns':statistics.median(values),'p95_ns':values[math.ceil(.95*len(values))-1]}
+          report={}
+          for op in sorted({op for arm,op in totals}):
+              assert len(totals['a',op])==len(totals['b',op])>=40
+              report[op]={arm:summary(totals[arm,op]) | {'median_retained_and_page_bytes':[statistics.median(col) for col in zip(*metrics[arm,op])]} for arm in ('a','b')}
+          print(json.dumps(report,sort_keys=True))
+          with open('report.json','w') as f:json.dump(report,f,indent=2,sort_keys=True)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: matched-mixed-style-history
+          path: |
+            ${{ runner.temp }}/history-proof/*.csv
+            ${{ runner.temp }}/history-proof/report.json
