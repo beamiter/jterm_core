@@ -1825,6 +1825,10 @@ fn ascii_scroll_batches_preserve_decorated_rows_and_history() {
 #[test]
 fn singleton_ascii_runs_match_scalar_writes_at_every_split() {
     let stream = concat!(
+        "\x1b[1;8H\x1b[38;2;1;22;133m9\x1b[48;2;80;70;6mX\x1b[4;58;5;7m*",
+        "\x1b[38;2;50;120;155;48;2;200;100;0mR\x1b[39m!\x1b[0m\x1b[6n",
+        "\x1b[?69h\x1b[2;5s\x1b[1;4H\x1b[32mQ\x1b[39mA\x1b[48;2;7;8;9m3",
+        "\x1b[0m\x1b[?69l\x1b[6n\x1b[2J\x1b[H",
         "\x1b[38;2;30;40;50m!\x1b[1mA\x1b[4;58;5;7mx\x1b[0m~\x1b[3b\x1b[6n",
         "\x1b[1;9H\x1b[1mZ\x1b[3m?\x1b[0mx\x1b[2b\x1b[6n",
         "\x1b(0\x1b[31mq\x1b[32mx\x1b[0m\x1b(B\x1b[2J\x1b[H",

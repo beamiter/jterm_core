@@ -1081,6 +1081,8 @@ struct WideTemplate {
     safe_patches: u8,
     matched: bool,
     varied_text: bool,
+    dense_rewrites_left: u8,
+    dense_triples: bool,
     ascii: bool,
     tag_only_colors: bool,
     #[cfg(target_arch = "x86_64")]
@@ -1124,7 +1126,7 @@ impl WideTemplate {
 
     #[inline(never)]
     fn reuse(
-        &self,
+        &mut self,
         cells: &[TerminalCell],
         is_wrapped: bool,
         archive_end: usize,
@@ -1144,6 +1146,13 @@ impl WideTemplate {
                 .is_some_and(|cell| cell.character != ' ')
         {
             return None;
+        }
+        // Skip the sparse scan for a short run after the patch list
+        // overflows. Probe again periodically so a single large edit
+        // cannot keep a sparse stream on the full rewrite path.
+        if self.dense_rewrites_left != 0 && shape.token == 0 {
+            self.dense_rewrites_left -= 1;
+            return self.rewrite_dense_text(cells, 0, archive_end);
         }
         let prefix = &cells[..self.explicit_cells.len()];
         // Fixed storage keeps the bounded patch list free of dynamic growth.
@@ -1229,7 +1238,11 @@ impl WideTemplate {
                     continue;
                 }
                 if count == MAX_SCALAR_PATCHES {
-                    return self.rewrite_dense_text(cells, column, archive_end);
+                    let line = self.rewrite_dense_text(cells, column, archive_end)?;
+                    if shape.token == 0 {
+                        self.dense_rewrites_left = 15;
+                    }
+                    return Some(line);
                 }
                 if !self.patchable(current.character, old.character) {
                     return None;
@@ -1369,7 +1382,6 @@ impl WideTemplate {
         }))
     }
 
-    #[cold]
     #[inline(never)]
     fn rewrite_dense_text(
         &self,
@@ -1410,11 +1422,27 @@ impl WideTemplate {
         let super::CompressedLineData::Encoded(bytes) = &mut row.data else {
             return None;
         };
+        // The checked template preserves scalar byte lengths and spaces.
+        // A dense tail of three-byte scalars plus blank continuations can
+        // therefore be encoded at a fixed stride without a serial offset.
+        let split = if self.dense_triples {
+            self.pen_witness
+        } else {
+            self.active_columns
+        };
         let mut at = self.text_start;
-        for cell in &prefix[..self.active_columns] {
+        for cell in &prefix[..split] {
             at += cell.character.encode_utf8(&mut bytes[at..]).len();
         }
-        debug_assert_eq!(at, bytes.len());
+        debug_assert_eq!(bytes.len() - at, 2 * (self.active_columns - split));
+        for (pair, out) in prefix[split..self.active_columns]
+            .chunks_exact(2)
+            .zip(bytes[at..].chunks_exact_mut(4))
+        {
+            debug_assert_eq!(pair[0].character.len_utf8(), 3);
+            debug_assert_eq!(pair[1].character, ' ');
+            pair[0].character.encode_utf8(out);
+        }
         debug_assert_eq!(row.retained_bytes(), self.line.retained_bytes());
         Some(row)
     }
@@ -1886,6 +1914,13 @@ impl WideArchiveCache {
             safe_patches: safe_patches as u8,
             matched: false,
             varied_text,
+            dense_rewrites_left: 0,
+            dense_triples: dense_wide_row(active_columns, usize::from(line.reflow_wide_count))
+                && pen_witness < active_columns
+                && (active_columns - pen_witness) % 2 == 0
+                && cells[pen_witness..active_columns]
+                    .chunks_exact(2)
+                    .all(|pair| pair[0].character.len_utf8() == 3 && pair[1].character == ' '),
             ascii,
             tag_only_colors: cells[..explicit_columns]
                 .iter()
@@ -2986,6 +3021,60 @@ mod template_tests {
         assert_eq!(first_hit, Some(3));
         cache.observe(&changed, &expected, 0, changed.len());
         assert_eq!(owned_cache_bytes(&cache), 0);
+    }
+
+    #[test]
+    fn dense_archive_rechecks_layout_and_resumes_sparse_updates() {
+        let mut original = vec![TerminalCell::default(); 100];
+        for (cell, glyph) in original.iter_mut().zip("éab: ".chars()) {
+            cell.character = glyph;
+        }
+        for pair in original[5..85].chunks_exact_mut(2) {
+            pair[0].flags.set_wide(true);
+            pair[0].character = '界';
+            pair[1].flags.set_wide_continuation(true);
+        }
+        let reference = fresh(&original, false);
+        let mut cache = WideArchiveCache::default();
+        for _ in 0..3 {
+            cache.observe(&original, &reference, ARCHIVE_SCRATCH_LIMIT, original.len());
+        }
+        let mut changed = original.clone();
+        changed[0].character = 'ö';
+        for (index, pair) in changed[5..85].chunks_exact_mut(2).enumerate() {
+            pair[0].character = char::from_u32(0x4e00 + index as u32).unwrap();
+        }
+        assert!(cache.template.as_ref().unwrap().dense_triples);
+        for row in [&changed, &original, &changed] {
+            assert_same(
+                &cache.reuse(row, false, row.len()).unwrap(),
+                &fresh(row, false),
+            );
+        }
+        let remaining = cache.template.as_ref().unwrap().dense_rewrites_left;
+        assert!(remaining > 0);
+        let mut sparse = original.clone();
+        sparse[5].character = '語';
+        let expected = fresh(&sparse, false);
+        for _ in 0..=remaining {
+            assert_same(
+                &cache.reuse(&sparse, false, sparse.len()).unwrap(),
+                &expected,
+            );
+        }
+        assert_eq!(cache.template.as_ref().unwrap().dense_rewrites_left, 0);
+        assert_same(
+            &cache.reuse(&changed, false, changed.len()).unwrap(),
+            &fresh(&changed, false),
+        );
+        let mut restyled = changed.clone();
+        restyled[5].foreground = Color::Rgb(55, 86, 121);
+        assert!(cache.reuse(&restyled, false, restyled.len()).is_none());
+        for (column, glyph) in [(90, 'Z'), (6, 'X'), (83, '🙂'), (82, 'a'), (1, 'é')] {
+            let mut invalid = changed.clone();
+            invalid[column].character = glyph;
+            assert!(cache.reuse(&invalid, false, invalid.len()).is_none());
+        }
     }
 
     #[test]

@@ -149,8 +149,8 @@ impl Tables {
         &self.links.values[id as usize]
     }
 
-    pub(super) fn intern_link(&mut self, link: String) -> u32 {
-        self.links.intern(&link)
+    pub(super) fn intern_link(&mut self, link: &String) -> u32 {
+        self.links.intern(link)
     }
 
     pub(super) fn cluster(&self, id: u32) -> &str {

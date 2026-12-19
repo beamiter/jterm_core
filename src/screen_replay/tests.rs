@@ -506,6 +506,62 @@ fn osc8_hyperlinks_survive_per_cell_in_to_ansi() {
 }
 
 #[test]
+fn osc_runs_preserve_the_four_byte_scalar_reservation_at_the_limit() {
+    // Empty metadata is not required: use a long unrecognized parameter so
+    // the URI remains valid and we can distinguish acceptance from overflow.
+    for (size, accepted) in [(4092, true), (4093, true), (4094, false), (9000, false)] {
+        let input = format!("\x1b]8;{};u", "x".repeat(size - 4));
+        let mut whole = ScreenReplay::new(16, 1);
+        whole.feed(input.as_bytes());
+        let mut scalar = ScreenReplay::new(16, 1);
+        for b in input.as_bytes() {
+            scalar.feed(std::slice::from_ref(b));
+        }
+        let snapshot = whole.snapshot_ansi();
+        assert_eq!(snapshot, scalar.snapshot_ansi());
+        assert!(snapshot.ends_with(if accepted {
+            input.as_bytes()
+        } else {
+            b"\x1b]777;jterm-ignored;"
+        }));
+        // Both a BEL and a later independent hyperlink must still be parsed.
+        whole.feed(b"\x07X\x1b]8;;v\x1b\\Y");
+        let expected = if accepted {
+            "\x1b]8;;u\x1b\\X\x1b]8;;v\x1b\\Y\x1b]8;;\x1b\\"
+        } else {
+            "X\x1b]8;;v\x1b\\Y\x1b]8;;\x1b\\"
+        };
+        assert_eq!(whole.finish().to_ansi(), expected);
+    }
+    // The last scalar may use the entire four-byte reservation. A
+    // subsequent ASCII character must invalidate the entire link.
+    for (extra, expected) in [("", "\x1b]8;;u📦\x1b\\X\x1b]8;;\x1b\\"), ("!", "X")] {
+        let input = format!("\x1b]8;{};u📦{extra}\x07X", "x".repeat(4088));
+        for cut in 4093..=4099 {
+            let mut replay = ScreenReplay::new(16, 1);
+            let (a, b) = input.as_bytes().split_at(cut);
+            replay.feed(a);
+            replay.feed(b);
+            assert_eq!(replay.finish().to_ansi(), expected, "cut={cut}");
+        }
+    }
+}
+
+#[test]
+fn osc_runs_and_combining_clusters_stay_independent_at_every_split() {
+    let input = "e\u{301}\x1b]8;other:id=甲:s;https://example.test/界\u{9c}a\u{302}\x1b]8;;\x07\x1b]8;id=cancel;https://example.test/abort\x18b\x1b]8;;https://x.test\x1b\\z\u{304}";
+    let expected = "e\u{301}\x1b]8;id=甲;https://example.test/界\x1b\\a\u{302}\x1b]8;;\x1b\\b\x1b]8;;https://x.test\x1b\\z\u{304}\x1b]8;;\x1b\\";
+    for split in 0..=input.len() {
+        let mut live = ScreenReplay::new(32, 1);
+        live.feed(&input.as_bytes()[..split]);
+        live.feed(&input.as_bytes()[split..]);
+        let output = live.finish();
+        assert_eq!(output.to_ansi(), expected, "split={split}");
+        assert_eq!(output.to_plain(), "e\u{301}a\u{302}bz\u{304}");
+    }
+}
+
+#[test]
 fn uniform_ascii_rows_obey_byte_budgets_and_preserve_wrap_spaces() {
     let row = "AZ~ ".repeat(64);
     let text = format!("{row}{}!", "x".repeat(255));

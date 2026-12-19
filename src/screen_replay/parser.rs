@@ -397,6 +397,16 @@ impl Parser {
                         i += n;
                         continue;
                     }
+                    State::Osc if (0x20..0x7f).contains(&rest[0]) => {
+                        // The scalar path needs room for four UTF-8 bytes before
+                        // each character, even when that character is ASCII.
+                        let n = printable_ascii_len(rest);
+                        let room = (MAX_OSC_BYTES - 3).saturating_sub(self.osc.len());
+                        self.osc.extend_from_slice(&rest[..n.min(room)]);
+                        self.osc_overflow |= n > room;
+                        i += n;
+                        continue;
+                    }
                     State::Ground
                         if rest[0] >= 0xc3
                             && rest.first_chunk::<8>().is_some_and(|word| {

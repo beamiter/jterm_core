@@ -324,7 +324,7 @@ struct Record {
     item: Entry,
     // Derived from the exact assistant text on first publication. Keep these
     // separate from source paths so they do not change history eviction.
-    assistant_paths: Option<Vec<String>>,
+    assistant_paths: crate::codex_conversation::StreamingLinks,
 }
 
 impl Record {
@@ -332,11 +332,7 @@ impl Record {
         if output {
             append(&mut self.item.details, delta, MAX_DETAIL);
         } else {
-            let len = self.item.text.len();
             append(&mut self.item.text, delta, MAX_TEXT);
-            if self.item.text.len() != len {
-                self.assistant_paths = None;
-            }
         }
     }
 
@@ -345,14 +341,11 @@ impl Record {
         if entry.kind == "activity" {
             entry.details = format!("{}\n{}", entry.text, entry.details);
         } else if entry.kind == "assistant" {
-            if let Some(paths) = &self.assistant_paths {
-                entry.paths.clone_from(paths);
-            } else {
-                for link in crate::codex_conversation::links(&entry.text) {
-                    add_path(&mut entry, &link.target);
-                }
-                self.assistant_paths = Some(entry.paths.clone());
-            }
+            // The shared link scanner already enforces local targets,
+            // control-character filtering, uniqueness and the 12-link cap.
+            entry
+                .paths
+                .extend_from_slice(self.assistant_paths.targets(&entry.text));
         }
         entry
     }
@@ -1732,13 +1725,13 @@ impl Session {
             }
             data.id = prev.id;
             *prev = data;
-            record.assistant_paths = None;
+            record.assistant_paths = Default::default();
         } else {
             data.id = self.next();
             self.records.push_back(Record {
                 key,
                 item: data,
-                assistant_paths: None,
+                assistant_paths: Default::default(),
             });
         }
         self.trim();

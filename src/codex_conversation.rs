@@ -189,11 +189,13 @@ fn reference(value: &str) -> Option<Link> {
     })
 }
 
+const MARKDOWN_LABEL_SCAN: usize = 513;
+
 fn markdown_destination(tail: &str) -> Option<&str> {
     let end = tail
         .as_bytes()
         .iter()
-        .take(513)
+        .take(MARKDOWN_LABEL_SCAN)
         .position(|b| matches!(b, b']' | b'[' | b'\n'))?;
     tail[end..].strip_prefix("](")
 }
@@ -202,10 +204,52 @@ fn markdown_destination(tail: &str) -> Option<&str> {
 /// spaces. A remote Markdown URL must never fall back to its display label.
 pub fn links(text: &str) -> Vec<Link> {
     let mut out = Vec::new();
+    scan_links(text, &mut out, |link| link);
+    out
+}
+
+/// Link destinations for one append-only assistant message. Replacing the
+/// text (even with a same-length correction) requires a fresh cache.
+#[derive(Default)]
+pub(crate) struct StreamingLinks {
+    targets: Vec<String>,
+    scanned: usize,
+    stable_bytes: usize,
+    stable_count: usize,
+}
+
+impl StreamingLinks {
+    pub(crate) fn targets(&mut self, text: &str) -> &[String] {
+        if text.len() != self.scanned {
+            self.targets.truncate(self.stable_count);
+            let (bytes, count) =
+                scan_links(&text[self.stable_bytes..], &mut self.targets, |link| {
+                    link.target
+                });
+            self.stable_bytes += bytes;
+            self.stable_count = count;
+            self.scanned = text.len();
+        }
+        &self.targets
+    }
+}
+
+/// Return the byte and output offsets before the first token that could
+/// change if more input arrives. A final bare path can gain a new suffix.
+fn scan_links<T: PartialEq>(
+    text: &str,
+    out: &mut Vec<T>,
+    project: impl Fn(Link) -> T,
+) -> (usize, usize) {
     let mut rest = text;
+    let mut stable = (0, out.len());
+    let mut ambiguous = false;
     while !rest.is_empty() && out.len() < 12 {
         let token;
         rest = rest.trim_start();
+        if !ambiguous {
+            stable = (text.len() - rest.len(), out.len());
+        }
         if rest.is_empty() {
             break;
         }
@@ -218,6 +262,9 @@ pub fn links(text: &str) -> Vec<Link> {
                     break;
                 }
             } else {
+                // A later ]( can turn several apparent words into one
+                // Markdown label until the label scan limit or newline.
+                ambiguous |= tail.len() <= MARKDOWN_LABEL_SCAN && !tail.contains('\n');
                 let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
                 (token, rest) = rest.split_at(end);
             }
@@ -225,6 +272,8 @@ pub fn links(text: &str) -> Vec<Link> {
             token = path;
             rest = after;
         } else {
+            // An unmatched backtick can still absorb the entire suffix.
+            ambiguous |= rest.starts_with('`');
             let end = rest
                 .find(|c: char| {
                     c.is_whitespace()
@@ -244,12 +293,13 @@ pub fn links(text: &str) -> Vec<Link> {
             .trim_matches(['(', ')', ',', ';', '\'', '"', '*', '[', ']'])
             .trim_end_matches('.');
         if let Some(link) = reference(token) {
+            let link = project(link);
             if !out.contains(&link) {
                 out.push(link);
             }
         }
     }
-    out
+    stable
 }
 
 #[derive(Default)]
@@ -631,6 +681,49 @@ mod tests {
             "~/.ssh/a.png",
         ] {
             assert!(links(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn streaming_targets_match_full_scan_after_each_append() {
+        let mut cache = StreamingLinks::default();
+        let mut text = String::new();
+        let mut push = |piece: &str| {
+            text.push_str(piece);
+            let expected = links(&text)
+                .into_iter()
+                .map(|link| link.target)
+                .collect::<Vec<_>>();
+            assert_eq!(cache.targets(&text), expected, "{text}");
+        };
+        for piece in [
+            "src/lib.r",
+            "s:12",
+            ":4 ",
+            "[a.md and b.md",
+            "]",
+            "(https://host/remote.png)",
+            " !",
+            "[示例]",
+            "(sandbox:/tmp/图 片.",
+            "PNG)",
+            " `docs/with space",
+            ".md` ",
+            "src/lib.rs:12:4 ",
+            "[unclosed\n",
+            "next.md ",
+            "`inline.md\n",
+            "more text` ",
+        ] {
+            push(piece);
+        }
+        // The closing bracket is the last byte inspected for a label.
+        push(&format!("[{} a.md]", "x".repeat(MARKDOWN_LABEL_SCAN - 6)));
+        push("(https://host/file.txt) ");
+        for i in 0..12 {
+            push(&format!(" {i}.rs"));
+            push("x");
+            push(".rs");
         }
     }
 

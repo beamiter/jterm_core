@@ -5390,13 +5390,30 @@ impl Terminal {
     #[inline(never)]
     fn print_hosted_sgr_cells(&mut self, mut tail: &[u8], params: &mut [u16]) -> usize {
         let mut consumed = 1;
-        while let Some(extra) = self.try_print_before_short_sgr(tail, params) {
-            consumed += extra;
-            tail = &tail[1 + extra..];
-            if !self.vt.parser.take_hosted_sgr_cell(tail) {
-                return consumed;
+        // A complete short SGR changes the pen, never the character set,
+        // margins or insert mode. Keep this run on one physical row.
+        let screen = &self.vt.screen;
+        let limit = screen.write_column_limit();
+        if !screen.insert_mode && screen.ascii_graphics() && !screen.single_shift_pending() {
+            // Repairing a wide glyph can materialize copy padding.
+            while !self.vt.screen.pending_wrap
+                && self.vt.screen.cursor_col < limit
+                && !self
+                    .vt
+                    .screen
+                    .grid
+                    .has_print_checkpoint_metadata(self.vt.screen.cursor_row)
+            {
+                let Some(extra) = self.try_print_before_short_sgr(tail, params, limit) else {
+                    break;
+                };
+                consumed += extra;
+                tail = &tail[1 + extra..];
+                if !self.vt.parser.take_hosted_sgr_cell(tail) {
+                    return consumed;
+                }
+                consumed += 1;
             }
-            consumed += 1;
         }
         if self.vt.screen.insert_mode || !self.try_print_ascii_row::<false>(&tail[..1]) {
             self.print(char::from(tail[0]));
@@ -5404,25 +5421,18 @@ impl Terminal {
         consumed
     }
 
-    #[inline(never)]
-    fn try_print_before_short_sgr(&mut self, tail: &[u8], params: &mut [u16]) -> Option<usize> {
+    #[inline]
+    fn try_print_before_short_sgr(
+        &mut self,
+        tail: &[u8],
+        params: &mut [u16],
+        limit: usize,
+    ) -> Option<usize> {
         let [byte @ b'!'..=b'~', 0x1b, b'[', body @ ..] = tail else {
             return None;
         };
         let graphemes = self.graphemes.as_mut()?;
         debug_assert!(graphemes.active.is_none() && graphemes.provisional.is_none());
-        let screen = &self.vt.screen;
-        let limit = screen.write_column_limit();
-        if screen.pending_wrap
-            || screen.insert_mode
-            || screen.cursor_col >= limit
-            || !screen.ascii_graphics()
-            || screen.single_shift_pending()
-            || screen.grid.has_print_checkpoint_metadata(screen.cursor_row)
-        {
-            return None;
-        }
-
         // Only a fully admitted rendition change proves that this graphic
         // cannot grow with later input. Paint using the preceding rendition.
         let (raw, count) = self.vt.parser.take_hosted_sgr(body, params)?;

@@ -66,9 +66,9 @@ pub(super) struct Emulator {
     /// Interned id of `pen.erase()` (VTE's `m_color_defaults`).
     erase_id: Option<u32>,
     pub(super) tables: Tables,
-    /// Reuse the candidate across combining marks. The table owns a copy
-    /// only when it encounters a new cluster.
-    cluster_scratch: String,
+    /// Reuse the candidate for combining marks and OSC 8 links. The tables
+    /// copy only new entries, so neither operation needs to keep this text.
+    text_scratch: String,
     /// DECSTBM margins, inclusive visible rows.
     top: usize,
     bottom: usize,
@@ -335,7 +335,7 @@ impl Emulator {
             pen_id: None,
             erase_id: None,
             tables: Tables::default(),
-            cluster_scratch: String::new(),
+            text_scratch: String::new(),
             top: 0,
             bottom: rows - 1,
             autowrap: true,
@@ -721,7 +721,7 @@ impl Emulator {
         if cell.is_fragment() || cell.is_tab_head() {
             return;
         }
-        let text = &mut self.cluster_scratch;
+        let text = &mut self.text_scratch;
         text.clear();
         super::push_cell_text(text, &self.tables, cell);
         if text.len() >= MAX_CLUSTER_BYTES {
@@ -1239,11 +1239,14 @@ impl Emulator {
                 .split(|&b| b == b':')
                 .find_map(|p| p.strip_prefix(b"id="))
                 .filter(|id| !id.is_empty() && id.len() <= HYPERLINK_ID_MAX);
-            let uri = String::from_utf8_lossy(uri);
-            let text = match id {
-                Some(id) => format!("id={};{uri}", String::from_utf8_lossy(id)),
-                None => format!(";{uri}"),
-            };
+            let text = &mut self.text_scratch;
+            text.clear();
+            if let Some(id) = id {
+                text.push_str("id=");
+                text.push_str(&String::from_utf8_lossy(id));
+            }
+            text.push(';');
+            text.push_str(&String::from_utf8_lossy(uri));
             self.tables.intern_link(text)
         };
         let mut pen = self.pen;
