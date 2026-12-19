@@ -32,6 +32,18 @@ pub struct Snapshot {
     pub has_more_turns: bool,
     pub token_summary: Option<String>,
     pub active_plan: Option<String>,
+    pub models: Vec<ModelOption>,
+    pub selected_model: Option<String>,
+    pub selected_effort: Option<String>,
+    pub reasoning_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ModelOption {
+    pub id: String,
+    pub label: String,
+    pub efforts: Vec<String>,
+    pub default_effort: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -71,6 +83,8 @@ const MAX_HISTORY: usize = 2 * 1024 * 1024;
 const MAX_ITEMS: usize = 256;
 const MAX_APPROVAL: usize = 64 * 1024;
 const MAX_STDERR_TAIL: usize = 4096;
+const MAX_ATTACHED_IMAGES: usize = 8;
+const MAX_REASONING_SUMMARY: usize = 1024;
 
 #[derive(Debug)]
 pub struct Client {
@@ -80,13 +94,15 @@ pub struct Client {
 }
 
 enum Action {
-    Send(String),
+    Send(String, Vec<String>),
     Interrupt,
     Decide(u64, bool),
     New,
     Resume(String),
     RefreshThreads,
     LoadOlderTurns,
+    ArchiveThread(String),
+    SetModel(Option<String>, Option<String>),
 }
 
 impl Client {
@@ -169,10 +185,25 @@ impl Client {
     }
 
     pub fn send(&self, text: &str) -> Result<(), String> {
+        self.send_with_images(text, Vec::new())
+    }
+
+    pub fn send_with_images(&self, text: &str, images: Vec<String>) -> Result<(), String> {
         if text.trim().is_empty() || text.len() > MAX_PROMPT {
             return Err("Enter a message of up to 128 KiB".into());
         }
-        self.idle(Action::Send(text.to_owned()))
+        if images.len() > MAX_ATTACHED_IMAGES {
+            return Err("Attach up to 8 local workspace images per message".into());
+        }
+        let root = self.snapshot().root.clone();
+        let mut validated = Vec::with_capacity(images.len());
+        for image in images {
+            let resolved = validate_workspace_image(Path::new(&root), &image)?;
+            if !validated.contains(&resolved) {
+                validated.push(resolved);
+            }
+        }
+        self.idle(Action::Send(text.to_owned(), validated))
     }
 
     pub fn new_thread(&self) -> Result<(), String> {
@@ -196,6 +227,19 @@ impl Client {
             return Err("No older turns to load".into());
         }
         self.idle(Action::LoadOlderTurns)
+    }
+
+    pub fn archive_thread(&self, id: &str) -> Result<(), String> {
+        if !self.snapshot().threads.iter().any(|t| t.id == id) {
+            return Err("Choose a thread from this project".into());
+        }
+        self.idle(Action::ArchiveThread(id.into()))
+    }
+
+    pub fn set_model(&self, model: Option<String>, effort: Option<String>) -> Result<(), String> {
+        let model = normalize_model_choice(model)?;
+        let effort = normalize_effort_choice(effort)?;
+        self.idle(Action::SetModel(model, effort))
     }
 
     pub fn interrupt(&self) -> Result<(), String> {
@@ -258,11 +302,13 @@ fn nonblocking(fd: i32) -> io::Result<()> {
 
 enum Request {
     Init,
-    List,
-    Start(String),
+    List { fetch_models: bool },
+    Models,
+    Start(String, Vec<String>),
     Resume(String),
     History,
     OlderHistory,
+    Archive(String),
     Turn,
     Interrupt,
 }
@@ -286,7 +332,7 @@ struct Session {
     file_changes: HashMap<String, Value>,
     streamed_outputs: HashMap<String, String>,
     history_cursor: Option<String>,
-    pending_user: Option<String>,
+    pending_user: Option<(String, Vec<String>)>,
     changed: bool,
 }
 
@@ -327,6 +373,142 @@ fn append(out: &mut String, text: &str, max: usize) {
 
 fn invalid(msg: &str) -> String {
     format!("Codex protocol: {msg}")
+}
+
+fn normalize_model_choice(model: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = model else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if trimmed.len() > 128
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/' | b':'))
+    {
+        return Err("Invalid Codex model identifier".into());
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
+fn normalize_effort_choice(effort: Option<String>) -> Result<Option<String>, String> {
+    let Some(raw) = effort else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim().to_ascii_lowercase();
+    if trimmed.is_empty() {
+        return Ok(None);
+    }
+    if matches!(
+        trimmed.as_str(),
+        "minimal" | "low" | "medium" | "high" | "xhigh"
+    ) {
+        Ok(Some(trimmed))
+    } else {
+        Err("Unsupported reasoning effort level".into())
+    }
+}
+
+fn validate_workspace_image(root: &Path, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 2048
+        || trimmed.starts_with('~')
+        || contains_unsafe_char(trimmed)
+    {
+        return Err("Invalid workspace image path".into());
+    }
+    let path = Path::new(trimmed);
+    let relative = if path.is_absolute() {
+        path.strip_prefix(root)
+            .map_err(|_| "Image must stay inside the selected project directory".to_owned())?
+    } else {
+        path
+    };
+    let mut normalized = std::path::PathBuf::new();
+    for component in relative.components() {
+        match component {
+            std::path::Component::Normal(part) if part != ".git" => normalized.push(part),
+            std::path::Component::CurDir => {}
+            _ => {
+                return Err("Image must stay inside the selected project directory".into());
+            }
+        }
+    }
+    if normalized.as_os_str().is_empty() {
+        return Err("Invalid workspace image path".into());
+    }
+    let ext = normalized
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif") {
+        return Err("Only PNG, JPEG, WebP and GIF workspace images can be attached".into());
+    }
+    let full = root.join(&normalized);
+    full.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| "Image path must be valid UTF-8".to_owned())
+}
+
+fn parse_models(result: &Value) -> Vec<ModelOption> {
+    let rows = result["data"]
+        .as_array()
+        .or_else(|| result["models"].as_array());
+    let Some(rows) = rows else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for row in rows.iter().take(32) {
+        let id = s(row, "model");
+        let id = if id.is_empty() { s(row, "id") } else { id };
+        if id.is_empty() || id.len() > 128 {
+            continue;
+        }
+        let label = s(row, "displayName");
+        let label = if label.is_empty() {
+            let name = s(row, "name");
+            if name.is_empty() {
+                id
+            } else {
+                name
+            }
+        } else {
+            label
+        };
+        let mut efforts = Vec::new();
+        if let Some(list) = row["supportedReasoningEfforts"]
+            .as_array()
+            .or_else(|| row["reasoningEfforts"].as_array())
+        {
+            for item in list.iter().take(8) {
+                let effort = item
+                    .as_str()
+                    .or_else(|| item["reasoningEffort"].as_str())
+                    .or_else(|| item["effort"].as_str())
+                    .unwrap_or_default();
+                if !effort.is_empty() && !efforts.iter().any(|e| e == effort) {
+                    efforts.push(bounded_text(effort, 24));
+                }
+            }
+        }
+        let default_effort = row["defaultReasoningEffort"]
+            .as_str()
+            .filter(|e| !e.is_empty())
+            .map(|e| bounded_text(e, 24));
+        if !out.iter().any(|m: &ModelOption| m.id == id) {
+            out.push(ModelOption {
+                id: bounded_text(id, 128),
+                label: bounded_text(label, 128),
+                efforts,
+                default_effort,
+            });
+        }
+    }
+    out
 }
 
 fn same_project_cwd(expected_root: &str, candidate: &str) -> bool {
@@ -674,10 +856,30 @@ impl Session {
                 self.publish(state, busy);
                 last = Instant::now();
             }
-            let wait = if read {
+            if !read && (self.view.running || self.request.is_some()) && self.write.is_empty() {
+                let mut fds = [libc::pollfd {
+                    fd: stdout.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                }];
+                // Wait directly on stdout readiness so streaming deltas wake
+                // immediately without spinning while remaining responsive to commands.
+                // SAFETY: `fds` points to one valid pollfd with an open pipe fd.
+                unsafe {
+                    libc::poll(fds.as_mut_ptr(), 1, 15);
+                }
+                match rx.try_recv() {
+                    Ok(action) => {
+                        self.action(action)?;
+                        self.publish(state, busy);
+                    }
+                    Err(crossbeam_channel::TryRecvError::Empty) => {}
+                    Err(crossbeam_channel::TryRecvError::Disconnected) => return Ok(()),
+                }
+                continue;
+            }
+            let wait = if read || !self.write.is_empty() {
                 0
-            } else if self.view.running || self.request.is_some() || !self.write.is_empty() {
-                8
             } else {
                 80
             };
@@ -705,6 +907,7 @@ impl Session {
         self.view.has_more_turns = false;
         self.view.active_plan = None;
         self.view.token_summary = None;
+        self.view.reasoning_summary = None;
         self.view.error = None;
         self.changed = true;
     }
@@ -715,6 +918,7 @@ impl Session {
         self.cancel = false;
         self.turn = None;
         self.pending_user = None;
+        self.view.reasoning_summary = None;
         self.approvals.clear();
         self.changed = true;
         self.view.status = "Ready".into();
@@ -742,7 +946,9 @@ impl Session {
                 self.view.status = "Refreshing threads…".into();
                 self.view.error = None;
                 self.rpc(
-                    Request::List,
+                    Request::List {
+                        fetch_models: false,
+                    },
                     "thread/list",
                     json!({"cwd":self.view.root,"limit":32,"archived":false}),
                 )?;
@@ -761,15 +967,36 @@ impl Session {
                     )?;
                 }
             }
-            Action::Send(text) if idle => {
+            Action::ArchiveThread(id) if idle && self.view.threads.iter().any(|t| t.id == id) => {
+                self.view.ready = false;
+                self.view.status = "Archiving thread…".into();
+                self.view.error = None;
+                self.rpc(
+                    Request::Archive(id.clone()),
+                    "thread/archive",
+                    json!({"threadId": id}),
+                )?;
+            }
+            Action::SetModel(model, effort) if idle => {
+                self.view.selected_model = model;
+                self.view.selected_effort = effort;
+                self.view.error = None;
+                self.idle();
+            }
+            Action::Send(text, images) if idle => {
                 self.view.error = None;
                 self.view.running = true;
+                self.view.reasoning_summary = None;
                 self.view.status = "Working…".into();
-                self.pending_user = Some(text.clone());
+                self.pending_user = Some((text.clone(), images.clone()));
                 if self.view.thread_id.is_some() {
-                    self.send_turn(&text)?
+                    self.send_turn(&text, &images)?
                 } else {
-                    self.rpc(Request::Start(text), "thread/start", self.settings(None))?
+                    self.rpc(
+                        Request::Start(text, images),
+                        "thread/start",
+                        self.settings(None),
+                    )?
                 }
             }
             Action::Interrupt if self.view.running => {
@@ -796,15 +1023,25 @@ impl Session {
         if let Some(id) = id {
             value["threadId"] = json!(id);
         }
+        if let Some(model) = &self.view.selected_model {
+            value["model"] = json!(model);
+        }
         value
     }
 
-    fn send_turn(&mut self, text: &str) -> Result<(), String> {
-        self.rpc(
-            Request::Turn,
-            "turn/start",
-            json!({"threadId":self.view.thread_id,"input":[{"type":"text","text":text,"text_elements":[]}]}),
-        )
+    fn send_turn(&mut self, text: &str, images: &[String]) -> Result<(), String> {
+        let mut input = vec![json!({"type":"text","text":text,"text_elements":[]})];
+        for path in images {
+            input.push(json!({"type":"localImage","path":path}));
+        }
+        let mut params = json!({"threadId": self.view.thread_id, "input": input});
+        if let Some(model) = &self.view.selected_model {
+            params["model"] = json!(model);
+        }
+        if let Some(effort) = &self.view.selected_effort {
+            params["effort"] = json!(effort);
+        }
+        self.rpc(Request::Turn, "turn/start", params)
     }
 
     fn reply(&mut self, id: Value, allow: bool) -> Result<(), String> {
@@ -938,6 +1175,14 @@ impl Session {
                         );
                     }
                 }
+                "item/reasoning/summaryTextDelta" => {
+                    let delta = s(p, "delta");
+                    if !delta.is_empty() {
+                        let summary = self.view.reasoning_summary.get_or_insert_with(String::new);
+                        append(summary, delta, MAX_REASONING_SUMMARY);
+                        self.changed = true;
+                    }
+                }
                 "error" if p["willRetry"] != true => {
                     self.view.error = Some(bounded_text(s(&p["error"], "message"), 4096));
                     self.changed = true;
@@ -958,6 +1203,11 @@ impl Session {
             if matches!(req, Request::Init) {
                 return Err(error);
             }
+            if matches!(req, Request::Models) {
+                // Older servers may not implement model/list; stay ready without error.
+                self.idle();
+                return Ok(());
+            }
             self.idle();
             self.view.error = Some(error);
             self.changed = true;
@@ -972,12 +1222,12 @@ impl Session {
                 }
                 self.enqueue(json!({"method":"initialized"}))?;
                 self.rpc(
-                    Request::List,
+                    Request::List { fetch_models: true },
                     "thread/list",
                     json!({"cwd":self.view.root,"limit":32,"archived":false}),
                 )?;
             }
-            Request::List => {
+            Request::List { fetch_models } => {
                 let mut threads = Vec::new();
                 for row in result["data"]
                     .as_array()
@@ -1000,9 +1250,48 @@ impl Session {
                     });
                 }
                 self.view.threads = threads;
+                if fetch_models {
+                    self.rpc(Request::Models, "model/list", json!({}))?;
+                } else {
+                    self.idle();
+                }
+            }
+            Request::Models => {
+                let models = parse_models(result);
+                if self.view.selected_model.is_none() {
+                    if let Some(default_row) = result["data"]
+                        .as_array()
+                        .or_else(|| result["models"].as_array())
+                        .and_then(|rows| rows.iter().find(|r| r["isDefault"] == true))
+                    {
+                        let id = s(default_row, "model");
+                        let id = if id.is_empty() {
+                            s(default_row, "id")
+                        } else {
+                            id
+                        };
+                        if !id.is_empty() {
+                            self.view.selected_model = Some(bounded_text(id, 128));
+                        }
+                        if self.view.selected_effort.is_none() {
+                            let effort = s(default_row, "defaultReasoningEffort");
+                            if !effort.is_empty() {
+                                self.view.selected_effort = Some(bounded_text(effort, 24));
+                            }
+                        }
+                    }
+                }
+                self.view.models = models;
                 self.idle();
             }
-            Request::Start(_) | Request::Resume(_) => {
+            Request::Archive(archived_id) => {
+                self.view.threads.retain(|t| t.id != archived_id);
+                if self.view.thread_id.as_deref() == Some(archived_id.as_str()) {
+                    self.clear();
+                }
+                self.idle();
+            }
+            Request::Start(_, _) | Request::Resume(_) => {
                 let thread = &result["thread"];
                 let id = s(thread, "id");
                 let reviewer_ok =
@@ -1017,13 +1306,25 @@ impl Session {
                 {
                     return Err(invalid("unexpected project, approval or sandbox scope"));
                 }
+                if self.view.selected_model.is_none() {
+                    let model = s(result, "model");
+                    if !model.is_empty() {
+                        self.view.selected_model = Some(bounded_text(model, 128));
+                    }
+                }
+                if self.view.selected_effort.is_none() {
+                    let effort = s(result, "reasoningEffort");
+                    if !effort.is_empty() {
+                        self.view.selected_effort = Some(bounded_text(effort, 24));
+                    }
+                }
                 if let Request::Resume(wanted) = &req {
                     if wanted != id {
                         return Err(invalid("wrong thread resumed"));
                     }
                     self.clear();
                 }
-                if let Request::Start(text) = req {
+                if let Request::Start(text, images) = req {
                     if self.cancel {
                         self.idle();
                         return Ok(());
@@ -1038,7 +1339,7 @@ impl Session {
                         },
                     );
                     self.view.threads.truncate(32);
-                    self.send_turn(&text)?;
+                    self.send_turn(&text, &images)?;
                 } else {
                     self.view.thread_id = Some(id.into());
                     if s(thread, "historyMode") == "paginated"
@@ -1469,7 +1770,7 @@ impl Session {
             }
             self.view.entries.push(entry);
         }
-        if let Some(text) = &self.pending_user {
+        if let Some((text, images)) = &self.pending_user {
             self.view.entries.push(Entry {
                 id: 0,
                 kind: "user".into(),
@@ -1477,7 +1778,7 @@ impl Session {
                 status: String::new(),
                 text: text.clone(),
                 details: String::new(),
-                paths: vec![],
+                paths: images.clone(),
             });
         }
         *output.lock().unwrap_or_else(|p| p.into_inner()) = Arc::new(self.view.clone());
@@ -1684,7 +1985,14 @@ mod tests {
             root: "/work".into(),
             ..Default::default()
         });
-        c.rpc(Request::List, "thread/list", json!({})).unwrap();
+        c.rpc(
+            Request::List {
+                fetch_models: false,
+            },
+            "thread/list",
+            json!({}),
+        )
+        .unwrap();
         c.receive(json!({"id":1,"result":{"data":[{"id":"other","cwd":"/other"},{"id":"a","cwd":"/work"}]}})).unwrap();
         assert_eq!(c.view.threads.len(), 1);
         c.action(Action::Resume("other".into())).unwrap();
@@ -1747,5 +2055,139 @@ mod tests {
             serde_json::from_slice::<Value>(&c.write).unwrap()["result"]["decision"],
             "decline"
         );
+    }
+
+    #[test]
+    fn model_list_populates_options_and_gracefully_handles_missing_method() {
+        let mut c = Session::new(Snapshot {
+            root: "/work".into(),
+            ..Default::default()
+        });
+        c.rpc(Request::Models, "model/list", json!({})).unwrap();
+        c.receive(json!({
+            "id": 1,
+            "result": {
+                "data": [
+                    {
+                        "id": "gpt-5.4",
+                        "displayName": "GPT-5.4",
+                        "isDefault": true,
+                        "supportedReasoningEfforts": [{"reasoningEffort": "low"}, {"reasoningEffort": "high"}],
+                        "defaultReasoningEffort": "high"
+                    }
+                ]
+            }
+        }))
+        .unwrap();
+        let snap = snapshot(&mut c);
+        assert!(snap.ready);
+        assert_eq!(snap.models.len(), 1);
+        assert_eq!(snap.models[0].id, "gpt-5.4");
+        assert_eq!(snap.models[0].efforts, ["low", "high"]);
+        assert_eq!(snap.selected_model.as_deref(), Some("gpt-5.4"));
+        assert_eq!(snap.selected_effort.as_deref(), Some("high"));
+
+        // Older server error on model/list should leave session ready with no error.
+        let mut legacy = Session::new(Snapshot {
+            root: "/work".into(),
+            ..Default::default()
+        });
+        legacy
+            .rpc(Request::Models, "model/list", json!({}))
+            .unwrap();
+        legacy
+            .receive(json!({"id": 1, "error": {"code": -32601, "message": "Method not found"}}))
+            .unwrap();
+        let snap2 = snapshot(&mut legacy);
+        assert!(snap2.ready);
+        assert!(snap2.error.is_none());
+    }
+
+    #[test]
+    fn set_model_and_local_images_propagate_to_turn_start_and_enforce_root() {
+        assert!(validate_workspace_image(Path::new("/work"), "images/ui.png").is_ok());
+        assert!(validate_workspace_image(Path::new("/work"), "/work/docs/a.webp").is_ok());
+        for bad in [
+            "../outside.png",
+            "/etc/passwd.png",
+            "~/.ssh/key.png",
+            ".git/a.png",
+            "src/main.rs",
+        ] {
+            assert!(
+                validate_workspace_image(Path::new("/work"), bad).is_err(),
+                "{bad}"
+            );
+        }
+        let mut c = Session::new(Snapshot {
+            root: "/work".into(),
+            thread_id: Some("t1".into()),
+            ready: true,
+            ..Default::default()
+        });
+        c.action(Action::SetModel(
+            Some("gpt-5.4".into()),
+            Some("high".into()),
+        ))
+        .unwrap();
+        c.write.clear();
+        c.action(Action::Send(
+            "Check screenshot".into(),
+            vec!["/work/ui.png".into()],
+        ))
+        .unwrap();
+        let req: Value = serde_json::from_slice(&c.write).unwrap();
+        assert_eq!(req["method"], "turn/start");
+        assert_eq!(req["params"]["model"], "gpt-5.4");
+        assert_eq!(req["params"]["effort"], "high");
+        assert_eq!(req["params"]["input"][1]["type"], "localImage");
+        assert_eq!(req["params"]["input"][1]["path"], "/work/ui.png");
+    }
+
+    #[test]
+    fn archive_thread_removes_thread_and_clears_active_conversation() {
+        let mut c = Session::new(Snapshot {
+            root: "/work".into(),
+            thread_id: Some("t1".into()),
+            threads: vec![
+                Thread {
+                    id: "t1".into(),
+                    title: "First".into(),
+                },
+                Thread {
+                    id: "t2".into(),
+                    title: "Second".into(),
+                },
+            ],
+            ready: true,
+            ..Default::default()
+        });
+        c.action(Action::ArchiveThread("t1".into())).unwrap();
+        let req_id = c.request.as_ref().unwrap().1;
+        c.receive(json!({"id": req_id, "result": {}})).unwrap();
+        let snap = snapshot(&mut c);
+        assert!(snap.thread_id.is_none());
+        assert_eq!(snap.threads.len(), 1);
+        assert_eq!(snap.threads[0].id, "t2");
+    }
+
+    #[test]
+    fn reasoning_summary_streams_during_turn_and_clears_on_completion() {
+        let mut c = running();
+        c.receive(json!({
+            "method": "item/reasoning/summaryTextDelta",
+            "params": {"threadId": "a", "turnId": "turn", "itemId": "r1", "delta": "Inspecting parser…"}
+        }))
+        .unwrap();
+        assert_eq!(
+            snapshot(&mut c).reasoning_summary.as_deref(),
+            Some("Inspecting parser…")
+        );
+        c.receive(json!({
+            "method": "turn/completed",
+            "params": {"threadId": "a", "turn": {"id": "turn", "status": "completed"}}
+        }))
+        .unwrap();
+        assert!(snapshot(&mut c).reasoning_summary.is_none());
     }
 }
