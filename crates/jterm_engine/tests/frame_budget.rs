@@ -173,3 +173,59 @@ fn decorated_deltas_allocate_only_the_published_row_tables() {
         );
     }
 }
+
+#[test]
+fn receiver_reuses_private_rows_only_after_complete_validation() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.enable_hyperlinks(|_, _| true);
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    let plain = terminal.frame().unwrap();
+    terminal
+        .feed("\x1b]8;;https://example.test/a\x07a\x1b]8;;\x07\x1b[3;1Hb".as_bytes())
+        .unwrap();
+    let linked = terminal.frame().unwrap();
+    terminal
+        .feed("\x1b[1;1H\x1b[4;58;5;1me\u{301}\x1b[0m".as_bytes())
+        .unwrap();
+    let decorated = terminal.frame().unwrap();
+
+    let mut receiver = Receiver::new(plain.stamp().epoch);
+    receiver.full(plain.clone()).unwrap();
+    let mut delta = plain.delta_to(&linked).unwrap();
+    delta.rows.reverse();
+    assert_eq!(delta.rows.len(), 2);
+    // The terminal and the test still hold the original table.
+    let (result, allocations) = measured(|| receiver.delta(&delta, LIMITS));
+    result.unwrap();
+    assert!(allocations > 0);
+    assert_eq!(plain.rows()[0].cells[0].character, ' ');
+    assert_eq!(receiver.frame(), Some(&linked));
+
+    // Only the receiver holds the reconstructed table. A late failure must
+    // leave the earlier edits unapplied and the entire stamp reusable.
+    let mut invalid = linked.delta_to(&decorated).unwrap();
+    invalid.rows.push(invalid.rows[0].clone());
+    assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Duplicate));
+    assert_eq!(receiver.frame(), Some(&linked));
+    let valid = linked.delta_to(&decorated).unwrap();
+    receiver.delta(&valid, LIMITS).unwrap();
+    assert_eq!(receiver.frame(), Some(&decorated));
+
+    terminal.feed(b"\x1b[2;1Hx").unwrap();
+    let updated = terminal.frame().unwrap();
+    let delta = decorated.delta_to(&updated).unwrap();
+    let (result, allocations) = measured(|| receiver.delta(&delta, LIMITS));
+    result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(receiver.frame(), Some(&updated));
+
+    let retained = receiver.frame().unwrap().shared_rows();
+    terminal.feed(b"\x1b[2;1Hy").unwrap();
+    let next = terminal.frame().unwrap();
+    receiver
+        .delta(&updated.delta_to(&next).unwrap(), LIMITS)
+        .unwrap();
+    assert_eq!(retained[1].cells[0].character, 'x');
+    assert_eq!(receiver.frame(), Some(&next));
+}

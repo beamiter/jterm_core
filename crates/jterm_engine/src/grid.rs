@@ -1116,7 +1116,7 @@ impl TerminalGrid {
 
     /// Attach a validated cluster after painting a span beyond this row's
     /// last annotation. The paint has already marked the row changed.
-    pub(crate) fn append_painted_cluster(&mut self, row: usize, col: usize, text: Arc<str>) {
+    pub(crate) fn append_painted_cluster(&mut self, row: usize, col: usize, text: ClusterText) {
         debug_assert!(text.len() <= MAX_CLUSTER_BYTES);
         self.retire_fresh_copy_origin(row);
         if self.annotations.len() != self.rows {
@@ -2437,18 +2437,25 @@ impl TerminalGrid {
     /// A complete default prefix was already painted at column zero.
     /// Reuse it only if no wide, resize or annotation repair is required.
     #[inline]
-    pub(crate) fn repaint_default_ascii(&mut self, row: usize, bytes: &[u8]) -> bool {
-        if !self.ascii_repaints.matches(
-            &self.cells.storage.text,
-            row,
-            bytes,
-            self.track_printed_spaces,
-        ) || !self.has_utf8_replay_geometry(row)
+    pub(crate) fn repaint_default_ascii(&mut self, row: usize, input: &[u8]) -> Option<usize> {
+        // An exact match against previously painted printable bytes proves
+        // the entire prefix in one pass. Check the hard break separately so
+        // a partial, shorter or extended line still uses the regular parser.
+        let len = usize::from(self.ascii_repaints.slots.get(row)?.len);
+        if len < 32
+            || !input.get(len..)?.starts_with(b"\r\n")
+            || !self.ascii_repaints.matches(
+                &self.cells.storage.text,
+                row,
+                &input[..len],
+                self.track_printed_spaces,
+            )
+            || !self.has_utf8_replay_geometry(row)
         {
-            return false;
+            return None;
         }
-        self.record_ascii_repaint(row, bytes.len());
-        true
+        self.record_ascii_repaint(row, len);
+        Some(len)
     }
 
     #[inline]
@@ -2968,7 +2975,7 @@ impl TerminalGrid {
         row: usize,
         col: usize,
         plan: EmojiReplacement,
-        texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
+        texts: impl ExactSizeIterator<Item = &'a ClusterText> + Clone,
     ) {
         let slot = self.annotations[row]
             .as_mut()
@@ -3015,7 +3022,7 @@ impl TerminalGrid {
         &mut self,
         row: usize,
         col: usize,
-        clusters: impl ExactSizeIterator<Item = Arc<str>>,
+        clusters: impl ExactSizeIterator<Item = ClusterText>,
     ) {
         self.retire_fresh_copy_origin(row);
         if self.annotations.len() != self.rows {
@@ -3044,7 +3051,7 @@ impl TerminalGrid {
         col: usize,
         rendition: TerminalCell,
         blank: TerminalCell,
-        text: &Arc<str>,
+        text: &ClusterText,
     ) -> Option<TextWrite> {
         self.overwrite_graphic_with(row, col, 2, rendition, blank, |grid, changed| {
             let write = grid.annotations.get_mut(row).map_or_else(
@@ -8360,6 +8367,39 @@ fn latest_capture_change_tracks_cell_region_and_geometry_edits() {
     grid.resize(3, 8, TerminalCell::default());
     assert!(!grid.captured_rows_unchanged_after(4));
     assert!(grid.captured_rows_unchanged_after(5));
+}
+
+#[cfg(test)]
+#[test]
+fn cached_ascii_repaint_accepts_only_a_complete_matching_hard_line() {
+    let blank = TerminalCell::default();
+    let mut grid = TerminalGrid::new(3, 64);
+    let text = b"a cached printable line ending in spaces  ";
+    for _ in 0..3 {
+        grid.overwrite_ascii_repaint(1, text, blank, blank);
+    }
+    let packet = [text.as_slice(), b"\r\nnext"].concat();
+    let len = text.len();
+    for cut in 0..len + 2 {
+        assert_eq!(grid.repaint_default_ascii(1, &packet[..cut]), None);
+    }
+    for (index, replacement) in [
+        (0, b'X'),
+        (16, 0x1b),
+        (len - 1, 0x7f),
+        (len, b' '),
+        (len + 1, b'x'),
+    ] {
+        let mut changed = packet.clone();
+        changed[index] = replacement;
+        assert_eq!(grid.repaint_default_ascii(1, &changed), None);
+    }
+    assert_eq!(grid.repaint_default_ascii(1, &packet), Some(len));
+    grid.track_printed_spaces = !grid.track_printed_spaces;
+    assert_eq!(grid.repaint_default_ascii(1, &packet), None);
+    grid.track_printed_spaces = !grid.track_printed_spaces;
+    grid.get_mut(1, 10).foreground = Color::Red;
+    assert_eq!(grid.repaint_default_ascii(1, &packet), None);
 }
 
 #[cfg(test)]

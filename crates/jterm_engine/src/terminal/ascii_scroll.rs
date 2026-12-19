@@ -91,15 +91,19 @@ impl Terminal {
                 .is_none_or(|pen| pen.current == Color::Default);
         let mut tail = input;
         while screen.cursor_row < screen.scroll_region_bottom {
-            let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(limit + 1)]);
-            if len < 32 || len > limit || !tail[len..].starts_with(b"\r\n") {
-                break;
-            }
             let row = screen.cursor_row;
-            if plain && screen.grid.repaint_default_ascii(row, &tail[..len]) {
+            let hit = plain
+                .then(|| screen.grid.repaint_default_ascii(row, tail))
+                .flatten();
+            let len = if let Some(len) = hit {
                 // CRLF returns to the same column and cancels any wrap latch.
                 screen.hosted_cir_column = None;
+                len
             } else {
+                let len = crate::parser::printable_ascii_prefix(&tail[..tail.len().min(limit + 1)]);
+                if len < 32 || len > limit || !tail[len..].starts_with(b"\r\n") {
+                    break;
+                }
                 screen.write_hosted_ascii_in_row::<true>(&tail[..len], limit);
                 if let Some(pen) = &self.underline_pen {
                     screen
@@ -107,7 +111,8 @@ impl Terminal {
                         .apply_painted_underline(row, 0..len, pen.current);
                 }
                 screen.carriage_return();
-            }
+                len
+            };
             screen.cursor_row += 1;
             tail = &tail[len + 2..];
         }

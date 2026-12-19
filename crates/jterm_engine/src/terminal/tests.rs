@@ -837,7 +837,7 @@ fn complete_emoji_cache_checks_the_entire_prefix() {
         ),
     ] {
         let cached = CompleteEmoji {
-            text: Arc::from(original),
+            text: ClusterText::short(original).unwrap_or_else(|| Arc::<str>::from(original).into()),
             following: Some('X'),
             simple_tail: true,
             paint: CompleteEmojiPaint::Wide,
@@ -850,6 +850,32 @@ fn complete_emoji_cache_checks_the_entire_prefix() {
         assert_eq!(cached.match_prefix(original, false), None);
         assert_eq!(cached.match_prefix(original, true), Some(None));
         assert_eq!(cached.match_prefix(changed, true), None);
+    }
+}
+
+#[test]
+fn completed_emoji_inline_boundary_preserves_held_frames() {
+    let mut terminal = Terminal::new(2, 36).unwrap();
+    terminal.enable_grapheme_clusters();
+    let mut retained = Vec::new();
+    for text in ["♥️", "🇨🇭", "👩🏽‍🔬", "👨‍👩‍👧‍👦", "👩🏽‍🔬"]
+    {
+        terminal.feed(b"\x1b[H").unwrap();
+        let input = format!("{text}X");
+        let base = text.chars().next().unwrap();
+        assert_eq!(
+            terminal.try_print_complete_emoji(&input, base, false, false),
+            Some((text, false))
+        );
+        let row = terminal.vt.screen.grid.row_annotations(0).unwrap();
+        assert_eq!(
+            row.shared_text(0).is_none(),
+            text.len() < size_of::<Arc<str>>()
+        );
+        retained.push((terminal.frame().unwrap(), text));
+    }
+    for (frame, text) in retained {
+        assert_eq!(frame.cluster_text(0, 0), Some(text));
     }
 }
 

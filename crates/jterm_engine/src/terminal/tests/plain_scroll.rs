@@ -879,6 +879,65 @@ fn numbered_screen_refresh_reuses_only_the_printed_prefix() {
 }
 
 #[test]
+fn numbered_refresh_accepts_a_matching_bottom_body_and_keeps_its_tail_live() {
+    let table = |rows, suffix: &str| {
+        (0..rows)
+            .map(|n| {
+                format!(
+                    "{n:03} \x1b[1;38;2;51;122;173m终端日志仓库构建审查状态数据输出\x1b[m{suffix}"
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\r\n")
+    };
+    let setup = |rows| {
+        let mut t = Terminal::new(rows, 80).unwrap();
+        t.enable_grapheme_clusters();
+        t.enable_device_answers();
+        t.enable_primary_reflow();
+        t.track_transcript_rows();
+        t.set_history_row_limit(7);
+        t
+    };
+    let now = Instant::now();
+    for suffix in ["", "X", " ", "界"] {
+        let lines = table(40, suffix);
+        let mut direct = setup(40);
+        direct.vt.parser.begin_feed();
+        assert_eq!(
+            direct.try_similar_rows(lines.as_bytes(), 0, None),
+            lines.len()
+        );
+        assert_eq!(direct.vt.screen.cursor_row, 39);
+        let mut fast = setup(40);
+        let mut slow = setup(40);
+        slow.vt.parser.set_ascii_batching(false);
+        let repeated = format!("{lines}\x1b[6n\x1b[2b\x1b[H{lines}");
+        for packet in [
+            repeated.as_bytes(),
+            "\u{301}\x1b[2b\x1b[6n".as_bytes(),
+            b"\r\n\x1b[H".as_slice(),
+        ] {
+            let expected = ordinary_feed(&mut slow, packet, now);
+            assert_eq!(fast.feed_at(packet, now).unwrap(), expected.bytes);
+            assert_plain_scroll_state(&fast, &slow);
+        }
+    }
+    let table = table(4, "X");
+    let bottom = table.rfind("003 ").unwrap();
+    for cut in bottom..=table.len() {
+        let (mut fast, mut slow) = (setup(4), setup(4));
+        slow.vt.parser.set_ascii_batching(false);
+        let (left, right) = table.as_bytes().split_at(cut);
+        for packet in [left, right, "\u{301}\x1b[2b\x1b[6n".as_bytes()] {
+            let expected = ordinary_feed(&mut slow, packet, now);
+            assert_eq!(fast.feed_at(packet, now).unwrap(), expected.bytes);
+            assert_plain_scroll_state(&fast, &slow);
+        }
+    }
+}
+
+#[test]
 fn numbered_refresh_matches_scalar_for_every_split_and_mixed_row_state() {
     let now = Instant::now();
     for body in [

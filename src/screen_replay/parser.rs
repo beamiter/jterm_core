@@ -397,6 +397,19 @@ impl Parser {
                         i += n;
                         continue;
                     }
+                    State::Ground if rest.starts_with(b"\r\n") => {
+                        // CR LF has NEL semantics, including when wrapping is pending.
+                        performer.execute(0x85);
+                        i += 2;
+                        continue;
+                    }
+                    State::Ground if rest.starts_with(b"\x1b[") => {
+                        // ESC and [ both clear the parameter list.
+                        self.clear_sequence();
+                        self.state = State::CsiEntry;
+                        i += 2;
+                        continue;
+                    }
                     State::Osc if (0x20..0x7f).contains(&rest[0]) => {
                         // The scalar path needs room for four UTF-8 bytes before
                         // each character, even when that character is ASCII.

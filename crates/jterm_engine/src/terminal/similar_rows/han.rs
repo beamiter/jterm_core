@@ -38,34 +38,27 @@ impl HanEdits {
             annotations,
         };
         let mut changes = Self::default();
-        let mut last_han = usize::MAX;
+        let mut checked_end = 0;
         visit_differences(template, next, |index| {
-            changes.push_at(index, &source, &mut last_han)
+            // Differences arrive in ascending byte order. The first change
+            // in a Han scalar validates its whole triple, even across words.
+            if index >= checked_end {
+                if template[index].is_ascii() {
+                    changes.push(columns[index], u16::from(next[index]), 1, width)?;
+                } else {
+                    checked_end = changes.push_han(index, &source)?;
+                }
+            }
+            Some(())
         })?;
         Some(changes)
     }
 
-    #[inline]
-    fn push_at(
-        &mut self,
-        index: usize,
-        source: &RowSource<'_>,
-        last_han: &mut usize,
-    ) -> Option<()> {
-        if source.template[index].is_ascii() {
-            return self.push(
-                source.columns[index],
-                u16::from(source.next[index]),
-                1,
-                source.width,
-            );
-        }
+    #[inline(never)]
+    fn push_han(&mut self, index: usize, source: &RowSource<'_>) -> Option<usize> {
         let mut first = index;
         while first != 0 && source.template[first] & 0xc0 == 0x80 {
             first -= 1;
-        }
-        if *last_han == first {
-            return Some(());
         }
         let marker = source.columns[first];
         if marker == FIXED || marker & 0x80 == 0 {
@@ -90,8 +83,7 @@ impl HanEdits {
             return None;
         }
         self.push(column as u8, new as u16, 2, source.width)?;
-        *last_han = first;
-        Some(())
+        Some(first + 3)
     }
 
     #[inline]
@@ -154,6 +146,8 @@ impl Terminal {
         let screen = &self.vt.screen;
         let row = screen.cursor_row;
         let mut lines = smallvec::SmallVec::<[HanEdits; MAX_LINES - 1]>::new();
+        let cells = &screen.grid[row];
+        let annotations = screen.grid.row_annotations(row).map(Arc::as_ref);
         for next in input[stride..]
             .chunks_exact(stride)
             .take(row.min(MAX_LINES) - 1)
@@ -163,8 +157,8 @@ impl Terminal {
                 next,
                 columns,
                 width as u8,
-                &screen.grid[row],
-                screen.grid.row_annotations(row).map(Arc::as_ref),
+                cells,
+                annotations,
             ) else {
                 break;
             };
@@ -234,6 +228,38 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn multiple_byte_changes_skip_only_the_verified_han_scalar() {
+        if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+            return;
+        }
+        // The first scalar differs in every byte. The next differs only
+        // at the last byte, followed immediately by a changed ASCII cell.
+        for padding in 0..16 {
+            let prefix = "x".repeat(padding);
+            let template = format!("{prefix}一一A");
+            let mut next = format!("{prefix}鿿丁B").into_bytes();
+            let mut columns = [FIXED; MAX_BYTES];
+            columns[padding] = 0x80 | 5;
+            columns[padding + 3] = 0x80 | 7;
+            columns[padding + 6] = 9;
+            let mut row = cells('一', 5);
+            row[7].character = '一';
+            row[7].flags.set_wide(true);
+            row[8].flags.set_wide_continuation(true);
+            let compare = |bytes: &[u8]| {
+                HanEdits::compare(template.as_bytes(), bytes, &columns, 128, &row, None)
+            };
+            let edits = compare(&next).unwrap();
+            assert_eq!(
+                &edits.pairs[..edits.len],
+                &[(5, '鿿' as u16), (7, '丁' as u16), (9, b'B' as u16)]
+            );
+            next[padding + 3] = 0xff;
+            assert!(compare(&next).is_none());
         }
     }
 

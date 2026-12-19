@@ -387,12 +387,11 @@ impl Replay {
     fn to_ansi_with_budget(&self, max_bytes: usize) -> Option<String> {
         let mut out = String::new();
         let mut scratch = AnsiScratch::default();
-        let mut pen = Pen::default();
+        let mut style = RowPen::plain();
         for (index, (row, end, continued)) in self.painted_rows().enumerate() {
             if index > 0 && !continued {
                 out.push_str("\r\n");
             }
-            let mut style = RowPen::new(pen);
             style.write_cells(
                 &mut out,
                 &mut scratch,
@@ -401,24 +400,23 @@ impl Replay {
                 |start| Self::painted_cells(row, start..end, continued),
                 max_bytes,
             )?;
-            pen = style.current;
-            if pen.link != 0 {
+            if style.current.link != 0 {
                 out.push_str("\x1b]8;;\x1b\\");
-                pen.link = 0;
+                style.current.link = 0;
+                style.id = None;
             }
-            if pen.bg != pen::Color::Default || pen.flags & pen::REVERSE != 0 {
+            if style.current.bg != pen::Color::Default || style.current.flags & pen::REVERSE != 0 {
                 // A line feed that scrolls the target terminal paints the new
                 // row with the current background (bce); do not let a
                 // coloured tail bleed into the next row.
-                let plain = Pen::default();
-                write_sgr_transition(&mut out, &mut scratch.sgr, &pen, &plain);
-                pen = plain;
+                write_sgr_transition(&mut out, &mut scratch.sgr, &style.current, &Pen::default());
+                style = RowPen::plain();
             }
             if out.len() > max_bytes {
                 return None;
             }
         }
-        if !pen.is_plain() {
+        if !style.current.is_plain() {
             out.push_str("\x1b[0m");
         }
         (out.len() <= max_bytes).then_some(out)
@@ -426,8 +424,8 @@ impl Replay {
 }
 
 /// Consecutive cells with the same interned pen need no table lookup or
-/// colour comparison. Only cache the id within a row: links close and a
-/// background may reset between rows even when both sides use the same id.
+/// colour comparison. Keep the id until a link closes or a background
+/// resets between rows. The default pen is always interned at index zero.
 struct RowPen {
     current: Pen,
     id: Option<u32>,
@@ -451,12 +449,16 @@ struct Transition {
 }
 
 impl RowPen {
-    fn new(current: Pen) -> Self {
-        Self { current, id: None }
+    fn plain() -> Self {
+        Self {
+            current: Pen::default(),
+            id: Some(0),
+        }
     }
 
-    /// Write the initial ASCII run with one style change and one budget
-    /// check. Resume the caller's tab and fragment handling at its end.
+    /// Write contiguous ASCII runs with one style and budget check per
+    /// run. Resume the caller's tab and fragment handling on the first
+    /// non-ASCII cell or after a single-cell run (dense style changes).
     fn write_cells<I: Iterator<Item = (grid::Cell, bool)>>(
         &mut self,
         out: &mut String,
@@ -466,19 +468,25 @@ impl RowPen {
         painted: impl FnOnce(usize) -> I,
         limit: usize,
     ) -> Option<()> {
-        let Some(first) = cells.first() else {
-            return Some(());
-        };
-        let prefix = ascii_prefix(cells, Some(first.pen));
-        if prefix > 0 {
+        let mut prefix = 0;
+        while let Some(first) = cells.get(prefix) {
+            let rest = &cells[prefix..];
+            let count = ascii_prefix(rest, Some(first.pen));
+            if count == 0 {
+                break;
+            }
             self.select(out, scratch, tables, first.pen);
-            if prefix > limit.saturating_sub(out.len()) {
+            if count > limit.saturating_sub(out.len()) {
                 return None;
             }
-            push_ascii(out, &cells[..prefix]);
-            if prefix == cells.len() {
-                return Some(());
+            push_ascii(out, &rest[..count]);
+            prefix += count;
+            if count == 1 {
+                break;
             }
+        }
+        if prefix == cells.len() {
+            return Some(());
         }
         for (cell, tab) in painted(prefix) {
             self.select(out, scratch, tables, cell.pen);
@@ -542,12 +550,27 @@ impl RowPen {
 
 /// Test the full code to exclude tabs, fragments, clusters and wide heads.
 fn ascii_prefix(cells: &[grid::Cell], pen: Option<u32>) -> usize {
-    cells
-        .iter()
-        .take_while(|cell| {
-            (0x20..=0x7e).contains(&cell.code) && pen.is_none_or(|id| cell.pen == id)
-        })
-        .count()
+    let mut start = 0;
+    // Test styled runs in groups so the range and pen checks can
+    // be vectorized. A failing group is retried one cell at a time.
+    if let Some(pen) = pen {
+        while let Some(block) = cells[start..].first_chunk::<8>() {
+            let all_ascii = block.iter().fold(true, |acc, cell| {
+                acc & (0x20..=0x7e).contains(&cell.code) & (cell.pen == pen)
+            });
+            if !all_ascii {
+                break;
+            }
+            start += block.len();
+        }
+    }
+    start
+        + cells[start..]
+            .iter()
+            .take_while(|cell| {
+                (0x20..=0x7e).contains(&cell.code) && pen.is_none_or(|id| cell.pen == id)
+            })
+            .count()
 }
 
 fn push_ascii(out: &mut String, cells: &[grid::Cell]) {

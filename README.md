@@ -110,8 +110,10 @@ v2 is selected only for a peer that has already advertised v2 support.
   inline and preserves the distinct Ember and Frost recovery rules.
   Adjacent frame rows with identical underline color runs share an immutable
   slice. A full scan of up to 128 rows sizes the frame delta from the actual
-  changes. Screen replay reuses a buffer for combining characters and skips
-  repeated style lookups for adjacent cells when exporting ANSI.
+  changes. After a frame delta passes validation, the receiver updates an
+  exclusively owned row table in place. Retained snapshots keep their original
+  rows. Screen replay batches printable ASCII by style when exporting ANSI
+  and reuses the current style across line breaks until a reset or link close.
 - PTY input guarding, review-only command insertion, child environments,
   process-group lifecycle management, and restorable-command quoting.
   Splitting small frames from a large PTY batch reuses the unread storage

@@ -1396,9 +1396,29 @@ impl WideTemplate {
             return None;
         }
         let prefix = &cells[..self.explicit_cells.len()];
-        for (current, old) in prefix[unchecked..]
+        // When every remaining cell is either a three-byte scalar or
+        // its blank partner, check the width once per pair. A physical
+        // tail beyond the encoded span still takes the generic path.
+        let end = if self.dense_triples && prefix.len() == self.active_columns && unchecked == 0 {
+            for (pair, example) in prefix[self.pen_witness..]
+                .chunks_exact(2)
+                .zip(self.explicit_cells[self.pen_witness..].chunks_exact(2))
+            {
+                if !(('\u{800}'..='\u{ffff}').contains(&pair[0].character)
+                    && pair[1].character == ' '
+                    && example[0].matches_pen(&pair[0])
+                    && example[1].matches_pen(&pair[1]))
+                {
+                    return None;
+                }
+            }
+            self.pen_witness
+        } else {
+            prefix.len()
+        };
+        for (current, old) in prefix[unchecked..end]
             .iter()
-            .zip(&self.explicit_cells[unchecked..])
+            .zip(&self.explicit_cells[unchecked..end])
         {
             if !old.matches_pen(current)
                 || (current.character != old.character
@@ -3070,7 +3090,19 @@ mod template_tests {
         let mut restyled = changed.clone();
         restyled[5].foreground = Color::Rgb(55, 86, 121);
         assert!(cache.reuse(&restyled, false, restyled.len()).is_none());
-        for (column, glyph) in [(90, 'Z'), (6, 'X'), (83, '🙂'), (82, 'a'), (1, 'é')] {
+        let mut partner = changed.clone();
+        partner[62].background = Color::Indexed(7);
+        assert!(cache.reuse(&partner, false, partner.len()).is_none());
+        for (column, glyph) in [
+            (90, 'Z'),
+            (6, 'X'),
+            (83, '🙂'),
+            (82, 'a'),
+            (1, 'é'),
+            (47, 'é'),
+            (73, ' '),
+            (63, 'x'),
+        ] {
             let mut invalid = changed.clone();
             invalid[column].character = glyph;
             assert!(cache.reuse(&invalid, false, invalid.len()).is_none());

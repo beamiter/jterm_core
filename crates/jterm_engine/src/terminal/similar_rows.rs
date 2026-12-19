@@ -287,9 +287,11 @@ impl Terminal {
             if width <= digits || !screen.grid.can_refresh_prefix(row, row, width) {
                 return end;
             }
+            // Unlike a scroll, an in-place refresh stores no per-line
+            // edits. The remaining rows bound the whole batch.
             let additional = input[stride..]
                 .chunks_exact(stride)
-                .take((bottom - row).min(MAX_LINES) - 1)
+                .take(bottom - row - 1)
                 .enumerate()
                 .take_while(|(i, next)| {
                     next[digits..] == input[digits..stride]
@@ -301,12 +303,35 @@ impl Terminal {
                 return end;
             }
             let count = additional + 1;
-            let consumed = self.commit_similar_rows(count, stride, end, None);
+            // A screen refresh often ends at the bottom without CRLF.
+            // An identical final body leaves the first body's parser,
+            // pen, column and repeat source intact. Only an active
+            // grapheme position moves; never relocate a rollback record.
+            let tail = &input[count * stride..];
+            let final_body = row + count == bottom
+                && matches!(tail.get(end), None | Some(0x1b))
+                && tail.get(digits..end) == Some(&input[digits..end])
+                && tail[..digits].iter().all(u8::is_ascii_digit)
+                && self
+                    .graphemes
+                    .as_ref()
+                    .is_some_and(|g| g.provisional.is_none())
+                && screen.grid.can_refresh_prefix(row, bottom, width);
+            let consumed = if final_body {
+                self.vt.parser.consume_hosted_ground_text(count * stride);
+                self.vt.screen.cursor_row = bottom;
+                if let Some(active) = self.graphemes.as_mut().and_then(|g| g.active.as_mut()) {
+                    active.row = bottom;
+                }
+                count * stride + end
+            } else {
+                self.commit_similar_rows(count, stride, end, None)
+            };
             self.vt.screen.grid.refresh_prefixes(
                 row,
                 width,
                 input[stride..consumed]
-                    .chunks_exact(stride)
+                    .chunks(stride)
                     .map(|line| &line[..digits]),
             );
             return consumed;

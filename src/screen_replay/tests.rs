@@ -584,6 +584,51 @@ fn uniform_ascii_rows_obey_byte_budgets_and_preserve_wrap_spaces() {
 }
 
 #[test]
+fn styled_runs_keep_cell_boundaries_and_exact_export_budgets() {
+    for n in 1..=17 {
+        let a = "a".repeat(n);
+        let b = "~".repeat(18 - n);
+        let ansi = format!("{a}\x1b[32m{b}\x1b[0m界\te\u{301}!");
+        let mut live = ScreenReplay::new(32, 2);
+        live.feed(ansi.as_bytes());
+        let snapshot = live.snapshot_ansi();
+        assert_eq!(
+            live.snapshot_ansi_bounded(snapshot.len()).unwrap(),
+            snapshot
+        );
+        assert!(live.snapshot_ansi_bounded(snapshot.len() - 1).is_err());
+        let output = live.finish();
+        assert_eq!(output.to_plain(), format!("{a}{b}界\te\u{301}!"));
+        assert_eq!(output.to_ansi_with_budget(ansi.len()).unwrap(), ansi);
+        assert!(output.to_ansi_with_budget(ansi.len() - 1).is_none());
+    }
+}
+
+#[test]
+fn snapshot_addresses_every_row_on_both_screens() {
+    let live = ScreenReplay::new(1, MAX_ROWS);
+    let mut rows = String::new();
+    for line in 1..=MAX_ROWS {
+        write!(rows, "\x1b[{line};1H\x1b[0m\x1b]8;;\x1b\\").unwrap();
+    }
+    let snapshot = String::from_utf8(live.snapshot_ansi()).unwrap();
+    assert_eq!(snapshot.matches(&rows).count(), 2);
+}
+
+#[test]
+fn crlf_and_csi_pairs_match_separate_bytes_at_scroll_margins() {
+    let data = b"12345678\r\n\x1b[2;3r\x1b[3;1H\x1b[44mABCDEFGH\r\nabc\r\n\x1b[?1049h\r\nalt\x1b[?1049l\x1b[0mend\r\n";
+    let mut split = ScreenReplay::new(8, 4);
+    for byte in data.chunks(1) {
+        split.feed(byte);
+    }
+    let mut whole = ScreenReplay::new(8, 4);
+    whole.feed(data);
+    assert_eq!(whole.snapshot_ansi(), split.snapshot_ansi());
+    assert_eq!(whole.finish().to_ansi(), split.finish().to_ansi());
+}
+
+#[test]
 fn ascii_prefix_does_not_hide_a_style_change_or_multibyte_tail() {
     let prefix = "a".repeat(118);
     let ansi = format!("{prefix}\x1b[32m!\r\n\x1b[0m{prefix}Ł\r\n{prefix}界");

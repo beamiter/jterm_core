@@ -168,8 +168,10 @@ impl Emulator {
             out.push_str("\x1b[?6l\x1b[?7l\x1b[4l\x1b(B\x1b)B\x0f");
             let screen = &self.screens[index];
             for (line, row) in screen.lines.iter().skip(screen.history_len()).enumerate() {
-                let _ = write!(out, "\x1b[{};1H\x1b[0m", line + 1);
-                let mut style = super::RowPen::new(Pen::default());
+                out.push_str("\x1b[");
+                push_row_number(&mut out, line + 1);
+                out.push_str(";1H\x1b[0m");
+                let mut style = super::RowPen::plain();
                 let end = super::visible_len(&self.tables, row).min(self.cols);
                 let cells = &row.cells[..end];
                 // Snapshots paint tab columns literally before restoring stops.
@@ -1253,6 +1255,22 @@ impl Emulator {
         pen.link = link;
         self.set_pen(pen);
     }
+}
+
+/// Snapshot row positions are 1-based and clamped to MAX_ROWS (1024).
+fn push_row_number(out: &mut String, row: usize) {
+    const { assert!(super::MAX_ROWS < 10_000) };
+    let row = row as u16;
+    if row >= 1000 {
+        out.push(char::from(b'0' + (row / 1000) as u8));
+    }
+    if row >= 100 {
+        out.push(char::from(b'0' + (row / 100 % 10) as u8));
+    }
+    if row >= 10 {
+        out.push(char::from(b'0' + (row / 10 % 10) as u8));
+    }
+    out.push(char::from(b'0' + (row % 10) as u8));
 }
 
 fn default_tabstops(cols: usize) -> Vec<bool> {

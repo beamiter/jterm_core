@@ -1365,7 +1365,7 @@ struct GraphemeCache {
 }
 
 struct CompleteEmoji {
-    text: Arc<str>,
+    text: ClusterText,
     // A repeated next scalar reuses its previously established boundary.
     following: Option<char>,
     simple_tail: bool,
@@ -4686,7 +4686,12 @@ impl Terminal {
                             let consumed =
                                 terminal.try_similar_rows(remaining, offset, source_base);
                             if consumed != 0 {
-                                try_similar = remaining[consumed - 1] == b'\n';
+                                // A complete screen refresh can end with the
+                                // bottom row's text, omitting the last CRLF.
+                                try_similar = remaining[consumed - 1] == b'\n'
+                                    || (!bottom
+                                        && terminal.vt.screen.cursor_row
+                                            == terminal.vt.screen.scroll_region_bottom);
                                 return consumed;
                             }
                         }
@@ -5889,7 +5894,9 @@ impl Terminal {
         };
         // A completed in-place overwrite can use the cache's reference
         // directly. Only deferred inserts need another owned reference.
-        let cache_text: Option<Arc<str>> = hit.is_none().then(|| Arc::from(cluster));
+        let cache_text = hit.is_none().then(|| {
+            ClusterText::short(cluster).unwrap_or_else(|| Arc::<str>::from(cluster).into())
+        });
         let stored = if let Some((way, ..)) = hit {
             &input.cache.emoji[index][way].as_ref().unwrap().text
         } else {
@@ -5914,7 +5921,7 @@ impl Terminal {
             let (row, printed) = self.vt.screen.write_hosted_fitting_graphic(base, 2, limit);
             (row, printed, None)
         };
-        let pending = (!may_replace || write.is_some()).then(|| Arc::clone(stored));
+        let pending = (!may_replace || write.is_some()).then(|| stored.clone());
         // The next scalar or a complete control proves the cluster is closed.
         // The row owns the cluster text. Keep no transient extension state.
         input.active = consumed_space.then_some(GraphicPosition {
@@ -5927,12 +5934,11 @@ impl Terminal {
         self.apply_row_underline(row, printed);
         self.vt.screen.last_printed_char = Some(if consumed_space { ' ' } else { base });
         match (pending, write) {
-            (Some(text), Some(write)) => {
-                self.vt
-                    .screen
-                    .grid
-                    .write_cluster_text(row, col, write, text.into())
-            }
+            (Some(text), Some(write)) => self
+                .vt
+                .screen
+                .grid
+                .write_cluster_text(row, col, write, text),
             (Some(text), None) => self.vt.screen.grid.append_painted_cluster(row, col, text),
             _ => self.vt.screen.grid.retire_fresh_copy_origin(row),
         }

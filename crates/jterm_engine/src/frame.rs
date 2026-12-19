@@ -1130,6 +1130,12 @@ impl CellFrame {
     }
     /// Budget checks precede scratch/copy allocation; rejection leaves the original intact.
     pub fn apply(&self, delta: &Delta, limits: Limits) -> Result<Self, Error> {
+        let mut frame = self.clone();
+        frame.apply_delta(delta, limits)?;
+        Ok(frame)
+    }
+
+    fn apply_delta(&mut self, delta: &Delta, limits: Limits) -> Result<(), Error> {
         if delta.base != self.stamp() {
             return Err(Error::Base);
         }
@@ -1204,43 +1210,15 @@ impl CellFrame {
                 resized_boundaries: self.wrap_provenance.resized_boundaries,
             }
         });
-        let rows: Arc<[Row]> = if edited.is_empty() {
-            self.shared_rows()
-        } else {
-            self.rows
-                .iter()
-                .zip(edited.iter())
-                .map(|(before, patch)| patch.unwrap_or(before).clone())
-                .collect()
-        };
-        let (underline_colors, annotations) = if edited.is_empty() {
-            (self.shared_underline_rows(), self.shared_annotations())
-        } else {
-            (
-                patch_row_metadata(
-                    self.underline_colors.as_ref(),
-                    &delta.rows,
-                    &delta.underline_colors,
-                    rows.len(),
-                ),
-                patch_row_metadata(
-                    self.annotations.as_ref(),
-                    &delta.rows,
-                    &delta.annotations,
-                    rows.len(),
-                ),
-            )
-        };
         let resources = match &delta.hyperlinks {
             HyperlinkDelta::Inherit => &self.hyperlinks,
             HyperlinkDelta::Snapshot(resources) => resources,
         };
-        let hyperlinks = resources.as_ref().and_then(|resources| {
-            // On dense redraws with repeated links, a full check can find
-            // all targets long before visiting every changed cell.
+        let links_survive = resources.as_ref().is_some_and(|resources| {
+            // If an ID might disappear with an edited row, check the new
+            // row table after applying all edits. Read the old cells first.
             let compare_links = delta.rows.len() <= resources.len();
-            if self
-                .hyperlinks
+            self.hyperlinks
                 .as_ref()
                 .is_some_and(|old| Arc::ptr_eq(old, resources))
                 && delta.rows.iter().all(|(index, row)| {
@@ -1253,36 +1231,56 @@ impl CellFrame {
                                 || (compare_links && old.hyperlink_id == new.hyperlink_id)
                         })
                 })
-            {
-                // All old links survive, including links on a partially
-                // rewritten row. A removed or moved ID needs a full check.
-                Some(resources.clone())
-            } else {
-                retain_delta_hyperlinks(resources, &rows)
-            }
         });
-        // The admitted base and validated edit set already establish all
-        // invariants, including row widths. Do not rescan cloned rows.
-        Ok(Self {
-            stamp: next,
-            cols: self.cols,
-            rows,
-            cursor: delta.cursor,
-            cursor_blink: delta.cursor_blink.unwrap_or(self.cursor_blink),
-            reverse_video: delta.reverse_video.unwrap_or(self.reverse_video),
-            wrap_provenance,
-            copy_suffixes,
-            paint_colors: delta
-                .paint_colors
+
+        // Nothing below can reject the delta. A receiver may own the only
+        // reference to its row table between snapshots. In that case replace
+        // just the edited rows without cloning every untouched cell Arc.
+        if !edited.is_empty() {
+            if let Some(rows) = Arc::get_mut(&mut self.rows) {
+                for (index, row) in &delta.rows {
+                    rows[*index] = row.clone();
+                }
+            } else {
+                self.rows = self
+                    .rows
+                    .iter()
+                    .zip(edited.iter())
+                    .map(|(before, patch)| patch.unwrap_or(before).clone())
+                    .collect();
+            }
+            self.underline_colors = patch_row_metadata(
+                self.underline_colors.as_ref(),
+                &delta.rows,
+                &delta.underline_colors,
+                self.rows.len(),
+            );
+            self.annotations = patch_row_metadata(
+                self.annotations.as_ref(),
+                &delta.rows,
+                &delta.annotations,
+                self.rows.len(),
+            );
+        }
+        self.hyperlinks = if links_survive {
+            resources.clone()
+        } else {
+            resources
                 .as_ref()
-                .unwrap_or(&self.paint_colors)
-                .clone(),
-            underline_colors,
-            hyperlinks,
-            annotations,
-            captured: CapturedRows::default(),
-            probe_column: 0,
-        })
+                .and_then(|targets| retain_delta_hyperlinks(targets, &self.rows))
+        };
+        self.stamp = next;
+        self.cursor = delta.cursor;
+        self.cursor_blink = delta.cursor_blink.unwrap_or(self.cursor_blink);
+        self.reverse_video = delta.reverse_video.unwrap_or(self.reverse_video);
+        self.wrap_provenance = wrap_provenance;
+        self.copy_suffixes = copy_suffixes;
+        if let Some(colors) = &delta.paint_colors {
+            self.paint_colors.clone_from(colors);
+        }
+        self.captured = CapturedRows::default();
+        self.probe_column = 0;
+        Ok(())
     }
 }
 /// Receiver does not invent epochs: reconnect must explicitly bind an expected epoch.
@@ -1320,13 +1318,10 @@ impl Receiver {
         Ok(())
     }
     pub fn delta(&mut self, delta: &Delta, limits: Limits) -> Result<(), Error> {
-        let next = self
-            .frame
-            .as_ref()
+        self.frame
+            .as_mut()
             .ok_or(Error::Base)?
-            .apply(delta, limits)?;
-        self.frame = Some(next);
-        Ok(())
+            .apply_delta(delta, limits)
     }
 }
 

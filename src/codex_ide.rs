@@ -1771,37 +1771,38 @@ impl Session {
             Vec::with_capacity(self.records.len() + usize::from(self.pending_user.is_some()));
         snapshot.approval = self.approvals.front().map(|a| a.ui.clone());
         snapshot.approvals_pending = self.approvals.len();
-        for record in &mut self.records {
-            let item = &record.item;
-            if item.kind == "activity" {
-                if let Some(prev) = snapshot.entries.last_mut().filter(|e| {
-                    e.kind == "activity"
-                        && e.details.len() + item.details.len() + item.text.len() < 4 * MAX_DETAIL
+        let mut records = self.records.iter_mut().peekable();
+        while let Some(record) = records.next() {
+            let mut entry = record.project();
+            if entry.kind == "activity" {
+                // Build one group at a time. Format its label only once,
+                // after the size limit or a non-activity ends the group.
+                let mut count = 1;
+                while let Some(next) = records.next_if(|next| {
+                    let item = &next.item;
+                    item.kind == "activity"
+                        && entry.details.len() + item.details.len() + item.text.len()
+                            < 4 * MAX_DETAIL
                 }) {
-                    prev.details.push_str("\n\n");
-                    prev.details.push_str(&item.text);
-                    prev.details.push('\n');
-                    prev.details.push_str(&item.details);
+                    let item = &next.item;
+                    entry.details.push_str("\n\n");
+                    entry.details.push_str(&item.text);
+                    entry.details.push('\n');
+                    entry.details.push_str(&item.details);
                     for path in &item.paths {
-                        add_path(prev, path)
+                        add_path(&mut entry, path)
                     }
-                    let count = prev
-                        .text
-                        .strip_suffix(" 项操作")
-                        .and_then(|n| n.parse::<usize>().ok())
-                        .unwrap_or(1)
-                        + 1;
-                    if prev.item_type != "activityGroup" {
-                        prev.item_type = "activityGroup".into();
+                    if item.status == "inProgress" && entry.status != "inProgress" {
+                        entry.status = "inProgress".into();
                     }
-                    if item.status == "inProgress" && prev.status != "inProgress" {
-                        prev.status = "inProgress".into();
-                    }
-                    prev.text = format!("{count} 项操作");
-                    continue;
+                    count += 1;
+                }
+                if count > 1 {
+                    entry.item_type = "activityGroup".into();
+                    entry.text = format!("{count} 项操作");
                 }
             }
-            snapshot.entries.push(record.project());
+            snapshot.entries.push(entry);
         }
         if let Some((text, images)) = &self.pending_user {
             snapshot.entries.push(Entry {
@@ -2070,9 +2071,43 @@ mod tests {
         let v = snapshot(&mut c);
         assert_eq!(v.entries.len(), 3);
         assert_eq!(v.entries[1].paths, ["src/lib.rs", "a.png"]);
+        assert_eq!(v.entries[1].item_type, "activityGroup");
+        assert_eq!(v.entries[1].text, "4 项操作");
         assert!(v.entries[1].details.contains("foo.txt"));
         assert!(v.entries[1].details.contains("搜索 · rust gtk4"));
         assert_eq!(v.entries[2].paths, ["demo.md"]);
+    }
+
+    #[test]
+    fn activity_groups_reset_after_size_limits_and_messages() {
+        let mut c = running();
+        for i in 0..5 {
+            c.item(
+                "t",
+                &json!({
+                    "type":"commandExecution", "id":i.to_string(), "command":"cmd",
+                    "aggregatedOutput":"x".repeat(MAX_DETAIL),
+                    "status": if i == 2 { "inProgress" } else { "completed" }
+                }),
+            );
+        }
+        c.item(
+            "t",
+            &json!({"type":"agentMessage","id":"response","text":"done"}),
+        );
+        c.item(
+            "t",
+            &json!({"type":"imageView","id":"image","path":"pic.png"}),
+        );
+        let v = snapshot(&mut c);
+        assert_eq!(v.entries.len(), 4);
+        assert_eq!(v.entries[0].text, "3 项操作");
+        assert_eq!(v.entries[0].status, "inProgress");
+        assert_eq!(v.entries[1].text, "2 项操作");
+        assert_eq!(v.entries[1].status, "completed");
+        assert_eq!(v.entries[2].text, "done");
+        assert_eq!(v.entries[3].item_type, "imageView");
+        assert_eq!(v.entries[3].text, "图片");
     }
 
     #[test]

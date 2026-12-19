@@ -9,10 +9,11 @@ use std::{fmt, ops::Range, sync::Arc};
 const MAX_ROW_CLUSTER_BYTES: usize = 3 * 1024;
 // Keep the first annotation in the same allocation as its row metadata.
 const INLINE_ANNOTATIONS: usize = 1;
-// An ASCII base and three two-byte combining marks fit in one stored value.
-const INLINE_CLUSTER_BYTES: usize = 7;
+// Leave one byte for the length in the space used by an Arc<str>.
+// On 64-bit targets a joined pair with a skin-tone modifier fits here.
+const INLINE_CLUSTER_BYTES: usize = size_of::<Arc<str>>() - 1;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct InlineClusterText {
     bytes: [u8; INLINE_CLUSTER_BYTES],
     len: u8,
@@ -109,9 +110,13 @@ struct Annotation {
 }
 
 impl Annotation {
-    fn has_shared_text(&self, column: usize, text: &Arc<str>) -> bool {
+    fn has_same_text(&self, column: usize, text: &ClusterText) -> bool {
         usize::from(self.column) == column
-            && matches!(&self.value, Value::Text(existing) if existing.as_shared().is_some_and(|existing| Arc::ptr_eq(existing, text)))
+            && match (&self.value, text) {
+                (Value::Text(ClusterText::Shared(a)), ClusterText::Shared(b)) => Arc::ptr_eq(a, b),
+                (Value::Text(ClusterText::Inline(a)), ClusterText::Inline(b)) => a == b,
+                _ => false,
+            }
     }
 }
 
@@ -263,12 +268,12 @@ impl RowAnnotations {
         self.cells.reserve(count);
     }
 
-    pub(crate) fn append_preflighted_text(&mut self, column: usize, text: Arc<str>) {
+    pub(crate) fn append_preflighted_text(&mut self, column: usize, text: ClusterText) {
         debug_assert!(self.end() <= column && self.fits_without_displacement(text.len()));
         self.text_bytes += text.len();
         self.cells.push(Annotation {
             column: column as u16,
-            value: Value::Text(text.into()),
+            value: Value::Text(text),
         });
     }
 
@@ -526,7 +531,7 @@ impl RowAnnotations {
         slot: &mut Arc<Self>,
         plan: EmojiReplacement,
         col: usize,
-        texts: impl ExactSizeIterator<Item = &'a Arc<str>> + Clone,
+        texts: impl ExactSizeIterator<Item = &'a ClusterText> + Clone,
     ) {
         debug_assert_eq!(slot.emoji_run(col, texts.len()), Some(plan));
         let start = usize::from(plan.start);
@@ -535,7 +540,7 @@ impl RowAnnotations {
             && texts
                 .clone()
                 .enumerate()
-                .all(|(i, text)| slot.cells[start + i].has_shared_text(col + i * 3, text))
+                .all(|(i, text)| slot.cells[start + i].has_same_text(col + i * 3, text))
         {
             return;
         }
@@ -547,9 +552,9 @@ impl RowAnnotations {
         for (i, text) in texts.enumerate() {
             let entry = &mut row.cells[start + i];
             entry.column = (col + i * 3) as u16;
-            if !entry.has_shared_text(col + i * 3, text) {
+            if !entry.has_same_text(col + i * 3, text) {
                 bytes = bytes - entry.value.text_bytes() + text.len();
-                entry.value = Value::Text(text.clone().into());
+                entry.value = Value::Text(text.clone());
             }
         }
         debug_assert!(bytes <= MAX_ROW_CLUSTER_BYTES);
@@ -631,7 +636,7 @@ impl RowAnnotations {
         slot: &mut Option<Arc<Self>>,
         span: Range<usize>,
         col: usize,
-        text: &Arc<str>,
+        text: &ClusterText,
     ) -> Option<TextWrite> {
         let bytes = text.len();
         let Some(row) = slot else {
@@ -647,7 +652,7 @@ impl RowAnnotations {
         if span.end >= last && usize::from(row.cells[0].column) >= span.start {
             if row.cells.len() == 1
                 && row.cells.capacity() == INLINE_ANNOTATIONS
-                && row.cells[0].has_shared_text(col, text)
+                && row.cells[0].has_same_text(col, text)
             {
                 return None;
             }
@@ -674,7 +679,7 @@ impl RowAnnotations {
         }
         if end == start + 1
             && row.cells.capacity() == row.cells.len()
-            && row.cells[start].has_shared_text(col, text)
+            && row.cells[start].has_same_text(col, text)
         {
             // Copy-on-write would preserve this capacity and the same entries.
             return None;
@@ -686,7 +691,7 @@ impl RowAnnotations {
         debug_assert!(row.text_bytes <= MAX_ROW_CLUSTER_BYTES);
         row.cells[start] = Annotation {
             column: col as u16,
-            value: Value::Text(text.clone().into()),
+            value: Value::Text(text.clone()),
         };
         if start + 1 != end {
             drop(row.cells.drain(start + 1..end));
@@ -912,7 +917,7 @@ mod tests {
 
     #[test]
     fn identical_text_keeps_shared_storage_at_the_expected_capacity() {
-        let text: Arc<str> = Arc::from("👩🏽‍🔬");
+        let text = ClusterText::Shared(Arc::from("👩🏽‍🔬"));
         let fresh = RowAnnotations::with_text(3, text.clone());
         let mut ordinary = RowAnnotations::default();
         ordinary.write_text(TextWrite::first(text.len()), 3, text.clone());
@@ -952,12 +957,12 @@ mod tests {
 
     #[test]
     fn fused_erase_and_attach_preserves_annotation_charge() {
-        let attach = |slot: &mut Option<Arc<RowAnnotations>>, col, text: &Arc<str>| {
+        let attach = |slot: &mut Option<Arc<RowAnnotations>>, col, text: &ClusterText| {
             let line = slot.get_or_insert_with(Arc::default);
             let write = line.prepare_text_write(col, text.len()).unwrap();
             Arc::make_mut(line).write_text(write, col, text.clone());
         };
-        let text = Arc::<str>::from("👨🏽‍🔬");
+        let text = ClusterText::Shared(Arc::from("👨🏽‍🔬"));
         for columns in [&[][..], &[3][..], &[0, 2, 3, 5, 7][..]] {
             for mutability in 0..3 {
                 for start in 0..8 {

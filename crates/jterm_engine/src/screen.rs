@@ -13,10 +13,7 @@ use crate::grid::{
 use crate::hyperlink::HyperlinkId;
 use crate::protocol_state::ProtocolState;
 use smallvec::SmallVec;
-use std::{
-    ops::{Range, RangeInclusive},
-    sync::Arc,
-};
+use std::ops::{Range, RangeInclusive};
 use unicode_normalization::UnicodeNormalization;
 
 /// Choose how many primary rows to move into history on a height reduction.
@@ -2626,7 +2623,7 @@ impl ScreenState {
         &mut self,
         base: char,
         limit: usize,
-        text: &Arc<str>,
+        text: &crate::row_annotations::ClusterText,
     ) -> (
         usize,
         Range<usize>,

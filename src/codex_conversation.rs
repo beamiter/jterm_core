@@ -69,9 +69,11 @@ pub fn strip_line_col(target: &str) -> (&str, Option<usize>, Option<usize>) {
     }
 }
 
+const MAX_LINK_BYTES: usize = 2048;
+
 fn reference(value: &str) -> Option<Link> {
     let target = value.strip_prefix("sandbox:").unwrap_or(value);
-    if target.is_empty() || target.len() > 2048 {
+    if target.is_empty() || target.len() > MAX_LINK_BYTES {
         return None;
     }
     // Most tokens in a streamed reply are ordinary words. Reject unknown
@@ -204,7 +206,7 @@ fn markdown_destination(tail: &str) -> Option<&str> {
 /// spaces. A remote Markdown URL must never fall back to its display label.
 pub fn links(text: &str) -> Vec<Link> {
     let mut out = Vec::new();
-    scan_links(text, &mut out, |link| link);
+    scan_links(text, &mut out, |link| link, &mut LinkCursor::default());
     out
 }
 
@@ -214,41 +216,86 @@ pub fn links(text: &str) -> Vec<Link> {
 pub(crate) struct StreamingLinks {
     targets: Vec<String>,
     scanned: usize,
-    stable_bytes: usize,
-    stable_count: usize,
+    cursor: LinkCursor,
+}
+
+// Target counts are capped at 12. A single unmatched backtick can
+// invalidate provisional results back to the earlier token boundary.
+#[derive(Default)]
+struct LinkCursor {
+    bytes: usize,
+    count: u8,
+    tick_bytes: usize,
+    tick_count: Option<u8>,
+    skip_word: bool,
 }
 
 impl StreamingLinks {
     pub(crate) fn targets(&mut self, text: &str) -> &[String] {
         if text.len() != self.scanned {
-            self.targets.truncate(self.stable_count);
-            let (bytes, count) =
-                scan_links(&text[self.stable_bytes..], &mut self.targets, |link| {
-                    link.target
-                });
-            self.stable_bytes += bytes;
-            self.stable_count = count;
+            // A closing backtick can replace all tentative links since
+            // the opening tick with a single path containing spaces.
+            if let Some(count) = self.cursor.tick_count {
+                if text[self.scanned..].contains('`') {
+                    self.cursor = LinkCursor {
+                        bytes: self.cursor.tick_bytes,
+                        count,
+                        ..Default::default()
+                    };
+                }
+            }
+            self.targets.truncate(self.cursor.count.into());
+            scan_links(
+                text,
+                &mut self.targets,
+                |link| link.target,
+                &mut self.cursor,
+            );
             self.scanned = text.len();
         }
         &self.targets
     }
 }
 
-/// Return the byte and output offsets before the first token that could
+fn word_boundary(c: char) -> bool {
+    c.is_whitespace()
+        || matches!(
+            c,
+            '，' | '。' | '、' | '（' | '）' | '：' | '！' | '；' | '`' | '[' | '!'
+        )
+}
+
+fn trim_token(token: &str) -> &str {
+    token
+        .trim_matches(['(', ')', ',', ';', '\'', '"', '*', '[', ']'])
+        .trim_end_matches('.')
+}
+
+/// Keep the byte and output offsets before the first token that could
 /// change if more input arrives. A final bare path can gain a new suffix.
 fn scan_links<T: PartialEq>(
     text: &str,
     out: &mut Vec<T>,
     project: impl Fn(Link) -> T,
-) -> (usize, usize) {
-    let mut rest = text;
-    let mut stable = (0, out.len());
+    cursor: &mut LinkCursor,
+) {
+    let mut rest = &text[cursor.bytes..];
+    if cursor.skip_word {
+        let end = rest.find(word_boundary).unwrap_or(rest.len());
+        cursor.bytes += end;
+        rest = &rest[end..];
+        if rest.is_empty() {
+            return;
+        }
+        cursor.skip_word = false;
+    }
     let mut ambiguous = false;
     while !rest.is_empty() && out.len() < 12 {
         let token;
         rest = rest.trim_start();
         if !ambiguous {
-            stable = (text.len() - rest.len(), out.len());
+            cursor.bytes = text.len() - rest.len();
+            cursor.count = out.len() as u8;
         }
         if rest.is_empty() {
             break;
@@ -272,34 +319,36 @@ fn scan_links<T: PartialEq>(
             token = path;
             rest = after;
         } else {
-            // An unmatched backtick can still absorb the entire suffix.
-            ambiguous |= rest.starts_with('`');
-            let end = rest
-                .find(|c: char| {
-                    c.is_whitespace()
-                        || matches!(
-                            c,
-                            '，' | '。' | '、' | '（' | '）' | '：' | '！' | '；' | '`' | '[' | '!'
-                        )
-                })
-                .unwrap_or(rest.len());
+            if rest.starts_with('`') && cursor.tick_count.is_none() {
+                cursor.tick_bytes = cursor.bytes;
+                cursor.tick_count = Some(cursor.count);
+            }
+            let end = rest.find(word_boundary).unwrap_or(rest.len());
+            // Appending cannot shrink the trimmed part of an ordinary
+            // word. Once even a sandbox path would be too long, resume
+            // at the next separator instead of rescanning the word.
+            if !ambiguous
+                && end == rest.len()
+                && end > MAX_LINK_BYTES
+                && trim_token(rest).len() > MAX_LINK_BYTES + "sandbox:".len()
+            {
+                cursor.bytes = text.len();
+                cursor.skip_word = true;
+                break;
+            }
             if end == 0 {
                 rest = &rest[rest.chars().next().unwrap().len_utf8()..];
                 continue;
             }
             (token, rest) = rest.split_at(end);
         }
-        let token = token
-            .trim_matches(['(', ')', ',', ';', '\'', '"', '*', '[', ']'])
-            .trim_end_matches('.');
-        if let Some(link) = reference(token) {
+        if let Some(link) = reference(trim_token(token)) {
             let link = project(link);
             if !out.contains(&link) {
                 out.push(link);
             }
         }
     }
-    stable
 }
 
 #[derive(Default)]
@@ -724,6 +773,44 @@ mod tests {
             push(&format!(" {i}.rs"));
             push("x");
             push(".rs");
+        }
+    }
+
+    #[test]
+    fn streaming_targets_resume_after_long_words_and_recheck_open_ticks() {
+        let mut cache = StreamingLinks::default();
+        let mut text = String::new();
+        let long = "界".repeat(MAX_LINK_BYTES);
+        let quoted = format!("{}a.rs", "'".repeat(MAX_LINK_BYTES + 32));
+        let limit = format!("sandbox:{}.md", "x".repeat(MAX_LINK_BYTES - 3));
+        for piece in [
+            "a.rs `dir with spaces/one.md ",
+            "two.rs ",
+            "three.md",
+            "` after.md ",
+            &long,
+            "suffix.txt",
+            "。valid.rs ",
+            &quoted,
+            " ",
+            &limit,
+            "aa",
+            "![ok](b.md) ",
+            "[title ",
+            &long,
+            " foo.rs `unclosed.md",
+            " more",
+            "`",
+            " `",
+            &long,
+            ".rs` good.rs ",
+        ] {
+            text.push_str(piece);
+            let expected = links(&text)
+                .into_iter()
+                .map(|link| link.target)
+                .collect::<Vec<_>>();
+            assert_eq!(cache.targets(&text), expected);
         }
     }
 

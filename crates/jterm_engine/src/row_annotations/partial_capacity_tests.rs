@@ -4,7 +4,7 @@ fn write(
     slot: &mut Option<Arc<RowAnnotations>>,
     span: Range<usize>,
     column: usize,
-    text: &Arc<str>,
+    text: &ClusterText,
 ) {
     if let Some(plan) = RowAnnotations::overwrite_or_plan_text(slot, span, column, text) {
         Arc::make_mut(slot.as_mut().unwrap()).write_text(plan, column, text.clone());
@@ -13,8 +13,8 @@ fn write(
 
 #[test]
 fn partial_capacity_normalization_matches_forced_cow_after_each_write() {
-    let original_text: Arc<str> = Arc::from("e\u{301}");
-    let different_text: Arc<str> = Arc::from("o\u{302}");
+    let original_text = ClusterText::Shared(Arc::from("e\u{301}"));
+    let different_text = ClusterText::short("o\u{302}").unwrap();
     for count in 1..=12 {
         let mut source = RowAnnotations::with_text(0, original_text.clone());
         for index in 1..count {
