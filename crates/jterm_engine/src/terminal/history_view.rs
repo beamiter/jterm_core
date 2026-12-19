@@ -2307,3 +2307,270 @@ fn projected_text_borrow_matches_native_page_at_branch_boundaries() {
         }
     }
 }
+
+#[cfg(test)]
+mod diag_batched_provenance {
+    use super::*;
+    use std::{hint::black_box, time::Instant};
+
+    // Proof-only prototype: visit each raw source span once after checking the
+    // retained layout once. None is preserved for unbacked/padded cells.
+    fn batch(
+        t: &Terminal,
+        layout: &HistoryLayout,
+        first: usize,
+        rows: usize,
+        columns: usize,
+    ) -> Option<Vec<Option<HistoryAnchor>>> {
+        let cells = rows.checked_mul(columns)?;
+        let last = first.checked_add(rows)?;
+        if rows == 0
+            || rows > 32
+            || cells > 4096
+            || last > layout.len()
+            || layout.extent != t.history_extent()
+            || layout.columns != t.vt.screen.grid.cols()
+            || !t.is_current_history_layout(layout).ok()?
+        {
+            return None;
+        }
+        let mut result = vec![None; cells];
+        for r in first..last {
+            let out = &mut result[(r - first) * columns..(r - first + 1) * columns];
+            let Some(projected) = layout.projected_row(r) else {
+                let start = layout.anchor_at(r)?;
+                let line = &t.history[(start.row - layout.extent.start) as usize];
+                for (i, slot) in out.iter_mut().take(line.columns()).enumerate() {
+                    *slot = Some(HistoryAnchor { row: start.row, column: i as u16 });
+                }
+                continue;
+            };
+            let limit = columns.min(usize::from(projected.cells));
+            let start = projected.anchor;
+            let mut slots = out.iter_mut().take(limit);
+            let mut raw_column = usize::from(start.column);
+            'source: for raw_row in start.row..layout.extent.end {
+                let line = &t.history[(raw_row - layout.extent.start) as usize];
+                for col in raw_column..source_columns(line) {
+                    if layout.columns == 1
+                        && line.reflow_wide_continuations().binary_search(&(col as u16)).is_ok()
+                    {
+                        continue;
+                    }
+                    let Some(slot) = slots.next() else { break 'source };
+                    *slot = Some(HistoryAnchor { row: raw_row, column: col as u16 });
+                }
+                raw_column = 0;
+                if !line.is_wrapped { break; }
+            }
+        }
+        Some(result)
+    }
+
+    fn scalar(
+        t: &Terminal,
+        layout: &HistoryLayout,
+        first: usize,
+        rows: usize,
+        columns: usize,
+    ) -> Vec<Option<HistoryAnchor>> {
+        let mut result = Vec::with_capacity(rows * columns);
+        for row in first..first + rows {
+            for col in 0..columns {
+                result.push(t.projected_history_source(layout, row, col));
+            }
+        }
+        result
+    }
+
+    fn terminal(reflow: bool) -> Terminal {
+        terminal_with_prefix(reflow, 0)
+    }
+
+    fn terminal_with_prefix(reflow: bool, prefix: usize) -> Terminal {
+        let mut t = Terminal::new(40, 120).unwrap();
+        if reflow { t.enable_primary_reflow(); }
+        t.enable_grapheme_clusters();
+        t.set_history_row_limit(prefix + 1024);
+        let chunk = "prefill history only\r\n".repeat(100);
+        for _ in 0..prefix / 100 { t.feed(chunk.as_bytes()).unwrap(); }
+        let mut input = String::new();
+        for i in 0..48 {
+            let width = if i % 2 == 0 { 103 } else { 45 };
+            if i == 12 {
+                input.push_str(&format!("{i:05}|{}界e\u{301}{}\r\n", "x".repeat(73), "z".repeat(21)));
+            } else {
+                input.push_str(&format!("\x1b[1;38;2;18;91;143m{i:05}|{}  \x1b[0m\r\n", "x".repeat(width - 8)));
+            }
+        }
+        t.feed(input.as_bytes()).unwrap();
+        t
+    }
+
+    #[test]
+    fn projected_cells_match_scalar_at_four_widths_and_reject_stale_layout() {
+        let mut t = terminal(true);
+        let mut compared = 0;
+        let mut mapped = 0;
+        let mut padding = 0;
+        for width in [80, 120, 1, 23] {
+            let stale = t.history_layout().unwrap();
+            t.resize(40, width).unwrap();
+            assert!(batch(&t, &stale, 0, 1, width).is_none());
+            let layout = t.history_layout().unwrap();
+            let rows = layout.len().min(32);
+            assert!(rows > 0);
+            let cols = width + 1; // Include at least one unbacked column per row.
+            let first = layout.len() - rows;
+            let got = batch(&t, &layout, first, rows, cols).unwrap();
+            let expected = scalar(&t, &layout, first, rows, cols);
+            assert_eq!(expected, got, "reflow width {width}");
+            compared += got.len();
+            mapped += got.iter().flatten().count();
+            padding += got.iter().filter(|entry| entry.is_none()).count();
+        }
+        let t = terminal(false);
+        let layout = t.history_layout().unwrap();
+        let rows = layout.len().min(32);
+        assert!(rows > 0);
+        let got = batch(&t, &layout, 0, rows, 121).unwrap();
+        assert_eq!(scalar(&t, &layout, 0, rows, 121), got);
+        assert!(batch(&t, &layout, 0, 33, 1).is_none());
+        assert!(batch(&t, &layout, 0, 1, 4097).is_none());
+        assert!(mapped > 0 && padding > 0);
+        println!("source parity: reflow cases checked {compared} positions, mapped={mapped}, missing={padding}; physical rows and stale or oversized inputs checked");
+    }
+
+    #[test]
+    fn compare_scalar_and_batch_stage_on_the_same_archived_suffix() {
+        let mut t = terminal(true);
+        t.resize(40, 80).unwrap();
+        t.resize(40, 120).unwrap();
+        let layout = t.history_layout().unwrap();
+        let first = layout.len() - 13;
+        let reference = scalar(&t, &layout, first, 13, 120);
+        assert!(reference.iter().flatten().count() >= 13 * 45);
+        let mut small = Vec::new();
+        let mut per_cell = Vec::new();
+        for iteration in 0..112 {
+            let run = |batched| {
+                let start = Instant::now();
+                let result = if batched {
+                    batch(black_box(&t), &layout, first, 13, 120).unwrap()
+                } else {
+                    scalar(black_box(&t), &layout, first, 13, 120)
+                };
+                let ns = start.elapsed().as_nanos();
+                assert_eq!(reference, black_box(result));
+                ns
+            };
+            let (a, b) = if iteration % 2 == 0 {
+                let a = run(true);
+                (a, run(false))
+            } else {
+                let b = run(false);
+                (run(true), b)
+            };
+            if iteration >= 16 {
+                small.push(a);
+                per_cell.push(b);
+            }
+        }
+        let percentiles = |mut v: Vec<u128>| {
+            v.sort_unstable();
+            (v[47], v[91])
+        };
+        println!("same-suffix source map only N=96 ns P50/P95 scalar={:?} batch={:?}; byte-for-byte coordinate parity each pair", percentiles(per_cell), percentiles(small));
+    }
+
+
+    fn contiguous_proof(
+        layout: &HistoryLayout,
+        first: usize,
+        sources: &[Option<HistoryAnchor>],
+    ) -> Option<(u64, u64, usize)> {
+        let mut seen: Option<HistoryAnchor> = None;
+        let start = layout.anchor_at(first)?;
+        if start.column != 0 { return None; }
+        let mut n = 0;
+        for current in sources.iter().flatten().copied() {
+            match seen {
+                None if current != start => return None,
+                Some(last) if (current.row, current.column) <= (last.row, last.column)
+                    || current.row.saturating_sub(last.row) > 1 => return None,
+                _ => {}
+            }
+            seen = Some(current);
+            n += 1;
+        }
+        let end = seen?.row.checked_add(1)?;
+        (end == layout.extent.end).then_some((start.row, end, n))
+    }
+
+    #[test]
+    fn full_view_proof_parity_and_cost_with_long_history() {
+        let mut t = terminal_with_prefix(true, 100_000);
+        t.resize(40, 80).unwrap();
+        t.resize(40, 120).unwrap();
+        assert!(t.history_extent().end - t.history_extent().start >= 100_000);
+        let layout = t.history_layout().unwrap();
+        let first = layout.len() - 13;
+        let reference = scalar(&t, &layout, first, 13, 120);
+        let expected = contiguous_proof(&layout, first, &reference).unwrap();
+        let widths: Vec<_> = (first..first + 13)
+            .map(|index| {
+                layout.projected_row(index).map_or_else(
+                    || {
+                        let anchor = layout.anchor_at(index).unwrap();
+                        t.history[(anchor.row - layout.extent.start) as usize].columns()
+                    },
+                    |projected| usize::from(projected.cells),
+                )
+            })
+            .collect();
+        assert!(expected.2 >= 13 * 45);
+        let mut a = Vec::new();
+        let mut b = Vec::new();
+        for iteration in 0..112 {
+            let run = |batched| {
+                let start = Instant::now();
+                let page = black_box(t.projected_history_page(&layout, first, 13).unwrap());
+                let sources = if batched {
+                    batch(black_box(&t), &layout, first, 13, 120).unwrap()
+                } else {
+                    scalar(black_box(&t), &layout, first, 13, 120)
+                };
+                let proof = black_box(contiguous_proof(&layout, first, &sources));
+                let ns = start.elapsed().as_nanos();
+                assert_eq!(Some(expected), proof);
+                assert_eq!(reference, sources);
+                for (row, &width) in widths.iter().enumerate() {
+                    assert_eq!(page.row(row).unwrap().cells.len(), width, "materialized row {row}");
+                }
+                assert!(page.row(13).is_none());
+                ns
+            };
+            let (fast, slow) = if iteration % 2 == 0 {
+                let a = run(true);
+                (a, run(false))
+            } else {
+                let b = run(false);
+                (run(true), b)
+            };
+            if iteration >= 16 {
+                a.push(fast);
+                b.push(slow);
+            }
+        }
+        let summary = |mut v: Vec<u128>| {
+            v.sort_unstable();
+            (v[47], v[91])
+        };
+        println!(
+            "100K history warm-layout uncached-page materialization + contiguous coordinate proof N=96 ns P50/P95 scalar={:?} batch={:?}; archived={}, checked={expected:?}",
+            summary(b),
+            summary(a),
+            layout.extent.end - layout.extent.start
+        );
+    }
+}
