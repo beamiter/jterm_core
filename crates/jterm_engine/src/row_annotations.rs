@@ -13,6 +13,9 @@ const INLINE_ANNOTATIONS: usize = 1;
 // On 64-bit targets a joined pair with a skin-tone modifier fits here.
 const INLINE_CLUSTER_BYTES: usize = size_of::<Arc<str>>() - 1;
 
+// Keep the 16-byte payload word-aligned inside ClusterText so marked
+// letter runs can move it without splitting the copy around the tag.
+#[cfg_attr(target_pointer_width = "64", repr(align(8)))]
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct InlineClusterText {
     bytes: [u8; INLINE_CLUSTER_BYTES],
@@ -828,6 +831,16 @@ impl RowAnnotations {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn aligned_inline_clusters_fit_the_row_storage_budget() {
+        assert_eq!(align_of::<InlineClusterText>(), 8);
+        assert_eq!(size_of::<InlineClusterText>(), 16);
+        assert!(size_of::<ClusterText>() <= 24);
+        assert!(size_of::<Annotation>() <= 32);
+        assert!(size_of::<RowAnnotations>() <= 48);
+    }
 
     #[test]
     fn repeated_rows_share_only_when_editing_preserves_the_archive_charge() {
