@@ -1,0 +1,67 @@
+use jterm_engine::{history_reflow::HistoryAnchor, terminal::Terminal};
+use std::{hint::black_box, time::Instant};
+
+fn char_at(row: usize, col: usize) -> char {
+    char::from_u32(0x4e00 + ((row * 31 + col * 13) % 1050) as u32).unwrap()
+}
+fn fixture(mode: &str, rows: usize) -> (Vec<(String, usize)>, Vec<String>) {
+    let mut chunks = Vec::new();
+    let mut expected = Vec::new();
+    let mut chunk = String::new();
+    let mut count = 0;
+    for row in 0..rows {
+        let line: String = match mode {
+            "dense" => (0..48).map(|col| char_at(row, col)).collect(),
+            "mixed" => (0..46).map(|col| char_at(row, col))
+                .chain(['a', 'b', '界']).collect(),
+            _ => unreachable!(),
+        };
+        expected.push(line.clone());
+        chunk.push_str(&line);
+        chunk.push_str("\r\n");
+        count += 1;
+        if count == 16 {
+            chunks.push((std::mem::take(&mut chunk), count));
+            count = 0;
+        }
+    }
+    if count != 0 { chunks.push((chunk, count)); }
+    (chunks, expected)
+}
+fn ns(values: &mut [u128]) -> (u128, u128) {
+    values.sort_unstable();
+    let n = values.len();
+    (values[(n * 50).div_ceil(100) - 1], values[(n * 95).div_ceil(100) - 1])
+}
+fn main() {
+    let mode = std::env::args().nth(1).unwrap();
+    let (chunks, expected) = fixture(&mode, 4096);
+    let mut t = Terminal::new(40, 96).unwrap();
+    t.enable_grapheme_clusters();
+    t.set_history_row_limit(8192);
+    let mut elapsed = Vec::new();
+    for (i, (input, count)) in chunks.iter().enumerate() {
+        assert_eq!(*count, 16);
+        let start = Instant::now();
+        let result = black_box(t.feed(black_box(input.as_bytes()))).unwrap();
+        let duration = start.elapsed().as_nanos();
+        assert!(result.is_empty());
+        if i >= 16 { elapsed.push(duration); }
+    }
+    let extent = t.history_extent();
+    assert_eq!(extent.start, 0);
+    assert_eq!(extent.end, 4096 - 39);
+    for index in [0, 17, 99, 2049, 4000, (extent.end - 1) as usize] {
+        let page = t.history_page((extent.end - index as u64 - 1) as usize, 1).unwrap();
+        assert_eq!(page.selection_text(0, 0, 0, 96).unwrap(), expected[index]);
+    }
+    let copy_start = 2000;
+    let copy_end = copy_start + 127;
+    let before = t.primary_text_range(
+        HistoryAnchor {row: copy_start, column:0},
+        HistoryAnchor {row: copy_end, column:96},
+    ).unwrap();
+    assert_eq!(before, expected[copy_start as usize..=copy_end as usize].join("\n"));
+    let (p50, p95) = ns(&mut elapsed);
+    println!("{mode},{},{p50},{p95},{},{}",elapsed.len(),extent.end,t.history_retained_bytes());
+}
