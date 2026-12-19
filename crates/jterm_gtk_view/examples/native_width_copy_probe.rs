@@ -86,6 +86,7 @@ fn main() {
     assert_eq!(args.len(), 2, "synthetic producer plus private root");
     let root = PathBuf::from(&args[1]);
     let retained_history = std::env::var_os("JTERM_NATIVE_RETAINED_HISTORY").is_some();
+    let bottom_probe = std::env::var_os("JTERM_NATIVE_BOTTOM_PROBE").is_some();
     let app = gtk4::Application::builder()
         .application_id("io.github.beamiter.NativeWidthCopyProbe")
         .flags(gtk4::gio::ApplicationFlags::NON_UNIQUE)
@@ -159,6 +160,14 @@ fn main() {
                     && !private.join("ready").is_file()
                 {
                     std::fs::write(private.join("ready"), "").unwrap();
+                }
+                if bottom_probe && probe.grid_matches_allocation() {
+                    let (cols, rows) = probe.grid_size();
+                    let buffer = probe.screen().buffer();
+                    let plain = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+                    let pending = private.join("visible.tmp");
+                    std::fs::write(&pending, format!("{cols} {rows}\n{plain}")).unwrap();
+                    std::fs::rename(pending, private.join("visible.txt")).unwrap();
                 }
                 return glib::ControlFlow::Continue;
             }
