@@ -1,0 +1,24 @@
+name: Ghostty 1.4 signed package native display preflight
+on:
+  push:
+    branches: [diag/ghostty-14-native-preflight-dec20]
+permissions:
+  contents: read
+jobs:
+  peer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Prove exact signed peer version and a painted synthetic PTY
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = "064123578b5b0a16f020e19250f0055b1a7caa7d"
+          bash -n 'tools/diag-ghostty-14-native.sh'
+          docker pull docker.io/library/archlinux:base
+          image="$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/library/archlinux:base)"
+          printf 'Arch image: %s\n' "$image"
+          docker run --rm --mount "type=bind,src=$PWD/tools/diag-ghostty-14-native.sh,dst=/peer-check.sh,readonly" "$image" bash /peer-check.sh
