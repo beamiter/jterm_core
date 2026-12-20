@@ -257,6 +257,11 @@ jobs:
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-paste-order.log"
           xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib native_word_selection_uses_terminal_tokens_and_preserves_lines -- --ignored --test-threads=1 | tee "$output/gtk-word-selection.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-word-selection.log"
+          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo \
+            cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+            -- --ignored --exact inline_images::observer_tests::sidebar_uses_contiguous_texture_spans_and_clears_on_delete \
+            --test-threads=1 | tee "$output/gtk-sidebar-preview.log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-sidebar-preview.log"
           xvfb-run -a env GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes -- --ignored --test-threads=1 | tee "$output/gtk-glyph-admission.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-glyph-admission.log"
           for probe in \

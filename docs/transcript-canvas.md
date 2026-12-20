@@ -178,11 +178,18 @@ and immediately replaces any pending wheel or page destination.
 
 This requires a CLI that emits its transcript to the primary screen. Codex
 uses its own screen configuration by default, so it can open its interactive
-sidebar and display inline image previews. In Anvil, Ember, Forge and Frost,
-`JTERM_AGENT_SCROLLBACK=1` opts in to adding `--no-alt-screen` on launch.
-You can also pass `codex --no-alt-screen` directly for a single session.
-Claude defaults to its classic renderer for ordinary terminal launches.
-The workspace host's API-to-CLI continuation can use its own trusted launcher.
+sidebar and display inline image previews. For a single inline session, run
+`codex --no-alt-screen`. To request inline mode on launch, start Aether,
+Anvil, Ember, Forge or Frost with `JTERM_AGENT_SCROLLBACK=1`. Leave it unset
+or set it to `0` to retain Codex's screen preference.
+
+In Aether the opt-in applies to `codex` found on a local interactive shell's
+`PATH` and to explicit local launches such as
+`JTERM_AGENT_SCROLLBACK=1 aether -e codex resume --last`. Safe mode, SSH,
+managed Workspace sessions and the Codex IDE app-server keep their existing
+launch settings. Anvil, Ember, Forge and Frost default to Claude's classic
+renderer for ordinary terminal launches. The workspace host's API-to-CLI
+continuation can use its own trusted launcher.
 
 `scripts/native-codex-sidebar-smoke.py` checks regular `codex` launches with
 the frontend's PTY identity and a loopback Responses fixture. It verifies
@@ -190,7 +197,12 @@ that a sidebar image appears, follows a window resize, and disappears when
 closed. With `--switch-image`, it opens two images of different heights,
 switches tabs with the arrow keys, resizes the active image, and closes each
 tab with Escape. Each capture checks that only the active image contributes
-pixels. With `--switch-terminal`, it opens two independent Codex sessions in
+pixels. Use `--large-image` in place of `--switch-image` to switch between a
+300×200 image and a 2560×1600 image. After a window resize, the large
+preview's column span on the PTY must change and its painted width must
+change in the same direction. Codex can place an existing image or upload
+a rescaled PNG in one or more packets.
+With `--switch-terminal`, it opens two independent Codex sessions in
 native terminal tabs, switches with Ctrl+Page Up and Ctrl+Page Down, and
 checks that only the selected terminal's image is visible. It resizes the
 window while one terminal is active and checks that each image follows its

@@ -451,7 +451,21 @@ impl InlineGraphics {
                 ticket
             });
         }
-        if transfer.action != Action::Query {
+        // A fullscreen client can delete and immediately retransmit the same
+        // PNG with new cell bounds. A published frame may still own the old
+        // pixels. Only defer admission if there is a retired slot to compare.
+        let retired = |image: &RetainedImage| {
+            image.alternate == alternate
+                && image.client_id.is_none()
+                && image.placement_count() == 0
+                && image.bytes == bytes
+                && image.raster.strong_count() != 0
+        };
+        let compare = transfer.action == Action::Display
+            && assembled.format == Format::Png
+            && client_id.is_some()
+            && self.retained.iter().any(retired);
+        if transfer.action != Action::Query && !compare {
             self.admit(bytes, replacing)?;
         }
         let rgba = match assembled.format {
@@ -479,7 +493,23 @@ impl InlineGraphics {
             .reply
             .number
             .or(inherited.and_then(|(number, _)| number));
-        let raster = Arc::new(raster);
+        let mut reuse = None;
+        if compare {
+            reuse = self.retained.iter().enumerate().find_map(|(index, image)| {
+                if !retired(image) {
+                    return None;
+                }
+                let old = image.raster.upgrade()?;
+                (*old == raster).then_some((index, old))
+            });
+            if reuse.is_none() {
+                self.admit(bytes, replacing)?;
+            }
+        }
+        let (slot, raster) = match reuse {
+            Some((index, old)) => (Some(index), old),
+            None => (None, Arc::new(raster)),
+        };
         let placement = reservation
             .map(|reservation| {
                 Self::place(
@@ -515,7 +545,7 @@ impl InlineGraphics {
             (Some(id), Some(placement)) => (None, vec![NamedPlacement { id, placement }]),
             (_, placement) => (placement, Vec::new()),
         };
-        self.retained.push(RetainedImage {
+        let image = RetainedImage {
             client_id,
             number,
             generation,
@@ -525,7 +555,12 @@ impl InlineGraphics {
             raster: Arc::downgrade(&raster),
             uploaded: client_id.map(|_| raster),
             bytes,
-        });
+        };
+        if let Some(index) = slot {
+            self.retained[index] = image;
+        } else {
+            self.retained.push(image);
+        }
         Ok(())
     }
 
@@ -1086,6 +1121,48 @@ mod tests {
         );
         terminal.feed(delete).unwrap();
         assert!(terminal.frame().unwrap().inline_images(1).next().is_none());
+    }
+
+    #[test]
+    fn sidebar_resize_reuses_identical_pixels_held_by_a_published_frame() {
+        let mut terminal = Terminal::new(5, 80).unwrap();
+        // A 768² PNG header plus one byte to distinguish the mock decoder's pixels.
+        terminal.enable_inline_graphics((16, 32), |data, w, h| {
+            Some(vec![*data.get(24)?; (w * h * 4) as usize])
+        });
+        terminal.feed(b"\x1b[?1049h").unwrap();
+        let upload =
+            |cols, data| format!("\x1b_Ga=T,t=d,f=100,c={cols},r=3,C=1,i=49408;{data}\x1b\\");
+        let png = "iVBORw0KGgoAAAANSUhEUgAAAwAAAAMAAA==";
+        let changed = "iVBORw0KGgoAAAANSUhEUgAAAwAAAAMAAQ==";
+        let delete = b"\x1b_Ga=d,d=I,i=49408,q=2\x1b\\";
+        let ok = b"\x1b_Gi=49408;OK\x1b\\";
+        assert_eq!(terminal.feed(upload(30, png).as_bytes()).unwrap(), ok);
+        let held = terminal.frame().unwrap();
+        let (_, old, _) = held.inline_images(0).next().unwrap();
+        terminal.feed(delete).unwrap();
+        assert!(terminal.frame().unwrap().inline_images(0).next().is_none());
+        assert_eq!(terminal.feed(upload(40, png).as_bytes()).unwrap(), ok);
+        let resized = terminal.frame().unwrap();
+        let (_, new, _) = resized.inline_images(0).next().unwrap();
+        assert_ne!(new.id(), old.id());
+        assert_eq!((old.columns(), new.columns()), (30, 40));
+        assert!(std::ptr::eq(old.raster().unwrap(), new.raster().unwrap()));
+
+        terminal.feed(delete).unwrap();
+        assert!(terminal
+            .feed(b"\x1b_Ga=p,i=49408\x1b\\")
+            .unwrap()
+            .starts_with(b"\x1b_Gi=49408;ENOENT:"));
+        let different = upload(20, changed);
+        assert!(terminal
+            .feed(different.as_bytes())
+            .unwrap()
+            .starts_with(b"\x1b_Gi=49408;ENOSPC:"));
+        assert!(terminal.frame().unwrap().inline_images(0).next().is_none());
+        drop(resized);
+        drop(held);
+        assert_eq!(terminal.feed(different.as_bytes()).unwrap(), ok);
     }
 
     #[test]

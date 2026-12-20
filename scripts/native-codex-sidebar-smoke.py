@@ -38,6 +38,7 @@ PRIMARY_COLOR = (186, 80, 166)
 SECOND_PRIMARY_COLOR = (201, 72, 130)
 PRIMARY_INPUT = "primary-handoff-73961"
 WINDOW_SIZE = (1356, 850)
+LARGE_IMAGE_SIZE = (2560, 1600)
 SPLIT_SIZE = (2400, 1000)
 SPLIT_RESIZED = (2200, 1000)
 STACKED_SIZE = (1550, 1680)
@@ -50,8 +51,10 @@ ALT_SCREEN = b"\x1b[?1049h"
 LEAVE_ALT_SCREEN = b"\x1b[?1049l"
 LINK_POSITION = re.compile(CUP + rb"[^H\n]{0,90}" + LINK.encode())
 SECOND_POSITION = re.compile(CUP + rb"[^H\n]{0,90}" + SECOND_LINK.encode())
-KITTY_UPLOAD = rb"\x1b_Ga=T,t=d,f=100,c=(\d+),r=(\d+),q=2,i=(\d+),m=1,C=1;"
-UPLOAD = re.compile(CUP + KITTY_UPLOAD)
+KITTY_UPLOAD = rb"\x1b_Ga=T,t=d,f=100,c=(\d+),r=(\d+),q=2,i=(\d+),m="
+UPLOAD = re.compile(CUP + KITTY_UPLOAD + rb"1,C=1;")
+# A resized PNG can fit a single packet, even for a large source image.
+PLACED_UPLOAD = re.compile(CUP + KITTY_UPLOAD + rb"[01],C=1;")
 MOVE = re.compile(
     CUP + rb"\x1b_Ga=d,d=i,i=(\d+),q=2;\x1b\\"
     rb"\x1b_Ga=p,i=\3,c=(\d+),r=(\d+),C=1,q=2;"
@@ -87,7 +90,7 @@ def preview_response(base, image, second=None):
             body = f"[{LINK}]({image})"
             if second is not None:
                 body += ("\n\nThe first image shows the original palette."
-                         "\n\nThe next image uses a shorter layout."
+                         "\n\nThe next image has a different size."
                          "\n\nClick its link to open it in another tab."
                          f"\n\n[{SECOND_LINK}]({second})")
             emit("response.created", response={"id": "resp-sidebar"})
@@ -160,6 +163,24 @@ def launch_next_session(manifest):
     raise RuntimeError("Native frontend started more sessions than requested")
 
 
+def direct_children():
+    parent = os.getpid()
+    try:
+        return list(map(int, Path(f"/proc/self/task/{parent}/children").read_text().split()))
+    except FileNotFoundError:
+        # Some kernels omit the children file. Include only our direct
+        # children, including any PTY hosts adopted by the subreaper.
+        pids = []
+        for status in Path("/proc").glob("[0-9]*/status"):
+            try:
+                data = status.read_bytes()
+            except (FileNotFoundError, ProcessLookupError, PermissionError):
+                continue
+            if re.search(rb"^PPid:[ \t]+%d$" % parent, data, re.MULTILINE):
+                pids.append(int(status.parent.name))
+        return pids
+
+
 def cleanup(app):
     def stop(pid, sig):
         try:
@@ -173,13 +194,12 @@ def cleanup(app):
         os.killpg(app.pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
-    children = Path(f"/proc/self/task/{os.getpid()}/children")
     deadline = time.monotonic() + 5
-    while pids := children.read_text().split():
+    while pids := direct_children():
         if time.monotonic() > deadline:
             raise RuntimeError("Private frontend processes did not exit")
         sig = signal.SIGTERM if time.monotonic() < deadline - 2 else signal.SIGKILL
-        for pid in map(int, pids):
+        for pid in pids:
             if pid == app.pid:
                 if app.poll() is None:
                     stop(pid, sig)
@@ -199,10 +219,14 @@ def color_bounds(path, colors):
     return [bounds[color] for color in colors]
 
 
+def painted_width(boxes):
+    return max(box[2] for box in boxes) - min(box[0] for box in boxes) + 1
+
+
 def image_placements(wire):
-    matches = [*UPLOAD.finditer(wire), *MOVE.finditer(wire)]
+    matches = [*PLACED_UPLOAD.finditer(wire), *MOVE.finditer(wire)]
     for match in sorted(matches, key=lambda match: match.start()):
-        if match.re is UPLOAD:
+        if match.re is PLACED_UPLOAD:
             yield tuple(map(int, match.groups()))
         else:
             row, col, image_id, cols, rows = map(int, match.groups())
@@ -253,7 +277,7 @@ def write_fixture_image(path, size, colors, seed):
     image.save(path)
 
 
-def prepare(base, fixture, output, codex, switch_image=False, colors=COLORS, primary_color=PRIMARY_COLOR):
+def prepare(base, fixture, output, codex, second_size=None, colors=COLORS, primary_color=PRIMARY_COLOR):
     env, work = fixture.write_profile(output, mode="fullscreen")
     config = output / "codex-home/config.toml"
     # Exercise Codex's default screen selection. The transcript fixture sets
@@ -269,9 +293,9 @@ def prepare(base, fixture, output, codex, switch_image=False, colors=COLORS, pri
     env["PATH"] = os.pathsep.join((str(bin_dir), env["PATH"]))
     image_path = work / "sidebar-colors.png"
     write_fixture_image(image_path, (300, 200), colors, 74603)
-    second = work / "other-colors.png" if switch_image else None
+    second = work / "other-colors.png" if second_size else None
     if second is not None:
-        write_fixture_image(second, (300, 124), SECOND_COLORS, 75923)
+        write_fixture_image(second, second_size, SECOND_COLORS, 75923)
     fixture.server.RequestHandlerClass = preview_response(base, image_path, second)
     cli = ["codex", "--no-daemon", base.PROMPT]
     launcher = output / "fixture-shell"
@@ -345,11 +369,11 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
 
 
 def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer,
-                   switch_image=False, backend="x11", pointer_client=None):
+                   second_size=None, backend="x11", pointer_client=None):
     with base.LoopbackResponses() as fixture:
-        env, work = prepare(base, fixture, output, codex, switch_image)
+        env, work = prepare(base, fixture, output, codex, second_size)
         with native_app(app_name, binary, output, env, work, mode, ember_renderer, backend) as (app, env):
-            return exercise(app, app_name, env, output, switch_image, backend, pointer_client)
+            return exercise(app, app_name, env, output, second_size, backend, pointer_client)
 
 
 class NativeWindow:
@@ -510,7 +534,7 @@ def read_capture(output, name="wire.log"):
     return path.read_bytes() if path.exists() else b""
 
 
-def exercise(app, app_name, env, output, switch_image=False, backend="x11", pointer_client=None):
+def exercise(app, app_name, env, output, second_size=None, backend="x11", pointer_client=None):
     desktop = native_window(app, env, output, backend, pointer_client=pointer_client)
     screenshot = desktop.screenshot
 
@@ -581,7 +605,8 @@ def exercise(app, app_name, env, output, switch_image=False, backend="x11", poin
     active_colors = COLORS
     inactive_colors = ()
     switches = {}
-    if switch_image:
+    previous = None
+    if second_size:
         link = wait_for(lambda: next(
             reversed(list(SECOND_POSITION.finditer(read_wire()))), None),
             "second Codex preview link", app)
@@ -591,15 +616,21 @@ def exercise(app, app_name, env, output, switch_image=False, backend="x11", poin
         desktop.key("Left")
         switches["first_again"] = wait_for(lambda: active_preview("first-again", COLORS, SECOND_COLORS),
                                            "first image selected again", app)
+        offset = len(read_wire())
         desktop.key("Right")
         switches["second_again"] = wait_for(lambda: active_preview("second-again", SECOND_COLORS, COLORS),
                                             "second image selected again", app)
         active_colors, inactive_colors = SECOND_COLORS, COLORS
+        if second_size == LARGE_IMAGE_SIZE:
+            previous = wait_for(lambda: next(image_placements(read_wire()[offset:]), None),
+                                "large image placement after switching back", app)
+            switches.update(source=second_size, placement_before_resize=previous)
     offset = len(read_wire())
     desktop.resize((1080, 850))
 
     def moved():
-        return next(image_placements(read_wire()[offset:]), None)
+        return next((placement for placement in image_placements(read_wire()[offset:])
+                     if previous is None or placement[2] != previous[2]), None)
 
     row, col, cols, rows, image_id = wait_for(moved, "sidebar placement after resize", app)
     limits = (left + (col - 1) * cw, top + (row - 1) * ch,
@@ -613,11 +644,17 @@ def exercise(app, app_name, env, output, switch_image=False, backend="x11", poin
                 return boxes
 
     after = wait_for(resized, f"resized sidebar pixels inside {limits!r}", app)
+    if previous is not None:
+        # Codex can expand the preview into the full pane in a narrower window.
+        width_change = painted_width(after) - painted_width(switches["second_again"])
+        if width_change * (cols - previous[2]) <= 0:
+            raise RuntimeError("Painted preview width did not follow the new Codex column span")
+        switches["placement_after_resize"] = (row, col, cols, rows, image_id)
     offset = len(read_wire())
     desktop.key("Escape")
     delete = f"\x1b_Ga=d,d=I,i={image_id},q=2;".encode()
     wait_for(lambda: delete in read_wire()[offset:], "Codex image deletion", app)
-    if switch_image:
+    if second_size:
         switches["remaining"] = wait_for(lambda: active_preview("remaining", COLORS, SECOND_COLORS),
                                          "only the first tab visible after closing the second", app)
         offset = len(read_wire())
@@ -997,7 +1034,10 @@ def main():
     parser.add_argument("--pointer-client", type=Path, help="native-pointer executable for the Wayland backend")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     cases = parser.add_mutually_exclusive_group()
-    cases.add_argument("--switch-image", action="store_true", help="switch between two Codex image tabs")
+    cases.add_argument("--switch-image", dest="second_size", action="store_const", const=(300, 124),
+                       help="switch between two Codex image tabs")
+    cases.add_argument("--large-image", dest="second_size", action="store_const", const=LARGE_IMAGE_SIZE,
+                       help="switch to a 2560x1600 image and verify that its preview scales on resize")
     cases.add_argument("--switch-terminal", action="store_true",
                        help="switch and resize two native terminal tabs running independent Codex sessions")
     cases.add_argument("--split-terminal", dest="split", action="store_const", const="side-by-side",
@@ -1043,7 +1083,7 @@ def main():
                                              backend=args.backend, pointer_client=args.pointer_client))
             else:
                 result.update(check_frontend(base, name, binary, output / name, cli,
-                                             args.mode, args.ember_renderer, args.switch_image, args.backend,
+                                             args.mode, args.ember_renderer, args.second_size, args.backend,
                                              args.pointer_client))
             result["status"] = "pass"
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:

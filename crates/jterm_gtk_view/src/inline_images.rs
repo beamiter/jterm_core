@@ -3,7 +3,7 @@ use jterm_engine::{
     frame::{CellFrame, Screen},
     retained_bytes::{RetainedBytes, RetainedBytesBudget},
     terminal::{
-        HistoryPage, InlineImage, InlineImageId, InlineImageRow, PlacedInlineImage,
+        HistoryPage, InlineImage, InlineImageId, InlineImageRow, InlineRaster, PlacedInlineImage,
         PreparedInlineImage, Terminal,
     },
 };
@@ -12,7 +12,7 @@ use std::{
     collections::HashMap,
     io::Cursor,
     rc::Rc,
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, Weak},
 };
 
 const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
@@ -183,10 +183,23 @@ mod imp {
 
     impl WidgetImpl for Canvas {
         fn snapshot(&self, snapshot: &gtk4::Snapshot) {
-            for slice in self.slices.borrow().iter() {
-                snapshot.push_clip(&slice.strip);
-                snapshot.append_texture(slice.backing.texture(), &slice.bounds);
-                snapshot.pop();
+            // Keep row-level hit testing and retention. Submit a continuous
+            // image once so scaling never samples across internal clip edges.
+            for span in self.slices.borrow().chunk_by(PaintSlice::joins) {
+                let first = &span[0];
+                let clip = if span.len() == 1 {
+                    first.strip
+                } else {
+                    first.strip.union(&span[span.len() - 1].strip)
+                };
+                let clipped = clip != first.bounds;
+                if clipped {
+                    snapshot.push_clip(&clip);
+                }
+                snapshot.append_texture(first.backing.texture(), &first.bounds);
+                if clipped {
+                    snapshot.pop();
+                }
             }
         }
     }
@@ -215,37 +228,47 @@ struct RasterGeometry {
 }
 
 struct RasterTexture {
+    source: Weak<InlineRaster>,
     geometry: RasterGeometry,
     texture: gdk::Texture,
     size: (u16, u16),
 }
 
 impl RasterTexture {
-    fn new(image: &InlineImage) -> Option<Self> {
+    fn new<'a>(image: &InlineImage, mut resident: impl Iterator<Item = &'a Self>) -> Option<Self> {
         let raster = image.shared_raster()?;
-        let width = i32::try_from(raster.width()).ok()?;
-        let height = i32::try_from(raster.height()).ok()?;
-        let pixels = glib::Bytes::from_owned(SharedPixels(raster));
-        let texture = gdk::MemoryTexture::new(
-            width,
-            height,
-            gdk::MemoryFormat::R8g8b8a8,
-            &pixels,
-            usize::try_from(width).ok()?.checked_mul(4)?,
-        );
+        // Resizing can replace the placement without replacing its immutable
+        // pixels. Match only that allocation in this pane, never the Kitty ID.
+        let source = Arc::downgrade(&raster);
+        let texture = if let Some(found) = resident.find(|old| old.source.ptr_eq(&source)) {
+            found.texture.clone()
+        } else {
+            let width = i32::try_from(raster.width()).ok()?;
+            let height = i32::try_from(raster.height()).ok()?;
+            let pixels = glib::Bytes::from_owned(SharedPixels(raster));
+            gdk::MemoryTexture::new(
+                width,
+                height,
+                gdk::MemoryFormat::R8g8b8a8,
+                &pixels,
+                usize::try_from(width).ok()?.checked_mul(4)?,
+            )
+            .upcast()
+        };
         Some(Self {
+            source,
             geometry: RasterGeometry {
                 source_rect: image.source_rect(),
                 cell_offset: image.cell_offset(),
                 explicit_dimensions: image.explicit_dimensions(),
             },
-            texture: texture.upcast(),
+            texture,
             size: (image.columns(), image.rows()),
         })
     }
 }
 
-struct SharedPixels(Arc<jterm_engine::terminal::InlineRaster>);
+struct SharedPixels(Arc<InlineRaster>);
 
 impl AsRef<[u8]> for SharedPixels {
     fn as_ref(&self) -> &[u8] {
@@ -517,20 +540,29 @@ impl InlineImages {
         previous: &mut HashMap<InlineImageId, RasterTexture>,
         visible: &mut HashMap<InlineImageId, RasterTexture>,
     ) {
-        if image.raster().is_some() {
-            if let std::collections::hash_map::Entry::Vacant(entry) = visible.entry(image.id()) {
-                if let Some(texture) = previous
-                    .remove(&image.id())
-                    .or_else(|| RasterTexture::new(image))
-                {
-                    entry.insert(texture);
-                }
-            }
+        if image.raster().is_none() || visible.contains_key(&image.id()) {
+            return;
+        }
+        if let Some(texture) = previous
+            .remove(&image.id())
+            .or_else(|| RasterTexture::new(image, previous.values().chain(visible.values())))
+        {
+            visible.insert(image.id(), texture);
         }
     }
 }
 
 impl PaintSlice {
+    // Only adjacent entries in paint order may join. A missing row, a new
+    // placement or an intervening layer must keep its own clipping boundary.
+    fn joins(&self, next: &Self) -> bool {
+        self.backing == next.backing
+            && self.bounds == next.bounds
+            && self.strip.x() == next.strip.x()
+            && self.strip.width() == next.strip.width()
+            && self.strip.y() + self.strip.height() == next.strip.y()
+    }
+
     fn for_row(
         backing: PaintTexture,
         (columns, rows): (u16, u16),
@@ -619,6 +651,105 @@ fn infer_columns(
 #[cfg(test)]
 mod observer_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a GTK display and a fresh process"]
+    fn sidebar_uses_contiguous_texture_spans_and_clears_on_delete() {
+        use gtk4::gsk;
+
+        fn scene(images: &InlineImages) -> Option<gsk::RenderNode> {
+            let snapshot = gtk4::Snapshot::new();
+            images.canvas.imp().snapshot(&snapshot);
+            snapshot.to_node()
+        }
+
+        gtk4::init().unwrap();
+        let mut terminal = Terminal::new(32, 48).unwrap();
+        terminal.enable_inline_graphics((8, 16), decode_png);
+        let mut images = InlineImages::attach(&gtk4::Overlay::new());
+        assert!(!images.canvas.can_target());
+        terminal
+            .feed(b"\x1b[?1049h\x1b[2;13H\x1b_Ga=T,i=7,s=2,v=2,c=10,r=24,q=2,C=1;/wAA/wD/AP8AAP////8A/w==\x1b\\")
+            .unwrap();
+        let frame = terminal.frame().unwrap();
+        images.present(&frame, None, || (0, 0, 8, 16));
+        assert_eq!(images.painted_slices(), 24);
+        let full = scene(&images).unwrap();
+        assert_eq!(full.bounds(), graphene::Rect::new(96., 16., 80., 384.));
+        assert!(
+            full.downcast_ref::<gsk::TextureNode>().is_some(),
+            "expected one texture, got {:?}",
+            full.node_type()
+        );
+
+        // A missing row must remain transparent. Its neighbors still sample
+        // the same full image at their original offsets.
+        let previous_row = images.canvas.imp().slices.borrow_mut().remove(10);
+        let split = scene(&images).unwrap();
+        let group = split.downcast_ref::<gsk::ContainerNode>().unwrap();
+        assert_eq!(group.n_children(), 2);
+        assert_eq!(
+            group.child(0).bounds(),
+            graphene::Rect::new(96., 16., 80., 160.)
+        );
+        assert_eq!(
+            group.child(1).bounds(),
+            graphene::Rect::new(96., 192., 80., 208.)
+        );
+        for i in 0..2 {
+            let span = group.child(i);
+            let clip = span.downcast_ref::<gsk::ClipNode>().unwrap();
+            assert_eq!(clip.child().bounds(), full.bounds());
+        }
+
+        // Replacing the same client ID must change the backing. An old row
+        // between two runs of the new texture must keep its paint order.
+        terminal
+            .feed(b"\x1b_Ga=T,i=7,s=2,v=2,c=10,r=24,q=2,C=1;AQIDBAUGBwgJCgsMDQ4PEA==\x1b\\")
+            .unwrap();
+        let frame = terminal.frame().unwrap();
+        images.present(&frame, None, || (0, 0, 8, 16));
+        let current = scene(&images).unwrap();
+        let updated = current
+            .downcast_ref::<gsk::TextureNode>()
+            .unwrap()
+            .texture();
+        let old = full.downcast_ref::<gsk::TextureNode>().unwrap().texture();
+        assert_ne!(old, updated);
+        images.canvas.imp().slices.borrow_mut()[10] = previous_row;
+        let layered = scene(&images).unwrap();
+        let group = layered.downcast_ref::<gsk::ContainerNode>().unwrap();
+        assert_eq!(group.n_children(), 3);
+        for (i, texture) in [&updated, &old, &updated].into_iter().enumerate() {
+            let span = group.child(i as u32);
+            let child = span.downcast_ref::<gsk::ClipNode>().unwrap().child();
+            assert_eq!(
+                &child.downcast_ref::<gsk::TextureNode>().unwrap().texture(),
+                texture
+            );
+        }
+
+        images.present(&frame, None, || (3, 4, 10, 20));
+        let scaled = scene(&images).unwrap();
+        assert_eq!(scaled.bounds(), graphene::Rect::new(123., 24., 100., 480.));
+        // Codex moves a preview by deleting the placement and placing the
+        // same pixels again. The new source crop and dimensions still apply.
+        terminal.feed(b"\x1b[4;20H\x1b_Ga=d,d=i,i=7,q=2;\x1b\\\x1b_Ga=p,i=7,c=8,r=5,x=1,w=1,C=1,q=2;\x1b\\").unwrap();
+        images.present(&terminal.frame().unwrap(), None, || (3, 4, 10, 20));
+        let cropped = scene(&images).unwrap();
+        assert_eq!(cropped.bounds(), graphene::Rect::new(193., 64., 80., 100.));
+        let source = cropped.downcast_ref::<gsk::ClipNode>().unwrap().child();
+        assert_eq!(source.bounds(), graphene::Rect::new(113., 64., 160., 100.));
+        assert_eq!(
+            source.downcast_ref::<gsk::TextureNode>().unwrap().texture(),
+            updated
+        );
+
+        terminal.feed(b"\x1b_Ga=d,d=I,i=7,q=2;\x1b\\").unwrap();
+        images.present(&terminal.frame().unwrap(), None, || (3, 4, 10, 20));
+        assert!(scene(&images).is_none());
+        assert!(images.raster_textures.is_empty());
+    }
 
     #[test]
     fn screen_graphics_keep_continuations_and_leave_flow_images_with_the_host() {
