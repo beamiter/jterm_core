@@ -662,3 +662,61 @@ IFS= read -r last"#
         wait(&|| runtime.ready_to_discard());
     }
 }
+
+#[cfg(test)]
+mod exact_literal_probe {
+    use super::*;
+    use std::hint::black_box;
+
+    fn ranges(query: &FindQuery, input: &str) -> Vec<Range<usize>> {
+        query.matches(input).collect::<Result<Vec<_>, _>>().unwrap()
+    }
+
+    fn substring(needle: &str, input: &str) -> Vec<Range<usize>> {
+        input.match_indices(needle).map(|(n, text)| n..n + text.len()).collect()
+    }
+
+    #[test]
+    fn exact_literal_range_and_scan_witness() {
+        let cases = [
+            ("abababa", &["aba", "ab", "b", "bab"][..]),
+            ("a.*+?()|[]{}^$\\b\nx  ", &[".*+?()|[]{}^$\\", "\n", "x ", " ", "||"][..]),
+            ("💻🇨🇳 e\u{301} é 终端终端 键盤 鍵盤", &["💻","🇨🇳","e\u{301}","é","端终","终端","鍵盤","键盤","终端x"][..]),
+            ("AbC abc ＡＢＣ", &["AbC","abc","ABC","ＡＢＣ"][..]),
+            ("a\0b a\0b", &["\0","a\0b","a\0","b a"][..]),
+            ("top\r\nnext\u{2028}after", &["\r\n", "top\r", "next\u{2028}", "\u{2028}", "after"][..]),
+        ];
+        let mut comparisons = 0;
+        for (text, queries) in cases {
+            for needle in queries {
+                let stock = compile_query(needle, false, true).unwrap();
+                assert_eq!(ranges(&stock,text), substring(needle,text), "{needle:?} in {text:?}");
+                comparisons += 1;
+            }
+        }
+        let mut synth = String::new();
+        for n in 0..24_000 {
+            use std::fmt::Write as _;
+            writeln!(synth, "fixed native history row {n:06} record{}", if n % 17 == 0 { " 键盤💻" } else { "" }).unwrap();
+        }
+        for (label, needle) in [("rare_ascii", "row 019991"), ("missing_ascii", "unmatched XX YY"),
+                                ("repeated_ascii", "fixed native"), ("unicode", "键盤💻")] {
+            let stock = compile_query(needle, false, true).unwrap();
+            let expected = ranges(&stock, &synth);
+            assert_eq!(expected, substring(needle, &synth));
+            let (mut original, mut trial) = (Vec::new(),Vec::new());
+            for n in 0..32 {
+                for candidate in [n % 2 == 0, n % 2 != 0] {
+                    let before = Instant::now();
+                    let got = if candidate { substring(black_box(needle),black_box(&synth)) }
+                              else { ranges(black_box(&stock),black_box(&synth)) };
+                    let elapsed = before.elapsed().as_nanos();
+                    assert_eq!(got, expected);
+                    if candidate { trial.push(elapsed); } else { original.push(elapsed); }
+                }
+            }
+            println!("FIND_EXACT_LITERAL label={label} bytes={} ranges={} original_ns={original:?} substring_ns={trial:?}", synth.len(),expected.len());
+        }
+        println!("FIND_EXACT_LITERAL_EDGE_COMPARISONS={comparisons}");
+    }
+}

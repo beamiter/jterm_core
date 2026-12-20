@@ -1,0 +1,17 @@
+name: Compare exact literal scan ranges before considering any product change
+on:
+  push:
+    branches: [diag/find-exact-literal-scan-dec21]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libpcre2-dev
+      - name: Require exact matches and interleave projection-independent sample timings
+        run: cargo test --locked --release --manifest-path crates/jterm_gtk_view/Cargo.toml --lib exact_literal_range_and_scan_witness -- --nocapture
