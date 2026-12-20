@@ -227,7 +227,8 @@ impl<P: Pty> TerminalFind<P> {
         let Some(query) = self.state.borrow().query.clone() else {
             return;
         };
-        let deadline = Instant::now() + SEARCH_BUDGET;
+        let capture_started = Instant::now();
+        let deadline = capture_started + SEARCH_BUDGET;
         let origin = self.state.borrow().origin;
         let Some(snapshot) = self.source.find_snapshot_at(
             FindRegion::Transcript,
@@ -243,7 +244,9 @@ impl<P: Pty> TerminalFind<P> {
             ));
             return;
         };
-        let deadline = Instant::now() + SEARCH_BUDGET;
+        let capture_done = Instant::now();
+        let window_count = snapshot.windows.len();
+        let deadline = capture_done + SEARCH_BUDGET;
         let (matches, truncated) =
             match collect_find_matches(&query, &snapshot.windows, deadline, snapshot.incomplete) {
                 Ok(found) => found,
@@ -256,6 +259,8 @@ impl<P: Pty> TerminalFind<P> {
                     return;
                 }
             };
+        let match_done = Instant::now();
+        let exact_matches = matches.len();
         let mut state = self.state.borrow_mut();
         let current = state
             .current
@@ -287,6 +292,16 @@ impl<P: Pty> TerminalFind<P> {
         state.truncated = truncated;
         drop(state);
         self.present(reveal_current);
+        let present_done = Instant::now();
+        if std::env::var_os("JTERM_DIAG_FIND_PHASE").is_some() {
+            eprintln!(
+                "JTERM_FIND_PHASE capture_ns={} match_map_ns={} present_ns={} windows={} matches={} truncated={} reveal={}",
+                (capture_done - capture_started).as_nanos(),
+                (match_done - capture_done).as_nanos(),
+                (present_done - match_done).as_nanos(),
+                window_count, exact_matches, truncated, reveal_current
+            );
+        }
     }
 
     fn present(&self, reveal_current: bool) {

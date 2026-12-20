@@ -1,7 +1,7 @@
-name: Measure first JTerm Find after loading a fresh native transcript
+name: Profile first native JTerm Find by phase
 on:
   push:
-    branches: [diag/ghostty-14-native-preflight-dec20]
+    branches: [diag/find-phase-native-dec21]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 4
+          fetch-depth: 8
           persist-credentials: false
       - name: Validate eight fresh JTerm processes on a signed isolated Arch runtime
         run: |
