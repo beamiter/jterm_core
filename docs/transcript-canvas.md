@@ -199,6 +199,14 @@ the same pixels as the Codex upload. Clicking beside the image must leave
 the viewer closed. On X11 the fixture also checks that a drag ending at
 its starting point does not launch the viewer.
 
+Use `--image-clipboard` to check Ctrl+click and keyboard input. This case
+starts its own private Xvfb desktop and needs `xclip`. It compares the
+clipboard PNG against the actual Codex upload, attaches it twice using
+Ctrl+Shift+V and Shift+Insert, switches to English and Chinese text, and
+checks that Shift+Enter keeps the next line in the unsent draft. On a
+fullscreen Codex screen, an exact OSC 7501 state can identify the image
+paste shortcut. An OSC message alone never requests a clipboard read.
+
 The default mode checks the same single click in the sidebar and verifies
 that the image follows a window resize and disappears when closed.
 With `--switch-image`, it opens two images of different heights,

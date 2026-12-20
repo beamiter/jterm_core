@@ -4,7 +4,8 @@
 Run inside a private Xvfb session, or use --backend wayland on a private
 Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
-supplies its normal PTY identity.
+supplies its normal PTY identity. The --image-clipboard case starts its own
+private Xvfb desktop because it replaces the clipboard during the test.
 """
 
 import argparse
@@ -409,11 +410,12 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
 
 
 def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer,
-                   second_size=None, backend="x11", pointer_client=None, inline=False):
+                   second_size=None, backend="x11", pointer_client=None, inline=False, clipboard=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex, second_size, inline=inline)
         with native_app(app_name, binary, output, env, work, mode, ember_renderer, backend) as (app, env):
-            return exercise(app, app_name, env, output, second_size, backend, pointer_client, inline=inline)
+            return exercise(app, app_name, env, output, second_size, backend, pointer_client,
+                            inline=inline, clipboard=clipboard)
 
 
 class NativeWindow:
@@ -574,7 +576,87 @@ def read_capture(output, name="wire.log"):
     return path.read_bytes() if path.exists() else b""
 
 
-def exercise(app, app_name, env, output, second_size=None, backend="x11", pointer_client=None, *, inline=False):
+def check_clipboard(app, desktop, output, env, point, expected):
+    """Run after checking the preview has rendered and before any ordinary click."""
+    def clipboard_text(value):
+        subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=value,
+                       env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        wait_for(lambda: subprocess.run(["xclip", "-selection", "clipboard", "-o"], env=env,
+                                       capture_output=True, timeout=3).stdout == value, "X11 text clipboard", app, 4)
+
+    def clipboard_png():
+        data = subprocess.run(["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3)
+        return data.stdout if data.returncode == 0 and data.stdout.startswith(b"\x89PNG\r\n\x1a\n") else None
+
+    def ensure_closed():
+        if any(output.glob("opened-*.png")):
+            raise RuntimeError("Copy or paste unexpectedly launched the image viewer")
+
+    def read_keys():
+        return read_capture(output, "wire-input.log")
+
+    def press(chord, label, expected_wire, marker=None):
+        incoming, outgoing = len(read_keys()), len(read_capture(output))
+        desktop.key(chord)
+        try:
+            wait_for(lambda: expected_wire in read_keys()[incoming:], f"{label} PTY key", app, 5)
+            if marker:
+                # Codex positions each double-width character with a CUP escape.
+                wait_for(lambda: marker in re.sub(CUP, b"", read_capture(output)[outgoing:]),
+                         f"Codex to paint {marker!r}", app, 6)
+        finally:
+            time.sleep(.25)
+            desktop.screenshot(label)
+            keys = read_keys()[incoming:]
+            events[label] = repr(keys)
+            (output / "keys.json").write_text(json.dumps(events, indent=2))
+        if keys.count(expected_wire) != 1 or b"\x89PNG" in keys or b"\\89PNG" in keys:
+            raise RuntimeError(f"{label} did not deliver exactly once: {keys[:120]!r}")
+        ensure_closed()
+
+    # Start with text so pixels from any previous process cannot satisfy a failed copy.
+    clipboard_text(b"clipboard-before-copy")
+    history = output / "codex-home/history.jsonl"
+    original = wait_for(lambda: history.read_bytes() if history.is_file() else None,
+                        "Codex prompt history", app, 4)
+    start = len(read_capture(output))
+    events = {}
+    time.sleep(.45)
+    desktop.command("xdotool", "mousemove", "--window", desktop.window, *map(str, point),
+                    "keydown", "Control_L", "sleep", "0.12", "click", "1",
+                    "sleep", "0.1", "keyup", "Control_L")
+    ensure_closed()
+    png = wait_for(clipboard_png, "Ctrl-click to place image/png on the clipboard", app, 5)
+    (output / "copied.png").write_bytes(png)
+    with Image.open(io.BytesIO(png)) as image:
+        if (image.format != "PNG" or image.size != expected.size
+                or image.convert("RGBA").tobytes() != expected.tobytes()):
+            raise RuntimeError("Clipboard pixels differ from the PNG uploaded by Codex")
+    ensure_closed()
+    # Do not replace the clipboard between the two image pastes.
+    for number, chord in enumerate(("ctrl+shift+v", "shift+Insert"), 1):
+        marker = f"[Image #{number}]".encode()
+        if marker in read_capture(output):
+            raise RuntimeError(f"Unexpected image already attached before {chord}")
+        press(chord, f"image-{number}", b"\x1b[118;5u", marker)
+    if b"[Image #3]" in read_capture(output):
+        raise RuntimeError("Extra attachment after two desktop paste commands")
+    for number, chord in enumerate(("ctrl+shift+v", "shift+Insert"), 1):
+        text = ("PASTE-1-ok" if number == 1 else "请看两张图").encode()
+        clipboard_text(text)
+        press(chord, f"text-{number}", b"\x1b[200~" + text + b"\x1b[201~", text)
+    press("shift+Return", "shift-return", b"\x1b[13;2u")
+    # Keep editing to ensure the previous command stayed in the composer.
+    clipboard_text(b"second-line")
+    press("ctrl+shift+v", "second-line", b"\x1b[200~second-line\x1b[201~", b"second-line")
+    ensure_closed()
+    if history.read_bytes() != original or b"7501;state=working:app=codex" in read_capture(output)[start:]:
+        raise RuntimeError("The draft was submitted instead of inserting a newline")
+    return {"clipboard_pixels": expected.size, "attachments": 2, "draft_unsubmitted": True, "events": events}
+
+
+def exercise(app, app_name, env, output, second_size=None, backend="x11", pointer_client=None, *, inline=False, clipboard=False):
     # Aether's 12px cells need extra width for two panes. Otherwise
     # Codex covers the second link with a full-width image.
     size = (1592, 850) if app_name == "aether" and not inline else WINDOW_SIZE
@@ -649,6 +731,8 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
         expected = sent.convert("RGBA")
     x0, y0, x1, y1, _ = before[0]
     point = ((x0 + x1) // 2, (y0 + y1) // 2)
+    if clipboard:
+        return {"terminal": identity, **check_clipboard(app, desktop, output, env, point, expected)}
     if inline:
         # The first blank cell beyond the preview must not be a click target.
         desktop.click(max(box[2] for box in before) + 16, point[1])
@@ -922,6 +1006,12 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
 
         row, col, cols, rows = wait_for(moved, f"{label} updated Codex image placement", app)
         left, top, cell_width, cell_height = session["paint_grid"]
+        if app_name == "aether":
+            # The sidebar narrows with the window. Infer the new grid origin
+            # from the right edge and the resized PTY, independently of paint.
+            with open(session["pty"], "rb", buffering=0) as tty:
+                current_cols = os.get_terminal_size(tty.fileno()).columns
+            left += size[0] - WINDOW_SIZE[0] + (session["terminal"]["columns"] - current_cols) * cell_width
         bounds = (left + (col - 1) * cell_width, top + (row - 1) * cell_height,
                   left + (col - 1 + cols) * cell_width, top + (row - 1 + rows) * cell_height)
         pixels = capture(f"{label}-resized", active, inactive, bounds=bounds, size=size)
@@ -1109,6 +1199,8 @@ def main():
     parser.add_argument("--pointer-client", type=Path, help="native-pointer executable for the Wayland backend")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--image-clipboard", action="store_true",
+                       help="copy an inline image, paste two attachments, and edit an unsent draft")
     cases.add_argument("--inline-image", action="store_true",
                        help="click a Markdown image embedded in the assistant reply")
     cases.add_argument("--switch-image", dest="second_size", action="store_const", const=(300, 124),
@@ -1124,6 +1216,16 @@ def main():
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if args.image_clipboard:
+        if args.backend != "x11" or not shutil.which("xclip"):
+            parser.error("--image-clipboard requires X11 and xclip")
+        if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
+            env = os.environ.copy()
+            for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
+                env.pop(key, None)
+            env["JTERM_PRIVATE_CLIPBOARD_TEST"] = "1"
+            return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 1700x1100x24",
+                                    "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
     if args.backend == "wayland":
         if os.environ.get("DISPLAY") or not all(os.environ.get(key) for key in ("WAYLAND_DISPLAY", "SWAYSOCK")):
             parser.error("launch inside a private native Sway session with Xwayland disabled")
@@ -1161,7 +1263,8 @@ def main():
             else:
                 result.update(check_frontend(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, args.second_size, args.backend,
-                                             args.pointer_client, inline=args.inline_image))
+                                             args.pointer_client, inline=args.inline_image or args.image_clipboard,
+                                             clipboard=args.image_clipboard))
             result["status"] = "pass"
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             result.update(status="fail", error=str(error))
