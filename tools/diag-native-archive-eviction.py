@@ -55,7 +55,13 @@ def bits(im,color):
 def snap():
     return ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
 
-def check(present,absent):
+def check(present,absent,first=None,contains=None):
+    if first is not None or contains is not None:
+        file=root/"visible.txt"
+        if not file.exists(): return None
+        text=file.read_text()
+        if first is not None and (not text or text.splitlines()[0].strip()!=first): return None
+        if contains is not None and contains not in text: return None
     im=snap()
     if all(bits(im,color)>=1000 for color in present) and not any(bits(im,color) for color in absent):
         return im
@@ -79,20 +85,20 @@ with (root/"native.log").open("wb") as log:
         xd("windowfocus","--sync",win)
         wait("initial live seam visibly painted",lambda:check([SEAM],[NEW,TAIL]))
         xd("key","--clearmodifiers","shift+Home")
-        wait("old history before turnover",lambda:check([EARLY],[SEAM,NEW,TAIL])).save(root/"before-oldest.png")
+        wait("old history before turnover",lambda:check([EARLY],[SEAM,NEW,TAIL],first="early-archive-0000")).save(root/"before-oldest.png")
         (root/"go").touch()
         wait("synthetic 1500-row append issued",(root/"appended").is_file)
         xd("key","--clearmodifiers","shift+End")
         wait("confirmed live tail after full append",lambda:check([TAIL,NEW],[EARLY,SEAM])).save(root/"newest.png")
         xd("key","--clearmodifiers","shift+Home")
-        wait("oldest still-retained viewport after turnover",lambda:check([NEW],[EARLY,SEAM,TAIL])).save(root/"wide-oldest.png")
+        wait("oldest still-retained viewport after turnover",lambda:check([NEW],[EARLY,SEAM,TAIL],first="later-archive-0473")).save(root/"wide-oldest.png")
         for width,cols in [(520,61),(1000,121)]:
             xd("windowsize","--sync",win,str(width),"550")
             wait("exact resized PTY grid",lambda: (root/"grid").is_file() and (root/"grid").read_text()==f"29 {cols}")
-            wait("oldest visible viewport at actual resized width",lambda:check([NEW],[EARLY,SEAM,TAIL])).save(root/f"older-{cols}.png")
+            wait("oldest visible viewport at actual resized width",lambda:check([NEW],[EARLY,SEAM,TAIL],first="later-archive-0473")).save(root/f"older-{cols}.png")
         xd("key","--clearmodifiers","shift+End")
-        wait("latest live viewport restored after width round trip",lambda:check([TAIL,NEW],[EARLY,SEAM])).save(root/"final-live.png")
-        print("GTK_ARCHIVE_EVICTION_OK cap=1000 original=900 appended=1500 grid=121-61-121 native_pixels=true")
+        wait("latest live viewport restored after width round trip",lambda:check([TAIL,NEW],[EARLY,SEAM],contains="final-live-witness")).save(root/"final-live.png")
+        print("GTK_ARCHIVE_EVICTION_OK cap=1000 original=900 appended=1500 grid=121-61-121 native_pixels=true exact_first_retained_later=0473")
     finally:
         os.killpg(child.pid,signal.SIGTERM)
         child.wait(timeout=4)
