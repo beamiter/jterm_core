@@ -1,4 +1,4 @@
-name: Counterbalance native search text-to-selected-result workflow order
+name: Measure first JTerm Find after loading a fresh native transcript
 on:
   push:
     branches: [diag/ghostty-14-native-preflight-dec20]
@@ -13,7 +13,7 @@ jobs:
         with:
           fetch-depth: 4
           persist-credentials: false
-      - name: Prove both widgets on one signed Arch runtime and identical synthetic input
+      - name: Validate eight fresh JTerm processes on a signed isolated Arch runtime
         run: |
           set -euo pipefail
           git merge-base --is-ancestor b6de5ee1ccba487951d67cf17b9bfabf3b57002c HEAD
@@ -28,6 +28,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: paired-find-enter-to-paint
+          name: jterm-first-find-native
           path: ${{ runner.temp }}/find-receipts
           if-no-files-found: warn

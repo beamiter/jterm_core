@@ -312,6 +312,34 @@ def alternating_paint():
         flush=True)
 
 
+if "cold" in sys.argv:
+    import select
+    import os
+    assert JTERM
+    exact = "archivedprobeXYZexact"
+    evidence = OUT.parent
+    observer = subprocess.Popen(
+        [os.environ["JTERM_FIND_SAMPLE_BIN"], WINDOW, "watch", "jterm"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+    observer.stdin.write("a\n")
+    observer.stdin.flush()
+    start = time.monotonic_ns()
+    xd("type", "--delay", "0", exact)
+    submit = time.monotonic_ns()
+    xd("key", "--delay", "0", "Return")
+    ready, _, _ = select.select([observer.stdout], [], [], 6)
+    assert ready, "timeout on first paint"
+    seen_at, polls, count, _, _ = map(int, observer.stdout.readline().strip().split())
+    assert seen_at > submit and count >= 250
+    settle(exact, 1)
+    observer.stdin.close()
+    assert observer.wait(timeout=4) == 0
+    result=dict(input_to_paint_us=(seen_at-start)/1000,enter_to_paint_us=(seen_at-submit)/1000,
+                polls=polls,visible_archived_pixels=count)
+    (evidence/"cold-time.json").write_text(json.dumps(result))
+    print("FIND_COLD_SAMPLE",json.dumps(result),flush=True)
+    sys.exit(0)
+
 if "alternate" in sys.argv:
     if not JTERM:
         OUT = Path("/evidence/ghostty-atspi-alternate.json")

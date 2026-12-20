@@ -55,11 +55,14 @@ with tempfile.TemporaryDirectory() as tmp:
             w=wait_for(live)
             subprocess.run([os.environ["JTERM_FIND_SAMPLE_BIN"],w,"live","jterm"],check=True)
             assert xd("windowfocus","--sync",w,"key","--clearmodifiers","ctrl+shift+f").returncode==0
-            subprocess.run(["/usr/bin/python", "/checkout/tools/diag-ghostty-find-ready.py", w,
-                            "jterm", evidence/"atspi-find-count.json"], check=True)
+            cold=os.environ.get("JTERM_FIND_COLD")=="1"
+            command=["/usr/bin/python", "/checkout/tools/diag-ghostty-find-ready.py", w,
+                     "jterm", evidence/"atspi-find-count.json"]
+            subprocess.run(command+(["cold"] if cold else []), check=True)
             count,grid=wait_for(selected)
-            subprocess.run(["/usr/bin/python", "/checkout/tools/diag-ghostty-find-ready.py", w,
-                            "jterm", evidence/"atspi-alternate.json", "alternate"], check=True)
+            if not cold:
+                subprocess.run(["/usr/bin/python", "/checkout/tools/diag-ghostty-find-ready.py", w,
+                                "jterm", evidence/"atspi-alternate.json", "alternate"], check=True)
             subprocess.run([os.environ["JTERM_FIND_SAMPLE_BIN"],w,"archive","jterm"],check=True)
             (evidence/"pty-geometry.json").write_text((root/"pty-geometry.json").read_text())
             print(json.dumps(dict(receipt="jterm-native-archived-find",rows_written=10000,
