@@ -144,17 +144,32 @@ with (root/"gtk.log").open("wb") as log:
             v=sorted(action)
             return {"p50_ms":statistics.median(v)/1e6,
                     "p95_ms":v[(95*len(v)+99)//100-1]/1e6,"n":len(v)}
-        def pixel_result():
-            im=capture()
-            return mask(im,tool).getbbox()
-        calibration=[]
-        for _ in range(24):
-            calibration_start=time.monotonic_ns()
-            b=pixel_result()
-            assert b==mark[1],b
-            calibration.append(time.monotonic_ns()-calibration_start)
+        left, top, right, bottom=mark[1]
+        x0,y0,x1,y1=left-4,top-3,right+4,bottom+3
+        assert 0<=x0<left<right<x1 and 0<=y0<top<bottom<y1
+        geo=f"{x0},{y0} {x1-x0}x{y1-y0}"
+        def color_receipt(im, dx=0, dy=0):
+            found=mask(im,tool)
+            b=found.getbbox()
+            if b is None:
+                return None
+            return (b[0]+dx,b[1]+dy,b[2]+dx,b[3]+dy,found.histogram()[255])
+        def pixel_result(roi=True):
+            if not roi:
+                return color_receipt(capture())
+            raw=subprocess.check_output(["grim","-g",geo,"-t","ppm","-"],timeout=4)
+            im=Image.open(io.BytesIO(raw)).convert("RGB")
+            assert im.size==(x1-x0,y1-y0)
+            return color_receipt(im,x0,y0)
+        first=(*mark[1],mark[3])
+        calibration={True:[],False:[]}
+        for n in range(24):
+            for roi in ((True,False) if n%2 else (False,True)):
+                calibration_start=time.monotonic_ns()
+                b=pixel_result(roi)
+                assert b==first,b
+                calibration[roi].append(time.monotonic_ns()-calibration_start)
         samples=[]
-        first=mark[1]
         for n in range(36):
             for target,key in ((False,"Home"),(True,"F6")):
                 assert bool(pixel_result()) != target
@@ -173,6 +188,9 @@ with (root/"gtk.log").open("wb") as log:
                 finally:
                     assert proc_key.wait(timeout=4)==0
                 assert end is not None, (target,n)
+                # Independent full output must corroborate every crop after
+                # timing, including absence, and never enter elapsed time.
+                assert pixel_result(False)==(first if target else None)
                 samples.append({"key":key,"visible":target,"sample_ns":end-started,
                                 "observations":observations,"index":n})
         # First four per arm are warmup. Keep all raw rows as evidence; never
@@ -181,7 +199,8 @@ with (root/"gtk.log").open("wb") as log:
         assert len(kept)==64
         report={"scope":"headless Wayland GTK fixture dispatch-to-correct-pixels including local software capture; not core-only or physical latency",
                 "rows_preloaded":int(sys.argv[3]),"native_grid":[121,29],
-                "observer":sample_ns(calibration),
+                "observer":{"roi_ppm":sample_ns(calibration[True]),
+                            "full_png":sample_ns(calibration[False])},"crop":geo,
                 "cases":{key:sample_ns([v["sample_ns"] for v in kept if v["key"]==key])
                          for key in ("Home","F6")}}
         record(root/"history-paint-samples.json",samples)
