@@ -242,6 +242,24 @@ def cell_grid(boxes):
     return x0 - (col0 - .5) * width, y0 - (row0 - .5) * height, width, height
 
 
+def preview_grid(app_name, grid, boxes, placement):
+    row, col, cols, rows = placement
+    # Anchor to the actual first image so hiding shell chrome after launch
+    # cannot shift the reference used to detect ghost pixels after resize.
+    _, _, cw, ch = grid
+    if app_name in GTK_APPS:
+        # GTK uses integral cells in the fullscreen grid. Its font metrics
+        # can differ from those of the primary command block. Measure once
+        # before resizing, independently of the placement under test.
+        height = max(box[3] for box in boxes) - min(box[1] for box in boxes) + 1
+        cw, ch = round(painted_width(boxes) / cols), round(height / rows)
+        if min(cw, ch) <= 0 or abs(cw - grid[2]) > 1 or abs(ch - grid[3]) > 1:
+            raise RuntimeError(f"Unexpected GTK preview cell {(cw, ch)} for primary grid {grid}")
+    left = min(box[0] for box in boxes) - (col - 1) * cw
+    top = min(box[1] for box in boxes) - (row - 1) * ch
+    return left, top, cw, ch
+
+
 def link_position(grid, row, col, path, *, require_underline=False):
     left, top, width, height = grid
     x = round(left + (col - .5) * width)
@@ -601,19 +619,7 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
     if min(box[0] for box in before) <= 1356 / 2:
         raise RuntimeError(f"Preview outside the right sidebar: {before!r}")
 
-    # Anchor to the actual first image so hiding shell chrome after launch
-    # cannot shift the reference used to detect ghost pixels after resize.
-    _, _, cw, ch = grid
-    if app_name in GTK_APPS:
-        # GTK uses integral cells in the fullscreen grid. Its font metrics
-        # can differ from those of the primary command block. Measure once
-        # before resizing, independently of the placement under test.
-        height = max(box[3] for box in before) - min(box[1] for box in before) + 1
-        cw, ch = round(painted_width(before) / first_cols), round(height / first_rows)
-        if min(cw, ch) <= 0 or abs(cw - grid[2]) > 1 or abs(ch - grid[3]) > 1:
-            raise RuntimeError(f"Unexpected GTK preview cell {(cw, ch)} for primary grid {grid}")
-    left = min(box[0] for box in before) - (col - 1) * cw
-    top = min(box[1] for box in before) - (row - 1) * ch
+    left, top, cw, ch = preview_grid(app_name, grid, before, (row, col, first_cols, first_rows))
     active_colors = COLORS
     inactive_colors = ()
     switches = {}
@@ -795,13 +801,11 @@ def open_session_preview(desktop, app_name, directory, label, active, inactive, 
     match = wait_for(uploaded, f"{label} chunked Codex preview upload", app)
     preview = capture_colors(desktop, f"{label}-preview", active, inactive + (primary_color,))
     row, col, cols, rows, image_id = map(int, match.groups())
-    _, _, cell_width, cell_height = grid
-    left = min(box[0] for box in preview[:len(active)]) - (col - 1) * cell_width
-    top = min(box[1] for box in preview[:len(active)]) - (row - 1) * cell_height
+    placement = (row, col, cols, rows)
+    pixels = preview_grid(app_name, grid, preview[:len(active)], placement)
     return {"terminal": terminal, "pty": (directory / "pty-device.txt").read_text(),
             "preview": preview, "uploaded_image_id": image_id,
-            "original_placement": (row, col, cols, rows),
-            "paint_grid": (left, top, cell_width, cell_height), "calibration_grid": grid}
+            "original_placement": placement, "paint_grid": pixels, "calibration_grid": grid}
 
 
 def launch_aether_session(desktop, profile):
