@@ -199,6 +199,43 @@ the same pixels as the Codex upload. Clicking beside the image must leave
 the viewer closed. On X11 the fixture also checks that a drag ending at
 its starting point does not launch the viewer.
 
+Use `--open-files` with Vim 9 and `xclip`. The test starts a private Xvfb
+desktop with a disposable Vim profile, runs Codex in the foreground and
+records the arguments to a private `xdg-open`. A single click previews a
+Rust source file with spaces and Chinese characters in its path. Lowercase
+`y` copies the Markdown reference including `#L42-L45` and `o` opens the
+original file in the terminal's Vim workbench. After Vim's first resize the
+test checks the cursor, highlighted range, filename and project directory.
+It then appends a comment to line 42 and verifies that inserting clears the
+highlight, saving edits the intended line and quitting returns to the
+original Codex session. Both `o` and a double-click on the active TSX
+tab must send the original file to the desktop
+viewer exactly once per action. The test checks that `f` opens the parent
+directory, `e` recognizes uppercase TSX in Vim, and typing the shortcuts in
+search or the conversation composer leaves the file and clipboard alone.
+
+The frontends capture the source position before requesting the path. A
+double-click on a dim line number takes precedence over a highlighted line
+or the first visible line after scrolling. When Codex hides the gutter, the
+viewer can resolve consecutive lines in a local UTF-8 file up to 512 KiB.
+Ambiguous text leaves Vim's own initial position intact. When a line is
+known, the editor receives a numeric `+line` and centers the source on
+`VimEnter` before any requested plugin splits the window. A temporary
+window match marks the visible range until `InsertEnter` or `BufLeave`.
+Only the selected command is run, if present in the user's configuration.
+The keys `v`, `t`, `s`, `b` and `d` invoke VimrcActions, SimpleTree,
+SimpleFinderFiles, SimpleGitBlame and SimpleGitDiff respectively. The
+filename remains a literal argument after `--` and ordinary Vim shell
+launches keep their original arguments.
+
+The local integration recognizes the focused sidebar in Codex CLI 0.179.0.
+It reads the absolute path from the temporary `p` view and toggles it back
+without reading the clipboard. Only `y` writes to it. A foreground change,
+inconsistent tab or clipped path cancels the open. Changes to Codex's
+path view or footer can require updating the recognizer. Use the same
+binaries as in the example below and replace `--switch-image` with
+`--open-files`.
+
 Use `--image-clipboard` to check Ctrl+click and keyboard input. This case
 starts its own private Xvfb desktop and needs `xclip`. It compares the
 clipboard PNG against the actual Codex upload, attaches it twice using

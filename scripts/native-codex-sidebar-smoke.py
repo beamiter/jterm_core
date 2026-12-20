@@ -83,7 +83,7 @@ def load_fixture(path):
     return module
 
 
-def preview_response(base, image, second=None, *, inline=False):
+def preview_response(base, image, second=None, *, inline=False, files=False):
     class SidebarHandler(base.Handler):
         def stream(self, fixture):
             def emit(kind, **fields):
@@ -93,7 +93,12 @@ def preview_response(base, image, second=None, *, inline=False):
             body = f"[{LINK}]({image})"
             if inline:
                 body = f"### New interface\n\n!{body}\n\n- Caption following the preview"
-            if second is not None:
+            if files:
+                body += ("\n\nOpen the Rust source in Vim."
+                         "\n\nQuit Vim to return to this session."
+                         "\n\nThen open the TSX file with the desktop viewer."
+                         f"\n\n[{SECOND_LINK}]({second})")
+            elif second is not None:
                 body += ("\n\nThe first image shows the original palette."
                          "\n\nThe next image has a different size."
                          "\n\nClick its link to open it in another tab."
@@ -1189,6 +1194,192 @@ def exercise_panes(desktop, app_name, first, second, profiles, split, initial, r
                              "primary_input_isolated": True}}
 
 
+def file_links(desktop, name):
+    """Find the two underlined links without a nested 'script' PTY.
+
+    A recording proxy would be the foreground job instead of the real Codex
+    executable. Use only visible link pixels for this case.
+    """
+    with Image.open(desktop.screenshot(name)) as source:
+        image = source.convert("RGB")
+    pixels = image.load()
+    links = []
+    for y in range(90, image.height - 70):
+        start = None
+        for x in range(image.width * 2 // 3):
+            r, g, b = pixels[x, y]
+            if b > 160 and b - g > 20 and g - r > 16:
+                if start is None:
+                    start = x
+            elif start is not None:
+                if x - start > 70 and (not links or y - links[-1][1] > 12):
+                    links.append(((x + start) // 2, y - 4))
+                start = None
+    # The sidebar in Aether has shorter button borders in the same blue.
+    for index, (x, y) in enumerate(links):
+        for xx, yy in links[index + 1:]:
+            if 75 <= yy - y <= 240 and 3 <= xx - x <= 20:
+                return [(x, y), (xx, yy)]
+
+
+def double_click_file_tab(desktop):
+    # The selected tab in this dark test profile is the only broad inverse
+    # or blue strip in the top of the right-hand terminal column.
+    with Image.open(desktop.screenshot("active-tab")) as source:
+        image = source.convert("RGB")
+    pixels = image.load()
+    for y in range(70, 235):
+        start = None
+        for x in range(image.width * 3 // 5, image.width):
+            _, g, b = pixels[x, y]
+            if g > 134 and b > 190:
+                if start is None:
+                    start = x
+            elif start is not None:
+                if x - start > 75:
+                    desktop.command("xdotool", "mousemove", "--window", desktop.window,
+                                    str(start + (x - start) // 3), str(y + 8))
+                    time.sleep(.15)
+                    desktop.command("xdotool", "click", "--repeat", "2", "--delay", "175", "1")
+                    return
+                start = None
+    raise RuntimeError("Could not locate the active Codex file tab")
+
+
+def check_files(base, name, binary, output, codex, mode, renderer):
+    with base.LoopbackResponses() as fixture:
+        env, work = prepare(base, fixture, output, codex)
+        source = work / "文 档.rs"
+        # A unique row also exercises narrow layouts without line numbers.
+        source.write_text("".join(f"fn example_{n:03}() {{}}\n" for n in range(1, 101)))
+        page = work / "application.TSX"
+        page.write_text("export const App = () => <div />;\n")
+        link = str(source).replace(" ", "%20") + "#L42-L45"
+        fixture.server.RequestHandlerClass = preview_response(base, link, page, files=True)
+        # Keep the actual Codex executable in the PTY foreground. The local
+        # response fixture doesn't need a background plugin catalog clone.
+        launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
+        Path(env["SHELL"]).write_text(
+            f"#!/bin/sh\ncd {shlex.quote(str(work))} || exit 1\n"
+            f"export SHELL=/bin/sh GIT_ALLOW_PROTOCOL=file\nexec {launch}\n")
+        (output / "bin/xdg-open").write_text(
+            '#!/bin/sh\nset -eu\ntest "$#" -eq 1\nprintf "%s\\n" "$1" >> "$HOME/system-open"\n')
+        home = Path(env["HOME"])
+        (home / ".vimrc").write_text(
+            "set nocompatible shell=/bin/sh scrolloff=5\n"
+            "if exists('+splitkeep') | set splitkeep=screen | endif\n"
+            # The first workbench resize can move the cursor after VimEnter.
+            "function! CheckPreview(timer)\n"
+            "  call writefile([string(getmatches()), &filetype], $HOME .. '/vim-view', 'a')\n"
+            "  call writefile([expand('%:p'), $JTERM_VIM9_ROOT, string(line('.'))], "
+            "$HOME .. '/vim-open', 'a')\n"
+            "endfunction\n"
+            "autocmd VimEnter * call timer_start(400, function('CheckPreview'))\n"
+            "autocmd InsertLeave * call writefile([string(getmatches())], $HOME .. '/vim-edited')\n"
+            "autocmd VimLeavePre * call writefile(['closed'], $HOME .. '/vim-closed', 'a')\n")
+        vim, system = home / "vim-open", home / "system-open"
+        with native_app(name, binary, output, env, work, mode, renderer) as (app, env):
+            desktop = NativeWindow(app, env, output, (1592, 850))
+            if name == "aether":
+                desktop.key("ctrl+shift+t")
+                time.sleep(1.25)
+                args = ["env", *(f"{key}={env[key]}" for key in ("CODEX_HOME", "NO_PROXY", "no_proxy")),
+                        env["SHELL"]]
+                desktop.type(shlex.join(args), delay="2")
+                desktop.key("Return")
+            wait_for(lambda: fixture.claimed, "local Codex response", app)
+            wait_for(lambda: file_links(desktop, "reply"), "two file links", app)
+            time.sleep(.5)
+            first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
+            desktop.click(*first)
+            time.sleep(.65)
+            desktop.screenshot("source")
+            if vim.exists() or system.exists():
+                raise RuntimeError("Previewing a file started an editor or viewer")
+
+            def reference_copied():
+                return desktop.command("xclip", "-selection", "clipboard", "-o",
+                                       check=False).stdout == f"[{source.name}:42-45]({link})"
+
+            desktop.key("y")
+            wait_for(reference_copied, "Markdown reference to lines 42-45", app, timeout=5)
+            time.sleep(.35)
+            desktop.screenshot("reference")
+            if vim.exists() or system.exists():
+                raise RuntimeError("Copying a reference launched an editor or viewer")
+            desktop.key("o")
+            time.sleep(.6)
+            desktop.screenshot("editor")
+            wait_for(vim.is_file, "native Vim with user's vimrc", app, timeout=7)
+            expected = [str(source), str(work), "42"]
+            if vim.read_text().splitlines() != expected or system.exists():
+                raise RuntimeError("Vim did not open the original source at line 42 in the right project")
+            matches = (home / "vim-view").read_text().splitlines()[0]
+            if "'Visual'" not in matches or not all(f"[{n}]" in matches for n in range(42, 46)):
+                raise RuntimeError(f"Vim did not highlight the linked range: {matches}")
+            desktop.key("shift+a")
+            desktop.type(" // saved", delay="60")
+            desktop.key("Escape")
+            wait_for((home / "vim-edited").is_file, "leaving insert mode", app, timeout=5)
+            if "'Visual'" in (home / "vim-edited").read_text():
+                raise RuntimeError("The temporary highlight survived editing")
+            desktop.type(":wq", delay="60")
+            desktop.key("Return")
+            wait_for((home / "vim-closed").is_file, "Vim exit", app, timeout=7)
+            if source.read_text().splitlines()[41] != "fn example_042() {} // saved":
+                raise RuntimeError("Editing after the first workbench resize changed the wrong line")
+            time.sleep(.65)
+            _, second = wait_for(lambda: file_links(desktop, "returned"), "original Codex session", app)
+            desktop.click(*second)
+            time.sleep(.65)
+            desktop.screenshot("tsx")
+            desktop.key("o")
+            time.sleep(.5)
+            desktop.screenshot("restored")
+            wait_for(system.is_file, "system TSX opener", app, timeout=6)
+            if system.read_text().splitlines() != [str(page)] or vim.read_text().splitlines() != expected:
+                raise RuntimeError("Expected one native Vim and one desktop launch")
+            double_click_file_tab(desktop)
+            time.sleep(.65)
+            desktop.screenshot("double-click")
+            wait_for(lambda: len(system.read_text().splitlines()) >= 2, "double-click on TSX tab", app, timeout=5)
+            if system.read_text().splitlines() != [str(page)] * 2:
+                raise RuntimeError("Double-click on the file tab did not open the active file exactly once")
+            desktop.key("f")
+            wait_for(lambda: len(system.read_text().splitlines()) >= 3, "containing folder", app, timeout=5)
+            if system.read_text().splitlines() != [str(page), str(page), str(work)]:
+                raise RuntimeError("The folder action did not open the parent directory exactly once")
+            time.sleep(.5)
+            desktop.key("e")
+            wait_for(lambda: len(vim.read_text().splitlines()) >= 6, "explicit TSX edit", app, timeout=7)
+            if vim.read_text().splitlines() != expected + [str(page), str(work), "1"]:
+                raise RuntimeError("The explicit edit action did not open the TSX source")
+            if (home / "vim-view").read_text().splitlines()[-1] != "typescriptreact":
+                raise RuntimeError("Explicit edit did not detect uppercase TSX")
+            desktop.screenshot("tsx-editor")
+            desktop.type(":q")
+            desktop.key("Return")
+            wait_for(lambda: len((home / "vim-closed").read_text().splitlines()) == 2,
+                     "second Vim exit", app, timeout=7)
+            wait_for(lambda: file_links(desktop, "resumed"), "resumed Codex session", app)
+            # Keep the preview visible. The same keys must remain ordinary text
+            # in both the sidebar search and the main conversation composer.
+            for field, shortcut in (("search", ["F3"]), ("composer", ["Escape", "ctrl+x", "c"])):
+                for key in shortcut:
+                    desktop.key(key)
+                    time.sleep(.15)
+                desktop.type("efovtsbdy", delay="100")
+                time.sleep(.5)
+                desktop.screenshot(field)
+                if (vim.read_text().splitlines() != expected + [str(page), str(work), "1"]
+                        or system.read_text().splitlines() != [str(page), str(page), str(work)]
+                        or not reference_copied()):
+                    raise RuntimeError(f"Typing in the {field} triggered a file action")
+            return {"vim": source.name, "line": 42, "highlight_end": 45, "reference": True,
+                    "desktop": page.name, "saved": True, "returned_to_codex": True,
+                    "double_click": True, "folder": True, "edit": page.name, "input_isolated": True}
+
+
 def main():
     default_fixture = Path(__file__).resolve().parents[2] / "frost/scripts/native_codex_responses_fixture.py"
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1199,6 +1390,8 @@ def main():
     parser.add_argument("--pointer-client", type=Path, help="native-pointer executable for the Wayland backend")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--open-files", action="store_true",
+                       help="copy a source reference, open a range in native Vim, view and edit TSX")
     cases.add_argument("--image-clipboard", action="store_true",
                        help="copy an inline image, paste two attachments, and edit an unsent draft")
     cases.add_argument("--inline-image", action="store_true",
@@ -1216,9 +1409,9 @@ def main():
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
-    if args.image_clipboard:
+    if args.open_files or args.image_clipboard:
         if args.backend != "x11" or not shutil.which("xclip"):
-            parser.error("--image-clipboard requires X11 and xclip")
+            parser.error("clipboard tests require X11 and xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
             env = os.environ.copy()
             for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
@@ -1256,7 +1449,9 @@ def main():
             digest = hashlib.file_digest(executable, "sha256").hexdigest()
         result = {"binary": str(binary), "sha256": digest}
         try:
-            if args.switch_terminal or args.split:
+            if args.open_files:
+                result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer))
+            elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,
                                              backend=args.backend, pointer_client=args.pointer_client))
