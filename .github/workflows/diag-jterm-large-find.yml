@@ -1,0 +1,27 @@
+name: Native JTerm Find 100K partial-result guard
+on:
+  push:
+    branches: [diag/jterm-find-large-transcript-dec20]
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and exercise stock bounded GTK Find
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jterm-large-find"
+          docker run --rm --mount "type=bind,src=$PWD,dst=/checkout,readonly" \
+            --mount "type=bind,src=$RUNNER_TEMP/jterm-large-find,dst=/evidence" \
+            'docker.io/library/archlinux@sha256:41533ff3bb032b592d715e3b9cb77853bb2135778af096eb618cec6e80eac08c' \
+            bash /checkout/tools/diag-jterm-large-find.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-large-find-limits
+          path: ${{ runner.temp }}/jterm-large-find
