@@ -256,6 +256,13 @@ impl HistorySearchView {
                         view.older.set_label("Older match");
                         view.status.set_text(&error);
                         view.set_busy(false);
+                        // A failed Continue disables its trigger. If focus
+                        // moved nowhere, let Enter restart the same query.
+                        if view.window.is_visible()
+                            && gtk4::prelude::RootExt::focus(&view.window).is_none()
+                        {
+                            view.query.grab_focus();
+                        }
                         return;
                     }
                 }
