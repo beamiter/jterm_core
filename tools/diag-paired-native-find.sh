@@ -53,14 +53,20 @@ for i in range(1,9):
     assert 0<before<=after,(i,before,after,frame_counter)
     window=min(installed)
     assert activate<=window<=after,(i,activate,window,before,after)
+    requests=[int(x)*1000 for x in re.findall(r"^FIND_NATIVE_TIMELINE_ARCHIVE_REQUEST (\d+)$",log,re.M)
+              if activate<=int(x)*1000<=window]
+    archives=[int(x)*1000 for x in re.findall(r"^FIND_NATIVE_TIMELINE_ARCHIVE_READY (\d+)$",log,re.M)
+              if activate<=int(x)*1000<=window]
+    assert len(requests)==len(archives)==1 and requests[0]<=archives[0],(i,requests,archives)
+    queued,available=requests[0],archives[0]
     submit=r["submit_dispatched_ns"]
     readback=r["observed_pixel_ns"]
     assert submit <= activate <= done <= after and done <= readback,(i,submit,activate,done,after,readback)
-    timeline.append((activate-submit,done-activate,window-done,before-window,after-before,readback-after))
+    timeline.append((activate-submit,done-activate,queued-activate,available-queued,window-available,before-window,after-before,readback-after))
 print("FIND_PRESENT_TIMELINE",json.dumps({
     "pairs_ns":timeline,
     "median_ns":list(map(statistics.median,zip(*timeline))),
-    "order":["submit_to_activate","activate_to_controller_return","controller_return_to_target_window_installed_signed","target_window_installed_to_gtk_before_paint_signed","gtk_before_to_after_paint","gtk_after_paint_to_x11_observer_signed"],
+    "order":["submit_to_activate","activate_to_controller_return","entry_activate_to_history_request","history_request_to_capture_ready","capture_ready_to_target_window_installed","target_window_installed_to_gtk_before_paint_signed","gtk_before_to_after_paint","gtk_after_paint_to_x11_observer_signed"],
     "scope":"common Linux monotonic clocks, GTK after-paint is not actual screen presentation"
 }))
 print("FIND_PHASE_SUMMARY",json.dumps({

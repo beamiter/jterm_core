@@ -940,6 +940,9 @@ impl RuntimeShell {
 
     fn request_viewport(&self, state: &mut State, request: ViewportRequest) {
         state.viewport_request = Some(request);
+        if request.top.is_some() && std::env::var_os("JTERM_DIAG_FIND_PHASE").is_some() {
+            eprintln!("FIND_NATIVE_TIMELINE_ARCHIVE_REQUEST {}", gtk4::glib::monotonic_time());
+        }
         if let Some(worker) = self.worker.get() {
             worker.unpark();
         }
@@ -1145,6 +1148,9 @@ impl State {
                     && frame.is_ok()
             })
             .map_or(0, |old| old.live_replacements.saturating_add(1));
+        if request.top.is_some() && frame.is_ok() && std::env::var_os("JTERM_DIAG_FIND_PHASE").is_some() {
+            eprintln!("FIND_NATIVE_TIMELINE_ARCHIVE_READY {}", gtk4::glib::monotonic_time());
+        }
         self.captured_viewport = Some(CapturedViewport {
             live_replacements,
             refresh_after: (live_replacements != 0).then_some(now + LIVE_REFRESH_INTERVAL),
