@@ -353,6 +353,9 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
     if app_name == "ember":
         gpu = str(ember_renderer == "wgpu").lower()
         config += f'app_renderer = "{ember_renderer}"\ngpu_rendering = {gpu}\n'
+    if app_name in GTK_APPS:
+        # A new test profile should expose the PTY calibration markers.
+        config += "show_welcome_on_startup = false\n"
     settings = config_dir / "config.toml"
     settings.touch(mode=0o600)
     settings.write_text(config)
@@ -574,16 +577,17 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
         wire = read_wire()
         if LINK.encode() in wire and ALT_SCREEN not in wire:
             raise RuntimeError("Default codex launch did not enter the alternate screen")
-        return LINK_POSITION.search(wire)
+        return next(reversed(list(LINK_POSITION.finditer(wire))), None)
 
-    link = wait_for(preview_link, "Codex preview link", app)
+    wait_for(preview_link, "Codex preview link", app)
     identity = json.loads((output / "terminal.json").read_text())
     if identity["program"] != f"{app_name}-kitty":
         raise RuntimeError(f"Unexpected frontend PTY identity {identity!r}")
     wait_for(lambda: visible_colors("primary-covered", primary_color, False),
              "primary screen hidden by Codex", app)
     time.sleep(.4)
-    desktop.click_preview(grid, link, "link")
+    # A late frame can move the first link while the primary screen disappears.
+    desktop.click_preview(grid, preview_link(), "link")
 
     def upload():
         wire = read_wire()
@@ -592,7 +596,7 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
         return UPLOAD.search(wire) if CONTINUATION.search(wire) else None
 
     first = wait_for(upload, "chunked Codex sidebar upload", app)
-    row, col, *_ = map(int, first.groups())
+    row, col, first_cols, first_rows, _ = map(int, first.groups())
     before = wait_for(lambda: visible_colors("preview", COLORS, True), "sidebar pixels", app)
     if min(box[0] for box in before) <= 1356 / 2:
         raise RuntimeError(f"Preview outside the right sidebar: {before!r}")
@@ -600,6 +604,14 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
     # Anchor to the actual first image so hiding shell chrome after launch
     # cannot shift the reference used to detect ghost pixels after resize.
     _, _, cw, ch = grid
+    if app_name in GTK_APPS:
+        # GTK uses integral cells in the fullscreen grid. Its font metrics
+        # can differ from those of the primary command block. Measure once
+        # before resizing, independently of the placement under test.
+        height = max(box[3] for box in before) - min(box[1] for box in before) + 1
+        cw, ch = round(painted_width(before) / first_cols), round(height / first_rows)
+        if min(cw, ch) <= 0 or abs(cw - grid[2]) > 1 or abs(ch - grid[3]) > 1:
+            raise RuntimeError(f"Unexpected GTK preview cell {(cw, ch)} for primary grid {grid}")
     left = min(box[0] for box in before) - (col - 1) * cw
     top = min(box[1] for box in before) - (row - 1) * ch
     active_colors = COLORS
