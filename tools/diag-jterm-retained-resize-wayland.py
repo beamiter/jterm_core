@@ -212,7 +212,14 @@ with (root/"gtk.log").open("wb") as log:
             return copied.hex()
         assert assess(tool),"archive witness not visible when concurrent output stopped"
         a=select_copy(resize_for_copy(520,61),61)
-        b=select_copy(resize_for_copy(1000,121),121)
+        # Clear the previous selection with a real click well outside it before
+        # resizing. A press on an existing selection can enter GTK's drag path
+        # instead of starting a fresh range; this is a new copy gesture.
+        subprocess.run([os.environ["JTERM_DIAG_VIRTUAL_POINTER"],"431","394","431","394"],
+                       check=True,timeout=5)
+        retained=resize_for_copy(1000,121)
+        retained[0].save(root/"before-copy-wide-reset.png")
+        b=select_copy(retained,121)
         assert a==b
         record(root/"native-copy.json",{"native_selection":True,"utf8_hex":a,
                "widths":[61,121],"expected_utf8_hex":CLIP.encode("utf-8").hex(),"gdk_backend":"wayland"})
