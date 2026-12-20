@@ -48,15 +48,19 @@ for i in range(1,9):
     after,before,frame_counter=(int(value) for value in paints[0])
     after*=1000
     before*=1000
+    installed=[int(x)*1000 for x in re.findall(r"^FIND_NATIVE_TIMELINE_TARGET_WINDOW (\d+)$",log,re.M)]
+    assert installed,(i,"no visual target viewport app event")
     assert 0<before<=after,(i,before,after,frame_counter)
+    window=min(installed)
+    assert activate<=window<=after,(i,activate,window,before,after)
     submit=r["submit_dispatched_ns"]
     readback=r["observed_pixel_ns"]
     assert submit <= activate <= done <= after and done <= readback,(i,submit,activate,done,after,readback)
-    timeline.append((activate-submit,done-activate,before-done,after-before,readback-after))
+    timeline.append((activate-submit,done-activate,window-done,before-window,after-before,readback-after))
 print("FIND_PRESENT_TIMELINE",json.dumps({
     "pairs_ns":timeline,
     "median_ns":list(map(statistics.median,zip(*timeline))),
-    "order":["submit_to_activate","activate_to_controller_return","controller_return_to_gtk_before_paint_signed","gtk_before_to_after_paint","gtk_after_paint_to_x11_observer_signed"],
+    "order":["submit_to_activate","activate_to_controller_return","controller_return_to_target_window_installed_signed","target_window_installed_to_gtk_before_paint_signed","gtk_before_to_after_paint","gtk_after_paint_to_x11_observer_signed"],
     "scope":"common Linux monotonic clocks, GTK after-paint is not actual screen presentation"
 }))
 print("FIND_PHASE_SUMMARY",json.dumps({

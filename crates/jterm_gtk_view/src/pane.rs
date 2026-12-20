@@ -2196,6 +2196,13 @@ impl<P: Pty> TerminalPane<P> {
         };
         if let Some(top) = self.painted_find_top(&find.frame) {
             self.view.paint_find(top, &find.hits, find.current);
+            if std::env::var_os("JTERM_DIAG_FIND_PHASE").is_some()
+                && find.current.and_then(|index| find.hits.get(index)).is_some_and(|hit| {
+                    (top..top + self.dimensions.get().0).contains(&hit.start.row)
+                })
+            {
+                eprintln!("FIND_NATIVE_TIMELINE_TARGET_WINDOW {}", glib::monotonic_time());
+            }
         } else {
             #[cfg(target_os = "linux")]
             let pending = self.runtime().is_some()
