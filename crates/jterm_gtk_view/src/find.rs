@@ -386,6 +386,7 @@ pub(crate) fn capture(
         incomplete: false,
     };
     let bottom = history_rows + cells.rows().len();
+    let capture_input_bytes = byte_limit;
     let (first, column) = match region {
         FindRegion::Screen => (history_rows, 0),
         FindRegion::Transcript => (
@@ -458,6 +459,25 @@ pub(crate) fn capture(
             snapshot.incomplete = true;
             break;
         }
+    }
+    if std::env::var_os("JTERM_DIAG_FIND_COVERAGE").is_some() {
+        let ranges = snapshot
+            .windows
+            .iter()
+            .map(|win| {
+                (
+                    win.rows.first().map(|r| r.visual_row),
+                    win.rows.last().map(|r| r.visual_row),
+                    win.rows.len(),
+                    win.text.len(),
+                )
+            })
+            .collect::<Vec<_>>();
+        eprintln!(
+            "JTERM_FIND_CAPTURE history={:?} visual_rows={} origin={} bottom={}              remaining_bytes={}/{} incomplete={} windows={ranges:?}",
+            history, history_rows, first, bottom, byte_limit, capture_input_bytes,
+            snapshot.incomplete
+        );
     }
     Some(snapshot)
 }
