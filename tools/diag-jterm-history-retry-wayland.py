@@ -52,6 +52,7 @@ while time.monotonic()<run_until:
 binary, evidence = Path(sys.argv[1]), Path(sys.argv[2])
 logpath = evidence / "wayland-jterm.log"
 query = "retainedDeepContinuationXQZ"
+stock = os.environ["JTERM_NATIVE_RETRY_ARM"] == "stock"
 assert not os.environ.get("DISPLAY"), "do not allow XWayland"
 assert os.environ["GDK_BACKEND"] == "wayland"
 assert os.environ["WAYLAND_DISPLAY"]
@@ -140,11 +141,26 @@ with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
         assert "Match selected in retained history." not in trace()
         assert "entry_selection=None" in trace()
         assert selection()!=query.encode()
-        assert wait(lambda:"focus=GtkText" in trace(),"failed Continue restored text focus without selecting it")
         picture().save(evidence/"100k-eviction-native.png")
-        print("WAYLAND_MODAL_RESTART_FOCUS",trace(),flush=True)
-        wl_type("-k","Return")
-        wait(lambda:"Match selected in retained history." in trace(),"real Enter-only restart")
+        if stock:
+            assert "focus=GtkText" not in trace(), trace()
+            wl_type("-k","Return","-s","180")
+            time.sleep(.2)
+            assert "History changed. Start a new search." in trace()
+            assert selection()!=query.encode()
+            print("WAYLAND_STOCK_ENTER_NO_RETRY",trace(),flush=True)
+            for _ in range(8):
+                if "focused_button=Find" in trace():
+                    break
+                wl_type("-k","Tab","-s","140")
+                time.sleep(.1)
+            assert "focused_button=Find" in trace(), trace()
+            wl_type("-k","Return")
+        else:
+            assert wait(lambda:"focus=GtkText" in trace(),"failed Continue restored text focus without selecting it")
+            print("WAYLAND_MODAL_RESTART_FOCUS",trace(),flush=True)
+            wl_type("-k","Return")
+        wait(lambda:"Match selected in retained history." in trace(),"real restart")
         wait(lambda:selection()==query.encode(),"native primary selection is the current result")
         wl_type("-M","ctrl","-k","a","-k","c","-m","ctrl")
         def exact_latest():
@@ -157,7 +173,8 @@ with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
         assert wait(lambda: not window("Find terminal history",False),"Escape dismissed native modal")
         assert wait(lambda:window("JTerm Find Native Witness"),"focus returned to native parent")
         receipt=dict(native_wayland=True,xwayland=False,history_rows=100000,producer_grid=[97,29],
-                     actual_append=True,stale_revoked=True,enter_only_restart=True,
+                     actual_append=True,stale_revoked=True,enter_only_restart=not stock,
+                     stock_manual_restart=stock,
                      exact_primary=True,copied_new_context=True,esc_focus_parent=True)
         print("NATIVE_WAYLAND_HISTORY_RETRY",json.dumps(receipt),flush=True)
         (evidence/"wayland-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
