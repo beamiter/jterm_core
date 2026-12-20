@@ -69,10 +69,28 @@ fn save(write_png: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Previ
 // Bound simultaneous encoders and launcher processes, including desktops on
 // which xdg-open waits for the viewer to exit.
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-struct Slot;
-impl Drop for Slot {
+struct Slot<'a>(&'a AtomicUsize);
+
+impl<'a> Slot<'a> {
+    fn acquire(active: &'a AtomicUsize) -> Option<Self> {
+        let mut count = active.load(Ordering::Relaxed);
+        loop {
+            if count >= 8 {
+                return None;
+            }
+            // This atomic only tracks occupancy; it publishes no preview data.
+            match active.compare_exchange_weak(count, count + 1, Ordering::Relaxed, Ordering::Relaxed)
+            {
+                Ok(_) => return Some(Self(active)),
+                Err(actual) => count = actual,
+            }
+        }
+    }
+}
+
+impl Drop for Slot<'_> {
     fn drop(&mut self) {
-        ACTIVE.fetch_sub(1, Ordering::Relaxed);
+        self.0.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -81,12 +99,8 @@ impl Drop for Slot {
 pub fn open_png(
     write_png: impl FnOnce(&mut File) -> io::Result<()> + Send + 'static,
 ) -> io::Result<()> {
-    ACTIVE
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
-            (n < 8).then_some(n + 1)
-        })
-        .map_err(|_| io::Error::other("too many image previews in progress"))?;
-    let slot = Slot;
+    let slot = Slot::acquire(&ACTIVE)
+        .ok_or_else(|| io::Error::other("too many image previews in progress"))?;
     thread::Builder::new()
         .name("image-viewer".into())
         .spawn(move || {
@@ -115,6 +129,31 @@ pub fn open_png(
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn preview_slots_keep_the_eight_job_limit_and_release_capacity() {
+        let active = AtomicUsize::new(0);
+        let attempted = std::sync::Barrier::new(17);
+        let checked = std::sync::Barrier::new(17);
+        thread::scope(|scope| {
+            for _ in 0..16 {
+                scope.spawn(|| {
+                    let slot = Slot::acquire(&active);
+                    attempted.wait();
+                    checked.wait();
+                    drop(slot);
+                });
+            }
+            attempted.wait();
+            let occupied = active.load(Ordering::Relaxed);
+            let rejected = Slot::acquire(&active).is_none();
+            checked.wait();
+            assert_eq!(occupied, 8);
+            assert!(rejected);
+        });
+        assert_eq!(active.load(Ordering::Relaxed), 0);
+        assert!(Slot::acquire(&active).is_some());
+    }
 
     #[test]
     fn previews_are_private_unique_and_removed_on_failure_or_drop() {
