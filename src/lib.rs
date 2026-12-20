@@ -34,6 +34,8 @@ pub mod git_meta;
 pub mod helper;
 pub mod host;
 pub mod identity;
+#[cfg(all(feature = "image-viewer", target_os = "linux"))]
+pub mod image_viewer;
 pub mod jsh_install;
 pub mod jsh_remote;
 pub mod keybindings;

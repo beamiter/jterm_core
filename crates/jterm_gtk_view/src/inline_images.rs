@@ -211,6 +211,90 @@ glib::wrapper! {
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
 }
 
+#[cfg(target_os = "linux")]
+impl Canvas {
+    fn hit(&self, x: f64, y: f64) -> Option<gdk::Texture> {
+        let (x, y) = (x as f32, y as f32);
+        self.imp().slices.borrow().iter().rev().find_map(|slice| {
+            let r = slice.strip;
+            (x >= r.x() && x < r.x() + r.width() && y >= r.y() && y < r.y() + r.height())
+                .then(|| slice.backing.texture().clone())
+        })
+    }
+
+    // Observe the viewport during capture, leaving selection, wheel events
+    // and both halves of an application's mouse reports with the text view.
+    fn connect_viewer(&self, viewport: &gtk4::Overlay) {
+        use std::io::Write;
+        let gesture = gtk4::GestureClick::builder()
+            .button(gdk::BUTTON_PRIMARY)
+            .propagation_phase(gtk4::PropagationPhase::Capture)
+            .build();
+        let plain = |gesture: &gtk4::GestureClick| {
+            !gesture.current_event_state().intersects(
+                gdk::ModifierType::SHIFT_MASK
+                    | gdk::ModifierType::CONTROL_MASK
+                    | gdk::ModifierType::ALT_MASK
+                    | gdk::ModifierType::SUPER_MASK
+                    | gdk::ModifierType::META_MASK
+                    | gdk::ModifierType::HYPER_MASK,
+            )
+        };
+        let pending = Rc::new(RefCell::new(None));
+        let pressed = pending.clone();
+        let canvas = self.downgrade();
+        gesture.connect_pressed(move |gesture, count, x, y| {
+            *pressed.borrow_mut() = canvas
+                .upgrade()
+                .filter(|_| count == 1 && plain(gesture))
+                .and_then(|canvas| canvas.hit(x, y))
+                .map(|texture| (x, y, texture.downgrade()));
+        });
+        let moved = pending.clone();
+        let motion = gtk4::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        motion.connect_motion(move |_, x, y| {
+            if moved
+                .borrow()
+                .as_ref()
+                .is_some_and(|(px, py, _)| (x - px).hypot(y - py) > 4.0)
+            {
+                moved.borrow_mut().take();
+            }
+        });
+        viewport.add_controller(motion);
+        let stopped = pending.clone();
+        gesture.connect_stopped(move |_| {
+            stopped.borrow_mut().take();
+        });
+        let canvas = self.downgrade();
+        gesture.connect_released(move |gesture, count, x, y| {
+            let Some((px, py, pressed)) = pending.borrow_mut().take() else {
+                return;
+            };
+            if count != 1 || !plain(gesture) || (x - px).hypot(y - py) > 4.0 {
+                return;
+            }
+            let Some(texture) = canvas
+                .upgrade()
+                .filter(|c| c.is_mapped())
+                .and_then(|c| c.hit(x, y))
+            else {
+                return;
+            };
+            if pressed.upgrade().as_ref() != Some(&texture) {
+                return;
+            }
+            if let Err(error) = jterm_runtime::image_viewer::open_png(move |file| {
+                file.write_all(&texture.save_to_png_bytes())
+            }) {
+                glib::g_warning!("jterm", "Could not open terminal image: {error}");
+            }
+        });
+        viewport.add_controller(gesture);
+    }
+}
+
 pub(crate) struct InlineImages {
     canvas: Canvas,
     retained: HashMap<InlineImageId, Rc<Image>>,
@@ -293,6 +377,8 @@ impl InlineImages {
         viewport.add_overlay(&canvas);
         viewport.set_measure_overlay(&canvas, false);
         viewport.set_clip_overlay(&canvas, true);
+        #[cfg(target_os = "linux")]
+        canvas.connect_viewer(viewport);
         Self {
             canvas,
             retained: HashMap::new(),
@@ -685,6 +771,8 @@ mod observer_tests {
         // A missing row must remain transparent. Its neighbors still sample
         // the same full image at their original offsets.
         let previous_row = images.canvas.imp().slices.borrow_mut().remove(10);
+        #[cfg(target_os = "linux")]
+        assert_eq!(images.canvas.hit(105., 177.), None);
         let split = scene(&images).unwrap();
         let group = split.downcast_ref::<gsk::ContainerNode>().unwrap();
         assert_eq!(group.n_children(), 2);
@@ -716,6 +804,12 @@ mod observer_tests {
             .texture();
         let old = full.downcast_ref::<gsk::TextureNode>().unwrap().texture();
         assert_ne!(old, updated);
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(images.canvas.hit(96., 16.), Some(updated.clone()));
+            assert_eq!(images.canvas.hit(176., 16.), None);
+            assert_eq!(images.canvas.hit(105., 400.), None);
+        }
         images.canvas.imp().slices.borrow_mut()[10] = previous_row;
         let layered = scene(&images).unwrap();
         let group = layered.downcast_ref::<gsk::ContainerNode>().unwrap();
@@ -748,6 +842,8 @@ mod observer_tests {
         terminal.feed(b"\x1b_Ga=d,d=I,i=7,q=2;\x1b\\").unwrap();
         images.present(&terminal.frame().unwrap(), None, || (3, 4, 10, 20));
         assert!(scene(&images).is_none());
+        #[cfg(target_os = "linux")]
+        assert_eq!(images.canvas.hit(202., 94.), None);
         assert!(images.raster_textures.is_empty());
     }
 

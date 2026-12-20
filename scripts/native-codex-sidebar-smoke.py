@@ -8,6 +8,8 @@ supplies its normal PTY identity.
 """
 
 import argparse
+import base64
+import io
 from contextlib import contextmanager, nullcontext
 import ctypes
 import hashlib
@@ -59,7 +61,7 @@ MOVE = re.compile(
     CUP + rb"\x1b_Ga=d,d=i,i=(\d+),q=2;\x1b\\"
     rb"\x1b_Ga=p,i=\3,c=(\d+),r=(\d+),C=1,q=2;"
 )
-CONTINUATION = re.compile(rb"\x1b_Gm=0;[^\x1b]*\x1b\\")
+CONTINUATION = re.compile(rb"\x1b_Gm=0(?:,q=2)?;[^\x1b]*\x1b\\")
 DELETE_IMAGE = re.compile(rb"\x1b_Ga=d,d=I,i=(\d+),q=2;")
 KITTY_ESCAPE = re.compile(rb"\x1b\[27(?:;[0-9:]+)?u")
 UNAVAILABLE = re.compile(
@@ -306,6 +308,19 @@ def prepare(base, fixture, output, codex, second_size=None, colors=COLORS, prima
     bin_dir = output / "bin"
     bin_dir.mkdir()
     (bin_dir / "codex").symlink_to(codex)
+    # Keep the user's real viewer out of the private desktop. Save exactly
+    # what the desktop would receive, including any accidental extra opens.
+    opener = bin_dir / "xdg-open"
+    opener.write_text("""#!/bin/sh
+set -eu
+test "$#" -eq 1
+test "$(stat -c %a "$1")" = 600
+out=$(dirname "$0")/..
+name=$(mktemp "$out/opened-XXXXXXXX")
+cp "$1" "$name"
+mv "$name" "$name.png"
+""")
+    opener.chmod(0o700)
     if node := shutil.which("node"):
         (bin_dir / "node").symlink_to(Path(node).resolve())
     env["PATH"] = os.pathsep.join((str(bin_dir), env["PATH"]))
@@ -620,6 +635,27 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
         raise RuntimeError(f"Preview outside the right sidebar: {before!r}")
 
     left, top, cw, ch = preview_grid(app_name, grid, before, (row, col, first_cols, first_rows))
+    # Compare against the actual PNG uploaded by Codex. It may have
+    # downsampled the source before sending it to the terminal.
+    chunks = re.findall(rb"\x1b_G[^;\x1b]*;([^\x1b]+)\x1b\\", read_wire()[first.start():])
+    with Image.open(io.BytesIO(base64.b64decode(b"".join(chunks)))) as sent:
+        expected = sent.convert("RGBA")
+    x0, y0, x1, y1, _ = before[0]
+    point = ((x0 + x1) // 2, (y0 + y1) // 2)
+    if backend == "x11":
+        desktop.command("xdotool", "mousemove", "--window", desktop.window, *map(str, point),
+                        "mousedown", "1", "mousemove_relative", "22", "10",
+                        "mousemove", "--window", desktop.window, *map(str, point), "mouseup", "1")
+        time.sleep(.5)
+    if list(output.glob("opened-*.png")):
+        raise RuntimeError("Opened an image without a click on the preview")
+    desktop.click(*point)
+    opened = wait_for(lambda: next(output.glob("opened-*.png"), None),
+                      "one desktop image handoff", app)
+    with Image.open(opened) as viewed:
+        if (viewed.format != "PNG" or viewed.size != expected.size
+                or viewed.convert("RGBA").tobytes() != expected.tobytes()):
+            raise RuntimeError("Viewer received different pixels from the Codex upload")
     active_colors = COLORS
     inactive_colors = ()
     switches = {}
@@ -697,7 +733,9 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
     wait_for(lambda: received.is_file() and received.read_text() == PRIMARY_INPUT + "\n",
              "keyboard input received by the originating PTY", app)
     (output / "checked-primary-input").touch()
-    return {"terminal": identity, "alternate_screen": True,
+    if len(list(output.glob("opened-*.png"))) != 1:
+        raise RuntimeError("Unexpected additional image viewer launches")
+    return {"viewer_pixels": expected.size, "terminal": identity, "alternate_screen": True,
             "preview": before, "resized": after, "closed": closed,
             **({"switches": switches} if switches else {}),
             "primary_restored": primary, "primary_input_received": True}

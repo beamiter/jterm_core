@@ -4,6 +4,8 @@
 #[allow(unsafe_code)] // POSIX wait/signal and Linux process descriptors.
 pub mod child_lifecycle;
 pub mod exit_status;
+#[cfg(target_os = "linux")]
+pub mod image_viewer;
 pub mod local_shell;
 #[cfg(unix)]
 #[allow(unsafe_code)] // Unix PTY startup and exact descriptor ownership.
