@@ -79,8 +79,12 @@ impl<'a> Slot<'a> {
                 return None;
             }
             // This atomic only tracks occupancy; it publishes no preview data.
-            match active.compare_exchange_weak(count, count + 1, Ordering::Relaxed, Ordering::Relaxed)
-            {
+            match active.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
                 Ok(_) => return Some(Self(active)),
                 Err(actual) => count = actual,
             }
