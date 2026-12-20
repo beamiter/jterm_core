@@ -42,18 +42,21 @@ for i in range(1,9):
     phase.append(tuple(map(int,witnesses[0])))
     log=(root/"jterm.log").read_text()
     activates=re.findall(r"^FIND_NATIVE_TIMELINE_ACTIVATE (\d+) (\d+)$",log,re.M)
-    paints=re.findall(r"^FIND_NATIVE_TIMELINE_AFTER_PAINT (\d+)$",log,re.M)
+    paints=re.findall(r"^FIND_NATIVE_TIMELINE_AFTER_PAINT (\d+) (\d+) (\d+)$",log,re.M)
     assert len(activates)==1 and len(paints)==1,(i,activates,paints)
     activate, done=(int(t)*1000 for t in activates[0])
-    after=int(paints[0])*1000
+    after,before,frame_counter=(int(value) for value in paints[0])
+    after*=1000
+    before*=1000
+    assert 0<before<=after,(i,before,after,frame_counter)
     submit=r["submit_dispatched_ns"]
     readback=r["observed_pixel_ns"]
     assert submit <= activate <= done <= after and done <= readback,(i,submit,activate,done,after,readback)
-    timeline.append((activate-submit,done-activate,after-done,readback-after))
+    timeline.append((activate-submit,done-activate,before-done,after-before,readback-after))
 print("FIND_PRESENT_TIMELINE",json.dumps({
     "pairs_ns":timeline,
     "median_ns":list(map(statistics.median,zip(*timeline))),
-    "order":["submit_to_activate","activate_to_controller_return","controller_return_to_gtk_after_paint","gtk_after_paint_to_x11_observer_signed"],
+    "order":["submit_to_activate","activate_to_controller_return","controller_return_to_gtk_before_paint_signed","gtk_before_to_after_paint","gtk_after_paint_to_x11_observer_signed"],
     "scope":"common Linux monotonic clocks, GTK after-paint is not actual screen presentation"
 }))
 print("FIND_PHASE_SUMMARY",json.dumps({

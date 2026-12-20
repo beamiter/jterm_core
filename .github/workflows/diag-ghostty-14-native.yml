@@ -1,7 +1,7 @@
-name: Split native Find dispatch, GTK after-paint, and X11 observation
+name: Partition native Find wait-for-frame and within-frame GTK work
 on:
   push:
-    branches: [diag/find-present-timeline-dec21]
+    branches: [diag/find-frame-start-dec21]
 permissions:
   contents: read
 jobs:
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 8
+          fetch-depth: 12
           persist-credentials: false
       - name: Validate eight fresh JTerm processes on a signed isolated Arch runtime
         run: |

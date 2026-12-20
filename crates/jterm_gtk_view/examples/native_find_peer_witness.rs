@@ -124,7 +124,12 @@ fn main() {
             let status = for_status.clone();
             let first = painted_once.clone();
             let frame = window.frame_clock().expect("mapped GTK surface has frame clock");
-            frame.connect_after_paint(move |_| {
+            let frame_start = std::rc::Rc::new(std::cell::Cell::new((-1, 0)));
+            let before = frame_start.clone();
+            frame.connect_before_paint(move |clock| {
+                before.set((clock.frame_counter(), glib::monotonic_time()));
+            });
+            frame.connect_after_paint(move |clock| {
                 if first.get() || status.status() != (TerminalFindStatus::Results { current: 1,total: 1,truncated:false }) { return; }
                 let buffer = watched.screen().buffer();
                 let Some(tag) = buffer.tag_table().lookup("jterm-screen-find-current") else { return; };
@@ -134,7 +139,9 @@ fn main() {
                     to.forward_to_tag_toggle(Some(&tag));
                     if buffer.text(&from,&to,true) == "archivedprobeXYZexact" {
                         first.set(true);
-                        eprintln!("FIND_NATIVE_TIMELINE_AFTER_PAINT {}",glib::monotonic_time());
+                        let (counter, started) = frame_start.get();
+                        assert!(started > 0 && counter == clock.frame_counter());
+                        eprintln!("FIND_NATIVE_TIMELINE_AFTER_PAINT {} {} {}",glib::monotonic_time(),started,counter);
                     }
                 }
             });
