@@ -34,6 +34,9 @@ fn retained_modal_trace(widget: &gtk4::Widget, root: &gtk4::Widget, trace: &mut 
         trace.push(format!("entry_selection={:?}", entry.selection_bounds()));
     }
     if widget.has_focus() {
+        if let Some(button) = widget.downcast_ref::<gtk4::Button>() {
+            trace.push(format!("focused_button={}", button.label().as_deref().unwrap_or("")));
+        }
         trace.push(format!("focus={}", widget.type_().name()));
     }
     let mut child = widget.first_child();
