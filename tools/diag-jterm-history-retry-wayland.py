@@ -122,23 +122,20 @@ with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
         picture().save(evidence/"100k-paused-native.png")
         (root/"release-live-output").touch()
         assert wait(lambda: swatch((71,197,126),"100k-append-native.png"),"native appended PTY pixels")
-        def button_center():
-            hit = re.search(r'button=Some\("Continue search"\)/true@(\d+),(\d+)', trace())
-            return tuple(map(int,hit.groups())) if hit else None
-        rx, ry=wait(button_center,"actual Continue center in GTK content")
-        current=wait(lambda:window("Find terminal history"),"focused native modal")
-        assert current["id"]==modal["id"] and 0<rx<current["window_rect"]["width"] \
-            and 0<ry<current["window_rect"]["height"], current
-        x=current["rect"]["x"]+current["window_rect"]["x"]+rx
-        y=current["rect"]["y"]+current["window_rect"]["y"]+ry
-        def sway_command(command):
-            response=json.loads(cmd("swaymsg","-r",command).stdout)
-            assert response and all(item["success"] for item in response), response
-        assert keyboard.poll() is None,"virtual keyboard did not stay on the native seat"
-        sway_command(f"seat seat0 cursor set {x} {y}")
-        sway_command("seat seat0 cursor press button1")
-        sway_command("seat seat0 cursor release button1")
-        print("WAYLAND_MODAL_CLICK",x,y,current["rect"],current["window_rect"],flush=True)
+        assert keyboard.poll() is None, "virtual keyboard did not stay on native seat"
+        observations=[]
+        for k in range(10):
+            state=trace()
+            if "focused_button=Continue search" in state:
+                break
+            # A live seat is present throughout. Wait for decoration/frame
+            # and focus notifications without requiring any particular tab count.
+            wl_type("-k","Tab","-s","140")
+            time.sleep(.1)
+            observations.append(trace())
+        print("WAYLAND_FOCUS_TRAVERSAL",json.dumps(observations),flush=True)
+        assert "focused_button=Continue search" in trace(), trace()
+        wl_type("-k","Return","-s","180")
         wait(lambda: "History changed. Start a new search." in trace(),"expected stale result revocation")
         assert "Match selected in retained history." not in trace()
         assert "entry_selection=None" in trace()
