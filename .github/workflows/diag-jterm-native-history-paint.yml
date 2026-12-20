@@ -1,4 +1,4 @@
-name: Compare native history navigation across the latest core integration
+name: Check native history tail latency in order-balanced paired blocks
 on:
   push:
     branches: [diag/jterm-native-history-paint-pilot-dec20]
@@ -32,18 +32,47 @@ jobs:
             cargo build --target-dir "$RUNNER_TEMP/gtk-wayland-$variant" --locked --release \
               --manifest-path "$source/crates/jterm_gtk_view/Cargo.toml" --example native_width_copy_probe
           done
-          for label in baseline-before current baseline-after; do
-            variant=baseline
-            [[ "$label" != current ]] || variant=current
-            evidence="$RUNNER_TEMP/jterm-native-history-paint/$label"
-            runtime="$(mktemp -d)"
-            chmod 700 "$runtime"
-            mkdir -p "$evidence"
-            XDG_RUNTIME_DIR="$runtime" dbus-run-session -- bash tools/diag-jterm-native-history-paint.sh \
-              session "$RUNNER_TEMP/gtk-wayland-$variant/release/examples/native_width_copy_probe" "$evidence" 20000
-            printf '%s\n' "$label"
-            cat "$evidence/receipt.json"
+          for block in 0 1 2 3 4 5; do
+            order="baseline current"
+            ((block % 2 == 0)) || order="current baseline"
+            for variant in $order; do
+              label="$block-$variant"
+              evidence="$RUNNER_TEMP/jterm-native-history-paint/$label"
+              runtime="$(mktemp -d)"
+              chmod 700 "$runtime"
+              mkdir -p "$evidence"
+              XDG_RUNTIME_DIR="$runtime" dbus-run-session -- bash tools/diag-jterm-native-history-paint.sh \
+                session "$RUNNER_TEMP/gtk-wayland-$variant/release/examples/native_width_copy_probe" "$evidence" 20000
+              printf '%s ' "$label"
+              cat "$evidence/receipt.json"
+              printf '\n'
+            done
           done
+          python3 - "$RUNNER_TEMP/jterm-native-history-paint" <<'PY'
+          import collections, json, statistics, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          for key in ("Home", "F6"):
+              diffs = []
+              polls = collections.defaultdict(collections.Counter)
+              for i in range(6):
+                  metrics = {}
+                  for variant in ("baseline", "current"):
+                      case = root / f"{i}-{variant}"
+                      receipt = json.loads((case / "receipt.json").read_text())
+                      rows = json.loads((case / "history-paint-samples.json").read_text())
+                      selected = [r for r in rows if r["index"] >= 4 and r["key"] == key]
+                      assert len(selected) == 32 and receipt["native_grid"] == [121, 29]
+                      polls[variant].update(r["observations"] for r in selected)
+                      metrics[variant] = receipt["cases"][key]["p95_ms"]
+                  diffs.append(metrics["current"] - metrics["baseline"])
+              print("PAINT_PAIR", json.dumps({
+                  "key": key, "blocks": len(diffs), "p95_diff_ms": diffs,
+                  "median_paired_p95_diff_ms": statistics.median(diffs),
+                  "polls_per_variant": polls,
+                  "scope": "observer-inclusive; no physical panel latency"
+              }))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
