@@ -1,0 +1,164 @@
+"""Prove incomplete outcomes for the untouched bounded GTK Find controller."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from PIL import ImageGrab
+
+PRODUCER = r'''
+import os,sys,time
+end=time.monotonic()+8
+while tuple(os.get_terminal_size(1))!=(97,29):
+    if time.monotonic()>=end:
+        raise RuntimeError("producer never reached the real 97x29 grid")
+    time.sleep(.01)
+out=sys.stdout.buffer
+for n in range(100000):
+    if n == 123:
+        out.write(b"\x1b[48;2;203;54;89m                  \x1b[0m retainedEarlyUniqueXQZ\r\n")
+    elif n == 50000:
+        out.write(b"\x1b[48;2;244;146;20m                  \x1b[0m retainedMiddleUniqueXQZ\r\n")
+    elif n == 99900:
+        out.write(b"\x1b[48;2;22;168;119m                  \x1b[0m retainedLateUniqueXQZ\r\n")
+    else:
+        out.write(f"large-document row {n:06d} retained repeatable neutral padding for native Find\r\n".encode())
+out.write(b"\x1b[48;2;29;147;211m                  \x1b[0m retainedLiveUniqueXQZ\r\n")
+out.flush()
+time.sleep(120)
+'''
+binary, evidence = Path(sys.argv[1]), Path(sys.argv[2])
+logpath = evidence/"large-jterm.log"
+with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
+    root = Path(td)
+    script = root/"producer.py"
+    script.write_text(PRODUCER)
+    child = subprocess.Popen([binary, script, root, "--large"], stdout=log, stderr=log,
+                             env={**os.environ,"JTERM_DIAG_FIND_COVERAGE":"1"})
+
+    def xd(*args):
+        return subprocess.run(["xdotool", *args], text=True, capture_output=True, timeout=5)
+
+    def wait(fn):
+        end = time.monotonic()+20
+        while time.monotonic()<end:
+            if value := fn():
+                return value
+            assert child.poll() is None
+            time.sleep(.05)
+        raise RuntimeError("native large transcript witness not established")
+
+    def tail():
+        w = xd("search", "--onlyvisible", "--name", "^JTerm Find Native Witness$")
+        if w.returncode or len(w.stdout.splitlines()) != 1:
+            return
+        im = ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+        count = sum(1 for rgb in im.crop((0,0,384,im.height)).getdata()
+                    if max(abs(a-b) for a,b in zip(rgb,(29,147,211)))<=5)
+        if count >= 250:
+            im.save(evidence/"100k-live-tail.png")
+            return w.stdout.strip()
+
+
+    last_origin = None
+
+    def test(query, expected=None):
+        global last_origin
+        old_lines = len(logpath.read_text().splitlines())
+        assert xd("key","--clearmodifiers","ctrl+a").returncode == 0
+        assert xd("type","--delay","5",query).returncode == 0
+        assert xd("key","Return").returncode == 0
+        prefix = f"LARGE_FIND_STATUS query={query} status="
+        value = wait(lambda: next((line for line in logpath.read_text().splitlines()[old_lines:]
+                                   if line.startswith(prefix)), None))
+        new_lines = logpath.read_text().splitlines()[old_lines:]
+        coverage = [line for line in new_lines if line.startswith("JTERM_FIND_CAPTURE")]
+        assert coverage, new_lines
+        last_origin = int(re.search(r"\borigin=(\d+)\b", coverage[-1])[1])
+        print(coverage[-1], flush=True)
+        print(value, flush=True)
+        if expected is not None:
+            assert value == prefix + expected, value
+        else:
+            assert value in {
+                prefix + "Results { current: 1, total: 1, truncated: true }",
+                prefix + "Results { current: 0, total: 0, truncated: true }",
+            }, value
+        return "total: 1" in value
+
+    try:
+        window = wait(tail)
+        assert xd("windowfocus","--sync",window,"key","--clearmodifiers","ctrl+shift+f").returncode == 0
+        markers = {"early":("retainedEarlyUniqueXQZ",(203,54,89)),
+                   "middle":("retainedMiddleUniqueXQZ",(244,146,20)),
+                   "late":("retainedLateUniqueXQZ",(22,168,119))}
+        position = sys.argv[3]
+        if position == "late-action":
+            query, _ = markers["late"]
+            assert not test(query, "Results { current: 0, total: 0, truncated: true }")
+            assert xd("key","--clearmodifiers","ctrl+shift+h").returncode == 0
+            modal = wait(lambda: xd("search","--onlyvisible","--name",
+                                  "^Find terminal history$").stdout.strip())
+            assert modal and "\n" not in modal, modal
+            assert xd("windowfocus","--sync",modal).returncode == 0
+            assert xd("type","--delay","5",query).returncode == 0
+            assert xd("key","Return").returncode == 0
+            def exact_primary():
+                clip = subprocess.run(["xclip","-selection","primary","-o"],
+                                      capture_output=True, timeout=2)
+                return not clip.returncode and clip.stdout == query.encode()
+            assert wait(exact_primary), "stock retained history did not select the exact marker"
+            ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB").save(
+                evidence/"100k-stock-retained-history.png")
+            assert xd("key","Escape").returncode == 0
+            assert wait(lambda: xd("search","--onlyvisible","--name",
+                                   "^Find terminal history$").returncode == 1)
+            print("LARGE_FIND_RETAINED_ACTION viewport_unchanged=true exact_primary=true closed_with_escape=true",
+                  flush=True)
+        elif position == "late-scroll":
+            query, rgb = markers["late"]
+            assert not test(query, "Results { current: 0, total: 0, truncated: true }")
+            initial_origin = last_origin
+            # Wheel over the terminal body, not the GTK Find input.
+            assert xd("mousemove","--window",window,"430","290",
+                      "click","--repeat","48","--delay","16","4").returncode == 0
+            time.sleep(.35)
+            def count_rgb(pic):
+                return sum(max(abs(a-b) for a,b in zip(pixel,rgb)) <= 5
+                           for pixel in pic.crop((0,0,384,pic.height)).getdata())
+            before = ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+            assert count_rgb(before) < 20, "late swatch must not already be visible before search"
+            before.save(evidence/"100k-late-before-retry.png")
+            assert test(query, "Results { current: 1, total: 1, truncated: true }")
+            assert 90 < initial_origin - last_origin < 4000, (initial_origin,last_origin)
+            def late_result():
+                pic = ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+                pixels = count_rgb(pic)
+                if pixels >= 250:
+                    pic.save(evidence/"100k-late-after-retry.png")
+                    return pixels
+            print(f"LARGE_FIND_VIEWPORT_RECOVERY before={initial_origin} after={last_origin} "
+                  f"late_pixels={wait(late_result)}", flush=True)
+        elif position == "live":
+            test("retainedLiveUniqueXQZ", "Results { current: 1, total: 1, truncated: true }")
+            test("missingSyntheticNeverWrittenXQZ", "Results { current: 0, total: 0, truncated: true }")
+            print("LARGE_FIND_PROOF grid=97x29 rows_written=100000 retained_live_hit=true no_false_complete_miss=true",flush=True)
+        else:
+            query, rgb = markers[position]
+            hit = test(query)
+            if hit:
+                def photo_result():
+                    pic = ImageGrab.grab(xdisplay=os.environ["DISPLAY"]).convert("RGB")
+                    pixels = sum(max(abs(a-b) for a,b in zip(pixel,rgb))<=5
+                                 for pixel in pic.crop((0,0,384,pic.height)).getdata())
+                    if pixels >= 250:
+                        pic.save(evidence/f"100k-{position}-found.png")
+                        return pixels
+                assert wait(photo_result) >= 250
+            print(f"LARGE_FIND_ARCHIVE_COVERAGE position={position} hit={hit} truncated=true origin=live", flush=True)
+    finally:
+        child.terminate()
+        child.wait(timeout=5)
