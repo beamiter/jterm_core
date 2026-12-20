@@ -6,6 +6,7 @@ on:
       - 'crates/jterm_gtk_view/examples/native_width_copy_probe.rs'
       - 'tools/capture-native-width-copy.py'
       - 'tools/capture-native-retained-resize.py'
+      - 'tools/capture-native-archive-turnover.py'
       - '.github/workflows/gtk-native-width-copy.yml'
       - 'crates/jterm_gtk_view/src/**'
       - 'crates/jterm_gtk_view/Cargo.toml'
@@ -26,6 +27,7 @@ on:
       - 'crates/jterm_gtk_view/examples/native_width_copy_probe.rs'
       - 'tools/capture-native-width-copy.py'
       - 'tools/capture-native-retained-resize.py'
+      - 'tools/capture-native-archive-turnover.py'
       - '.github/workflows/gtk-native-width-copy.yml'
       - 'crates/jterm_gtk_view/src/**'
       - 'crates/jterm_gtk_view/Cargo.toml'
@@ -81,6 +83,16 @@ jobs:
               /usr/bin/python3 tools/capture-native-retained-resize.py \
                 crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$evidence" "$rows"
             cat "$evidence/receipt.json"
+          done
+      - name: Keep exact native history bookends after bounded scrollback turns over
+        run: |
+          set -euo pipefail
+          for scenario in 1 2 3; do
+            evidence="$RUNNER_TEMP/gtk-native-width-copy/archive-turnover-$scenario"
+            GDK_BACKEND=x11 GSK_RENDERER=cairo GTK_A11Y=none \
+              timeout 95s xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' dbus-run-session -- \
+              /usr/bin/python3 tools/capture-native-archive-turnover.py \
+                crates/jterm_gtk_view/target/release/examples/native_width_copy_probe "$evidence"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
