@@ -1,0 +1,44 @@
+name: Exercise image preview backpressure through actual PNG handoffs
+on:
+  push:
+    branches: [diag/jterm-preview-handoff-capacity-dec21]
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772
+        with:
+          toolchain: 1.89.0
+      - name: Run production encoder and process launcher with a private test opener
+        shell: bash
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          trap 'touch "$root/release"' EXIT
+          mkdir -m 700 "$root/runtime" "$root/receipts" "$root/tmp" "$root/bin"
+          cat > "$root/bin/xdg-open" <<'STUB'
+          #!/bin/sh
+          set -eu
+          [ "$#" -eq 1 ]
+          [ -f "$1" ]
+          name="${1##*/}"
+          printf '%s\n' "$1" > "$JTERM_PREVIEW_FIXTURE/tmp/$name"
+          mv "$JTERM_PREVIEW_FIXTURE/tmp/$name" "$JTERM_PREVIEW_FIXTURE/receipts/$name"
+          count=0
+          while [ ! -f "$JTERM_PREVIEW_FIXTURE/release" ] && [ "$count" -lt 400 ]; do
+            sleep 0.02
+            count=$((count + 1))
+          done
+          exit 37
+          STUB
+          chmod 700 "$root/bin/xdg-open"
+          export JTERM_PREVIEW_FIXTURE="$root" XDG_RUNTIME_DIR="$root/runtime"
+          export PATH="$root/bin:$PATH"
+          unset DISPLAY WAYLAND_DISPLAY
+          cargo test --locked --features image-viewer --test diag_preview_handoff_capacity -- --nocapture
