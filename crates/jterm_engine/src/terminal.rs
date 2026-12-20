@@ -959,6 +959,7 @@ pub struct Terminal {
     hyperlinks: Option<(HyperlinkPolicy, HyperlinkTable)>,
     graphemes: Option<GraphemeInput>,
     window: Option<WindowState>,
+    codex_state: Option<crate::osc::CodexState>,
     remote_clipboard: Option<RemoteClipboard>,
     window_pixels: Option<NativeWindowPixels>,
     c1_width: C1Width,
@@ -1652,6 +1653,7 @@ impl Terminal {
             hyperlinks: None,
             graphemes: None,
             window: None,
+            codex_state: None,
             remote_clipboard: None,
             window_pixels: None,
             c1_width: C1Width::SevenBit,
@@ -3319,6 +3321,11 @@ impl Terminal {
             .is_some_and(CommandBlocks::command_running)
     }
 
+    /// Latest Codex activity hint for this specific alternate screen.
+    pub fn codex_state(&self) -> Option<crate::osc::CodexState> {
+        self.codex_state
+    }
+
     pub fn alternate_screen_active(&self) -> bool {
         self.vt.screen.use_alt_buffer
     }
@@ -4077,6 +4084,7 @@ impl Terminal {
                 // These DEC modes report the same active buffer.
                 let alternate = self.vt.screen.use_alt_buffer;
                 if alternate != was_alternate {
+                    self.codex_state = None;
                     self.retire_mouse_reports();
                 }
                 self.vt.protocol.set_alternate_aliases(alternate);
@@ -4189,6 +4197,7 @@ impl Terminal {
 
     // Apply profile-specific screen operations after shared local dispatch.
     fn reset_terminal(&mut self) {
+        self.codex_state = None;
         self.c1_width = C1Width::SevenBit;
         self.vt.parser.set_hosted_c1(false);
         if let Some(window) = &mut self.window {
@@ -6657,6 +6666,12 @@ impl Terminal {
             if intermediates == b"#" && matches!(final_byte, b'P' | b'Q' | b'R'))
             && self.palette_stack_event(event, replies)
         {
+            return Ok(());
+        }
+        if let Some(state) = osc.and_then(crate::osc::OscPacket::codex_state) {
+            if self.alternate_screen_active() {
+                self.codex_state = Some(state);
+            }
             return Ok(());
         }
         if let (Some((policy, table)), Some(packet)) = (&mut self.hyperlinks, osc) {

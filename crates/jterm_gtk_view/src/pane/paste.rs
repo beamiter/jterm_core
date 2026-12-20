@@ -1,7 +1,7 @@
 //! Reserve each clipboard read's place in the GTK input stream. Only keyboard
 //! and IME events wait here. Protocol replies still use the normal PTY writer.
 use super::{read_native_clipboard, Pty, TerminalPane};
-use gtk4::{glib, prelude::*};
+use gtk4::{gdk, glib, prelude::*};
 use jterm_engine::terminal::MAX_STREAMED_PASTE_BYTES;
 use std::{rc::Rc, time::Duration};
 
@@ -19,9 +19,70 @@ pub(super) enum Step<P: Pty> {
     Key { release: bool, deliver: Delivery<P> },
 }
 
+fn image_only(formats: &gdk::ContentFormats) -> bool {
+    // A copied GTK texture may only advertise a GType. Prefer the normal
+    // paste path when a source also offers text, a URI list or file data.
+    if formats.contains_type(String::static_type())
+        || formats.contains_type(gdk::FileList::static_type())
+    {
+        return false;
+    }
+    // GTK offers icon and WebP aliases such as text/ico and audio/x-riff
+    // even for a single locally copied PNG.
+    let types = formats.mime_types();
+    let texture = formats
+        .types()
+        .iter()
+        .any(|ty| ty.is_a(gdk::Texture::static_type()));
+    (texture || types.iter().any(|mime| mime.starts_with("image/")))
+        && types.iter().all(|mime| {
+            mime.starts_with("image/")
+                || (texture
+                    && matches!(
+                        mime.as_str(),
+                        "application/ico" | "text/ico" | "audio/x-riff"
+                    ))
+        })
+}
+
 impl<P: Pty> TerminalPane<P> {
+    /// Allow embedded hosts to keep their text paste policy. Only the
+    /// active Codex screen may read a clipboard image via its native Ctrl+V
+    /// binding. No image bytes pass through the text reader or the PTY.
+    pub fn paste_image_if_available(&self) -> bool {
+        if self.exited.get()
+            || !self.view_attached.get()
+            || !self.input_focused.get()
+            || !image_only(&self.view.widget.clipboard().formats())
+        {
+            return false;
+        }
+        let Ok(Some(context)) =
+            self.inspect(|term| term.codex_state().map(|_| term.keyboard_report_state()))
+        else {
+            return false;
+        };
+        self.dispatch_key(false, move |pane| {
+            // A previous paste may have held input until a screen change.
+            if !image_only(&pane.view.widget.clipboard().formats()) {
+                return Err("clipboard image changed".into());
+            }
+            pane.submit_input(|term| {
+                if term.codex_state().is_none() || term.keyboard_report_state() != context {
+                    return Err("terminal image paste target changed".into());
+                }
+                Ok(jterm_engine::input::codex_image_paste(context.0))
+            })?;
+            Ok(())
+        });
+        true
+    }
+
     pub fn paste(self: &Rc<Self>) {
         if self.exited.get() || !self.view_attached.get() || !self.input_focused.get() {
+            return;
+        }
+        if self.paste_image_if_available() {
             return;
         }
         let full = {
@@ -212,4 +273,17 @@ impl<P: Pty> TerminalPane<P> {
         }
         Ok(())
     }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn image_only_requires_an_unambiguous_clipboard_offer() {
+    gtk4::init().unwrap();
+    let offer = |types: &[&str]| image_only(&gdk::ContentFormats::new(types));
+    assert!(offer(&["image/png"]));
+    assert!(offer(&["image/png", "image/jpeg"]));
+    assert!(!offer(&[]));
+    assert!(!offer(&["text/plain"]));
+    assert!(!offer(&["image/png", "text/plain;charset=utf-8"]));
+    assert!(!offer(&["image/png", "text/uri-list"]));
 }

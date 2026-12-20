@@ -192,9 +192,16 @@ renderer for ordinary terminal launches. The workspace host's API-to-CLI
 continuation can use its own trusted launcher.
 
 `scripts/native-codex-sidebar-smoke.py` checks regular `codex` launches with
-the frontend's PTY identity and a loopback Responses fixture. It verifies
-that a sidebar image appears, follows a window resize, and disappears when
-closed. With `--switch-image`, it opens two images of different heights,
+the frontend's PTY identity and a loopback Responses fixture. Use
+`--inline-image` to test a Markdown image embedded directly in a Codex reply.
+A single left click must send a private PNG to the desktop opener with
+the same pixels as the Codex upload. Clicking beside the image must leave
+the viewer closed. On X11 the fixture also checks that a drag ending at
+its starting point does not launch the viewer.
+
+The default mode checks the same single click in the sidebar and verifies
+that the image follows a window resize and disappears when closed.
+With `--switch-image`, it opens two images of different heights,
 switches tabs with the arrow keys, resizes the active image, and closes each
 tab with Escape. Each capture checks that only the active image contributes
 pixels. Use `--large-image` in place of `--switch-image` to switch between a
@@ -214,9 +221,10 @@ resize, then clicks each image and checks that only that pane's PTY receives
 Escape. Run this mode on an output of at least 2560 by 1200 pixels.
 `--split-stacked` exercises the same checks with one native pane above the
 other. Run it on an output of at least 1800 by 1900 pixels.
-Each mode verifies that exiting Codex restores the original primary screen
-and returns keyboard input to the originating PTY. The fixture was verified
-with Codex CLI 0.172.0. It uses Python with Pillow and util-linux `script`.
+The sidebar modes verify that exiting Codex restores the original primary
+screen and returns keyboard input to the originating PTY. The inline and
+large-image checks were verified with Codex CLI 0.179.0. The fixture uses
+Python with Pillow and util-linux `script`.
 The X11 backend uses Xvfb, `dbus-run-session`, `xdotool`, and ImageMagick
 `import`.
 

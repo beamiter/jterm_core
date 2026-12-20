@@ -6,12 +6,39 @@ use std::{
     os::unix::fs::OpenOptionsExt,
     path::PathBuf,
     process::{Command, Stdio},
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, OnceLock,
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 struct Preview(PathBuf);
+
+// Desktop activation may return before the viewer reads the PNG. Retire
+// these files in order without holding an encoder slot for each timeout.
+fn retire(preview: Preview) {
+    static CLEANUP: OnceLock<mpsc::SyncSender<(Instant, Preview)>> = OnceLock::new();
+    let cleanup = CLEANUP.get_or_init(|| {
+        let (sender, jobs) = mpsc::sync_channel::<(Instant, Preview)>(16);
+        let _ = thread::Builder::new()
+            .name("image-cleanup".into())
+            .spawn(move || {
+                for (deadline, preview) in jobs {
+                    thread::sleep(deadline.saturating_duration_since(Instant::now()));
+                    drop(preview);
+                }
+            });
+        sender
+    });
+    let delay = Duration::from_secs(30);
+    if let Err(pending) = cleanup.try_send((Instant::now() + delay, preview)) {
+        // Backpressure stays on the bounded launcher pool, never the UI.
+        thread::sleep(delay);
+        drop(pending);
+    }
+}
 
 impl Drop for Preview {
     fn drop(&mut self) {
@@ -74,8 +101,7 @@ pub fn open_png(
                 if !status.success() {
                     return Err(io::Error::other(format!("xdg-open exited with {status}")));
                 }
-                // Desktop activation can return before the viewer reads the file.
-                thread::sleep(Duration::from_secs(30));
+                retire(preview);
                 Ok(())
             };
             if let Err(error) = launch() {
