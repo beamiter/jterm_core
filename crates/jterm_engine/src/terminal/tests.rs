@@ -7582,3 +7582,26 @@ fn sgr_tail_replay_closes_prefix_before_a_leading_combining_mark() {
 mod replay_rows;
 
 mod rgb_lines;
+
+#[test]
+fn codex_state_is_bound_to_the_current_alternate_screen() {
+    use crate::osc::CodexState;
+    let mut t = Terminal::new(8, 24).unwrap();
+    let idle = b"\x1b]7501;state=idle:app=codex\x07";
+    t.feed(idle).unwrap();
+    assert_eq!(t.codex_state(), None);
+    t.feed(b"\x1b[?1049h\x1b]7501;state=working:app=co")
+        .unwrap();
+    assert_eq!(t.codex_state(), None);
+    t.feed(b"dex\x1b\\").unwrap();
+    assert_eq!(t.codex_state(), Some(CodexState::Working));
+    t.feed(b"\x1b]7501;state=done:app=other\x07").unwrap();
+    assert_eq!(t.codex_state(), Some(CodexState::Working));
+    t.feed(idle).unwrap();
+    assert_eq!(t.codex_state(), Some(CodexState::Idle));
+    t.feed(b"\x1b[?1049l\x1b[?1049h").unwrap();
+    assert_eq!(t.codex_state(), None);
+    t.feed(idle).unwrap();
+    t.feed(b"\x1bc").unwrap();
+    assert_eq!(t.codex_state(), None);
+}

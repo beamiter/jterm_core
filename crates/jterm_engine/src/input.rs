@@ -214,6 +214,37 @@ impl KittyKeyReport {
     }
 }
 
+/// Encode one Ctrl+V for an explicit desktop image paste in Codex. There
+/// is no matching physical V release, so include it here when negotiated.
+/// Only keyboard events go to the PTY, never clipboard bytes.
+pub fn codex_image_paste(flags: u16) -> Vec<u8> {
+    let ctrl = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let key = KittyTextKey {
+        base: 'v',
+        shifted: None,
+        base_layout: None,
+    };
+    let Some(report) = kitty_text_report(key, ctrl, flags) else {
+        return vec![0x16];
+    };
+    let encode = |event| report.encode(event, ctrl, KeyboardLocks::default(), flags, None);
+    let mut bytes = encode(KittyEventType::Press).unwrap_or_else(|| vec![0x16]);
+    if let Some(release) = encode(KittyEventType::Release) {
+        bytes.extend(release);
+    }
+    bytes
+}
+
+#[test]
+fn codex_paste_preserves_keyboard_negotiation() {
+    assert_eq!(codex_image_paste(0), b"\x16");
+    assert_eq!(codex_image_paste(1), b"\x1b[118;5u");
+    assert_eq!(codex_image_paste(7), b"\x1b[118;5u\x1b[118;5:3u");
+}
+
 /// Select a printable key report. Without all-key mode, only chords that
 /// produce no text are eligible. The adapter supplies native text separately.
 pub fn kitty_text_report(

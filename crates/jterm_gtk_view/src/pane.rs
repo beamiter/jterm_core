@@ -1195,6 +1195,27 @@ impl<P: Pty> TerminalPane<P> {
         session.connect_input(&page, automatic_grid);
         let open_link = (links.attach_opener)(session.view.widget.upcast_ref());
         session.connect_pointer();
+        #[cfg(target_os = "linux")]
+        {
+            // The viewport sees capture before the text view. Give its
+            // existing Ctrl+click link handler priority over image copy.
+            let weak = Rc::downgrade(&session);
+            let viewport = viewport.downgrade();
+            session.inline_images.borrow().set_link_hit(move |x, y| {
+                let Some(pane) = weak.upgrade() else {
+                    return false;
+                };
+                let point = graphene::Point::new(x as f32, y as f32);
+                viewport
+                    .upgrade()
+                    .and_then(|v| v.compute_point(pane.screen(), &point))
+                    .and_then(|p| {
+                        pane.view
+                            .link_at(f64::from(p.x()), f64::from(p.y()), pane.plain_links)
+                    })
+                    .is_some()
+            });
+        }
         let weak = Rc::downgrade(&session);
         session.view.connect_rectangle_changed(move || {
             if let Some(pane) = weak.upgrade() {
@@ -3667,6 +3688,29 @@ mod transcript_tests {
             wait(&|| pane.paste_queue.borrow().is_empty());
             assert_eq!(pane.input_revision(), revision + 4);
         }
+        let clipboard = pane.screen().clipboard();
+        let image = gdk::MemoryTexture::new(
+            1,
+            1,
+            gdk::MemoryFormat::R8g8b8a8,
+            &glib::Bytes::from_static(&[255; 4]),
+            4,
+        );
+        clipboard.set_texture(&image);
+        assert!(!pane.paste_image_if_available());
+        output.apply(b"\x1b[?1049h\x1b]7501;state=idle:app=codex\x07").unwrap();
+        pane.paste();
+        assert_eq!(pane.input_revision(), revision + 5);
+        clipboard.set_text("ordinary text");
+        assert!(!pane.paste_image_if_available());
+        pane.paste();
+        clipboard.set_texture(&image);
+        assert!(pane.paste_image_if_available());
+        assert_eq!(pane.input_revision(), revision + 5, "earlier read has priority");
+        output.apply(b"\x1b[?1049l").unwrap();
+        wait(&|| pane.paste_queue.borrow().is_empty());
+        assert!(!pane.paste_image_if_available());
+        assert_eq!(pane.input_revision(), revision + 5, "retired paste rejected");
         window.close();
     }
 

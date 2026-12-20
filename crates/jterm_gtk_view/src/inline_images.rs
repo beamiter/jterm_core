@@ -170,6 +170,8 @@ mod imp {
     #[derive(Default)]
     pub struct Canvas {
         pub(super) slices: RefCell<Vec<PaintSlice>>,
+        #[cfg(target_os = "linux")]
+        pub(super) viewer: Viewer,
     }
 
     #[glib::object_subclass]
@@ -209,6 +211,229 @@ glib::wrapper! {
     pub struct Canvas(ObjectSubclass<imp::Canvas>)
         @extends gtk4::Widget,
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ImageAction {
+    Open,
+    Copy,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct Viewer {
+    pointer: Cell<Option<(f64, f64, gdk::ModifierType)>>,
+    cursor: RefCell<Option<ImageCursor>>,
+    link_at: std::cell::OnceCell<Box<dyn Fn(f64, f64) -> bool>>,
+}
+
+#[cfg(target_os = "linux")]
+struct ImageCursor {
+    target: glib::WeakRef<gtk4::Widget>,
+    previous: Option<gdk::Cursor>,
+    hand: gdk::Cursor,
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for ImageCursor {
+    fn drop(&mut self) {
+        if let Some(target) = self.target.upgrade() {
+            // A file link or the text selection may have taken over since.
+            if target.cursor().as_ref() == Some(&self.hand) {
+                target.set_cursor(self.previous.as_ref());
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Canvas {
+    fn hit(&self, x: f64, y: f64) -> Option<gdk::Texture> {
+        let (x, y) = (x as f32, y as f32);
+        self.imp().slices.borrow().iter().rev().find_map(|slice| {
+            let r = slice.strip;
+            (x >= r.x() && x < r.x() + r.width() && y >= r.y() && y < r.y() + r.height())
+                .then(|| slice.backing.texture().clone())
+        })
+    }
+
+    fn action_at(
+        &self,
+        x: f64,
+        y: f64,
+        state: gdk::ModifierType,
+    ) -> Option<(ImageAction, gdk::Texture)> {
+        use gdk::ModifierType as M;
+        let texture = self.hit(x, y)?;
+        let action = if crate::text_link::link_modifier(state) {
+            if self
+                .imp()
+                .viewer
+                .link_at
+                .get()
+                .is_some_and(|link| link(x, y))
+            {
+                return None;
+            }
+            ImageAction::Copy
+        } else if !state.intersects(
+            M::SHIFT_MASK
+                | M::CONTROL_MASK
+                | M::ALT_MASK
+                | M::SUPER_MASK
+                | M::META_MASK
+                | M::HYPER_MASK,
+        ) {
+            ImageAction::Open
+        } else {
+            return None;
+        };
+        Some((action, texture))
+    }
+
+    fn set_pointer(&self, point: Option<(f64, f64, gdk::ModifierType)>) {
+        self.imp().viewer.pointer.set(point);
+        self.refresh_cursor();
+    }
+
+    fn refresh_cursor(&self) {
+        let viewer = &self.imp().viewer;
+        // The image canvas never takes input. The actual text widget owns
+        // the cursor, including any cursor already installed by the host.
+        let target = viewer.pointer.get().and_then(|(x, y, state)| {
+            self.action_at(x, y, state)?;
+            self.parent()?
+                .pick(x, y, gtk4::PickFlags::DEFAULT)
+                .filter(|widget| widget.is::<gtk4::TextView>())
+        });
+        if viewer
+            .cursor
+            .borrow()
+            .as_ref()
+            .is_some_and(|cursor| target.is_some() && cursor.target.upgrade() == target)
+        {
+            return;
+        }
+        viewer.cursor.take();
+        if let Some(target) = target {
+            if let Some(hand) = gdk::Cursor::from_name("pointer", None) {
+                let previous = target.cursor();
+                target.set_cursor(Some(&hand));
+                viewer.cursor.replace(Some(ImageCursor {
+                    target: target.downgrade(),
+                    previous,
+                    hand,
+                }));
+            }
+        }
+    }
+
+    // Observe the viewport during capture, leaving selection, wheel events
+    // and both halves of an application's mouse reports with the text view.
+    fn connect_viewer(&self, viewport: &gtk4::Overlay) {
+        use std::io::Write;
+        let gesture = gtk4::GestureClick::builder()
+            .button(gdk::BUTTON_PRIMARY)
+            .propagation_phase(gtk4::PropagationPhase::Capture)
+            .build();
+        let pending = Rc::new(RefCell::new(None));
+        let pressed = pending.clone();
+        let canvas = self.downgrade();
+        gesture.connect_pressed(move |gesture, count, x, y| {
+            *pressed.borrow_mut() = canvas
+                .upgrade()
+                .filter(|_| count == 1)
+                .and_then(|canvas| canvas.action_at(x, y, gesture.current_event_state()))
+                .map(|(action, texture)| (x, y, action, texture.downgrade()));
+        });
+        let moved = pending.clone();
+        let motion = gtk4::EventControllerMotion::new();
+        motion.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let canvas = self.downgrade();
+        let update = move |motion: &gtk4::EventControllerMotion, x, y| {
+            if let Some(canvas) = canvas.upgrade() {
+                canvas.set_pointer(Some((x, y, motion.current_event_state())));
+            }
+        };
+        motion.connect_enter(update.clone());
+        motion.connect_motion(move |motion, x, y| {
+            update(motion, x, y);
+            if moved
+                .borrow()
+                .as_ref()
+                .is_some_and(|(px, py, _, _)| (x - px).hypot(y - py) > 4.0)
+            {
+                moved.borrow_mut().take();
+            }
+        });
+        let left = pending.clone();
+        let canvas = self.downgrade();
+        motion.connect_leave(move |_| {
+            left.borrow_mut().take();
+            if let Some(canvas) = canvas.upgrade() {
+                canvas.set_pointer(None);
+            }
+        });
+        viewport.add_controller(motion);
+        let canvas = self.downgrade();
+        viewport.connect_unmap(move |_| {
+            if let Some(canvas) = canvas.upgrade() {
+                canvas.set_pointer(None);
+            }
+        });
+        // Key events carry the state before the transition. Observe the
+        // resulting state even when the host handles the keystroke.
+        if let Some(keyboard) = viewport.display().default_seat().and_then(|s| s.keyboard()) {
+            let canvas = self;
+            keyboard.connect_closure(
+                "notify::modifier-state",
+                false,
+                glib::closure_local!(
+                    #[watch]
+                    canvas,
+                    move |keyboard: &gdk::Device, _: &glib::ParamSpec| {
+                        if let Some((x, y, _)) = canvas.imp().viewer.pointer.get() {
+                            canvas.set_pointer(Some((x, y, keyboard.modifier_state())));
+                        }
+                    }
+                ),
+            );
+        }
+        let stopped = pending.clone();
+        gesture.connect_stopped(move |_| {
+            stopped.borrow_mut().take();
+        });
+        let canvas = self.downgrade();
+        gesture.connect_released(move |gesture, count, x, y| {
+            let Some((px, py, action, pressed)) = pending.borrow_mut().take() else {
+                return;
+            };
+            if count != 1 || (x - px).hypot(y - py) > 4.0 {
+                return;
+            }
+            let Some(canvas) = canvas.upgrade().filter(|c| c.is_mapped()) else {
+                return;
+            };
+            let Some((current, texture)) = canvas.action_at(x, y, gesture.current_event_state())
+            else {
+                return;
+            };
+            if current != action || pressed.upgrade().as_ref() != Some(&texture) {
+                return;
+            }
+            if action == ImageAction::Copy {
+                canvas.clipboard().set_texture(&texture);
+                return;
+            }
+            if let Err(error) = jterm_runtime::image_viewer::open_png(move |file| {
+                file.write_all(&texture.save_to_png_bytes())
+            }) {
+                glib::g_warning!("jterm", "Could not open terminal image: {error}");
+            }
+        });
+        viewport.add_controller(gesture);
+    }
 }
 
 pub(crate) struct InlineImages {
@@ -293,6 +518,8 @@ impl InlineImages {
         viewport.add_overlay(&canvas);
         viewport.set_measure_overlay(&canvas, false);
         viewport.set_clip_overlay(&canvas, true);
+        #[cfg(target_os = "linux")]
+        canvas.connect_viewer(viewport);
         Self {
             canvas,
             retained: HashMap::new(),
@@ -301,6 +528,15 @@ impl InlineImages {
             raster_textures: HashMap::new(),
             process,
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn set_link_hit(&self, link_at: impl Fn(f64, f64) -> bool + 'static) {
+        self.canvas
+            .imp()
+            .viewer
+            .link_at
+            .get_or_init(|| Box::new(link_at));
     }
 
     #[cfg(test)]
@@ -409,6 +645,8 @@ impl InlineImages {
         self.raster_textures.clear();
         self.canvas.imp().slices.borrow_mut().clear();
         self.canvas.set_visible(false);
+        #[cfg(target_os = "linux")]
+        self.canvas.refresh_cursor();
     }
 
     /// Share already admitted backing; no image reservation or raster copy.
@@ -531,6 +769,8 @@ impl InlineImages {
             *painted = slices;
             drop(painted);
             self.canvas.set_visible(visible);
+            #[cfg(target_os = "linux")]
+            self.canvas.refresh_cursor();
             self.canvas.queue_draw();
         }
     }
@@ -685,6 +925,8 @@ mod observer_tests {
         // A missing row must remain transparent. Its neighbors still sample
         // the same full image at their original offsets.
         let previous_row = images.canvas.imp().slices.borrow_mut().remove(10);
+        #[cfg(target_os = "linux")]
+        assert_eq!(images.canvas.hit(105., 177.), None);
         let split = scene(&images).unwrap();
         let group = split.downcast_ref::<gsk::ContainerNode>().unwrap();
         assert_eq!(group.n_children(), 2);
@@ -716,6 +958,12 @@ mod observer_tests {
             .texture();
         let old = full.downcast_ref::<gsk::TextureNode>().unwrap().texture();
         assert_ne!(old, updated);
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(images.canvas.hit(96., 16.), Some(updated.clone()));
+            assert_eq!(images.canvas.hit(176., 16.), None);
+            assert_eq!(images.canvas.hit(105., 400.), None);
+        }
         images.canvas.imp().slices.borrow_mut()[10] = previous_row;
         let layered = scene(&images).unwrap();
         let group = layered.downcast_ref::<gsk::ContainerNode>().unwrap();
@@ -748,7 +996,126 @@ mod observer_tests {
         terminal.feed(b"\x1b_Ga=d,d=I,i=7,q=2;\x1b\\").unwrap();
         images.present(&terminal.frame().unwrap(), None, || (3, 4, 10, 20));
         assert!(scene(&images).is_none());
+        #[cfg(target_os = "linux")]
+        assert_eq!(images.canvas.hit(202., 94.), None);
         assert!(images.raster_textures.is_empty());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "requires a private X11 display, clipboard and xdotool"]
+    fn image_pointer_follows_paint_and_ctrl_click_copies_one_texture() {
+        use gdk::ModifierType as M;
+        use std::{
+            process::Command,
+            time::{Duration, Instant},
+        };
+
+        fn wait(mut ready: impl FnMut() -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            while !ready() {
+                assert!(Instant::now() < deadline, "GTK image event timed out");
+                glib::MainContext::default().iteration(false);
+            }
+        }
+        let pointer = |args: &[&str]| {
+            assert!(Command::new("xdotool")
+                .args(args)
+                .status()
+                .unwrap()
+                .success());
+        };
+        gtk4::init().unwrap();
+        let text = gtk4::TextView::new();
+        let viewport = gtk4::Overlay::builder().child(&text).build();
+        let mut images = InlineImages::attach(&viewport);
+        images.set_link_hit(|x, _| x >= 145.);
+        let window = gtk4::Window::builder()
+            .decorated(false)
+            .default_width(420)
+            .default_height(440)
+            .child(&viewport)
+            .build();
+        window.present();
+        wait(|| text.width() >= 400 && text.is_mapped());
+        let target = Command::new("xdotool")
+            .args([
+                "search",
+                "--onlyvisible",
+                "--pid",
+                &std::process::id().to_string(),
+            ])
+            .output()
+            .unwrap();
+        let id = std::str::from_utf8(&target.stdout)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap();
+        let original = text.cursor();
+        let hand = || text.cursor().and_then(|c| c.name()).as_deref() == Some("pointer");
+        pointer(&["windowfocus", id, "mousemove", "--window", id, "110", "42"]);
+        wait(|| images.canvas.imp().viewer.pointer.get().is_some());
+        assert!(!hand());
+
+        let mut terminal = Terminal::new(32, 48).unwrap();
+        terminal.enable_inline_graphics((8, 16), decode_png);
+        terminal.feed(b"\x1b[?1049h\x1b[2;13H\x1b_Ga=T,i=7,s=2,v=2,c=10,r=24,q=2,C=1;/wAA/wD/AP8AAP////8A/w==\x1b\\").unwrap();
+        let frame = terminal.frame().unwrap();
+        images.present(&frame, None, || (0, 0, 8, 16));
+        wait(|| images.canvas.is_mapped() && hand());
+        assert!(images
+            .canvas
+            .action_at(157., 42., M::CONTROL_MASK)
+            .is_none());
+        assert!(images
+            .canvas
+            .action_at(110., 42., M::CONTROL_MASK | M::SHIFT_MASK)
+            .is_none());
+        assert!(images.canvas.action_at(110., 42., M::ALT_MASK).is_none());
+        pointer(&["keydown", "Shift_L"]);
+        wait(|| text.cursor() == original);
+        pointer(&["keyup", "Shift_L", "keydown", "Control_L"]);
+        wait(|| {
+            hand()
+                && images
+                    .canvas
+                    .imp()
+                    .viewer
+                    .pointer
+                    .get()
+                    .unwrap()
+                    .2
+                    .contains(M::CONTROL_MASK)
+        });
+        let clipboard = text.clipboard();
+        clipboard.set_text("sentinel");
+        pointer(&["click", "1"]);
+        wait(|| {
+            clipboard
+                .formats()
+                .contains_type(gdk::Texture::static_type())
+        });
+        let copied = glib::MainContext::default()
+            .block_on(clipboard.read_texture_future())
+            .unwrap()
+            .unwrap();
+        assert_eq!(copied, images.canvas.hit(110., 42.).unwrap());
+        pointer(&["mousemove", "--window", id, "155", "42"]);
+        wait(|| text.cursor() == original);
+        pointer(&["keyup", "Control_L"]);
+        wait(hand);
+        images.present(&frame, None, || (120, 0, 8, 16));
+        assert_eq!(text.cursor(), original);
+        images.present(&frame, None, || (0, 0, 8, 16));
+        assert!(hand());
+        pointer(&["mousemove", "--window", id, "410", "400"]);
+        wait(|| text.cursor() == original);
+        pointer(&["mousemove", "--window", id, "110", "42"]);
+        wait(hand);
+        images.clear();
+        assert_eq!(text.cursor(), original);
+        window.close();
     }
 
     #[test]

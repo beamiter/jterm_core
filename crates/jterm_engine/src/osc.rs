@@ -19,6 +19,7 @@ pub enum OscCode {
     ClipboardExtension,
     ShellMarker,
     JshSession,
+    CodexState,
     Unsupported,
 }
 
@@ -58,6 +59,7 @@ impl<'a> OscPacket<'a> {
             b"133" => ShellMarker,
             b"777" => RxvtNotification,
             b"5522" => ClipboardExtension,
+            b"7501" => CodexState,
             b"7770" => JshSession,
             _ => Unsupported,
         };
@@ -66,6 +68,20 @@ impl<'a> OscPacket<'a> {
             value,
             bel,
             payload_len: payload.len(),
+        }
+    }
+
+    /// Only a complete, known OSC 7501 payload belongs to Codex. This is a
+    /// hint for local UI actions, never authority to access the clipboard.
+    pub fn codex_state(self) -> Option<CodexState> {
+        if self.code != OscCode::CodexState {
+            return None;
+        }
+        match self.value? {
+            b"state=working:app=codex" => Some(CodexState::Working),
+            b"state=done:app=codex" => Some(CodexState::Done),
+            b"state=idle:app=codex" => Some(CodexState::Idle),
+            _ => None,
         }
     }
 
@@ -115,6 +131,7 @@ impl<'a> OscPacket<'a> {
         *reply_terminator = self.terminator();
         let value = self.text()?;
         Some(match self.code {
+            OscCode::CodexState => NativeOsc::CodexState(self.codex_state()?),
             OscCode::Title(command) => NativeOsc::Title(command, value),
             OscCode::Color(command) => NativeOsc::Color(command, value),
             OscCode::Directory => NativeOsc::Directory(value),
@@ -164,6 +181,14 @@ pub enum NativeOsc<'a> {
     ClipboardExtension(&'a str, Option<&'a str>),
     ShellMarker(&'a str, Option<ShellMarkerPosition>),
     JshSession(&'a str),
+    CodexState(CodexState),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodexState {
+    Working,
+    Done,
+    Idle,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -278,6 +303,21 @@ mod tests {
                 b"133;Ax;meta",
                 Some(NativeOsc::ShellMarker("Ax;meta", None)),
             ),
+            (
+                b"7501;state=working:app=codex",
+                Some(NativeOsc::CodexState(CodexState::Working)),
+            ),
+            (
+                b"7501;state=idle:app=codex",
+                Some(NativeOsc::CodexState(CodexState::Idle)),
+            ),
+            (
+                b"7501;state=done:app=codex",
+                Some(NativeOsc::CodexState(CodexState::Done)),
+            ),
+            (b"7501;state=working:app=codex-other", None),
+            (b"7501;state=working:app=codex;more", None),
+            (b"7501;state=unknown:app=codex", None),
             (b"7770;trim me", None),
         ];
         for profile in [NativeOscProfile::Ember, NativeOscProfile::Frost] {

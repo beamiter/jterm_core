@@ -4,14 +4,17 @@
 Run inside a private Xvfb session, or use --backend wayland on a private
 Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
-supplies its normal PTY identity.
+supplies its normal PTY identity. The --image-clipboard case starts its own
+private Xvfb desktop because it replaces the clipboard during the test.
 """
 
 import argparse
+import base64
 from contextlib import contextmanager, nullcontext
 import ctypes
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -59,7 +62,7 @@ MOVE = re.compile(
     CUP + rb"\x1b_Ga=d,d=i,i=(\d+),q=2;\x1b\\"
     rb"\x1b_Ga=p,i=\3,c=(\d+),r=(\d+),C=1,q=2;"
 )
-CONTINUATION = re.compile(rb"\x1b_Gm=0;[^\x1b]*\x1b\\")
+CONTINUATION = re.compile(rb"\x1b_Gm=0(?:,q=2)?;[^\x1b]*\x1b\\")
 DELETE_IMAGE = re.compile(rb"\x1b_Ga=d,d=I,i=(\d+),q=2;")
 KITTY_ESCAPE = re.compile(rb"\x1b\[27(?:;[0-9:]+)?u")
 UNAVAILABLE = re.compile(
@@ -80,7 +83,7 @@ def load_fixture(path):
     return module
 
 
-def preview_response(base, image, second=None):
+def preview_response(base, image, second=None, *, inline=False):
     class SidebarHandler(base.Handler):
         def stream(self, fixture):
             def emit(kind, **fields):
@@ -88,6 +91,8 @@ def preview_response(base, image, second=None):
                 self.wfile.flush()
 
             body = f"[{LINK}]({image})"
+            if inline:
+                body = f"### New interface\n\n!{body}\n\n- Caption following the preview"
             if second is not None:
                 body += ("\n\nThe first image shows the original palette."
                          "\n\nThe next image has a different size."
@@ -123,6 +128,8 @@ def shell(output, cli, primary_color):
     sys.stdout.write("\033[?1049h\033[2J")
     for (row, col), (r, g, b) in zip(MARK_CELLS, MARKS):
         sys.stdout.write(f"\033[{row};{col}H\033[48;2;{r};{g};{b}m \033[0m")
+    # Keep the caret glow out of the color samples on the WebKit canvas.
+    sys.stdout.write("\033[H")
     sys.stdout.flush()
     (output / "calibrated").touch()
     wait_for((output / "calibration-seen").is_file, "primary screen fixture request")
@@ -295,7 +302,7 @@ def write_fixture_image(path, size, colors, seed):
     image.save(path)
 
 
-def prepare(base, fixture, output, codex, second_size=None, colors=COLORS, primary_color=PRIMARY_COLOR):
+def prepare(base, fixture, output, codex, second_size=None, colors=COLORS, primary_color=PRIMARY_COLOR, *, inline=False):
     env, work = fixture.write_profile(output, mode="fullscreen")
     config = output / "codex-home/config.toml"
     # Exercise Codex's default screen selection. The transcript fixture sets
@@ -306,6 +313,19 @@ def prepare(base, fixture, output, codex, second_size=None, colors=COLORS, prima
     bin_dir = output / "bin"
     bin_dir.mkdir()
     (bin_dir / "codex").symlink_to(codex)
+    # Keep the user's real viewer out of the private desktop. Save exactly
+    # what the desktop would receive, including any accidental extra opens.
+    opener = bin_dir / "xdg-open"
+    opener.write_text("""#!/bin/sh
+set -eu
+test "$#" -eq 1
+test "$(stat -c %a "$1")" = 600
+out=$(dirname "$0")/..
+name=$(mktemp "$out/opened-XXXXXXXX")
+cp "$1" "$name"
+mv "$name" "$name.png"
+""")
+    opener.chmod(0o700)
     if node := shutil.which("node"):
         (bin_dir / "node").symlink_to(Path(node).resolve())
     env["PATH"] = os.pathsep.join((str(bin_dir), env["PATH"]))
@@ -314,7 +334,7 @@ def prepare(base, fixture, output, codex, second_size=None, colors=COLORS, prima
     second = work / "other-colors.png" if second_size else None
     if second is not None:
         write_fixture_image(second, second_size, SECOND_COLORS, 75923)
-    fixture.server.RequestHandlerClass = preview_response(base, image_path, second)
+    fixture.server.RequestHandlerClass = preview_response(base, image_path, second, inline=inline)
     cli = ["codex", "--no-daemon", base.PROMPT]
     launcher = output / "fixture-shell"
     command = [sys.executable, str(Path(__file__).resolve()), "--fixture-shell", str(output),
@@ -390,11 +410,12 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
 
 
 def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer,
-                   second_size=None, backend="x11", pointer_client=None):
+                   second_size=None, backend="x11", pointer_client=None, inline=False, clipboard=False):
     with base.LoopbackResponses() as fixture:
-        env, work = prepare(base, fixture, output, codex, second_size)
+        env, work = prepare(base, fixture, output, codex, second_size, inline=inline)
         with native_app(app_name, binary, output, env, work, mode, ember_renderer, backend) as (app, env):
-            return exercise(app, app_name, env, output, second_size, backend, pointer_client)
+            return exercise(app, app_name, env, output, second_size, backend, pointer_client,
+                            inline=inline, clipboard=clipboard)
 
 
 class NativeWindow:
@@ -555,8 +576,91 @@ def read_capture(output, name="wire.log"):
     return path.read_bytes() if path.exists() else b""
 
 
-def exercise(app, app_name, env, output, second_size=None, backend="x11", pointer_client=None):
-    desktop = native_window(app, env, output, backend, pointer_client=pointer_client)
+def check_clipboard(app, desktop, output, env, point, expected):
+    """Run after checking the preview has rendered and before any ordinary click."""
+    def clipboard_text(value):
+        subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=value,
+                       env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        wait_for(lambda: subprocess.run(["xclip", "-selection", "clipboard", "-o"], env=env,
+                                       capture_output=True, timeout=3).stdout == value, "X11 text clipboard", app, 4)
+
+    def clipboard_png():
+        data = subprocess.run(["xclip", "-selection", "clipboard", "-t", "image/png", "-o"],
+                              env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3)
+        return data.stdout if data.returncode == 0 and data.stdout.startswith(b"\x89PNG\r\n\x1a\n") else None
+
+    def ensure_closed():
+        if any(output.glob("opened-*.png")):
+            raise RuntimeError("Copy or paste unexpectedly launched the image viewer")
+
+    def read_keys():
+        return read_capture(output, "wire-input.log")
+
+    def press(chord, label, expected_wire, marker=None):
+        incoming, outgoing = len(read_keys()), len(read_capture(output))
+        desktop.key(chord)
+        try:
+            wait_for(lambda: expected_wire in read_keys()[incoming:], f"{label} PTY key", app, 5)
+            if marker:
+                # Codex positions each double-width character with a CUP escape.
+                wait_for(lambda: marker in re.sub(CUP, b"", read_capture(output)[outgoing:]),
+                         f"Codex to paint {marker!r}", app, 6)
+        finally:
+            time.sleep(.25)
+            desktop.screenshot(label)
+            keys = read_keys()[incoming:]
+            events[label] = repr(keys)
+            (output / "keys.json").write_text(json.dumps(events, indent=2))
+        if keys.count(expected_wire) != 1 or b"\x89PNG" in keys or b"\\89PNG" in keys:
+            raise RuntimeError(f"{label} did not deliver exactly once: {keys[:120]!r}")
+        ensure_closed()
+
+    # Start with text so pixels from any previous process cannot satisfy a failed copy.
+    clipboard_text(b"clipboard-before-copy")
+    history = output / "codex-home/history.jsonl"
+    original = wait_for(lambda: history.read_bytes() if history.is_file() else None,
+                        "Codex prompt history", app, 4)
+    start = len(read_capture(output))
+    events = {}
+    time.sleep(.45)
+    desktop.command("xdotool", "mousemove", "--window", desktop.window, *map(str, point),
+                    "keydown", "Control_L", "sleep", "0.12", "click", "1",
+                    "sleep", "0.1", "keyup", "Control_L")
+    ensure_closed()
+    png = wait_for(clipboard_png, "Ctrl-click to place image/png on the clipboard", app, 5)
+    (output / "copied.png").write_bytes(png)
+    with Image.open(io.BytesIO(png)) as image:
+        if (image.format != "PNG" or image.size != expected.size
+                or image.convert("RGBA").tobytes() != expected.tobytes()):
+            raise RuntimeError("Clipboard pixels differ from the PNG uploaded by Codex")
+    ensure_closed()
+    # Do not replace the clipboard between the two image pastes.
+    for number, chord in enumerate(("ctrl+shift+v", "shift+Insert"), 1):
+        marker = f"[Image #{number}]".encode()
+        if marker in read_capture(output):
+            raise RuntimeError(f"Unexpected image already attached before {chord}")
+        press(chord, f"image-{number}", b"\x1b[118;5u", marker)
+    if b"[Image #3]" in read_capture(output):
+        raise RuntimeError("Extra attachment after two desktop paste commands")
+    for number, chord in enumerate(("ctrl+shift+v", "shift+Insert"), 1):
+        text = ("PASTE-1-ok" if number == 1 else "请看两张图").encode()
+        clipboard_text(text)
+        press(chord, f"text-{number}", b"\x1b[200~" + text + b"\x1b[201~", text)
+    press("shift+Return", "shift-return", b"\x1b[13;2u")
+    # Keep editing to ensure the previous command stayed in the composer.
+    clipboard_text(b"second-line")
+    press("ctrl+shift+v", "second-line", b"\x1b[200~second-line\x1b[201~", b"second-line")
+    ensure_closed()
+    if history.read_bytes() != original or b"7501;state=working:app=codex" in read_capture(output)[start:]:
+        raise RuntimeError("The draft was submitted instead of inserting a newline")
+    return {"clipboard_pixels": expected.size, "attachments": 2, "draft_unsubmitted": True, "events": events}
+
+
+def exercise(app, app_name, env, output, second_size=None, backend="x11", pointer_client=None, *, inline=False, clipboard=False):
+    # Aether's 12px cells need extra width for two panes. Otherwise
+    # Codex covers the second link with a full-width image.
+    size = (1592, 850) if app_name == "aether" and not inline else WINDOW_SIZE
+    desktop = native_window(app, env, output, backend, size, pointer_client)
     screenshot = desktop.screenshot
 
     def read_wire():
@@ -597,15 +701,19 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
             raise RuntimeError("Default codex launch did not enter the alternate screen")
         return next(reversed(list(LINK_POSITION.finditer(wire))), None)
 
-    wait_for(preview_link, "Codex preview link", app)
+    if not inline:
+        wait_for(preview_link, "Codex preview link", app)
+    else:
+        wait_for(lambda: ALT_SCREEN in read_wire(), "fullscreen Codex reply", app)
     identity = json.loads((output / "terminal.json").read_text())
     if identity["program"] != f"{app_name}-kitty":
         raise RuntimeError(f"Unexpected frontend PTY identity {identity!r}")
     wait_for(lambda: visible_colors("primary-covered", primary_color, False),
              "primary screen hidden by Codex", app)
-    time.sleep(.4)
-    # A late frame can move the first link while the primary screen disappears.
-    desktop.click_preview(grid, preview_link(), "link")
+    if not inline:
+        time.sleep(.4)
+        # A late frame can move the first link while the primary screen disappears.
+        desktop.click_preview(grid, preview_link(), "link")
 
     def upload():
         wire = read_wire()
@@ -613,10 +721,43 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
             raise RuntimeError("Codex reported that the terminal cannot preview images")
         return UPLOAD.search(wire) if CONTINUATION.search(wire) else None
 
-    first = wait_for(upload, "chunked Codex sidebar upload", app)
+    first = wait_for(upload, "chunked Codex image upload", app)
     row, col, first_cols, first_rows, _ = map(int, first.groups())
-    before = wait_for(lambda: visible_colors("preview", COLORS, True), "sidebar pixels", app)
-    if min(box[0] for box in before) <= 1356 / 2:
+    before = wait_for(lambda: visible_colors("preview", COLORS, True), "preview pixels", app)
+    # Compare against the actual PNG uploaded by Codex. It may have
+    # downsampled the source before sending it to the terminal.
+    chunks = re.findall(rb"\x1b_G[^;\x1b]*;([^\x1b]+)\x1b\\", read_wire()[first.start():])
+    with Image.open(io.BytesIO(base64.b64decode(b"".join(chunks)))) as sent:
+        expected = sent.convert("RGBA")
+    x0, y0, x1, y1, _ = before[0]
+    point = ((x0 + x1) // 2, (y0 + y1) // 2)
+    if clipboard:
+        return {"terminal": identity, **check_clipboard(app, desktop, output, env, point, expected)}
+    if inline:
+        # The first blank cell beyond the preview must not be a click target.
+        desktop.click(max(box[2] for box in before) + 16, point[1])
+        time.sleep(.4)
+    if backend == "x11":
+        desktop.command("xdotool", "mousemove", "--window", desktop.window, *map(str, point),
+                        "mousedown", "1", "sleep", "0.12", "mousemove_relative", "22", "10", "sleep", "0.12",
+                        "mousemove", "--window", desktop.window, *map(str, point), "mouseup", "1")
+        time.sleep(.5)
+    if list(output.glob("opened-*.png")):
+        raise RuntimeError("Opened an image without a click on the preview")
+    desktop.click(*point)
+    opened = wait_for(lambda: next(output.glob("opened-*.png"), None),
+                      "one desktop image handoff", app)
+    with Image.open(opened) as viewed:
+        if (viewed.format != "PNG" or viewed.size != expected.size
+                or viewed.convert("RGBA").tobytes() != expected.tobytes()):
+            raise RuntimeError("Viewer received different pixels from the Codex upload")
+    if inline:
+        time.sleep(.4)
+        if len(list(output.glob("opened-*.png"))) != 1:
+            raise RuntimeError("Unexpected additional image viewer launches")
+        return {"viewer_pixels": expected.size, "terminal": identity, "inline_preview": before}
+
+    if min(box[0] for box in before) <= size[0] / 2:
         raise RuntimeError(f"Preview outside the right sidebar: {before!r}")
 
     left, top, cw, ch = preview_grid(app_name, grid, before, (row, col, first_cols, first_rows))
@@ -644,7 +785,7 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
                                 "large image placement after switching back", app)
             switches.update(source=second_size, placement_before_resize=previous)
     offset = len(read_wire())
-    desktop.resize((1080, 850))
+    desktop.resize(WINDOW_SIZE if app_name == "aether" else (1080, 850))
 
     def moved():
         return next((placement for placement in image_placements(read_wire()[offset:])
@@ -697,7 +838,9 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
     wait_for(lambda: received.is_file() and received.read_text() == PRIMARY_INPUT + "\n",
              "keyboard input received by the originating PTY", app)
     (output / "checked-primary-input").touch()
-    return {"terminal": identity, "alternate_screen": True,
+    if len(list(output.glob("opened-*.png"))) != 1:
+        raise RuntimeError("Unexpected additional image viewer launches")
+    return {"viewer_pixels": expected.size, "terminal": identity, "alternate_screen": True,
             "preview": before, "resized": after, "closed": closed,
             **({"switches": switches} if switches else {}),
             "primary_restored": primary, "primary_input_received": True}
@@ -863,6 +1006,12 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
 
         row, col, cols, rows = wait_for(moved, f"{label} updated Codex image placement", app)
         left, top, cell_width, cell_height = session["paint_grid"]
+        if app_name == "aether":
+            # The sidebar narrows with the window. Infer the new grid origin
+            # from the right edge and the resized PTY, independently of paint.
+            with open(session["pty"], "rb", buffering=0) as tty:
+                current_cols = os.get_terminal_size(tty.fileno()).columns
+            left += size[0] - WINDOW_SIZE[0] + (session["terminal"]["columns"] - current_cols) * cell_width
         bounds = (left + (col - 1) * cell_width, top + (row - 1) * cell_height,
                   left + (col - 1 + cols) * cell_width, top + (row - 1 + rows) * cell_height)
         pixels = capture(f"{label}-resized", active, inactive, bounds=bounds, size=size)
@@ -1050,6 +1199,10 @@ def main():
     parser.add_argument("--pointer-client", type=Path, help="native-pointer executable for the Wayland backend")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--image-clipboard", action="store_true",
+                       help="copy an inline image, paste two attachments, and edit an unsent draft")
+    cases.add_argument("--inline-image", action="store_true",
+                       help="click a Markdown image embedded in the assistant reply")
     cases.add_argument("--switch-image", dest="second_size", action="store_const", const=(300, 124),
                        help="switch between two Codex image tabs")
     cases.add_argument("--large-image", dest="second_size", action="store_const", const=LARGE_IMAGE_SIZE,
@@ -1063,6 +1216,16 @@ def main():
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if args.image_clipboard:
+        if args.backend != "x11" or not shutil.which("xclip"):
+            parser.error("--image-clipboard requires X11 and xclip")
+        if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
+            env = os.environ.copy()
+            for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
+                env.pop(key, None)
+            env["JTERM_PRIVATE_CLIPBOARD_TEST"] = "1"
+            return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 1700x1100x24",
+                                    "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
     if args.backend == "wayland":
         if os.environ.get("DISPLAY") or not all(os.environ.get(key) for key in ("WAYLAND_DISPLAY", "SWAYSOCK")):
             parser.error("launch inside a private native Sway session with Xwayland disabled")
@@ -1100,7 +1263,8 @@ def main():
             else:
                 result.update(check_frontend(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, args.second_size, args.backend,
-                                             args.pointer_client))
+                                             args.pointer_client, inline=args.inline_image or args.image_clipboard,
+                                             clipboard=args.image_clipboard))
             result["status"] = "pass"
         except (RuntimeError, OSError, subprocess.SubprocessError) as error:
             result.update(status="fail", error=str(error))
