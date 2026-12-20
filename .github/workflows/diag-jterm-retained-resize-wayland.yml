@@ -1,0 +1,38 @@
+name: Native Wayland GTK retention during concurrent PTY output and resize
+on:
+  push:
+    branches: [diag/jterm-retained-resize-wayland-dec20]
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Install distribution-signed native test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sway wtype grim wl-clipboard libgtk-4-dev libpcre2-dev dbus python3-pil fonts-dejavu-core
+      - name: Keep native scrollback anchored through width changes while PTY writes
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 -m py_compile tools/diag-jterm-retained-resize-wayland.py
+          bash -n tools/diag-jterm-retained-resize-wayland.sh
+          evidence="$RUNNER_TEMP/jterm-retained-resize-wayland"
+          runtime="$(mktemp -d)"
+          chmod 700 "$runtime"
+          mkdir -p "$evidence"
+          cargo build --target-dir "$RUNNER_TEMP/gtk-wayland-build" --locked --release \
+            --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_width_copy_probe
+          XDG_RUNTIME_DIR="$runtime" dbus-run-session -- bash tools/diag-jterm-retained-resize-wayland.sh \
+            session "$RUNNER_TEMP/gtk-wayland-build/release/examples/native_width_copy_probe" "$evidence" 1000
+          cat "$evidence/receipt.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-retained-resize-wayland-limits
+          path: ${{ runner.temp }}/jterm-retained-resize-wayland
