@@ -1,4 +1,4 @@
-name: Native Wayland GTK retention during concurrent PTY output and resize with Unicode clipboard
+name: Native Wayland GTK retention during concurrent PTY output and resize with a Unicode soft-wrap clipboard boundary
 on:
   push:
     branches: [diag/jterm-retained-resize-wayland-dec20]

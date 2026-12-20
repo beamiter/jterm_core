@@ -5,7 +5,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 import termios
 
-CLIP = "AX界e\u0301🙂BY"
+CLIP = "p" * 60 + "界e\u0301🙂BY"
 
 def winsize():
     return list(struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0"*8)))
@@ -176,35 +176,46 @@ with (root/"gtk.log").open("wb") as log:
         assert produced["rows"]==680
         for phase in notes:
             assert produced["first_ns"]<phase["resize_action_ns"]<produced["last_ns"], (produced,phase)
-        final_mark = assess(tool)
-        assert final_mark, "archive witness not visible when ongoing output finished"
-        _, rect, ys, _ = final_mark
-        cell_w = (rect[2]-rect[0]) // 100
-        cell_h = len(ys)
-        assert cell_w==8 and cell_h==17, (rect,ys)
-        # The exact text is on row 104, two rows below the painted color
-        # witness on row 102 after re-expansion to 121 columns.
-        x0 = rect[0]+1
-        x1 = rect[0]+9*cell_w+1
-        yy = rect[1]+2*cell_h+cell_h//2
-        assert 0 <= x0 < x1 < 1280 and 0 <= yy < 800
-        subprocess.run([os.environ["JTERM_DIAG_VIRTUAL_POINTER"],str(x0),str(yy),str(x1),str(yy)],
-                       check=True,timeout=5)
-        capture().save(root/"04-native-selection.png")
-        subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl","-s","100"],
-                       check=True,timeout=4)
-        def output_selection():
-            read=subprocess.run(["wl-paste","--no-newline"],capture_output=True,timeout=4)
-            if read.returncode==0:
-                return read.stdout
-            (root/"clipboard-stderr.log").write_bytes(read.stderr)
-            return None
-        copied=wait("clipboard absent after real native selection",output_selection)
-        assert copied==CLIP.encode("utf-8"), (copied.hex(),CLIP.encode("utf-8").hex())
-        capture().save(root/"04-native-selection.png")
-        record(root/"native-copy.json",{"native_selection":True,"utf8_hex":copied.hex(),
-                   "expected_utf8_hex":CLIP.encode("utf-8").hex(),"gdk_backend":"wayland"})
-        print("WAYLAND_WIDE_CLIPBOARD",copied.hex(),flush=True)
+        def resize_for_copy(width, cols):
+            send(f"[con_id={w}] resize set width {width} px height 550 px; [con_id={w}] move position 30 40")
+            def page():
+                texture=assess(tool)
+                return texture if texture and json.loads((root/"grid.json").read_text())[:2]==[29,cols] else None
+            return wait(f"history still visible for clipboard at {cols} columns",page)
+        def select_copy(texture, cols):
+            _, rect, ys, count=texture
+            assert rect[1]==mark[1][1] and count==13600, (cols,rect,count)
+            cell_w,cell_h=8,17
+            x0=rect[0]+1
+            wrapped=cols==61
+            # Row 104 follows the 100-cell marker on row 102 and one
+            # short history line. At width 61, the mark gains a row and
+            # the Han head at column 60 spills onto the next visual row.
+            y0=rect[1]+(3 if wrapped else 2)*cell_h+cell_h//2
+            y1=y0+cell_h if wrapped else y0
+            x1=rect[0]+(7 if wrapped else 67)*cell_w+1
+            assert 0<=x0<x1<1280 and 0<=y0<=y1<800
+            subprocess.run([os.environ["JTERM_DIAG_VIRTUAL_POINTER"],str(x0),str(y0),str(x1),str(y1)],
+                           check=True,timeout=5)
+            capture().save(root/f"04-native-selection-{cols}.png")
+            subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl","-s","100"],
+                           check=True,timeout=4)
+            def output_selection():
+                read=subprocess.run(["wl-paste","--no-newline"],capture_output=True,timeout=4)
+                if read.returncode==0:
+                    return read.stdout
+                (root/"clipboard-stderr.log").write_bytes(read.stderr)
+                return None
+            copied=wait(f"clipboard absent in actual {cols}-column view",output_selection)
+            assert copied==CLIP.encode("utf-8"), (cols,copied.hex(),CLIP.encode("utf-8").hex())
+            print("WAYLAND_WIDE_CLIPBOARD",cols,copied.hex(),flush=True)
+            return copied.hex()
+        assert assess(tool),"archive witness not visible when concurrent output stopped"
+        a=select_copy(resize_for_copy(520,61),61)
+        b=select_copy(resize_for_copy(1000,121),121)
+        assert a==b
+        record(root/"native-copy.json",{"native_selection":True,"utf8_hex":a,
+               "widths":[61,121],"expected_utf8_hex":CLIP.encode("utf-8").hex(),"gdk_backend":"wayland"})
         shift("End")
         im=wait("newest live marker not rendered",lambda:(v if (v:=assess(live_end)) and not assess(tool) else None))
         im[0].save(root/"05-live-again.png")
