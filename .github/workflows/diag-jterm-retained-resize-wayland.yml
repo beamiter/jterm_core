@@ -16,7 +16,7 @@ jobs:
       - name: Install distribution-signed native test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends sway wtype grim wl-clipboard libgtk-4-dev libpcre2-dev dbus python3-pil fonts-dejavu-core
+          sudo apt-get install -y --no-install-recommends sway wtype grim wl-clipboard libgtk-4-dev libpcre2-dev libwayland-dev dbus python3-pil fonts-dejavu-core
       - name: Keep native scrollback anchored through width changes while PTY writes
         run: |
           set -euo pipefail
@@ -26,6 +26,18 @@ jobs:
           runtime="$(mktemp -d)"
           chmod 700 "$runtime"
           mkdir -p "$evidence"
+          protocol="$RUNNER_TEMP/virtual-pointer-build"
+          mkdir "$protocol"
+          (cd "$protocol"; apt-get download librust-wayland-protocols-wlr-dev)
+          dpkg-deb -x "$protocol"/librust-wayland-protocols-wlr-dev_*.deb "$protocol/dist"
+          xml="$(find "$protocol/dist" -name 'wlr-virtual-pointer-unstable-v1.xml' -print -quit)"
+          test -r "$xml"
+          wayland-scanner client-header "$xml" "$protocol/diag-virtual-pointer.h"
+          wayland-scanner private-code "$xml" "$protocol/diag-virtual-pointer.c"
+          cc -std=c11 -Wall -Wextra -Werror -I"$protocol" \
+            tools/diag-jterm-wayland-pointer.c "$protocol/diag-virtual-pointer.c" \
+            $(pkg-config --cflags --libs wayland-client) -o "$protocol/pointer"
+          export JTERM_DIAG_VIRTUAL_POINTER="$protocol/pointer"
           cargo build --target-dir "$RUNNER_TEMP/gtk-wayland-build" --locked --release \
             --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_width_copy_probe
           XDG_RUNTIME_DIR="$runtime" dbus-run-session -- bash tools/diag-jterm-retained-resize-wayland.sh \

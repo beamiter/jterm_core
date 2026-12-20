@@ -187,18 +187,18 @@ with (root/"gtk.log").open("wb") as log:
         x0 = rect[0]+1
         x1 = rect[0]+9*cell_w+1
         yy = rect[1]+2*cell_h+cell_h//2
-        send(f"seat seat0 cursor set {x0} {yy}")
-        send("seat seat0 cursor press button1")
-        try:
-            send(f"seat seat0 cursor set {x1} {yy}")
-            time.sleep(.12)
-        finally:
-            send("seat seat0 cursor release button1")
+        assert 0 <= x0 < x1 < 1280 and 0 <= yy < 800
+        subprocess.run([os.environ["JTERM_DIAG_VIRTUAL_POINTER"],str(x0),str(yy),str(x1),str(yy)],
+                       check=True,timeout=5)
+        capture().save(root/"04-native-selection.png")
         subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl","-s","100"],
                        check=True,timeout=4)
         def output_selection():
             read=subprocess.run(["wl-paste","--no-newline"],capture_output=True,timeout=4)
-            return read.stdout if read.returncode==0 else None
+            if read.returncode==0:
+                return read.stdout
+            (root/"clipboard-stderr.log").write_bytes(read.stderr)
+            return None
         copied=wait("clipboard absent after real native selection",output_selection)
         assert copied==CLIP.encode("utf-8"), (copied.hex(),CLIP.encode("utf-8").hex())
         capture().save(root/"04-native-selection.png")
