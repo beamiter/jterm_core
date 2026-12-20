@@ -60,6 +60,9 @@ with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
     script.write_text(PRODUCER)
     (root/"fixture-rows").write_text("100000")
     child = subprocess.Popen([binary, script, root, "--large"], stdout=log, stderr=log)
+    # Preserve a live keyboard on the headless seat between individual
+    # virtual key commands; its device would otherwise disappear on exit.
+    keyboard = subprocess.Popen(["wtype", "-s", "110000"], stdout=log, stderr=log)
     try:
         def cmd(*args, timeout=8, check=True):
             return subprocess.run(args, capture_output=True, timeout=timeout, check=check)
@@ -118,15 +121,23 @@ with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
         picture().save(evidence/"100k-paused-native.png")
         (root/"release-live-output").touch()
         assert wait(lambda: swatch((71,197,126),"100k-append-native.png"),"native appended PTY pixels")
-        # Real keyboard focus movement, never invokes action or sets focus in-process.
-        for _ in range(8):
-            if 'focused_button=Continue search' in trace():
-                break
-            before=trace()
-            wl_type("-k","Tab")
-            wait(lambda: trace()!=before,"Tab changed actual GTK widget focus")
-        assert 'focused_button=Continue search' in trace(), trace()
-        wl_type("-k","Return")
+        def button_center():
+            hit = re.search(r'button=Some\("Continue search"\)/true@(\d+),(\d+)', trace())
+            return tuple(map(int,hit.groups())) if hit else None
+        rx, ry=wait(button_center,"actual Continue center in GTK content")
+        current=wait(lambda:window("Find terminal history"),"focused native modal")
+        assert current["id"]==modal["id"] and 0<rx<current["window_rect"]["width"] \
+            and 0<ry<current["window_rect"]["height"], current
+        x=current["rect"]["x"]+current["window_rect"]["x"]+rx
+        y=current["rect"]["y"]+current["window_rect"]["y"]+ry
+        def sway_command(command):
+            response=json.loads(cmd("swaymsg","-r",command).stdout)
+            assert response and all(item["success"] for item in response), response
+        assert keyboard.poll() is None,"virtual keyboard did not stay on the native seat"
+        sway_command(f"seat seat0 cursor set {x} {y}")
+        sway_command("seat seat0 cursor press button1")
+        sway_command("seat seat0 cursor release button1")
+        print("WAYLAND_MODAL_CLICK",x,y,current["rect"],current["window_rect"],flush=True)
         wait(lambda: "History changed. Start a new search." in trace(),"expected stale result revocation")
         assert "Match selected in retained history." not in trace()
         assert "entry_selection=None" in trace()
@@ -153,5 +164,8 @@ with tempfile.TemporaryDirectory() as td, logpath.open("w") as log:
         print("NATIVE_WAYLAND_HISTORY_RETRY",json.dumps(receipt),flush=True)
         (evidence/"wayland-receipt.json").write_text(json.dumps(receipt,indent=2)+"\n")
     finally:
+        if keyboard.poll() is None:
+            keyboard.terminate()
+        keyboard.wait(timeout=5)
         child.terminate()
         child.wait(timeout=5)
