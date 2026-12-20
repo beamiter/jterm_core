@@ -16,12 +16,13 @@ runuser -u peer -- env HOME=/home/peer cargo build --target-dir "$build" --locke
 test -x "$build/release/examples/native_find_peer_witness"
 cc -std=c11 -O3 -Wall -Wextra -Werror /checkout/tools/diag-find-frame-sample.c -o "$build/frame-sample" $(pkg-config --cflags --libs x11)
 mountpoint -q /evidence
-runuser -u peer -- env HOME=/home/peer XDG_RUNTIME_DIR="$runtime" GDK_BACKEND=x11 GTK_A11Y=atspi JTERM_FIND_SAMPLE_BIN="$build/frame-sample" LIBGL_ALWAYS_SOFTWARE=1 \
-  dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' \
-  bash /checkout/tools/diag-ghostty-14-native.sh --inside-display
+printf 'PAIRED_NATIVE_ORDER jterm_then_ghostty\n'
 runuser -u peer -- env HOME=/home/peer XDG_RUNTIME_DIR="$runtime" GDK_BACKEND=x11 JTERM_FIND_SAMPLE_BIN="$build/frame-sample" GSK_RENDERER=cairo GTK_A11Y=atspi LIBGL_ALWAYS_SOFTWARE=1 \
   dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' \
   python /checkout/tools/diag-jterm-native-find.py "$build/release/examples/native_find_peer_witness" /receipts/jterm
+runuser -u peer -- env HOME=/home/peer XDG_RUNTIME_DIR="$runtime" GDK_BACKEND=x11 GTK_A11Y=atspi JTERM_FIND_SAMPLE_BIN="$build/frame-sample" LIBGL_ALWAYS_SOFTWARE=1 \
+  dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24 -nolisten tcp' \
+  bash /checkout/tools/diag-ghostty-14-native.sh --inside-display
 printf 'Ghostty PTY at producer write: '; cat /evidence/pty-geometry.json; printf '\n'
 printf 'JTerm PTY at producer write: '; cat /receipts/jterm/pty-geometry.json; printf '\n'
 python - <<'PY'
