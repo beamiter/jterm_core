@@ -5,6 +5,8 @@ from pathlib import Path
 from PIL import Image, ImageChops
 import termios
 
+CLIP = "AX界e\u0301🙂BY"
+
 def winsize():
     return list(struct.unpack("HHHH", fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0"*8)))
 
@@ -29,6 +31,8 @@ if len(sys.argv)==2:
     for i in range(n):
         if i==102:
             history+=b"\x1b[48;2;18;241;197m"+b" "*100+b"\x1b[0m\r\n"
+        elif i==104:
+            history+=CLIP.encode("utf-8")+b"\r\n"
         elif i<70:
             history+=(f"long preceding row {i:03d} "+"w"*70+"\r\n").encode()
         else:
@@ -172,10 +176,38 @@ with (root/"gtk.log").open("wb") as log:
         assert produced["rows"]==680
         for phase in notes:
             assert produced["first_ns"]<phase["resize_action_ns"]<produced["last_ns"], (produced,phase)
-        assert assess(tool), "archive witness not visible when ongoing output finished"
+        final_mark = assess(tool)
+        assert final_mark, "archive witness not visible when ongoing output finished"
+        _, rect, ys, _ = final_mark
+        cell_w = (rect[2]-rect[0]) // 100
+        cell_h = len(ys)
+        assert cell_w==8 and cell_h==17, (rect,ys)
+        # The exact text is on row 104, two rows below the painted color
+        # witness on row 102 after re-expansion to 121 columns.
+        x0 = rect[0]+1
+        x1 = rect[0]+9*cell_w+1
+        yy = rect[1]+2*cell_h+cell_h//2
+        send(f"seat seat0 cursor set {x0} {yy}")
+        send("seat seat0 cursor press button1")
+        try:
+            send(f"seat seat0 cursor set {x1} {yy}")
+            time.sleep(.12)
+        finally:
+            send("seat seat0 cursor release button1")
+        subprocess.run(["wtype","-M","ctrl","-M","shift","-k","c","-m","shift","-m","ctrl","-s","100"],
+                       check=True,timeout=4)
+        def output_selection():
+            read=subprocess.run(["wl-paste","--no-newline"],capture_output=True,timeout=4)
+            return read.stdout if read.returncode==0 else None
+        copied=wait("clipboard absent after real native selection",output_selection)
+        assert copied==CLIP.encode("utf-8"), (copied.hex(),CLIP.encode("utf-8").hex())
+        capture().save(root/"04-native-selection.png")
+        record(root/"native-copy.json",{"native_selection":True,"utf8_hex":copied.hex(),
+                   "expected_utf8_hex":CLIP.encode("utf-8").hex(),"gdk_backend":"wayland"})
+        print("WAYLAND_WIDE_CLIPBOARD",copied.hex(),flush=True)
         shift("End")
         im=wait("newest live marker not rendered",lambda:(v if (v:=assess(live_end)) and not assess(tool) else None))
-        im[0].save(root/"04-live-again.png")
+        im[0].save(root/"05-live-again.png")
         record(root/"receipt.json",{"passed":True,"offered_history_rows":int(sys.argv[3]),
             "history_wide_area":wide_area,"phases":notes,"producer":produced,
             "scope":"native Wayland GTK on a private software headless Sway output, real PTY resize and concurrent producer; not latency benchmark"})

@@ -1,4 +1,4 @@
-name: Native Wayland GTK retention during concurrent PTY output and resize
+name: Native Wayland GTK retention during concurrent PTY output and resize with Unicode clipboard
 on:
   push:
     branches: [diag/jterm-retained-resize-wayland-dec20]
@@ -8,10 +8,6 @@ jobs:
   scope:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        rows: [20000]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,10 +29,10 @@ jobs:
           cargo build --target-dir "$RUNNER_TEMP/gtk-wayland-build" --locked --release \
             --manifest-path crates/jterm_gtk_view/Cargo.toml --example native_width_copy_probe
           XDG_RUNTIME_DIR="$runtime" dbus-run-session -- bash tools/diag-jterm-retained-resize-wayland.sh \
-            session "$RUNNER_TEMP/gtk-wayland-build/release/examples/native_width_copy_probe" "$evidence" "${{ matrix.rows }}"
+            session "$RUNNER_TEMP/gtk-wayland-build/release/examples/native_width_copy_probe" "$evidence" 20000
           cat "$evidence/receipt.json"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: jterm-retained-resize-wayland-${{ matrix.rows }}-rows
+          name: jterm-retained-resize-wayland-limits
           path: ${{ runner.temp }}/jterm-retained-resize-wayland
