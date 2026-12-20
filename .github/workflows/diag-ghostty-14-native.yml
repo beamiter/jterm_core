@@ -1,7 +1,7 @@
-name: Profile first native JTerm Find by phase
+name: Split native Find dispatch, GTK after-paint, and X11 observation
 on:
   push:
-    branches: [diag/find-phase-native-dec21]
+    branches: [diag/find-present-timeline-dec21]
 permissions:
   contents: read
 jobs:

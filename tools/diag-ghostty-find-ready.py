@@ -335,7 +335,8 @@ if "cold" in sys.argv:
     observer.stdin.close()
     assert observer.wait(timeout=4) == 0
     result=dict(input_to_paint_us=(seen_at-start)/1000,enter_to_paint_us=(seen_at-submit)/1000,
-                polls=polls,visible_archived_pixels=count)
+                polls=polls,visible_archived_pixels=count,
+                input_started_ns=start,submit_dispatched_ns=submit,observed_pixel_ns=seen_at)
     (evidence/"cold-time.json").write_text(json.dumps(result))
     print("FIND_COLD_SAMPLE",json.dumps(result),flush=True)
     sys.exit(0)

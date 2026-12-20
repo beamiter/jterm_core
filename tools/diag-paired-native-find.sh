@@ -29,6 +29,7 @@ from pathlib import Path
 import re
 rows=[]
 phase=[]
+timeline=[]
 for i in range(1,9):
     root=Path(f"/receipts/jterm/cold-{i}")
     geo=json.loads((root/"pty-geometry.json").read_text())
@@ -39,6 +40,22 @@ for i in range(1,9):
     witnesses=re.findall(r"^JTERM_FIND_PHASE capture_ns=(\d+) match_map_ns=(\d+) present_ns=(\d+) windows=(\d+) matches=1 truncated=false reveal=true$", (root/"jterm.log").read_text(), re.M)
     assert len(witnesses)==1,(i,witnesses)
     phase.append(tuple(map(int,witnesses[0])))
+    log=(root/"jterm.log").read_text()
+    activates=re.findall(r"^FIND_NATIVE_TIMELINE_ACTIVATE (\d+) (\d+)$",log,re.M)
+    paints=re.findall(r"^FIND_NATIVE_TIMELINE_AFTER_PAINT (\d+)$",log,re.M)
+    assert len(activates)==1 and len(paints)==1,(i,activates,paints)
+    activate, done=(int(t)*1000 for t in activates[0])
+    after=int(paints[0])*1000
+    submit=r["submit_dispatched_ns"]
+    readback=r["observed_pixel_ns"]
+    assert submit <= activate <= done <= after and done <= readback,(i,submit,activate,done,after,readback)
+    timeline.append((activate-submit,done-activate,after-done,readback-after))
+print("FIND_PRESENT_TIMELINE",json.dumps({
+    "pairs_ns":timeline,
+    "median_ns":list(map(statistics.median,zip(*timeline))),
+    "order":["submit_to_activate","activate_to_controller_return","controller_return_to_gtk_after_paint","gtk_after_paint_to_x11_observer_signed"],
+    "scope":"common Linux monotonic clocks, GTK after-paint is not actual screen presentation"
+}))
 print("FIND_PHASE_SUMMARY",json.dumps({
     "measurements_ns":phase,
     "median_ns":list(map(statistics.median,zip(*phase))),

@@ -88,7 +88,11 @@ fn main() {
         });
         window.add_controller(keys);
         let probe = find.clone();
-        entry.connect_activate(move |e| probe.set_query(e.text().as_str(), false, true));
+        entry.connect_activate(move |e| {
+            let activate_us = glib::monotonic_time();
+            probe.set_query(e.text().as_str(), false, true);
+            eprintln!("FIND_NATIVE_TIMELINE_ACTIVATE {activate_us} {}",glib::monotonic_time());
+        });
         let private = root.clone();
         let watch = pane.clone();
         glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
@@ -111,6 +115,29 @@ fn main() {
                 }
             }
             glib::ControlFlow::Continue
+        });
+        let painted_once = std::cell::Cell::new(false);
+        let for_frame = pane.clone();
+        let for_status = pane.find_controller();
+        window.connect_map(move |window| {
+            let watched = for_frame.clone();
+            let status = for_status.clone();
+            let first = painted_once.clone();
+            let frame = window.frame_clock().expect("mapped GTK surface has frame clock");
+            frame.connect_after_paint(move |_| {
+                if first.get() || status.status() != (TerminalFindStatus::Results { current: 1,total: 1,truncated:false }) { return; }
+                let buffer = watched.screen().buffer();
+                let Some(tag) = buffer.tag_table().lookup("jterm-screen-find-current") else { return; };
+                let mut from = buffer.start_iter();
+                if (from.has_tag(&tag) || from.forward_to_tag_toggle(Some(&tag))) && from.has_tag(&tag) {
+                    let mut to = from;
+                    to.forward_to_tag_toggle(Some(&tag));
+                    if buffer.text(&from,&to,true) == "archivedprobeXYZexact" {
+                        first.set(true);
+                        eprintln!("FIND_NATIVE_TIMELINE_AFTER_PAINT {}",glib::monotonic_time());
+                    }
+                }
+            });
         });
         window.connect_close_request(move |_| { pane.stop(); glib::Propagation::Proceed });
         window.present();
