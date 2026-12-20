@@ -109,7 +109,8 @@ fn main() {
             |_| {},
         ).unwrap();
         if retained_history {
-            pane.set_history_row_limit(32_000);
+            let rows = if std::env::var_os("JTERM_DIAG_ARCHIVE_EVICTION").is_some() { 1_000 } else { 32_000 };
+            pane.set_history_row_limit(rows);
         }
         let window = gtk4::ApplicationWindow::builder()
             .application(app)
