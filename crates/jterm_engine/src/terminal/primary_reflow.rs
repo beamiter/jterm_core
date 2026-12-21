@@ -439,7 +439,8 @@ mod diagnostic_displacement_seam {
         let history = t.history_extent();
         let oldest_point = HistoryAnchor { row: history.start, column: 0 };
         let oldest_id = t.transcript_source_at(oldest_point).unwrap();
-        let oldest_text = t.history_page(0, 1).unwrap().text;
+        // history_page offsets count from the newest retained row.
+        let oldest_text = t.history_page(t.history_rows() - 1, 1).unwrap().text;
         assert!(oldest_text.contains("OLDER-HISTORY"));
         let displaced: Vec<_> = (history.end - 4..history.end)
             .map(|row| {
