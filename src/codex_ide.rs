@@ -434,14 +434,29 @@ impl Record {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Stop {
+    Requested,
+    Acknowledged(Instant),
+}
+
+struct PendingInput {
+    text: String,
+    paths: Vec<String>,
+    pasted_images: usize,
+}
+
 struct Session {
     view: Snapshot,
+    // A queued idle-only action owns Client::busy until the worker has
+    // consumed it and published the resulting idle state.
+    owns_idle_gate: bool,
     seq: u64,
     request: Option<(Request, u64, Instant)>,
     // Steering is independent of the primary RPC. Interruption and
     // approval replies must never wait for a steering response.
     steering: Option<(u64, u64, Instant)>,
-    stopping: bool,
+    stopping: Option<Stop>,
     write: Vec<u8>,
     written: usize,
     turn: Option<String>,
@@ -451,7 +466,7 @@ struct Session {
     file_changes: HashMap<String, Value>,
     streamed_outputs: HashMap<String, String>,
     history_cursor: Option<String>,
-    pending_user: Option<(String, Vec<String>)>,
+    pending_user: Option<PendingInput>,
     changed: bool,
 }
 
@@ -846,10 +861,11 @@ impl Session {
     fn new(view: Snapshot) -> Self {
         Self {
             view,
+            owns_idle_gate: false,
             seq: 0,
             request: None,
             steering: None,
-            stopping: false,
+            stopping: None,
             write: Vec::new(),
             written: 0,
             turn: None,
@@ -922,6 +938,7 @@ impl Session {
         let mut last = Instant::now();
         loop {
             self.expire_steering();
+            self.check_stop_timeout()?;
             if self
                 .request
                 .as_ref()
@@ -1087,7 +1104,34 @@ impl Session {
         self.changed = true;
     }
 
+    // Once a client accepts a send, the editor may already be empty. Keep
+    // the recoverable input locally without presenting it as chat history
+    // or assuming the server did (or did not) process it. Never replay it.
+    fn preserve_unconfirmed_input(&mut self) {
+        let Some(input) = self.pending_user.take() else {
+            return;
+        };
+        let id = self.next();
+        self.records.push_back(Record {
+            // Server item keys always contain a colon.
+            key: format!("unconfirmed-{id}"),
+            item: Entry {
+                id,
+                kind: "status".into(),
+                item_type: "unconfirmedInput".into(),
+                status: "unconfirmed".into(),
+                text: input.text,
+                details: "请先核对会话再决定是否重发。复制原文不包含附件。".into(),
+                paths: input.paths,
+            },
+            clipped_patch: None,
+            assistant_paths: Default::default(),
+        });
+        self.changed = true;
+    }
+
     fn disconnect(&mut self, error: String) {
+        self.preserve_unconfirmed_input();
         // Published approvals are derived from this queue, not from view.
         self.approvals.clear();
         self.reset_steering();
@@ -1121,13 +1165,28 @@ impl Session {
             && self.steering.is_none()
             && self.approvals.is_empty()
             && !self.cancel
-            && !self.stopping
+            && self.stopping.is_none()
     }
 
     fn reset_steering(&mut self) {
         self.view.steer_token = None;
         self.steering = None;
-        self.stopping = false;
+        self.stopping = None;
+    }
+
+    // The interrupt reply confirms receipt, not completion. If the final
+    // notification never comes, we cannot safely offer another turn on
+    // this connection. Follow the same failure path as an RPC timeout.
+    fn check_stop_timeout(&self) -> Result<(), String> {
+        if let Some(Stop::Acknowledged(at)) = self.stopping {
+            if at.elapsed() >= Duration::from_secs(45) {
+                return Err(
+                    "Stop unconfirmed. Reconnect and check the conversation before retrying."
+                        .into(),
+                );
+            }
+        }
+        Ok(())
     }
 
     fn expire_steering(&mut self) {
@@ -1143,6 +1202,15 @@ impl Session {
     }
 
     fn action(&mut self, cmd: Action) -> Result<(), String> {
+        // A delayed notification can publish a ready snapshot between
+        // Client::idle claiming the gate and this dequeue. Such snapshots
+        // (and unrelated queued controls) must not accept a second send.
+        if !matches!(
+            cmd,
+            Action::Steer(..) | Action::Decide(..) | Action::Interrupt
+        ) {
+            self.owns_idle_gate = true;
+        }
         let idle = self.view.ready && !self.view.running && self.request.is_none();
         match cmd {
             Action::New if idle => {
@@ -1210,17 +1278,22 @@ impl Session {
                 self.view.steer_accepted = None;
                 self.view.error = None;
                 self.view.running = true;
+                self.view.active_plan = None;
                 self.view.reasoning_summary = None;
                 self.view.status = "Working…".into();
-                let mut echo = text.clone();
+                let mut pasted_images = 0;
                 let mut paths = Vec::new();
                 for image in &images {
                     match image {
                         Attachment::File(path) => paths.push(path.clone()),
-                        Attachment::Pasted(_) => echo.push_str(" [Image]"),
+                        Attachment::Pasted(_) => pasted_images += 1,
                     }
                 }
-                self.pending_user = Some((echo, paths));
+                self.pending_user = Some(PendingInput {
+                    text: text.clone(),
+                    paths,
+                    pasted_images,
+                });
                 if self.view.thread_id.is_some() {
                     self.send_turn(&text, &images)?
                 } else {
@@ -1244,9 +1317,9 @@ impl Session {
                 }}))?;
                 self.steering = Some((id, token, Instant::now()));
             }
-            Action::Interrupt if self.view.running && !self.stopping => {
+            Action::Interrupt if self.view.running && self.stopping.is_none() => {
                 self.reset_steering();
-                self.stopping = true;
+                self.stopping = Some(Stop::Requested);
                 self.cancel = true;
                 self.view.status = "Stopping…".into();
                 while let Some(p) = self.approvals.pop_front() {
@@ -1359,6 +1432,14 @@ impl Session {
                 return Ok(());
             }
             if method == "turn/plan/updated" {
+                // Older servers omit turnId. Even those plans are only
+                // meaningful while a turn has actually been established.
+                let Some(active) = self.turn.as_deref() else {
+                    return Ok(());
+                };
+                if !p["turnId"].is_null() && s(p, "turnId") != active {
+                    return Ok(());
+                }
                 self.view.active_plan = format_plan_update(p);
                 self.changed = true;
                 return Ok(());
@@ -1372,7 +1453,11 @@ impl Session {
             {
                 self.turn = Some(turn_id.into());
             }
-            if method == "error" && p["willRetry"] != true && self.turn.is_none() {
+            if method == "error"
+                && p["willRetry"] != true
+                && self.turn.is_none()
+                && s(p, "turnId").is_empty()
+            {
                 self.view.error = Some(bounded_text(s(&p["error"], "message"), 4096));
                 if self.view.running && self.request.is_none() {
                     self.idle();
@@ -1535,6 +1620,9 @@ impl Session {
                 // Older servers may not implement model/list; stay ready without error.
                 self.idle();
                 return Ok(());
+            }
+            if matches!(req, Request::Start(..) | Request::Turn) {
+                self.preserve_unconfirmed_input();
             }
             self.idle();
             self.view.error = Some(error);
@@ -1718,7 +1806,7 @@ impl Session {
                     self.turn = Some(id.into());
                 }
             }
-            Request::Interrupt => {}
+            Request::Interrupt => self.stopping = Some(Stop::Acknowledged(Instant::now())),
         }
         Ok(())
     }
@@ -1783,7 +1871,7 @@ impl Session {
             || self.turn.as_deref() != Some(s(p, "turnId"))
             || !self.view.running
             || self.cancel
-            || self.stopping
+            || self.stopping.is_some()
             || self.approvals.len() >= 8
             || s(p, "itemId").is_empty()
             || self.approvals.iter().any(|a| a.id == id)
@@ -2172,15 +2260,19 @@ impl Session {
             }
             snapshot.entries.push(entry);
         }
-        if let Some((text, images)) = &self.pending_user {
+        if let Some(input) = &self.pending_user {
+            let mut text = input.text.clone();
+            for _ in 0..input.pasted_images {
+                text.push_str(" [Image]");
+            }
             snapshot.entries.push(Entry {
                 id: 0,
                 kind: "user".into(),
                 item_type: "userMessage".into(),
                 status: String::new(),
-                text: text.clone(),
+                text,
                 details: String::new(),
-                paths: images.clone(),
+                paths: input.paths.clone(),
             });
         }
         let snapshot = Arc::new(snapshot);
@@ -2188,12 +2280,18 @@ impl Session {
         // the old copy after releasing the lock used by Client::snapshot.
         let previous = {
             let mut slot = output.lock().unwrap_or_else(|p| p.into_inner());
-            std::mem::replace(&mut *slot, snapshot)
+            let previous = std::mem::replace(&mut *slot, snapshot);
+            if self.owns_idle_gate
+                && self.view.ready
+                && !self.view.running
+                && self.request.is_none()
+            {
+                self.owns_idle_gate = false;
+                busy.store(false, Ordering::Release);
+            }
+            previous
         };
         drop(previous);
-        if self.view.ready && !self.view.running {
-            busy.store(false, Ordering::Release)
-        }
         self.changed = false;
     }
 }
@@ -2357,6 +2455,43 @@ mod tests {
         assert!(c.write.is_empty());
         assert_eq!(snapshot(&mut c).steer_token, Some(current));
         assert!(snapshot(&mut c).steer_accepted.is_none());
+    }
+
+    #[test]
+    fn intervening_ready_snapshots_do_not_unlock_a_queued_send() {
+        let mut c = running();
+        c.idle();
+        let (commands, rx) = bounded(4);
+        let client = Client {
+            state: Arc::new(Mutex::new(snapshot(&mut c))),
+            commands,
+            busy: Arc::new(AtomicBool::new(false)),
+            queued_steer: Mutex::new(None),
+        };
+        client.send("first").unwrap();
+        c.receive(json!({"method":"thread/tokenUsage/updated","params":{
+            "threadId":"a","tokenUsage":{"total":{"totalTokens":24000},"modelContextWindow":200000}
+        }}))
+        .unwrap();
+        c.publish(&client.state, &client.busy);
+        assert!(client.snapshot().token_summary.is_some());
+        assert!(client.send("too soon").is_err());
+        c.action(Action::Interrupt).unwrap();
+        c.publish(&client.state, &client.busy);
+        assert!(client.send("still too soon").is_err());
+        c.action(rx.try_recv().unwrap()).unwrap();
+        assert!(rx.is_empty());
+        c.publish(&client.state, &client.busy);
+        assert!(client.send("busy").is_err());
+        let req = c.request.as_ref().unwrap().1;
+        c.receive(json!({"id":req,"result":{"turn":{"id":"first"}}}))
+            .unwrap();
+        c.receive(json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"first","status":"completed"}}})).unwrap();
+        c.publish(&client.state, &client.busy);
+        client.send("next").unwrap();
+        c.publish(&client.state, &client.busy);
+        assert!(client.send("duplicate").is_err());
+        assert_eq!(rx.len(), 1);
     }
 
     #[test]
@@ -2743,6 +2878,29 @@ mod tests {
     }
 
     #[test]
+    fn interrupt_ack_waits_for_completion_with_a_separate_deadline() {
+        let mut c = running();
+        c.action(Action::Interrupt).unwrap();
+        assert!(matches!(c.stopping, Some(Stop::Requested)));
+        c.cancel = false;
+        c.rpc(Request::Interrupt, "turn/interrupt", json!({}))
+            .unwrap();
+        c.receive(json!({"id":1,"result":{}})).unwrap();
+        assert!(matches!(c.stopping, Some(Stop::Acknowledged(_))));
+        c.check_stop_timeout().unwrap();
+        assert!(snapshot(&mut c).steer_token.is_none());
+        c.stopping = Some(Stop::Acknowledged(Instant::now() - Duration::from_secs(46)));
+        assert!(c
+            .check_stop_timeout()
+            .unwrap_err()
+            .contains("Stop unconfirmed"));
+        c.receive(json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"turn","status":"interrupted"}}})).unwrap();
+        assert!(c.stopping.is_none());
+        c.check_stop_timeout().unwrap();
+        assert!(!snapshot(&mut c).running);
+    }
+
+    #[test]
     fn interrupt_error_recovers_to_idle_instead_of_wedging() {
         let mut c = running();
         c.rpc(Request::Interrupt, "turn/interrupt", json!({}))
@@ -2993,6 +3151,104 @@ mod tests {
     }
 
     #[test]
+    fn plan_and_errors_are_scoped_to_the_active_turn_even_between_rpc_replies() {
+        let mut c = running();
+        let plan = |id: &str, step: &str| {
+            json!({
+                "method": "turn/plan/updated",
+                "params": {"threadId":"a","turnId":id,"plan":[{"step":step,"status":"inProgress"}]}
+            })
+        };
+        let error = |id: &str| {
+            json!({
+                "method":"error", "params":{"threadId":"a","turnId":id,"willRetry":false,
+                "error":{"message":"rejected"}}
+            })
+        };
+        c.receive(plan("turn", "first")).unwrap();
+        assert_eq!(snapshot(&mut c).active_plan.as_deref(), Some("▸ first"));
+        c.receive(json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"turn","status":"completed"}}})).unwrap();
+        c.receive(error("turn")).unwrap();
+        assert!(snapshot(&mut c).error.is_none());
+        c.action(Action::Send("continue".into(), vec![])).unwrap();
+        let req = c.request.as_ref().unwrap().1;
+        c.receive(plan("turn", "obsolete")).unwrap();
+        c.receive(error("turn")).unwrap();
+        let gap = snapshot(&mut c);
+        assert!(gap.running && gap.error.is_none() && gap.active_plan.is_none());
+        c.receive(json!({"id":req,"result":{"turn":{"id":"next"}}}))
+            .unwrap();
+        c.receive(plan("next", "second")).unwrap();
+        c.receive(plan("turn", "obsolete")).unwrap();
+        c.receive(error("turn")).unwrap();
+        let current = snapshot(&mut c);
+        assert_eq!(current.active_plan.as_deref(), Some("▸ second"));
+        assert!(current.error.is_none());
+        c.receive(error("next")).unwrap();
+        assert_eq!(snapshot(&mut c).error.as_deref(), Some("rejected"));
+    }
+
+    #[test]
+    fn unconfirmed_input_is_recoverable_but_never_published_as_a_sent_message() {
+        for (new_thread, disconnect) in [(false, true), (true, true), (false, false), (true, false)]
+        {
+            let mut c = running();
+            c.idle();
+            if new_thread {
+                c.clear();
+            }
+            let path = "/work/image.png";
+            c.action(Action::Send(
+                "保留这段文字".into(),
+                vec![Attachment::File(path.into())],
+            ))
+            .unwrap();
+            assert_eq!(snapshot(&mut c).entries[0].id, 0);
+            c.write.clear();
+            if disconnect {
+                c.disconnect("gone".into());
+            } else {
+                let req = c.request.as_ref().unwrap().1;
+                c.receive(json!({"id":req,"error":{"message":"rejected"}}))
+                    .unwrap();
+            }
+            let view = snapshot(&mut c);
+            assert!(!view.running && view.error.is_some());
+            assert_eq!(view.entries.len(), 1);
+            let entry = &view.entries[0];
+            assert_eq!(entry.kind, "status");
+            assert_eq!(entry.item_type, "unconfirmedInput");
+            assert_eq!(entry.paths, [path]);
+            assert_eq!(entry.text, "保留这段文字");
+            assert!(entry.details.contains("核对会话"));
+            assert!(c.pending_user.is_none() && c.write.is_empty());
+            c.disconnect("gone".into());
+            assert_eq!(snapshot(&mut c).entries, view.entries);
+            c.clear();
+            assert!(snapshot(&mut c).entries.is_empty());
+        }
+    }
+
+    #[test]
+    fn disconnect_does_not_duplicate_echoed_user_input() {
+        let mut c = running();
+        c.pending_user = Some(PendingInput {
+            text: "confirmed".into(),
+            paths: vec![],
+            pasted_images: 0,
+        });
+        c.item(
+            "turn",
+            &json!({"type":"userMessage","id":"1","content":[{"type":"text","text":"confirmed"}]}),
+        );
+        c.disconnect("gone".into());
+        let view = snapshot(&mut c);
+        assert_eq!(view.entries.len(), 1);
+        assert_eq!(view.entries[0].kind, "user");
+        assert_eq!(view.entries[0].text, "confirmed");
+    }
+
+    #[test]
     fn disconnect_removes_unactionable_approvals_from_the_last_snapshot() {
         let mut c = running();
         c.receive(approval(17)).unwrap();
@@ -3219,6 +3475,12 @@ mod tests {
         let snap = snapshot(&mut c);
         assert!(!serde_json::to_string(&snap).unwrap().contains("base64"));
         assert!(snap.entries[0].paths.is_empty());
+        assert_eq!(snap.entries[0].text, " [Image]");
+        c.disconnect("gone".into());
+        let local = snapshot(&mut c);
+        assert_eq!(local.entries[0].item_type, "unconfirmedInput");
+        assert!(local.entries[0].text.is_empty());
+        assert!(!serde_json::to_string(&local).unwrap().contains("base64"));
     }
 
     #[test]
