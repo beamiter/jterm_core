@@ -1883,13 +1883,17 @@ impl Session {
         let mut records = self.records.iter_mut().peekable();
         while let Some(record) = records.next() {
             let mut entry = record.project();
-            if entry.kind == "activity" {
+            // Keep each change's id, diff, status and paths together. Merging
+            // it into a run of reads would erase which paths were changes
+            // and share the group's 24-path budget with unrelated commands.
+            if entry.kind == "activity" && entry.item_type != "fileChange" {
                 // Build one group at a time. Format its label only once,
                 // after the size limit or a non-activity ends the group.
                 let mut count = 1;
                 while let Some(next) = records.next_if(|next| {
                     let item = &next.item;
                     item.kind == "activity"
+                        && item.item_type != "fileChange"
                         && entry.details.len() + item.details.len() + item.text.len()
                             < 4 * MAX_DETAIL
                 }) {
@@ -2178,13 +2182,55 @@ mod tests {
             c.item("t", &row)
         }
         let v = snapshot(&mut c);
-        assert_eq!(v.entries.len(), 3);
-        assert_eq!(v.entries[1].paths, ["src/lib.rs", "a.png"]);
-        assert_eq!(v.entries[1].item_type, "activityGroup");
-        assert_eq!(v.entries[1].text, "4 项操作");
+        assert_eq!(v.entries.len(), 5);
+        assert!(v.entries[1].paths.is_empty());
         assert!(v.entries[1].details.contains("foo.txt"));
-        assert!(v.entries[1].details.contains("搜索 · rust gtk4"));
-        assert_eq!(v.entries[2].paths, ["demo.md"]);
+        assert_eq!(v.entries[2].item_type, "fileChange");
+        assert_eq!(v.entries[2].paths, ["src/lib.rs"]);
+        assert!(v.entries[2].details.contains("+ fn foo()"));
+        assert_eq!(v.entries[3].paths, ["a.png"]);
+        assert_eq!(v.entries[3].item_type, "activityGroup");
+        assert_eq!(v.entries[3].text, "2 项操作");
+        assert!(v.entries[3].details.contains("搜索 · rust gtk4"));
+        assert_eq!(v.entries[4].paths, ["demo.md"]);
+    }
+
+    #[test]
+    fn change_references_survive_a_full_read_group_and_streamed_completion() {
+        let mut c = running();
+        let reads: Vec<_> = (0..24)
+            .map(|i| json!({"type":"read","path":format!("{i}.rs")}))
+            .collect();
+        c.item(
+            "t",
+            &json!({"type":"commandExecution","id":"r","commandActions":reads}),
+        );
+        c.item(
+            "t",
+            &json!({"type":"commandExecution","id":"s","command":"pwd"}),
+        );
+        c.item(
+            "t",
+            &json!({"type":"fileChange","id":"f","status":"inProgress","changes":[]}),
+        );
+        let initial = snapshot(&mut c);
+        assert_eq!(initial.entries[0].paths.len(), 24);
+        assert_eq!(initial.entries[0].item_type, "activityGroup");
+        let first_id = initial.entries[1].id;
+        for (id, path, status) in [("f", "a.rs", "completed"), ("g", "b.rs", "failed")] {
+            c.item(
+                "t",
+                &json!({"type":"fileChange","id":id,"status":status,
+                "changes":[{"path":path,"diff":"+ foo"}]}),
+            );
+        }
+        let result = snapshot(&mut c);
+        assert_eq!(result.entries.len(), 3);
+        assert_eq!(result.entries[1].id, first_id);
+        assert_ne!(result.entries[2].id, first_id);
+        assert_eq!(result.entries[1].paths, ["a.rs"]);
+        assert_eq!(result.entries[2].paths, ["b.rs"]);
+        assert_eq!(result.entries[2].status, "failed");
     }
 
     #[test]
