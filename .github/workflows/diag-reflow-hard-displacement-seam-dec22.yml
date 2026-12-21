@@ -20,4 +20,4 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
       - name: Exercise the eviction seam against the actual independent engine
-        run: cargo test --locked --manifest-path crates/jterm_engine/Cargo.toml --lib diagnostic_full_logical_line_seam_is_not_just_a_projected_row_boundary -- --nocapture
+        run: cargo test --locked --manifest-path crates/jterm_engine/Cargo.toml --lib diagnostic_displacement_seam -- --nocapture

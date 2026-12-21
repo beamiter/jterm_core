@@ -408,4 +408,66 @@ mod diagnostic_displacement_seam {
             assert_eq!(eligible, expected);
         }
     }
+
+    // Trial only. Compose a projected frame without changing Terminal archives,
+    // transcript identifiers, published anchors, cursor state or user behavior.
+    #[test]
+    fn diagnostic_project_complete_prefix_before_untouched_live_suffix() {
+        let mut t = Terminal::new(4, 40).unwrap();
+        t.enable_primary_reflow();
+        t.set_history_row_limit(16);
+        t.feed(b"\x1b[1;1HOLDER-HISTORY\x1b[4;1H\r\n").unwrap();
+        for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
+            let text = byte.repeat(30);
+            t.feed(format!("\x1b[{};1H{text}", row + 1).as_bytes()).unwrap();
+        }
+        t.feed(b"\x1b[4;7H").unwrap();
+        let original = t.visible_text();
+        let original_cursor = Cursor { row: 3, column: 6, pending_wrap: false, autowrap: true };
+        let (mut orig_rows, protection) = primary_rows(&t.vt.screen.grid, original_cursor, None, 20);
+        assert!(protection.is_empty());
+        assert_eq!(orig_rows.len(), 4);
+        orig_rows.truncate(2);
+        t.resize(4, 20).unwrap();
+        assert_eq!(t.history_rows(), 5);
+        // No intermediate input, no alternate screen, and no eviction.
+        t.resize(4, 40).unwrap();
+        let stock = t.visible_text();
+        assert!(!stock.contains("AAAA"));
+        assert!(!stock.contains("BBBB"));
+        let live_cursor = Cursor {
+            row: t.vt.screen.cursor_row,
+            column: t.vt.screen.cursor_col,
+            pending_wrap: t.vt.screen.pending_wrap,
+            autowrap: true,
+        };
+        assert_eq!(live_cursor.row, 1);
+        let (suffix, live_protection) = primary_rows(&t.vt.screen.grid, live_cursor, None, 40);
+        assert!(live_protection.is_empty());
+        assert_eq!(suffix.len(), 2);
+        orig_rows.extend(suffix);
+        let layout = HistoryLayout::new(&orig_rows, 0..orig_rows.len() as u64, 40);
+        let mut reader = HistoryReader::new(&orig_rows, &layout);
+        assert_eq!(layout.len(), 4);
+        let mapped_cursor = Cursor { row: live_cursor.row + 2, ..live_cursor };
+        assert_eq!(mapped_cursor.project(&orig_rows, &layout), (3, 6));
+        let mut frame = TerminalGrid::new(4, 40);
+        for idx in 0..layout.len() {
+            let source = layout.projected_row(idx).unwrap();
+            let row = reader.project(source);
+            frame.install_projected_row(
+                idx, row.cells, source.wrapped, false, &row.underline, row.annotations,
+            );
+        }
+        let text: String = (0..4)
+            .map(|idx| frame[idx].iter().map(|cell| cell.character).collect::<String>())
+            .map(|row| row.trim_end().to_owned())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(text.trim_end(), original.trim_end());
+        assert!(!text.contains("OLDER-HISTORY"));
+        assert_eq!(t.history_rows(), 5, "trial must not mutate scrollback");
+        assert_eq!(t.visible_text(), stock, "trial must not mutate the live frame");
+        println!("TRIAL_FRAME prefix_rows=2 suffix_rows=2 restored_cursor=(3,6) stock_history_unchanged=true");
+    }
 }
