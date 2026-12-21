@@ -467,6 +467,9 @@ struct Session {
     streamed_outputs: HashMap<String, String>,
     history_cursor: Option<String>,
     pending_user: Option<PendingInput>,
+    // A new thread has an ID before its first message is confirmed.
+    // Keep its searchable title provisional across a rejected first turn.
+    awaiting_first_message: bool,
     changed: bool,
 }
 
@@ -876,6 +879,7 @@ impl Session {
             streamed_outputs: HashMap::new(),
             history_cursor: None,
             pending_user: None,
+            awaiting_first_message: false,
             changed: true,
         }
     }
@@ -1092,6 +1096,7 @@ impl Session {
         self.approvals.clear();
         self.history_cursor = None;
         self.pending_user = None;
+        self.awaiting_first_message = false;
         self.turn = None;
         self.cancel = false;
         self.view.thread_id = None;
@@ -1666,6 +1671,8 @@ impl Session {
                     });
                 }
                 self.view.threads = threads;
+                // Refreshed names and previews belong to the server.
+                self.awaiting_first_message = false;
                 if fetch_models {
                     self.rpc(Request::Models, "model/list", json!({}))?;
                 } else {
@@ -1754,12 +1761,13 @@ impl Session {
                         return Ok(());
                     }
                     self.view.thread_id = Some(id.into());
+                    self.awaiting_first_message = true;
                     self.view.threads.retain(|t| t.id != id);
                     self.view.threads.insert(
                         0,
                         Thread {
                             id: id.into(),
-                            title: bounded_text(&text, 120),
+                            title: bounded_text(id, 120),
                         },
                     );
                     self.view.threads.truncate(32);
@@ -2005,6 +2013,19 @@ impl Session {
                         "localImage" => add_path(&mut data, s(chunk, "path")),
                         "image" => append(&mut data.text, "[Image]", MAX_TEXT),
                         _ => {}
+                    }
+                }
+                // Only use the server's user item, never the pending draft.
+                if std::mem::take(&mut self.awaiting_first_message) && !data.text.trim().is_empty()
+                {
+                    let current = self.view.thread_id.as_deref();
+                    if let Some(thread) = self
+                        .view
+                        .threads
+                        .iter_mut()
+                        .find(|t| Some(t.id.as_str()) == current)
+                    {
+                        thread.title = bounded_text(&data.text, 120);
                     }
                 }
             }
@@ -3186,6 +3207,78 @@ mod tests {
         assert!(current.error.is_none());
         c.receive(error("next")).unwrap();
         assert_eq!(snapshot(&mut c).error.as_deref(), Some("rejected"));
+    }
+
+    fn new_thread_before_first_message() -> Session {
+        let mut c = Session::new(Snapshot {
+            root: "/work".into(),
+            ready: true,
+            ..Default::default()
+        });
+        c.action(Action::Send("private draft".into(), vec![]))
+            .unwrap();
+        c.receive(json!({"id":1,"result":{
+            "thread":{"id":"new","cwd":"/work"},"cwd":"/work",
+            "sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request"
+        }}))
+        .unwrap();
+        let pending = snapshot(&mut c);
+        assert_eq!(pending.threads[0].title, "new");
+        assert_eq!(pending.entries[0].id, 0);
+        c
+    }
+
+    #[test]
+    fn searchable_title_uses_only_the_first_confirmed_user_message() {
+        let mut c = new_thread_before_first_message();
+        c.receive(json!({"id":2,"error":{"message":"rejected"}}))
+            .unwrap();
+        let failed = snapshot(&mut c);
+        assert_eq!(failed.threads[0].title, "new");
+        assert_eq!(failed.entries[0].item_type, "unconfirmedInput");
+        assert_eq!(failed.entries[0].text, "private draft");
+
+        c.action(Action::Send("edited retry".into(), vec![]))
+            .unwrap();
+        let request = c.request.as_ref().unwrap().1;
+        c.receive(json!({"id":request,"result":{"turn":{"id":"retry"}}}))
+            .unwrap();
+        assert_eq!(snapshot(&mut c).threads[0].title, "new");
+        let message = |id: &str, text: &str| {
+            json!({
+                "method":"item/completed","params":{"threadId":"new","turnId":"retry",
+                "item":{"type":"userMessage","id":id,"content":[{"type":"text","text":text}]}}
+            })
+        };
+        c.receive(message("first", "confirmed text")).unwrap();
+        c.receive(message("next", "later instruction")).unwrap();
+        assert_eq!(snapshot(&mut c).threads[0].title, "confirmed text");
+    }
+
+    #[test]
+    fn interrupted_first_turn_cannot_rename_an_existing_thread() {
+        let mut c = new_thread_before_first_message();
+        c.receive(json!({"id":2,"result":{"turn":{"id":"t"}}}))
+            .unwrap();
+        c.receive(json!({"method":"turn/completed","params":{
+            "threadId":"new","turn":{"id":"t","status":"interrupted","items":[]}
+        }}))
+        .unwrap();
+        assert_eq!(snapshot(&mut c).threads[0].title, "new");
+        c.action(Action::RefreshThreads).unwrap();
+        let request = c.request.as_ref().unwrap().1;
+        c.receive(json!({"id":request,"result":{"data":[
+            {"id":"new","cwd":"/work","name":"Saved name"}
+        ]}}))
+        .unwrap();
+        c.action(Action::Send("retry".into(), vec![])).unwrap();
+        c.item(
+            "turn",
+            &json!({"type":"userMessage","id":"u","content":[
+                {"type":"text","text":"retry"}
+            ]}),
+        );
+        assert_eq!(snapshot(&mut c).threads[0].title, "Saved name");
     }
 
     #[test]
