@@ -25,6 +25,7 @@ fn a_resize_displaced_primary_row_cannot_reappear_after_history_eviction() {
         t.resize(4, 20).unwrap();
         if hidden {
             assert!(t.visible_text().contains(ALTERNATE));
+            t.feed(b"\x1b[?1049l").unwrap();
         }
         let archived = t.history_rows();
         assert!(archived > 0, "hidden={hidden}");
@@ -33,6 +34,9 @@ fn a_resize_displaced_primary_row_cannot_reappear_after_history_eviction() {
         t.set_history_row_limit(0);
         assert_eq!(t.history_rows(), 0);
         t.set_history_row_limit(16);
+        if hidden {
+            t.feed(b"\x1b[?1049h\x1b[HALT-only").unwrap();
+        }
         t.resize(4, 40).unwrap();
         if hidden {
             assert!(t.visible_text().contains(ALTERNATE));
