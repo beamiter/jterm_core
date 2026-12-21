@@ -382,6 +382,8 @@ struct Pending {
 struct Record {
     key: String,
     item: Entry,
+    // For clipped previews only. Never use this fingerprint for approvals.
+    clipped_patch: Option<(u64, u64)>,
     // Derived from the exact assistant text on first publication. Keep these
     // separate from source paths so they do not change history eviction.
     assistant_paths: crate::codex_conversation::StreamingLinks,
@@ -645,11 +647,27 @@ fn first_line_preview(text: &str, max_chars: usize) -> String {
     bounded_text(&out, max_chars * 4)
 }
 
-fn count_diff_lines(diff: &str) -> (usize, usize) {
+fn count_diff_lines(diff: &str, kind: &str) -> (usize, usize) {
+    // App Server can supply the full contents for a creation or deletion.
+    // Only an update (or a patch with unified file headers) uses +/- lines.
+    if matches!(kind, "add" | "delete")
+        && !(diff.starts_with("--- ")
+            && diff.lines().nth(1).is_some_and(|l| l.starts_with("+++ "))
+            && diff.lines().nth(2).is_some_and(|l| l.starts_with("@@ ")))
+    {
+        let n = diff.lines().count();
+        return if kind == "add" { (n, 0) } else { (0, n) };
+    }
+    let mut in_hunk = false;
     let mut added = 0usize;
     let mut removed = 0usize;
     for line in diff.lines() {
-        if line.starts_with("+++") || line.starts_with("---") {
+        if line.starts_with("@@ ") {
+            in_hunk = true;
+        }
+        // Inside a hunk, even a line that looks like a file header is
+        // source text, e.g. an added `++counter` expression.
+        if !in_hunk && (line.starts_with("+++ ") || line.starts_with("--- ")) {
             continue;
         }
         if line.starts_with('+') {
@@ -671,18 +689,39 @@ fn format_file_changes(changes: &Value, max_len: usize) -> (String, usize, usize
     };
     for (index, change) in list.iter().take(24).enumerate() {
         let path = s(change, "path");
-        let kind = s(change, "kind");
+        // v2 uses a tagged PatchChangeKind. Older history can have only
+        // the kind string. Never infer rename targets from diff contents.
+        let operation = &change["kind"];
+        let kind = operation.as_str().unwrap_or_else(|| s(operation, "type"));
+        let moved_to = (kind == "update")
+            .then(|| {
+                operation["move_path"]
+                    .as_str()
+                    .or_else(|| operation["movePath"].as_str())
+            })
+            .flatten()
+            .filter(|target| !target.is_empty() && *target != path);
         let diff = s(change, "diff");
-        if !path.is_empty() && !paths.iter().any(|p| p == path) {
-            paths.push(path.to_owned());
+        for name in std::iter::once(path).chain(moved_to) {
+            if !name.is_empty()
+                && name.len() <= 2048
+                && !contains_unsafe_char(name)
+                && !paths.iter().any(|p| p == name)
+            {
+                paths.push(name.to_owned());
+            }
         }
-        let (added, removed) = count_diff_lines(diff);
+        let (added, removed) = count_diff_lines(diff, kind);
         total_added += added;
         total_removed += removed;
         if index > 0 {
             append(&mut out, "\n\n", max_len);
         }
         let mut header = format!("--- {}", if path.is_empty() { "(file)" } else { path });
+        if let Some(target) = moved_to {
+            header.push_str(" → ");
+            header.push_str(target);
+        }
         if !kind.is_empty() {
             header.push_str(&format!(" [{kind}]"));
         }
@@ -1026,6 +1065,8 @@ impl Session {
         self.pending_user = None;
         self.view.reasoning_summary = None;
         self.approvals.clear();
+        self.file_changes.clear();
+        self.streamed_outputs.clear();
         self.changed = true;
         self.view.status = "Ready".into();
     }
@@ -1184,7 +1225,32 @@ impl Session {
 }
 
 impl Session {
-    fn receive(&mut self, v: Value) -> Result<(), String> {
+    // A pending approval binds to the complete patch, including content
+    // beyond the transcript preview. Identical retransmissions are harmless.
+    fn invalidate_changed_patch(
+        &mut self,
+        key: &str,
+        id: &str,
+        changes: &Value,
+    ) -> Result<(), String> {
+        if self.file_changes.get(key) == Some(changes) {
+            return Ok(());
+        }
+        while let Some(index) = self
+            .approvals
+            .iter()
+            .position(|a| a.item == id && a.ui.kind == "file")
+        {
+            let request = self.approvals.remove(index).unwrap();
+            self.decline_with_notice(
+                request.id,
+                "File change updated. Declined the previous approval request.",
+            )?;
+        }
+        Ok(())
+    }
+
+    fn receive(&mut self, mut v: Value) -> Result<(), String> {
         if let Some(method) = v["method"].as_str() {
             let p = &v["params"];
             if !v["id"].is_null() {
@@ -1256,10 +1322,36 @@ impl Session {
             match method {
                 "item/started" | "item/completed" => {
                     let item = &p["item"];
+                    let id = s(item, "id");
                     if method == "item/completed" {
-                        self.approvals.retain(|a| a.item != s(item, "id"));
+                        self.approvals.retain(|a| a.item != id);
+                    } else if s(item, "type") == "fileChange" {
+                        self.invalidate_changed_patch(
+                            &format!("{turn}:{id}"),
+                            id,
+                            &item["changes"],
+                        )?;
                     }
                     self.item(&turn, item);
+                }
+                "item/fileChange/patchUpdated" => {
+                    let id = s(p, "itemId");
+                    if id.is_empty() || id.len() > 256 {
+                        return Ok(());
+                    }
+                    let key = format!("{turn}:{id}");
+                    self.invalidate_changed_patch(&key, id, &p["changes"])?;
+                    // Never resurrect completed, evicted or unrelated items.
+                    if !self.records.iter().rev().any(|r| {
+                        r.key == key
+                            && r.item.item_type == "fileChange"
+                            && r.item.status == "inProgress"
+                    }) {
+                        return Ok(());
+                    }
+                    let mut item = json!({"type":"fileChange","id":id,"status":"inProgress"});
+                    item["changes"] = v["params"]["changes"].take();
+                    self.item(&turn, &item);
                 }
                 "item/agentMessage/delta"
                 | "item/commandExecution/outputDelta"
@@ -1289,10 +1381,7 @@ impl Session {
                             &turn,
                             &json!({"type":"fileChange","status":"inProgress","changes":[],"id":item_id}),
                         );
-                        if let Some(record) = self.records.iter_mut().rev().find(|r| r.key == key) {
-                            record.append_delta(delta, true);
-                            self.changed = true;
-                        }
+                        // item() already uses the buffered first delta.
                     } else if method == "item/plan/delta" {
                         self.item(&turn, &json!({"type":"plan","text":delta,"id":item_id}));
                     } else {
@@ -1638,6 +1727,11 @@ impl Session {
             } else {
                 format!("修改 {file_count} 个文件")
             };
+            let summary = if file_count > 24 {
+                format!("{summary} · 仅统计前 24 项，请核对完整请求")
+            } else {
+                summary
+            };
             evidence["changes"] = raw_changes;
             (
                 summary,
@@ -1689,6 +1783,7 @@ impl Session {
         let key = format!("{turn}:{id}");
         let item_type = s(v, "type");
         let status = s(v, "status");
+        let mut clipped_patch = None;
         let mut data = Entry {
             id: 0,
             kind: "activity".into(),
@@ -1757,8 +1852,18 @@ impl Session {
                 for path in &file_paths {
                     add_path(&mut data, path);
                 }
-                if changes_val.as_array().is_some_and(|a| !a.is_empty()) {
+                // Raw approval evidence may be much larger than the
+                // transcript. Never retain it for history or finished items.
+                if self.turn.as_deref() == Some(turn)
+                    && status == "inProgress"
+                    && changes_val.as_array().is_some_and(|a| !a.is_empty())
+                    // Large requests cannot be approved. Bound retained JSON
+                    // before cloning any potentially multi-megabyte patch.
+                    && serde_json::to_writer(&mut [0u8; MAX_APPROVAL][..], changes_val).is_ok()
+                {
                     self.file_changes.insert(key.clone(), changes_val.clone());
+                } else {
+                    self.file_changes.remove(&key);
                 }
                 let diff_stat = if added > 0 || removed > 0 {
                     format!(" (+{added} -{removed})")
@@ -1770,6 +1875,21 @@ impl Session {
                 } else {
                     format!("文件 {changes}{diff_stat} · {status}")
                 };
+                if changes > 24 {
+                    data.text.push_str(" · 仅统计前 24 项");
+                }
+                if file_paths.len() > data.paths.len() {
+                    data.text.push_str(" · 仅索引前 24 个路径");
+                }
+                if formatted.len() >= MAX_DETAIL {
+                    data.text.push_str(" · 差异预览已达上限");
+                }
+                if changes > 24 || formatted.len() >= MAX_DETAIL {
+                    use std::hash::{DefaultHasher, Hash, Hasher};
+                    let mut hasher = DefaultHasher::new();
+                    changes_val.hash(&mut hasher);
+                    clipped_patch = Some((hasher.finish(), 1u64));
+                }
                 if !formatted.is_empty() {
                     data.details = formatted;
                 } else if let Some(streamed) = self.streamed_outputs.get(&key) {
@@ -1825,8 +1945,20 @@ impl Session {
         data.text = bounded_text(&data.text, MAX_TEXT);
         data.details = bounded_text(&data.details, MAX_DETAIL);
         if let Some(record) = self.records.iter_mut().rev().find(|r| r.key == key) {
+            // Let clients invalidate read marks even if only the hidden
+            // tail changed, while preserving the same message anchor.
+            if let (Some((old, version)), Some((new, next))) =
+                (record.clipped_patch, clipped_patch.as_mut())
+            {
+                *next = version.saturating_add(u64::from(old != *new));
+                if *next > 1 {
+                    data.text.push_str(&format!(" · 第 {next} 版"));
+                }
+            }
+            record.clipped_patch = clipped_patch;
             let prev = &mut record.item;
             if data.kind == "activity"
+                && data.item_type != "fileChange"
                 && data.details.ends_with('\n')
                 && prev.details.starts_with(&data.details)
             {
@@ -1840,6 +1972,7 @@ impl Session {
             self.records.push_back(Record {
                 key,
                 item: data,
+                clipped_patch,
                 assistant_paths: Default::default(),
             });
         }
@@ -1883,13 +2016,17 @@ impl Session {
         let mut records = self.records.iter_mut().peekable();
         while let Some(record) = records.next() {
             let mut entry = record.project();
-            if entry.kind == "activity" {
+            // Keep each change's id, diff, status and paths together. Merging
+            // it into a run of reads would erase which paths were changes
+            // and share the group's 24-path budget with unrelated commands.
+            if entry.kind == "activity" && entry.item_type != "fileChange" {
                 // Build one group at a time. Format its label only once,
                 // after the size limit or a non-activity ends the group.
                 let mut count = 1;
                 while let Some(next) = records.next_if(|next| {
                     let item = &next.item;
                     item.kind == "activity"
+                        && item.item_type != "fileChange"
                         && entry.details.len() + item.details.len() + item.text.len()
                             < 4 * MAX_DETAIL
                 }) {
@@ -2036,6 +2173,246 @@ mod tests {
     }
 
     #[test]
+    fn tagged_patch_kinds_preserve_moves_and_count_actual_source_lines() {
+        let mut c = running();
+        let changes = json!([
+            {"path":"src/old.rs","kind":{"type":"update","move_path":"src/new.rs"},
+                "diff":"--- a/src/old.rs\n+++ b/src/new.rs\n@@ -1 +1 @@\n--- old\n+++ new"},
+            {"path":"doc.md","kind":{"type":"add"},"diff":"title\nbody\n"},
+            {"path":"obsolete","kind":{"type":"delete"},"diff":"old contents"}
+        ]);
+        c.item(
+            "turn",
+            &json!({"type":"fileChange","id":"move","status":"inProgress","changes":changes}),
+        );
+        let v = snapshot(&mut c);
+        assert_eq!(
+            v.entries[0].paths,
+            ["src/old.rs", "src/new.rs", "doc.md", "obsolete"]
+        );
+        assert!(v.entries[0]
+            .details
+            .contains("src/old.rs → src/new.rs [update]"));
+        assert!(v.entries[0].text.contains("+3 -2"));
+        c.receive(json!({"id":2, "method":"item/fileChange/requestApproval",
+            "params":{"threadId":"a","turnId":"turn","itemId":"move"}}))
+            .unwrap();
+        let frozen = snapshot(&mut c).approval.clone().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&frozen.text).unwrap()["changes"],
+            changes
+        );
+        c.receive(
+            json!({"method":"item/completed","params":{"threadId":"a","turnId":"turn",
+            "item":{"type":"fileChange","id":"move","status":"completed","changes":changes}}}),
+        )
+        .unwrap();
+        assert!(c.file_changes.is_empty());
+        assert!(snapshot(&mut c).approval.is_none());
+        assert_eq!(snapshot(&mut c).entries[0].id, v.entries[0].id);
+    }
+
+    fn patch_item(method: &str, changes: &Value) -> Value {
+        let status = if method == "item/started" {
+            "inProgress"
+        } else {
+            "completed"
+        };
+        json!({"method":method,"params":{"threadId":"a","turnId":"turn","item":{
+            "id":"edit","type":"fileChange","status":status,"changes":changes
+        }}})
+    }
+
+    fn patch_update(changes: &Value) -> Value {
+        json!({"method":"item/fileChange/patchUpdated","params":{
+            "threadId":"a","turnId":"turn","itemId":"edit","changes":changes
+        }})
+    }
+
+    fn patch_approval(id: u64) -> Value {
+        json!({"id":id,"method":"item/fileChange/requestApproval","params":{
+            "threadId":"a","turnId":"turn","itemId":"edit"
+        }})
+    }
+
+    #[test]
+    fn patch_updated_populates_empty_item_and_identical_replays_keep_approval() {
+        let mut c = running();
+        let changes = json!([{"path":"src/a.rs","kind":{"type":"update"},"diff":"-a\n+b"}]);
+        c.receive(patch_item("item/started", &json!([]))).unwrap();
+        let id = snapshot(&mut c).entries[0].id;
+        c.receive(patch_update(&changes)).unwrap();
+        c.receive(patch_approval(42)).unwrap();
+        let view = snapshot(&mut c);
+        assert_eq!(view.entries.len(), 1);
+        assert_eq!(view.entries[0].id, id);
+        assert_eq!(view.entries[0].paths, ["src/a.rs"]);
+        assert!(view.entries[0].details.contains("-a\n+b"));
+        let card = view.approval.as_ref().unwrap();
+        assert!(card.diff.contains("-a\n+b"));
+        assert_eq!(
+            serde_json::from_str::<Value>(&card.text).unwrap()["changes"],
+            changes
+        );
+        c.receive(patch_update(&changes)).unwrap();
+        c.receive(patch_item("item/started", &changes)).unwrap();
+        assert_eq!(
+            snapshot(&mut c).approval.as_ref().unwrap().token,
+            card.token
+        );
+        assert!(c.write.is_empty());
+    }
+
+    #[test]
+    fn changed_patch_or_restart_declines_frozen_request_and_rejects_stale_token() {
+        let before = json!([{"path":"foo","kind":{"type":"add"},"diff":"old"}]);
+        let after = json!([{"path":"foo","kind":{"type":"add"},"diff":"new"}]);
+        for (update, cleared) in [
+            (patch_update(&after), false),
+            (patch_update(&json!([])), true),
+            (patch_item("item/started", &after), false),
+        ] {
+            let mut c = running();
+            c.receive(patch_item("item/started", &before)).unwrap();
+            c.receive(patch_approval(42)).unwrap();
+            let token = snapshot(&mut c).approval.as_ref().unwrap().token;
+            c.receive(update).unwrap();
+            assert!(snapshot(&mut c).approval.is_none());
+            assert_eq!(
+                serde_json::from_slice::<Value>(&c.write).unwrap(),
+                json!({"id":42,"result":{"decision":"decline"}})
+            );
+            c.write.clear();
+            if cleared {
+                c.receive(patch_approval(43)).unwrap();
+                assert!(snapshot(&mut c).approval.is_none());
+                assert_eq!(
+                    serde_json::from_slice::<Value>(&c.write).unwrap(),
+                    json!({"id":43,"result":{"decision":"decline"}})
+                );
+                c.write.clear();
+                c.receive(patch_update(&after)).unwrap();
+            }
+            c.receive(patch_approval(44)).unwrap();
+            c.action(Action::Decide(token, true)).unwrap();
+            assert!(c.write.is_empty());
+            let view = snapshot(&mut c);
+            let card = view.approval.as_ref().unwrap();
+            assert!(card.diff.contains("new") && !card.diff.contains("old"));
+            assert_eq!(
+                serde_json::from_str::<Value>(&card.text).unwrap()["changes"],
+                after
+            );
+            c.action(Action::Decide(card.token, true)).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&c.write).unwrap(),
+                json!({"id":44,"result":{"decision":"accept"}})
+            );
+        }
+    }
+
+    #[test]
+    fn patch_updates_ignore_unknown_wrong_source_and_completed_items() {
+        let mut c = running();
+        let changes = json!([{"path":"ok","kind":{"type":"add"},"diff":"ok"}]);
+        let foreign = patch_update(&json!([{"path":"other","kind":{"type":"add"},"diff":"other"}]));
+        c.receive(foreign.clone()).unwrap();
+        assert!(snapshot(&mut c).entries.is_empty());
+        c.receive(patch_item("item/started", &changes)).unwrap();
+        c.receive(patch_approval(42)).unwrap();
+        let token = snapshot(&mut c).approval.as_ref().unwrap().token;
+        for field in ["turnId", "threadId", "itemId"] {
+            let mut event = foreign.clone();
+            event["params"][field] = json!("other");
+            c.receive(event).unwrap();
+        }
+        let view = snapshot(&mut c);
+        assert_eq!(view.entries.len(), 1);
+        assert_eq!(view.entries[0].paths, ["ok"]);
+        assert_eq!(view.approval.as_ref().unwrap().token, token);
+        assert!(c.write.is_empty());
+        c.receive(patch_item("item/completed", &changes)).unwrap();
+        c.receive(foreign).unwrap();
+        let view = snapshot(&mut c);
+        assert_eq!(view.entries.len(), 1);
+        assert_eq!(view.entries[0].status, "completed");
+        assert_eq!(view.entries[0].paths, ["ok"]);
+        assert!(view.approval.is_none());
+        assert!(c.file_changes.is_empty());
+    }
+
+    #[test]
+    fn hidden_patch_edits_change_the_visible_revision_and_expire_approval() {
+        let mut c = running();
+        let patch = |suffix| {
+            json!([{"path":"a","kind":{"type":"add"},
+            "diff":format!("{}{suffix}", "a".repeat(MAX_DETAIL))}])
+        };
+        c.receive(patch_item("item/started", &patch('x'))).unwrap();
+        c.receive(patch_approval(42)).unwrap();
+        let old = snapshot(&mut c);
+        assert!(old.approval.is_some());
+        c.receive(patch_update(&patch('y'))).unwrap();
+        let new = snapshot(&mut c);
+        assert!(new.approval.is_none());
+        assert_eq!(old.entries[0].id, new.entries[0].id);
+        // Published activity details start with the (now changed) title.
+        let preview = |entry: &Entry| entry.details.lines().skip(1).collect::<Vec<_>>().join("\n");
+        assert_eq!(preview(&old.entries[0]), preview(&new.entries[0]));
+        assert_ne!(old.entries[0].text, new.entries[0].text);
+        c.receive(patch_update(&patch('y'))).unwrap();
+        assert_eq!(snapshot(&mut c).entries[0].text, new.entries[0].text);
+    }
+
+    #[test]
+    fn shorter_patch_replaces_the_entire_preview_and_large_patches_are_not_cached() {
+        let mut c = running();
+        let changes = |diff: &str| json!([{"path":"a","kind":{"type":"update"},"diff":diff}]);
+        c.receive(patch_item(
+            "item/started",
+            &changes("+new\n stale context\n"),
+        ))
+        .unwrap();
+        c.receive(patch_update(&changes("+new\n"))).unwrap();
+        let view = snapshot(&mut c);
+        assert!(view.entries[0].details.ends_with("+new\n"));
+        let oversized = changes(&"x".repeat(MAX_APPROVAL + 1));
+        c.receive(patch_update(&oversized)).unwrap();
+        assert!(c.file_changes.is_empty());
+        assert!(snapshot(&mut c).entries[0]
+            .text
+            .contains("差异预览已达上限"));
+        c.receive(patch_approval(42)).unwrap();
+        assert!(snapshot(&mut c).approval.is_none());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&c.write).unwrap()["result"]["decision"],
+            "decline"
+        );
+        assert_eq!(count_diff_lines("--- a\n+++ b\nbody", "add"), (3, 0));
+    }
+
+    #[test]
+    fn first_change_output_is_shown_once_and_history_holds_no_approval_cache() {
+        let mut c = running();
+        for delta in ["first", " second"] {
+            c.receive(json!({"method":"item/fileChange/outputDelta",
+                "params":{"threadId":"a","turnId":"turn","itemId":"diff","delta":delta}}))
+                .unwrap();
+        }
+        assert!(snapshot(&mut c).entries[0]
+            .details
+            .ends_with("\nfirst second"));
+        let item = json!({"type":"fileChange","id":"later","status":"inProgress",
+            "changes":[{"path":"x","kind":{"type":"update","move_path":null},"diff":"+ line"}]});
+        c.item("older", &item);
+        assert!(c.file_changes.is_empty());
+        c.item("turn", &item);
+        assert_eq!(c.file_changes.len(), 1);
+        c.idle();
+        assert!(c.file_changes.is_empty() && c.streamed_outputs.is_empty());
+    }
+
+    #[test]
     fn auto_declined_network_or_grant_root_approval_reports_error() {
         let mut c = running();
         c.receive(json!({
@@ -2178,13 +2555,55 @@ mod tests {
             c.item("t", &row)
         }
         let v = snapshot(&mut c);
-        assert_eq!(v.entries.len(), 3);
-        assert_eq!(v.entries[1].paths, ["src/lib.rs", "a.png"]);
-        assert_eq!(v.entries[1].item_type, "activityGroup");
-        assert_eq!(v.entries[1].text, "4 项操作");
+        assert_eq!(v.entries.len(), 5);
+        assert!(v.entries[1].paths.is_empty());
         assert!(v.entries[1].details.contains("foo.txt"));
-        assert!(v.entries[1].details.contains("搜索 · rust gtk4"));
-        assert_eq!(v.entries[2].paths, ["demo.md"]);
+        assert_eq!(v.entries[2].item_type, "fileChange");
+        assert_eq!(v.entries[2].paths, ["src/lib.rs"]);
+        assert!(v.entries[2].details.contains("+ fn foo()"));
+        assert_eq!(v.entries[3].paths, ["a.png"]);
+        assert_eq!(v.entries[3].item_type, "activityGroup");
+        assert_eq!(v.entries[3].text, "2 项操作");
+        assert!(v.entries[3].details.contains("搜索 · rust gtk4"));
+        assert_eq!(v.entries[4].paths, ["demo.md"]);
+    }
+
+    #[test]
+    fn change_references_survive_a_full_read_group_and_streamed_completion() {
+        let mut c = running();
+        let reads: Vec<_> = (0..24)
+            .map(|i| json!({"type":"read","path":format!("{i}.rs")}))
+            .collect();
+        c.item(
+            "t",
+            &json!({"type":"commandExecution","id":"r","commandActions":reads}),
+        );
+        c.item(
+            "t",
+            &json!({"type":"commandExecution","id":"s","command":"pwd"}),
+        );
+        c.item(
+            "t",
+            &json!({"type":"fileChange","id":"f","status":"inProgress","changes":[]}),
+        );
+        let initial = snapshot(&mut c);
+        assert_eq!(initial.entries[0].paths.len(), 24);
+        assert_eq!(initial.entries[0].item_type, "activityGroup");
+        let first_id = initial.entries[1].id;
+        for (id, path, status) in [("f", "a.rs", "completed"), ("g", "b.rs", "failed")] {
+            c.item(
+                "t",
+                &json!({"type":"fileChange","id":id,"status":status,
+                "changes":[{"path":path,"diff":"+ foo"}]}),
+            );
+        }
+        let result = snapshot(&mut c);
+        assert_eq!(result.entries.len(), 3);
+        assert_eq!(result.entries[1].id, first_id);
+        assert_ne!(result.entries[2].id, first_id);
+        assert_eq!(result.entries[1].paths, ["a.rs"]);
+        assert_eq!(result.entries[2].paths, ["b.rs"]);
+        assert_eq!(result.entries[2].status, "failed");
     }
 
     #[test]
