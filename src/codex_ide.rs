@@ -140,6 +140,9 @@ pub struct Client {
     state: Arc<Mutex<Arc<Snapshot>>>,
     commands: Sender<Action>,
     busy: Arc<AtomicBool>,
+    // A published snapshot may outlive the time it takes to queue a follow-up.
+    // Only one caller can claim its acknowledgement, even before the next publish.
+    queued_steer: Mutex<Option<u64>>,
 }
 
 enum Action {
@@ -197,12 +200,7 @@ impl Client {
             .spawn(move || {
                 let mut session = Session::new(initial);
                 if let Err(error) = session.run(&mut command, rx, &publish, &gate) {
-                    session.view.running = false;
-                    session.view.ready = false;
-                    session.view.approval = None;
-                    session.view.approvals_pending = 0;
-                    session.view.status = "Codex disconnected".into();
-                    session.view.error = Some(error);
+                    session.disconnect(error);
                     session.publish(&publish, &gate);
                 }
             })
@@ -211,6 +209,7 @@ impl Client {
             state,
             commands: tx,
             busy,
+            queued_steer: Mutex::new(None),
         })
     }
 
@@ -315,10 +314,13 @@ impl Client {
         if text.trim().is_empty() || text.len() > MAX_STEER {
             return Err("Enter a follow-up of up to 64 KiB".into());
         }
-        if self.snapshot().steer_token != Some(token) {
+        let mut queued = self.queued_steer.lock().unwrap_or_else(|p| p.into_inner());
+        if *queued == Some(token) || self.snapshot().steer_token != Some(token) {
             return Err("This turn is no longer available for a follow-up".into());
         }
-        self.queue(Action::Steer(token, text.to_owned()))
+        self.queue(Action::Steer(token, text.to_owned()))?;
+        *queued = Some(token);
+        Ok(())
     }
 
     pub fn interrupt(&self) -> Result<(), String> {
@@ -1085,6 +1087,16 @@ impl Session {
         self.changed = true;
     }
 
+    fn disconnect(&mut self, error: String) {
+        // Published approvals are derived from this queue, not from view.
+        self.approvals.clear();
+        self.reset_steering();
+        self.view.running = false;
+        self.view.ready = false;
+        self.view.status = "Codex disconnected".into();
+        self.view.error = Some(error);
+    }
+
     fn idle(&mut self) {
         self.reset_steering();
         self.view.running = false;
@@ -1232,7 +1244,7 @@ impl Session {
                 }}))?;
                 self.steering = Some((id, token, Instant::now()));
             }
-            Action::Interrupt if self.view.running => {
+            Action::Interrupt if self.view.running && !self.stopping => {
                 self.reset_steering();
                 self.stopping = true;
                 self.cancel = true;
@@ -1373,6 +1385,15 @@ impl Session {
                 return Ok(());
             };
             if method == "turn/completed" && turn_id == turn {
+                // Completion can overtake the start or interrupt response.
+                // Retire only the finished turn's RPC before publishing Ready,
+                // so a newly queued message cannot be silently discarded.
+                if matches!(
+                    self.request,
+                    Some((Request::Turn | Request::Interrupt, _, _))
+                ) {
+                    self.request = None;
+                }
                 let info = &p["turn"];
                 if let Some(items) = info["items"].as_array() {
                     for item in items {
@@ -1762,6 +1783,7 @@ impl Session {
             || self.turn.as_deref() != Some(s(p, "turnId"))
             || !self.view.running
             || self.cancel
+            || self.stopping
             || self.approvals.len() >= 8
             || s(p, "itemId").is_empty()
             || self.approvals.iter().any(|a| a.id == id)
@@ -2347,6 +2369,7 @@ mod tests {
             state: Arc::new(Mutex::new(state)),
             commands,
             busy: Arc::new(AtomicBool::new(true)),
+            queued_steer: Mutex::new(None),
         };
         let text = "界".repeat(MAX_STEER / 3) + "a";
         assert!(client.steer(token + 1, "wrong").is_err());
@@ -2354,7 +2377,29 @@ mod tests {
         assert!(client.steer(token, &(text.clone() + "b")).is_err());
         assert!(rx.is_empty());
         client.steer(token, &text).unwrap();
+        assert!(client.steer(token, "different text").is_err());
         assert!(matches!(rx.recv().unwrap(), Action::Steer(t,s) if t==token && s==text));
+        assert!(client.steer(token, "after dequeue").is_err());
+        assert!(rx.is_empty());
+    }
+
+    #[test]
+    fn failed_steer_queue_does_not_consume_the_token() {
+        let mut c = running();
+        let state = snapshot(&mut c);
+        let token = state.steer_token.unwrap();
+        let (commands, rx) = bounded(1);
+        let client = Client {
+            state: Arc::new(Mutex::new(state)),
+            commands,
+            busy: Arc::new(AtomicBool::new(true)),
+            queued_steer: Mutex::new(None),
+        };
+        client.queue(Action::RefreshThreads).unwrap();
+        assert!(client.steer(token, "queue full").is_err());
+        assert!(matches!(rx.recv().unwrap(), Action::RefreshThreads));
+        client.steer(token, "retry").unwrap();
+        assert!(matches!(rx.recv().unwrap(), Action::Steer(t,s) if t==token && s=="retry"));
     }
 
     #[test]
@@ -2945,6 +2990,60 @@ mod tests {
             snap.token_summary.as_deref(),
             Some("上下文 24.5k / 200.0k (12%)")
         );
+    }
+
+    #[test]
+    fn disconnect_removes_unactionable_approvals_from_the_last_snapshot() {
+        let mut c = running();
+        c.receive(approval(17)).unwrap();
+        assert!(snapshot(&mut c).approval.is_some());
+        c.disconnect("server exited".into());
+        let view = snapshot(&mut c);
+        assert!(!view.ready && !view.running);
+        assert!(view.approval.is_none() && view.steer_token.is_none());
+        assert_eq!(view.approvals_pending, 0);
+        assert_eq!(view.error.as_deref(), Some("server exited"));
+    }
+
+    #[test]
+    fn completion_before_rpc_reply_allows_the_next_send() {
+        for request in [Request::Turn, Request::Interrupt] {
+            let mut c = running();
+            c.rpc(request, "test", json!({})).unwrap();
+            let old_id = c.request.as_ref().unwrap().1;
+            c.write.clear();
+            c.receive(json!({"method":"turn/completed","params":{
+                "threadId":"a","turn":{"id":"turn","status":"completed"}
+            }}))
+            .unwrap();
+            let view = snapshot(&mut c);
+            assert!(view.ready && !view.running);
+            c.action(Action::Send("next message".into(), vec![]))
+                .unwrap();
+            let next: Value = serde_json::from_slice(&c.write).unwrap();
+            assert_eq!(next["method"], "turn/start");
+            assert_eq!(next["params"]["input"][0]["text"], "next message");
+            c.receive(json!({"id":old_id,"error":{"message":"late reply"}}))
+                .unwrap();
+            assert_eq!(c.request.as_ref().unwrap().1, next["id"]);
+            assert!(c.view.running && c.view.error.is_none());
+        }
+    }
+
+    #[test]
+    fn interrupt_declines_late_approval_until_turn_completion() {
+        let mut c = running();
+        c.action(Action::Interrupt).unwrap();
+        c.cancel = false; // The interrupt RPC was sent, the turn is still stopping.
+        c.action(Action::Interrupt).unwrap();
+        assert!(!c.cancel);
+        c.receive(approval(13)).unwrap();
+        let view = snapshot(&mut c);
+        assert!(view.running && view.approval.is_none());
+        assert_eq!(view.approvals_pending, 0);
+        let reply: Value = serde_json::from_slice(&c.write).unwrap();
+        assert_eq!(reply["id"], 13);
+        assert_eq!(reply["result"]["decision"], "decline");
     }
 
     #[test]
