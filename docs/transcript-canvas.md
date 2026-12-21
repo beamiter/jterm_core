@@ -167,6 +167,33 @@ their own coordinate and event contracts.
 
 ## Active Codex and Claude sessions
 
+### Inspect a completed Codex turn
+
+In Aether, Anvil, Ember, Forge and Frost, the fullscreen Codex CLI owns
+history paging and the expanding rows. To use this view with Codex CLI
+0.179.0, merge these keys into the existing `[tui]` section of
+`~/.codex/config.toml` and start a new CLI process.
+
+```toml
+[tui]
+alternate_screen = "auto"
+fullscreen_transcript = true
+collapse_turn_details = true
+```
+
+After `codex resume`, scroll up to the prompt or press PageUp. Click
+**▸ Worked for …** above the final reply to reveal progress messages and
+tool groups. Expand a group, then a command, to inspect its saved output.
+Click the duration again to fold the turn. Some subagent status lines
+remain visible when folded.
+
+Use F4 and the arrow keys to select an activity, Enter to toggle it and
+Esc to leave inspection. F3 searches the full transcript. A project can
+set `alternate_screen = "always"` to force fullscreen. The inline options
+below switch to terminal scrollback for that launch.
+
+### Inline scrollback
+
 The inline CLI retains native PTY input, cursor addressing and screen redraws.
 Its main-screen history uses the same pixel-motion contract while it is still
 running. PageUp/PageDown belong exclusively to the reading viewport, retain
