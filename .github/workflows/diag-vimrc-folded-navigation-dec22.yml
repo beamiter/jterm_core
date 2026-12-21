@@ -1,0 +1,103 @@
+name: Folded Vim diagnostics matched provider probe
+on:
+  push:
+    branches: [diag/vimrc-folded-navigation-dec22]
+permissions:
+  contents: read
+concurrency:
+  group: vim9-pixel-input-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VIM9_SIMPLECC_ROOT: ${{ github.workspace }}/.providers/simplecc
+      VIM9_SIMPLEGIT_ROOT: ${{ github.workspace }}/.providers/simplegit
+      VIM9_TEST_SIMPLE_ROOT: ${{ github.workspace }}/.providers
+      VIM9_TEST_VIMRC: ${{ github.workspace }}/.providers/vimrc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out audited SimpleCC popup provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplecc
+          ref: 51f0dde41ba2e84eea4dda1b853a158570b5592a
+          path: .providers/simplecc
+          persist-credentials: false
+      - name: Check out audited SimpleGit popup provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplegit
+          ref: af06c595809241c0e403c4f988bd90818af4602b
+          path: .providers/simplegit
+          persist-credentials: false
+      - name: Check out audited Vim workbench configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/vimrc
+          ref: 8aea12c553590224fd12bf3dc12767621fbfe1ca
+          path: .providers/vimrc
+          persist-credentials: false
+      - name: Check out previous pinned workbench configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/vimrc
+          ref: a53367a5ae86a0f75bd7d2450a39577e3e158e5f
+          path: .providers/vimrc-old
+          persist-credentials: false
+      - name: Check out audited SimpleWhichKey provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplewhichkey
+          ref: 365c9c34a68dded6c65ca0163f2443e880306b8a
+          path: .providers/simplewhichkey
+          persist-credentials: false
+      - name: Check out audited SimplePlug workbench provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpleplug
+          ref: 8f1b16113b45e075e6636faff82cd7aa1ccc7327
+          path: .providers/simpleplug
+          persist-credentials: false
+      - name: Check out audited SimpleTree provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpletree
+          ref: 9e1556c4a653649a0382d13f0f6ea8579d2bd4fc
+          path: .providers/simpletree
+          persist-credentials: false
+      - name: Check out audited SimpleLine provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpleline
+          ref: e7ab08e8bb71a2f48e815278a436f850e459ad16
+          path: .providers/simpleline
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq vim-nox ripgrep
+      - name: Recheck folded read-only diagnostic jump on both provider pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "VIMRC_NAV_COMPARE core=$(git rev-parse HEAD^) old=$(git -C .providers/vimrc-old rev-parse HEAD) new=$(git -C .providers/vimrc rev-parse HEAD)"
+          declare -A locations
+          locations[old]="$GITHUB_WORKSPACE/.providers/vimrc-old"
+          locations[new]="$GITHUB_WORKSPACE/.providers/vimrc"
+          run=0
+          failures=0
+          for pin in old new new old; do
+            run=$((run + 1))
+            log="$RUNNER_TEMP/diagnostic-$run.log"
+            export VIM9_TEST_VIMRC="${locations[$pin]}"
+            code=0
+            timeout 90s python3 runtime/vim9/test_simple_diagnostics.py -v SimpleDiagnosticsTests.test_folded_readonly_scratch_diagnostic_jump_reveals_and_returns > "$log" 2>&1 || code=$?
+            printf 'VIMRC_NAV_OUTCOME trial=%s pin=%s code=%s\n' "$run" "$pin" "$code"
+            grep -aE '^Ran 1 test|^OK$|^FAILED|^FAIL:|^AssertionError:' "$log" | cut -c 1-260 || true
+            if [ "$code" -ne 0 ] || ! grep -q '^Ran 1 test' "$log"; then
+              failures=$((failures + 1))
+            fi
+          done
+          printf 'VIMRC_NAV_DONE trials=%s failures=%s\n' "$run" "$failures"
+          test "$failures" -eq 0
