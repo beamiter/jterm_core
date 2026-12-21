@@ -373,7 +373,7 @@ def wayland_keyboard(output):
 
 @contextmanager
 def native_app(app_name, binary, output, env, work, mode, ember_renderer, backend="x11",
-               initial_size=WINDOW_SIZE):
+               initial_size=WINDOW_SIZE, font="DejaVu Sans Mono 11", font_scale=1.0):
     env = env.copy()
     display_keys = ("WAYLAND_DISPLAY", "SWAYSOCK") if backend == "wayland" else ("DISPLAY", "XAUTHORITY")
     env.update({key: os.environ[key] for key in (*display_keys, "DBUS_SESSION_BUS_ADDRESS")
@@ -392,7 +392,7 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
               f"initial_width = {width}{dimension_type}\ninitial_height = {height}{dimension_type}\n"
               'restore_session = false\njsh_update_check = "never"\nui_scale = 1.0\n'
               'agent_workspace_enabled = false\nascii_organism_enabled = false\n'
-              'eva_companion_enabled = false\nfont = "DejaVu Sans Mono 11"\nfont_scale = 1.0\n')
+              f'eva_companion_enabled = false\nfont = {json.dumps(font)}\nfont_scale = {font_scale}\n')
     if app_name == "ember":
         gpu = str(ember_renderer == "wgpu").lower()
         config += f'app_renderer = "{ember_renderer}"\ngpu_rendering = {gpu}\n'
