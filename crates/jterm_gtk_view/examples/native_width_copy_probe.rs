@@ -109,7 +109,8 @@ fn main() {
             |_| {},
         ).unwrap();
         if retained_history {
-            pane.set_history_row_limit(32_000);
+            let rows = if std::env::var_os("JTERM_NATIVE_ARCHIVE_TURNOVER").is_some() { 1_000 } else { 32_000 };
+            pane.set_history_row_limit(rows);
         }
         let window = gtk4::ApplicationWindow::builder()
             .application(app)
@@ -149,10 +150,21 @@ fn main() {
         let native = window.downgrade();
         let mut observed_wide = false;
         let mut observed_narrow = false;
+        let observe_eviction = std::env::var_os("JTERM_NATIVE_ARCHIVE_TURNOVER").is_some();
+        let mut previous_viewport = String::new();
         glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
             let Some(window) = native.upgrade() else { return glib::ControlFlow::Break };
             let width = window.width();
             if retained_history {
+                if observe_eviction {
+                    let buffer = probe.screen().buffer();
+                    let content = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+                    if content.as_str() != previous_viewport {
+                        previous_viewport = content.to_string();
+                        std::fs::write(private.join("visible.tmp"), previous_viewport.as_bytes()).unwrap();
+                        std::fs::rename(private.join("visible.tmp"), private.join("visible.txt")).unwrap();
+                    }
+                }
                 if width == 1000
                     && probe.grid_matches_allocation()
                     && probe.grid_size() == (121, 29)
