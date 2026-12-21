@@ -188,6 +188,7 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `rename` | Nonempty `name` | `:LspRename name`; whitespace/command separators are rejected |
 | `format` | None | Advertised workbench provider, then `:LspFormat` |
 | `workbench` | Fixed `command`; current `window`, `buffer`, `changedtick`, `line`, `column` (legacy exception below) | Invoke an available Simple action in the user's vimrc; reject a changed source/cursor or removed capability |
+| `workbench_query` | Prefixed `query` and all five source fields | Open a Vimrc picker with a prefilled search in Normal mode |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
 | `set_render` | Boolean `enabled` | Subscribe/unsubscribe to native GUI buffer paint frames after the session is connected |
@@ -436,6 +437,7 @@ sources arbitrary project-local files:
 ```vim
 def g:VimrcWorkbenchCapabilities(): list<string>
 def g:VimrcWorkbenchAction(action: string)
+def g:VimrcWorkbenchQuery(query: string): bool
 def g:VimrcWorkbenchState(): dict<any>
 def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
@@ -527,6 +529,26 @@ buffer's changedtick has not changed. Both coordinates must be positive
 integers and match the current cursor. Supplying only one is invalid. For
 the 64 pre-v13 actions, older hosts may omit both fields and retain the
 earlier source-identity checks. The 32 new actions require both fields.
+
+When `simple_quick_open` is available and the optional query hook exists, the
+bridge also advertises `simple_quick_query`. The hook receives one string
+argument and returns `true` on acceptance. It rechecks the selected provider.
+The synthetic capability occupies no action slot and cannot be invoked as a
+`workbench` command. For example, a native picker can send:
+
+```json
+{"id":43,"action":"workbench_query","query":"@handle_event","window":1001,"buffer":3,"changedtick":7,"line":12,"column":5}
+```
+
+Keep the `Vim9SimpleQuery` returned by `parse` with its displayed result
+and call `command` against the latest snapshot on activation. The host and
+Vim both verify the original source and Normal mode. Vim also refuses a
+second query while an interactive popup owns input. The request allows up
+to 256 Unicode scalar values including the [picker prefix](../../docs/vim9-ide.md#prefilled-vimrc-pickers),
+excluding C0, DEL and C1 controls. The bridge passes the text directly to
+the hook without interpreting Ex syntax. No query is added to native command
+history.
+
 Plugin prompts, complex popup windows, diff views and other unsupported displays
 still use the live compatibility renderer, returning to native paint when
 supported. Protocol 6 can paint opted-in passive text popups over the buffer.

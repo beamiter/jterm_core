@@ -285,6 +285,11 @@ def WorkbenchCapabilities(): list<string>
         add(result, action)
       endif
     endfor
+    # A separate data-bearing request, never a bare palette action. Older
+    # vimrc versions and users who disable Quick Open retain filename syntax.
+    if index(result, 'simple_quick_open') >= 0 && exists('*g:VimrcWorkbenchQuery')
+      add(result, 'simple_quick_query')
+    endif
   catch
     # Optional user hooks may be reloading or their plugins may be absent.
   endtry
@@ -4298,7 +4303,7 @@ def StartSearch(request: dict<any>)
   Changed()
 enddef
 
-def InvokeWorkbench(action: string)
+def InvokeWorkbench(action: string, query: string = '')
   # Some real providers run getcharstr()/input() inside this channel callback.
   # They can prevent timer/channel callbacks from running until input arrives.
   # Retire the native overlay BEFORE entering that loop, and flush any batching
@@ -4308,7 +4313,14 @@ def InvokeWorkbench(action: string)
   try
     EmitRender(true)
     FlushSendBatch()
-    call('g:VimrcWorkbenchAction', [action])
+    if action ==# 'simple_quick_query'
+      var accepted: any = call('g:VimrcWorkbenchQuery', [query])
+      if type(accepted) != v:t_bool || !accepted
+        throw 'This Quick Open provider is unavailable for the current buffer'
+      endif
+    else
+      call('g:VimrcWorkbenchAction', [action])
+    endif
   finally
     workbenchActionDepth -= 1
     renderWindowCaches = {}
@@ -4347,13 +4359,25 @@ def LspAction(action: string, request: dict<any>)
   endif
 enddef
 
-def RunWorkbench(request: dict<any>)
-  var command = RequiredString(request, 'command', 64)
-  if index(WORKBENCH_ACTIONS, command) < 0
+def RunWorkbench(request: dict<any>, isQuery: bool)
+  var command = isQuery ? 'simple_quick_query' : RequiredString(request, 'command', 64)
+  var query = ''
+  if isQuery
+    query = RequiredString(request, 'query', 1024)
+    var prefix = strcharpart(query, 0, 1)
+    if stridx('@#!=~%^,;*', prefix) < 0 || (prefix ==# '~' && stridx(query, '/') >= 0)
+        || strchars(query) > 256 || query =~# '[\x00-\x1f\x7f-\x9f]'
+      throw 'Invalid Quick Open query'
+    endif
+    if mode(1) !=# 'n' || pumvisible()
+        || (has('popupwin') && !empty(filter(VisiblePopups(), (_, id) => has_key(popup_getoptions(id), 'filter'))))
+      throw 'Finish the current Vim input before opening another picker'
+    endif
+  elseif index(WORKBENCH_ACTIONS, command) < 0
     throw 'Unsupported workbench action: ' .. command
   endif
-  var window = PositiveNumber(request, 'window')
-  var buffer = PositiveNumber(request, 'buffer')
+  var window = PositiveNumber(request, 'window', 0)
+  var buffer = PositiveNumber(request, 'buffer', 0)
   var tick: any = get(request, 'changedtick', -1)
   if type(tick) != v:t_number || tick < 0
     throw 'Workbench actions require a valid source changedtick'
@@ -4379,7 +4403,7 @@ def RunWorkbench(request: dict<any>)
   if index(WorkbenchCapabilities(), command) < 0
     throw 'This workbench action is unavailable for the current buffer'
   endif
-  InvokeWorkbench(command)
+  InvokeWorkbench(command, query)
 enddef
 
 def ScrollWindow(request: dict<any>)
@@ -4607,8 +4631,8 @@ def Dispatch(request: dict<any>, id: number)
       cnext
     elseif action ==# 'previous_diagnostic'
       cprevious
-    elseif action ==# 'workbench'
-      RunWorkbench(request)
+    elseif action ==# 'workbench' || action ==# 'workbench_query'
+      RunWorkbench(request, action ==# 'workbench_query')
     elseif index(['definition', 'hover', 'references', 'rename', 'format'], action) >= 0
       LspAction(action, request)
     elseif action ==# 'quit'
@@ -4659,6 +4683,12 @@ def Receive(_: channel, message: string)
       pollTimer = timer_start(750, Poll, {repeat: -1})
       EmitState(true)
       return
+    endif
+    # json_decode() silently drops U+0000 bytes in Vim strings. Reject a
+    # real NUL escape while preserving literal backslashes in search text.
+    if get(request, 'action', '') ==# 'workbench_query'
+        && message =~# '\%(^\|[^\\]\)\%(\\\\\)*\\u0000'
+      throw 'Invalid Quick Open query'
     endif
     if !DeferSaveIfNeeded(request, id)
       Dispatch(request, id)

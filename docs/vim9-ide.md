@@ -1,6 +1,6 @@
 # Native Vim9 workbenches
 
-Anvil, Forge, Ember and Frost share an editor bridge around a **real Vim 9
+Anvil, Forge, Ember, Frost and Aether share an editor bridge around a **real Vim 9
 process**. Managed shell entry stays in the originating GUI: Ember uses an
 editor tab, while Anvil, Forge and Frost embed the workbench in the source pane.
 Explicit standalone IDE launches remain available. Each can subscribe to native
@@ -264,7 +264,7 @@ not in a normal terminal tab or a native text field):
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+Shift+P` | Quick Open: fuzzy-match filenames, or start with `>` for commands |
+| `Ctrl+Shift+P` | Quick Open for filenames, `>` commands and [prefilled Vimrc pickers](#prefilled-vimrc-pickers) |
 | `Ctrl+Shift+G` | Go to a one-based `line` or `line:byte-column` in the current buffer |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset editor font size |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save all |
@@ -300,8 +300,32 @@ activate a previous result. Queries are bounded to 256 characters.
 Exact indexed filenames containing colons take precedence over position syntax.
 An exact indexed prefix also wins: when `notes:42` is a real file,
 `notes:42:9` opens that file at line 9. Unindexed/external files still use the
-explicit Open path control. All four frontends share the same parser and send
+explicit Open path control. All five frontends share the same parser and send
 typed Open/Goto actions; the query never becomes an Ex or shell command.
+
+### Prefilled Vimrc pickers
+
+In Normal mode, press **Ctrl+Shift+P**, type `@handle_event` and confirm
+the document symbols row. Vim opens the picker with `handle_event` already
+entered. Continue filtering in Vim or press Escape to cancel. A prefix alone
+opens the corresponding picker without an initial filter.
+
+| Example | Vimrc picker | Example | Vimrc picker |
+| --- | --- | --- | --- |
+| `@handle_event` | Document symbols | `#Parser` | Workspace symbols |
+| `!timeout` | Project text | `=unused` | Problems |
+| `~main` | Windows | `%lib` | Buffers |
+| `^cleanup` | TODOs | `,main` | Recent edits |
+| `;error` | Task output | `*test` | Related files |
+
+This needs a Vimrc that provides `simple_quick_query` through the
+[workbench bridge](../runtime/vim9/README.md#simple-plugin-workbench).
+Older configurations retain filename search. Use `./@notes` for a literal
+filename starting with a picker prefix. Paths such as `~/src` and
+`~user/src` stay in file search. A disabled provider, stale cursor or
+invalid query cannot open a similarly named file in place of the picker.
+
+### Command palette
 
 Start the same picker query with `>` to search the shared command palette.
 For example, `>vertical split`, `>format` and `>hover` find split, formatting

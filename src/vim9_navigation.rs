@@ -1,10 +1,127 @@
 //! Shared Quick Open and Go to line input policy. Locations are data, never Ex
 //! commands; resolving a query only reads the immutable project index.
 
-use super::{Vim9Command, Vim9ProjectFile, Vim9ProjectSnapshot};
+use super::{Vim9Command, Vim9ProjectFile, Vim9ProjectSnapshot, Vim9Snapshot};
 
 const MAX_QUERY_CHARS: usize = 256;
 const MAX_POSITION: u64 = i32::MAX as u64;
+
+/// A single result in the native picker that opens a Vimrc picker with its
+/// search field prefilled. Cache this object with the row until the input
+/// changes, so a background snapshot cannot silently retarget an activation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Vim9SimpleQuery {
+    label: &'static str,
+    query: Option<String>,
+    window: i64,
+    buffer: i64,
+    changedtick: u64,
+    line: u64,
+    column: u64,
+}
+
+impl Vim9SimpleQuery {
+    pub(super) const CAPABILITY: &'static str = "simple_quick_query";
+
+    pub fn supported(snapshot: &Vim9Snapshot) -> bool {
+        snapshot
+            .capabilities
+            .iter()
+            .any(|id| id == Self::CAPABILITY)
+    }
+
+    pub(super) fn route(input: &str) -> Option<&'static str> {
+        Some(match input.as_bytes().first()? {
+            b'@' => "Document symbols",
+            b'#' => "Workspace symbols",
+            b'!' => "Search text",
+            b'=' => "Problems",
+            b'~' if !input.contains('/') => "Windows",
+            b'%' => "Buffers",
+            b'^' => "TODOs",
+            b',' => "Recent edits",
+            b';' => "Task output",
+            b'*' => "Related files",
+            _ => return None,
+        })
+    }
+
+    pub(super) fn valid_text(input: &str) -> bool {
+        input.len() <= MAX_QUERY_CHARS * 4
+            && input.chars().count() <= MAX_QUERY_CHARS
+            && !input.contains(char::is_control)
+    }
+
+    /// Parse before resolving file locations, using the original input.
+    /// `None` leaves the existing file/command picker in control. A recognized
+    /// but invalid query stays a disabled result and cannot open a file.
+    pub fn parse(input: &str, snapshot: &Vim9Snapshot) -> Option<Self> {
+        let label = Self::route(input)?;
+        Self::supported(snapshot).then(|| Self {
+            label,
+            query: Self::valid_text(input).then(|| input.to_owned()),
+            window: snapshot.window,
+            buffer: snapshot.buffer,
+            changedtick: snapshot.changedtick,
+            line: snapshot.line,
+            column: snapshot.column,
+        })
+    }
+
+    pub fn title(&self) -> String {
+        // Prefixes are single ASCII bytes. Control characters and excessive
+        // input are never copied to the result row.
+        let text = self
+            .query
+            .as_deref()
+            .map_or("", |s| s[1..].trim_start_matches(' '));
+        if text.is_empty() {
+            self.label.to_owned()
+        } else {
+            format!("{} · {text}", self.label)
+        }
+    }
+
+    fn checked_query(&self, snapshot: &Vim9Snapshot) -> Result<&str, &'static str> {
+        if !snapshot.connected || !Self::supported(snapshot) {
+            return Err("Quick Open is no longer available in Vim");
+        }
+        if snapshot.waiting_for_input || snapshot.mode != "n" {
+            return Err("Return to Vim Normal mode before opening a picker");
+        }
+        if self.window <= 0
+            || self.window != snapshot.window
+            || self.buffer <= 0
+            || self.buffer != snapshot.buffer
+            || self.changedtick > i64::MAX as u64
+            || self.changedtick != snapshot.changedtick
+            || !(1..=MAX_POSITION).contains(&self.line)
+            || self.line != snapshot.line
+            || !(1..=MAX_POSITION).contains(&self.column)
+            || self.column != snapshot.column
+        {
+            return Err("The Vim source changed. Reopen Quick Open");
+        }
+        self.query
+            .as_deref()
+            .ok_or("Enter up to 256 characters without control characters")
+    }
+
+    pub fn unavailable_reason(&self, snapshot: &Vim9Snapshot) -> Option<&'static str> {
+        self.checked_query(snapshot).err()
+    }
+
+    pub fn command(&self, snapshot: &Vim9Snapshot) -> Result<Vim9Command, &'static str> {
+        Ok(Vim9Command::WorkbenchQuery {
+            query: self.checked_query(snapshot)?.to_owned(),
+            window: self.window,
+            buffer: self.buffer,
+            changedtick: self.changedtick,
+            line: self.line as i64,
+            column: self.column as i64,
+        })
+    }
+}
 
 /// Parse a one-based line and optional UTF-8 byte column. Whitespace around
 /// numbers is allowed; signs, zero, overflow and command text are not.
@@ -94,11 +211,16 @@ impl Vim9ProjectSnapshot {
                     |file| file.relative.clone(),
                 )
         };
+        // The ./ escape belongs to the picker syntax. Strip it before
+        // testing either the whole basename or a basename with a location.
+        let indexed = |name: &str| {
+            self.files.iter().any(|file| {
+                file.relative == name
+                    || file.path.file_name().and_then(|s| s.to_str()) == Some(name)
+            })
+        };
         let literal = normalize(value);
-        if self.files.iter().any(|file| {
-            file.relative == literal
-                || file.path.file_name().and_then(|s| s.to_str()) == Some(value)
-        }) {
+        if indexed(&literal) {
             return Ok(Vim9QuickOpenQuery {
                 file_query: literal,
                 location: None,
@@ -120,10 +242,7 @@ impl Vim9ProjectSnapshot {
             });
         };
         let prefix_query = normalize(prefix.trim());
-        if self.files.iter().any(|file| {
-            file.relative == prefix_query
-                || file.path.file_name().and_then(|s| s.to_str()) == Some(prefix.trim())
-        }) {
+        if indexed(&prefix_query) {
             return Ok(Vim9QuickOpenQuery {
                 file_query: prefix_query,
                 location: Some(parse_vim9_location(last)?),
@@ -158,6 +277,7 @@ impl Vim9ProjectSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Value};
     use std::path::Path;
     use std::sync::Arc;
 
@@ -173,6 +293,107 @@ mod tests {
                     .collect(),
             ),
             ..Default::default()
+        }
+    }
+
+    fn editor() -> Vim9Snapshot {
+        Vim9Snapshot {
+            connected: true,
+            mode: "n".into(),
+            capabilities: vec!["simple_quick_query".into()],
+            window: 1001,
+            buffer: 4,
+            changedtick: 7,
+            line: 9,
+            column: 13,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn simple_queries_preserve_data_and_leave_ordinary_navigation_alone() {
+        let mut state = editor();
+        for text in [
+            "",
+            "main",
+            ">save",
+            ":42:8",
+            "./@main",
+            "~/src",
+            "~alice/src",
+            "a/b:4",
+            "+foo",
+        ] {
+            assert!(Vim9SimpleQuery::parse(text, &state).is_none(), "{text}");
+        }
+        for prefix in "@#!=~%^,;*".chars() {
+            let input = prefix.to_string();
+            let row = Vim9SimpleQuery::parse(&input, &state).unwrap();
+            assert!(!row.title().is_empty());
+            assert!(row.command(&state).is_ok());
+        }
+        let input = "@  中文 |quit \"\\  ";
+        let row = Vim9SimpleQuery::parse(input, &state).unwrap();
+        assert_eq!(row.title(), "Document symbols · 中文 |quit \"\\  ");
+        let frame = row.command(&state).unwrap().frame(42).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&frame).unwrap(),
+            json!({"id":42,"action":"workbench_query","query":input,
+                "window":1001,"buffer":4,"changedtick":7,"line":9,"column":13})
+        );
+        state.capabilities = vec!["simple_quick_open".into()];
+        assert!(Vim9SimpleQuery::parse(input, &state).is_none());
+        assert!(row.command(&state).is_err());
+    }
+
+    #[test]
+    fn simple_queries_never_retarget_a_stale_row() {
+        let row = Vim9SimpleQuery::parse("!text", &editor()).unwrap();
+        let changes: [fn(&mut Vim9Snapshot); 8] = [
+            |s| s.connected = false,
+            |s| s.waiting_for_input = true,
+            |s| s.mode = "i".into(),
+            |s| s.window += 1,
+            |s| s.buffer += 1,
+            |s| s.changedtick += 1,
+            |s| s.line += 1,
+            |s| s.column += 1,
+        ];
+        for change in changes {
+            let mut state = editor();
+            change(&mut state);
+            assert!(row.unavailable_reason(&state).is_some());
+            assert!(row.command(&state).is_err());
+        }
+    }
+
+    #[test]
+    fn malformed_queries_cannot_become_paths_or_cross_the_wire() {
+        let state = editor();
+        let text = format!("#{}", "🦀".repeat(255));
+        let row = Vim9SimpleQuery::parse(&text, &state).unwrap();
+        assert!(row.command(&state).unwrap().frame(1).is_ok());
+        for input in [
+            "#\0",
+            "#\n",
+            "#\r",
+            "#\t",
+            "#\x7f",
+            "#\u{80}",
+            &format!("{text}x"),
+            ">save",
+            "~foo/src",
+        ] {
+            if input.starts_with('#') {
+                let invalid = Vim9SimpleQuery::parse(input, &state).unwrap();
+                assert_eq!(invalid.title(), "Workspace symbols");
+                assert!(invalid.command(&state).is_err());
+            }
+            let mut direct = row.command(&state).unwrap();
+            if let Vim9Command::WorkbenchQuery { query, .. } = &mut direct {
+                *query = input.into();
+            }
+            assert!(direct.frame(1).is_err());
         }
     }
 
@@ -276,6 +497,22 @@ mod tests {
         let colon = project.quick_open_query("src/main.rs:42:9").unwrap();
         assert_eq!(colon.file_query, "src/main.rs:42");
         assert_eq!(colon.location, Some((9, None)));
+    }
+
+    #[test]
+    fn escaped_picker_prefix_preserves_nested_colon_filenames() {
+        let project = project(&["src/@notes", "src/@notes:42"]);
+        for (input, line) in [("./@notes:42", None), ("./@notes:42:7", Some(7))] {
+            assert!(Vim9SimpleQuery::parse(input, &editor()).is_none());
+            let parsed = project.quick_open_query(input).unwrap();
+            assert_eq!(parsed.file_query, "@notes:42");
+            let matches = project.matches(&parsed.file_query, 10);
+            assert!(matches!(
+                parsed.command(matches.first()),
+                Ok(Vim9Command::Open { path, line: actual, column: None })
+                    if path == "/project/src/@notes:42" && actual == line
+            ));
+        }
     }
 
     #[test]

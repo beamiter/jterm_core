@@ -45,10 +45,19 @@ class WorkbenchTests(unittest.TestCase):
             editor.close()
         self.temp.cleanup()
 
-    def editor(self, **kwargs):
-        result = Editor(self.root, vimrc_extra=PROVIDER, **kwargs)
+    def editor(self, extra="", **kwargs):
+        result = Editor(self.root, vimrc_extra=PROVIDER + extra, **kwargs)
         self.editors.append(result)
         return result
+
+    def query_editor(self):
+        return self.editor(extra="""
+let g:workbench_actions = ['simple_quick_open']
+function! VimrcWorkbenchQuery(query) abort
+  call writefile([json_encode(a:query)], 'queries.marker', 'a')
+  return get(g:, 'accept_query', v:true)
+endfunction
+""")
 
     @staticmethod
     def source(state):
@@ -126,6 +135,54 @@ class WorkbenchTests(unittest.TestCase):
         e.request("workbench", command="simple_actions", ok=False, **self.source(e.snapshot()))
         self.assertEqual((self.root / "workbench-actions.marker").read_text().splitlines(),
                          ["simple_files", *actions])
+
+    def test_quick_query_is_a_negotiated_data_request(self):
+        e = self.query_editor()
+        state = e.snapshot()
+        self.assertIn("simple_quick_query", state["capabilities"])
+        source = self.source(state)
+        e.request("workbench", command="simple_quick_query", ok=False, **source)
+        self.assertFalse((self.root / "workbench-actions.marker").exists())
+        queries = list("@#!=~%^,;*") + [
+            "!  中文 |call writefile(['bad'], 'PWNED') \"\\  ",
+            r"@literal\u0000", "#" + "🦀" * 255,
+        ]
+        for text in queries:
+            e.request("workbench_query", query=text, **source)
+        self.assertFalse((self.root / "PWNED").exists())
+        for value in ("v:false", "1", "'yes'"):
+            e.ex("let g:accept_query = " + value)
+            e.request("workbench_query", query="=filter", ok=False, **source)
+        e.ex("let g:workbench_actions = ['simple_quick_query']")
+        self.assertNotIn("simple_quick_query", e.snapshot()["capabilities"])
+        e.request("workbench_query", query="@disabled", ok=False, **source)
+        e.ex("let g:workbench_actions = ['simple_quick_open'] | delfunction VimrcWorkbenchQuery")
+        self.assertNotIn("simple_quick_query", e.snapshot()["capabilities"])
+        e.request("workbench_query", query="@missing", ok=False, **source)
+        recorded = (self.root / "queries.marker").read_text().splitlines()
+        self.assertEqual(list(map(json.loads, recorded)), queries + ["=filter"] * 3)
+
+    def test_quick_query_rejects_malformed_or_stale_sources_and_busy_vim(self):
+        e = self.query_editor()
+        source = self.source(e.snapshot())
+        for key in source:
+            missing = dict(source)
+            del missing[key]
+            e.request("workbench_query", query="@symbol", ok=False, **missing)
+            stale = dict(source)
+            stale[key] += 1
+            e.request("workbench_query", query="@symbol", ok=False, **stale)
+        for text in ("", 1, [], "./@name", "~/src", "~alice/src", ">save", ":2", "@abc\0def",
+                     "@\r", "@\n", "@\t", "@\x7f", "@\x9f", "@" + "字" * 256):
+            e.request("workbench_query", query=text, ok=False, **source)
+        e.keys("i")
+        e.state_where(lambda s: s.get("mode") == "i")
+        e.request("workbench_query", query="@symbol", ok=False, **source)
+        e.keys(b"\x1b")
+        e.state_where(lambda s: s.get("mode") == "n")
+        e.ex("call popup_menu(['active'], {})")
+        e.request("workbench_query", query="@symbol", ok=False, **source)
+        self.assertFalse((self.root / "queries.marker").exists())
 
     def test_context_is_explicitly_projected_and_bounded(self):
         e = self.editor()

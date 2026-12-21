@@ -1,4 +1,4 @@
-//! A native Vim 9 editor session shared by the four terminal workbenches.
+//! A native Vim 9 editor session shared by the five terminal workbenches.
 //!
 //! The frontend owns a real PTY; Vim owns all text, undo, modes and buffers.
 //! This module transports a small typed command vocabulary, editor state and
@@ -28,7 +28,7 @@ pub use project::{Vim9ProjectFile, Vim9ProjectIndex, Vim9ProjectSnapshot};
 
 #[path = "vim9_navigation.rs"]
 mod navigation;
-pub use navigation::{parse_vim9_location, Vim9QuickOpenQuery};
+pub use navigation::{parse_vim9_location, Vim9QuickOpenQuery, Vim9SimpleQuery};
 
 #[path = "vim9_palette.rs"]
 mod palette;
@@ -358,6 +358,16 @@ pub enum Vim9Command {
         line: i64,
         column: i64,
     },
+    /// A prefixed Quick Open query. The query is an argument to a fixed
+    /// Vimrc provider, bound to the source of the native result row.
+    WorkbenchQuery {
+        query: String,
+        window: i64,
+        buffer: i64,
+        changedtick: u64,
+        line: i64,
+        column: i64,
+    },
     NextDiagnostic,
     PreviousDiagnostic,
     /// Scroll an existing window without focusing it or evaluating user text.
@@ -400,7 +410,21 @@ pub enum Vim9Command {
 impl Vim9Command {
     fn frame(&self, id: u64) -> io::Result<Vec<u8>> {
         match self {
+            Self::WorkbenchQuery { query, .. }
+                if Vim9SimpleQuery::route(query).is_none()
+                    || !Vim9SimpleQuery::valid_text(query) =>
+            {
+                return Err(invalid("Invalid Quick Open query"));
+            }
             Self::Workbench {
+                window,
+                buffer,
+                changedtick,
+                line,
+                column,
+                ..
+            }
+            | Self::WorkbenchQuery {
                 window,
                 buffer,
                 changedtick,
@@ -1199,7 +1223,13 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
             snapshot.capabilities.retain(|capability| {
                 matches!(
                     capability.as_str(),
-                    "definition" | "hover" | "references" | "rename" | "format" | "reopen_buffer"
+                    "definition"
+                        | "hover"
+                        | "references"
+                        | "rename"
+                        | "format"
+                        | "reopen_buffer"
+                        | Vim9SimpleQuery::CAPABILITY
                 ) || Vim9WorkbenchAction::ALL
                     .iter()
                     .any(|action| action.capability() == capability)
@@ -2334,11 +2364,14 @@ mod tests {
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
-        apply_event(json!({"event":"state","buffers":vec![json!({"id":1});300],"capabilities":["eval","definition","definition","format"],"search":{"query":"needle","count":256,"truncated":3,"exit_code":2,"errors":vec!["search failed";12]}}), &shared).unwrap();
+        apply_event(json!({"event":"state","buffers":vec![json!({"id":1});300],"capabilities":["eval","definition","definition","format","simple_quick_query"],"search":{"query":"needle","count":256,"truncated":3,"exit_code":2,"errors":vec!["search failed";12]}}), &shared).unwrap();
         let snapshot = &shared.lock().snapshot;
         assert_eq!(snapshot.buffers.len(), MAX_ITEMS);
         assert!(snapshot.buffers_truncated);
-        assert_eq!(snapshot.capabilities, ["definition", "format"]);
+        assert_eq!(
+            snapshot.capabilities,
+            ["definition", "format", "simple_quick_query"]
+        );
         assert_eq!(snapshot.search.query, "needle");
         assert_eq!(snapshot.search.exit_code, 2);
         assert_eq!(snapshot.search.truncated, 3);
