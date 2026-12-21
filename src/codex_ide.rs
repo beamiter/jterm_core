@@ -130,6 +130,7 @@ const MAX_TEXT: usize = 192 * 1024;
 const MAX_DETAIL: usize = 24 * 1024;
 const MAX_HISTORY: usize = 2 * 1024 * 1024;
 const MAX_ITEMS: usize = 256;
+const MAX_THREADS: usize = 32;
 const MAX_APPROVAL: usize = 64 * 1024;
 const MAX_STDERR_TAIL: usize = 4096;
 const MAX_ATTACHED_IMAGES: usize = 8;
@@ -467,14 +468,20 @@ struct Session {
     streamed_outputs: HashMap<String, String>,
     history_cursor: Option<String>,
     pending_user: Option<PendingInput>,
-    // A new thread has an ID before its first message is confirmed.
-    // Keep its searchable title provisional across a rejected first turn.
-    awaiting_first_message: bool,
+    // Only locally created, still-listed threads may acquire a title from
+    // their first confirmed message. No draft text survives here.
+    unnamed_threads: HashSet<String>,
     changed: bool,
 }
 
 fn s<'a>(obj: &'a Value, k: &str) -> &'a str {
     obj[k].as_str().unwrap_or_default()
+}
+
+fn server_title(thread: &Value) -> Option<&str> {
+    [s(thread, "name"), s(thread, "preview")]
+        .into_iter()
+        .find(|text| !text.trim().is_empty())
 }
 
 fn bounded_text(text: &str, max: usize) -> String {
@@ -879,7 +886,7 @@ impl Session {
             streamed_outputs: HashMap::new(),
             history_cursor: None,
             pending_user: None,
-            awaiting_first_message: false,
+            unnamed_threads: HashSet::new(),
             changed: true,
         }
     }
@@ -1087,6 +1094,25 @@ impl Session {
         }
     }
 
+    fn retain_listed_placeholders(&mut self) {
+        self.unnamed_threads
+            .retain(|id| self.view.threads.iter().any(|thread| &thread.id == id));
+    }
+
+    fn resolve_local_title(&mut self, title: Option<&str>) {
+        let Some(id) = self.view.thread_id.as_ref() else {
+            return;
+        };
+        if !self.unnamed_threads.remove(id) {
+            return;
+        }
+        if let Some(title) = title.filter(|text| !text.trim().is_empty()) {
+            if let Some(thread) = self.view.threads.iter_mut().find(|thread| &thread.id == id) {
+                thread.title = bounded_text(title, 120);
+            }
+        }
+    }
+
     fn clear(&mut self) {
         self.reset_steering();
         self.view.steer_accepted = None;
@@ -1096,7 +1122,6 @@ impl Session {
         self.approvals.clear();
         self.history_cursor = None;
         self.pending_user = None;
-        self.awaiting_first_message = false;
         self.turn = None;
         self.cancel = false;
         self.view.thread_id = None;
@@ -1241,7 +1266,7 @@ impl Session {
                         fetch_models: false,
                     },
                     "thread/list",
-                    json!({"cwd":self.view.root,"limit":32,"archived":false}),
+                    json!({"cwd":self.view.root,"limit":MAX_THREADS,"archived":false}),
                 )?;
             }
             Action::LoadOlderTurns if idle => {
@@ -1511,6 +1536,16 @@ impl Session {
                     let id = s(item, "id");
                     if method == "item/completed" {
                         self.approvals.retain(|a| a.item != id);
+                    } else if s(item, "type") == "userMessage"
+                        && item["content"].as_array().is_none_or(|chunks| {
+                            chunks.iter().take(128).all(|chunk| {
+                                s(chunk, "type") == "text" && s(chunk, "text").trim().is_empty()
+                            })
+                        })
+                    {
+                        // An empty start is not a receipt. Keep the draft
+                        // recoverable until the actual user item arrives.
+                        return Ok(());
                     } else if s(item, "type") == "fileChange" {
                         self.invalidate_changed_patch(
                             &format!("{turn}:{id}"),
@@ -1645,7 +1680,7 @@ impl Session {
                 self.rpc(
                     Request::List { fetch_models: true },
                     "thread/list",
-                    json!({"cwd":self.view.root,"limit":32,"archived":false}),
+                    json!({"cwd":self.view.root,"limit":MAX_THREADS,"archived":false}),
                 )?;
             }
             Request::List { fetch_models } => {
@@ -1654,7 +1689,7 @@ impl Session {
                     .as_array()
                     .ok_or_else(|| invalid("invalid thread list"))?
                     .iter()
-                    .take(32)
+                    .take(MAX_THREADS)
                 {
                     let id = s(row, "id");
                     if !same_project_cwd(&self.view.root, s(row, "cwd"))
@@ -1664,15 +1699,17 @@ impl Session {
                     {
                         continue;
                     }
-                    let title = row["name"].as_str().unwrap_or_else(|| s(row, "preview"));
+                    let title = server_title(row);
+                    if title.is_some() {
+                        self.unnamed_threads.remove(id);
+                    }
                     threads.push(Thread {
                         id: id.into(),
-                        title: bounded_text(if title.is_empty() { id } else { title }, 120),
+                        title: bounded_text(title.unwrap_or(id), 120),
                     });
                 }
                 self.view.threads = threads;
-                // Refreshed names and previews belong to the server.
-                self.awaiting_first_message = false;
+                self.retain_listed_placeholders();
                 if fetch_models {
                     self.rpc(Request::Models, "model/list", json!({}))?;
                 } else {
@@ -1711,6 +1748,7 @@ impl Session {
             }
             Request::Archive(archived_id) => {
                 self.view.threads.retain(|t| t.id != archived_id);
+                self.unnamed_threads.remove(&archived_id);
                 if self.view.thread_id.as_deref() == Some(archived_id.as_str()) {
                     self.clear();
                 }
@@ -1761,19 +1799,28 @@ impl Session {
                         return Ok(());
                     }
                     self.view.thread_id = Some(id.into());
-                    self.awaiting_first_message = true;
+                    let title = server_title(thread);
                     self.view.threads.retain(|t| t.id != id);
                     self.view.threads.insert(
                         0,
                         Thread {
                             id: id.into(),
-                            title: bounded_text(id, 120),
+                            title: bounded_text(title.unwrap_or(id), 120),
                         },
                     );
-                    self.view.threads.truncate(32);
+                    self.view.threads.truncate(MAX_THREADS);
+                    self.retain_listed_placeholders();
+                    if title.is_none() {
+                        self.unnamed_threads.insert(id.into());
+                    } else {
+                        self.unnamed_threads.remove(id);
+                    }
                     self.send_turn(&text, &images)?;
                 } else {
                     self.view.thread_id = Some(id.into());
+                    if let Some(title) = server_title(thread) {
+                        self.resolve_local_title(Some(title));
+                    }
                     if s(thread, "historyMode") == "paginated"
                         || thread["turns"].as_array().is_none_or(Vec::is_empty)
                     {
@@ -2015,19 +2062,10 @@ impl Session {
                         _ => {}
                     }
                 }
-                // Only use the server's user item, never the pending draft.
-                if std::mem::take(&mut self.awaiting_first_message) && !data.text.trim().is_empty()
-                {
-                    let current = self.view.thread_id.as_deref();
-                    if let Some(thread) = self
-                        .view
-                        .threads
-                        .iter_mut()
-                        .find(|t| Some(t.id.as_str()) == current)
-                    {
-                        thread.title = bounded_text(&data.text, 120);
-                    }
-                }
+                // An image-only message still counts. A restored user item
+                // also retires the placeholder, but a history page may start
+                // midway through a conversation and cannot supply its title.
+                self.resolve_local_title(self.view.running.then_some(data.text.as_str()));
             }
             "agentMessage" | "plan" => {
                 data.kind = "assistant".into();
@@ -3228,6 +3266,16 @@ mod tests {
         c
     }
 
+    fn reply_ok(c: &mut Session, result: Value) {
+        let id = c.request.as_ref().unwrap().1;
+        c.receive(json!({"id":id,"result":result})).unwrap();
+    }
+
+    fn thread_result(id: &str, preview: &str) -> Value {
+        json!({"thread":{"id":id,"cwd":"/work","historyMode":"paginated","preview":preview},
+            "cwd":"/work","sandbox":{"type":"workspaceWrite"},"approvalPolicy":"on-request"})
+    }
+
     #[test]
     fn searchable_title_uses_only_the_first_confirmed_user_message() {
         let mut c = new_thread_before_first_message();
@@ -3279,6 +3327,115 @@ mod tests {
             ]}),
         );
         assert_eq!(snapshot(&mut c).threads[0].title, "Saved name");
+    }
+
+    #[test]
+    fn unnamed_local_thread_survives_blank_refresh_and_resume_until_confirmed() {
+        let mut c = new_thread_before_first_message();
+        c.receive(json!({"id":2,"error":{"message":"rejected"}}))
+            .unwrap();
+        c.action(Action::RefreshThreads).unwrap();
+        reply_ok(
+            &mut c,
+            json!({"data":[
+                {"id":"new","cwd":"/work","name":"","preview":""},
+                {"id":"other","cwd":"/work","preview":""}
+            ]}),
+        );
+        for id in ["other", "new"] {
+            c.action(Action::Resume(id.into())).unwrap();
+            reply_ok(&mut c, thread_result(id, ""));
+            reply_ok(&mut c, json!({"data":[]}));
+        }
+        c.action(Action::Send("retry".into(), vec![])).unwrap();
+        reply_ok(&mut c, json!({"turn":{"id":"t"}}));
+        let event = |method: &str, thread: &str, content: Value| {
+            json!({
+                "method":method,"params":{"threadId":thread,"turnId":"t",
+                    "item":{"type":"userMessage","id":"u","content":content}}
+            })
+        };
+        c.receive(event("item/started", "new", json!([]))).unwrap();
+        c.receive(event(
+            "item/completed",
+            "other",
+            json!([{"type":"text","text":"foreign"}]),
+        ))
+        .unwrap();
+        assert_eq!(snapshot(&mut c).entries[0].id, 0);
+        assert_eq!(c.unnamed_threads, HashSet::from(["new".into()]));
+        c.receive(event(
+            "item/completed",
+            "new",
+            json!([{"type":"text","text":"confirmed"}]),
+        ))
+        .unwrap();
+        assert_eq!(c.view.threads[0].title, "confirmed");
+        assert_eq!(c.view.threads[1].title, "other");
+        assert!(c.unnamed_threads.is_empty());
+    }
+
+    #[test]
+    fn first_image_or_server_preview_prevents_later_renaming() {
+        for preview in ["", "Server preview"] {
+            let mut c = new_thread_before_first_message();
+            if preview.is_empty() {
+                c.item(
+                    "t",
+                    &json!({"type":"userMessage","id":"image",
+                    "content":[{"type":"localImage","path":"/work/pic.png"}]}),
+                );
+            } else {
+                c.receive(json!({"id":2,"error":{"message":"rejected"}}))
+                    .unwrap();
+                c.action(Action::Resume("new".into())).unwrap();
+                reply_ok(&mut c, thread_result("new", preview));
+                reply_ok(&mut c, json!({"data":[]}));
+                c.action(Action::Send("later".into(), vec![])).unwrap();
+            }
+            c.item(
+                "t",
+                &json!({"type":"userMessage","id":"text",
+                "content":[{"type":"text","text":"later"}]}),
+            );
+            assert_eq!(
+                c.view.threads[0].title,
+                if preview.is_empty() { "new" } else { preview }
+            );
+            assert!(c.unnamed_threads.is_empty());
+        }
+    }
+
+    #[test]
+    fn provisional_titles_follow_the_thread_limit_archive_and_removal() {
+        let mut c = Session::new(Snapshot {
+            root: "/work".into(),
+            ready: true,
+            ..Default::default()
+        });
+        for i in 0..=MAX_THREADS {
+            c.action(Action::New).unwrap();
+            c.action(Action::Send("draft".into(), vec![])).unwrap();
+            reply_ok(&mut c, thread_result(&i.to_string(), ""));
+            let id = c.request.as_ref().unwrap().1;
+            c.receive(json!({"id":id,"error":{"message":"rejected"}}))
+                .unwrap();
+        }
+        assert_eq!(c.unnamed_threads.len(), MAX_THREADS);
+        assert!(!c.unnamed_threads.contains("0"));
+        c.action(Action::ArchiveThread("1".into())).unwrap();
+        reply_ok(&mut c, json!({}));
+        assert!(!c.unnamed_threads.contains("1"));
+        c.action(Action::RefreshThreads).unwrap();
+        reply_ok(
+            &mut c,
+            json!({"data":[
+                {"id":"2","cwd":"/work","name":"","preview":"Named by server"},
+                {"id":"3","cwd":"/work","preview":""}
+            ]}),
+        );
+        assert_eq!(c.view.threads[0].title, "Named by server");
+        assert_eq!(c.unnamed_threads, HashSet::from(["3".into()]));
     }
 
     #[test]
