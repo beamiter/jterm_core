@@ -422,7 +422,12 @@ mod diagnostic_displacement_seam {
             t.feed(format!("\x1b[{};1H{text}", row + 1).as_bytes()).unwrap();
         }
         t.feed(b"\x1b[4;7H").unwrap();
-        let original = t.visible_text();
+        let characters = |grid: &TerminalGrid| -> Vec<String> {
+            (0..4)
+                .map(|idx| grid[idx].iter().map(|cell| cell.character).collect())
+                .collect()
+        };
+        let original = characters(&t.vt.screen.grid);
         let original_cursor = Cursor { row: 3, column: 6, pending_wrap: false, autowrap: true };
         let (mut orig_rows, protection) = primary_rows(&t.vt.screen.grid, original_cursor, None, 20);
         assert!(protection.is_empty());
@@ -459,13 +464,9 @@ mod diagnostic_displacement_seam {
                 idx, row.cells, source.wrapped, false, &row.underline, row.annotations,
             );
         }
-        let text: String = (0..4)
-            .map(|idx| frame[idx].iter().map(|cell| cell.character).collect::<String>())
-            .map(|row| row.trim_end().to_owned())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert_eq!(text.trim_end(), original.trim_end());
-        assert!(!text.contains("OLDER-HISTORY"));
+        let projected = characters(&frame);
+        assert_eq!(projected, original, "compare all cells including right padding");
+        assert!(projected.iter().all(|row| !row.contains("OLDER-HISTORY")));
         assert_eq!(t.history_rows(), 5, "trial must not mutate scrollback");
         assert_eq!(t.visible_text(), stock, "trial must not mutate the live frame");
         println!("TRIAL_FRAME prefix_rows=2 suffix_rows=2 restored_cursor=(3,6) stock_history_unchanged=true");
