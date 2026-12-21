@@ -218,6 +218,26 @@ launch settings. Anvil, Ember, Forge and Frost default to Claude's classic
 renderer for ordinary terminal launches. The workspace host's API-to-CLI
 continuation can use its own trusted launcher.
 
+For Command Center and file sidebar alignment, run the divider test from
+the root of this repository with the five built frontends. Use a new
+output directory for each run. Add `--file-only` for a single divider.
+
+```sh
+python3 scripts/native-codex-divider-smoke.py --output /tmp/codex-dividers \
+  anvil="$HOME/.local/bin/anvil" forge="$HOME/.local/bin/forge" \
+  ember="$HOME/.local/bin/ember" frost="$HOME/.local/bin/frost" \
+  aether="$HOME/.local/bin/aether"
+```
+
+The Xvfb test launches a local fixture named `codex`. It positions each
+divider at a fixed terminal column next to ASCII, Chinese, bold text and
+emoji. It measures all 20 rows, leaves the alternate screen, then reopens
+it with different row contents and measures again. A hidden prompt, a
+missing row or a horizontal spread above one pixel fails the check.
+The screenshots and `results.json` record the measurements for each binary. Use
+`native-codex-wheel-smoke.py --sidebar --cjk` separately to check scrolling
+and interaction with the real CLI.
+
 `scripts/native-codex-sidebar-smoke.py` checks regular `codex` launches with
 the frontend's PTY identity and a loopback Responses fixture. Use
 `--inline-image` to test a Markdown image embedded directly in a Codex reply.
