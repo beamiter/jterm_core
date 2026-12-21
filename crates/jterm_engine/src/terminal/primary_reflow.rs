@@ -435,6 +435,38 @@ mod diagnostic_displacement_seam {
         orig_rows.truncate(2);
         t.resize(4, 20).unwrap();
         assert_eq!(t.history_rows(), 5);
+        let before_rejection = (
+            t.layout,
+            t.revision,
+            t.history_extent(),
+            t.vt.screen.cursor_row,
+            t.vt.screen.cursor_col,
+            t.vt.screen.pending_wrap,
+            characters(&t.vt.screen.grid),
+            t.history_page(0, 5).unwrap().text,
+        );
+        let mut callbacks = 0;
+        let rejected = t.resize_with(4, 40, || {
+            callbacks += 1;
+            Err("synthetic PTY resize refused".into())
+        });
+        assert_eq!(callbacks, 1);
+        assert_eq!(rejected.unwrap_err(), "synthetic PTY resize refused");
+        assert_eq!(t.vt.screen.grid.cols(), 20);
+        assert_eq!(
+            (
+                t.layout,
+                t.revision,
+                t.history_extent(),
+                t.vt.screen.cursor_row,
+                t.vt.screen.cursor_col,
+                t.vt.screen.pending_wrap,
+                characters(&t.vt.screen.grid),
+                t.history_page(0, 5).unwrap().text,
+            ),
+            before_rejection
+        );
+        println!("TRIAL_PTY_REFUSAL archive_and_cursor_unchanged=true live_columns=20");
         // No intermediate input, no alternate screen, and no eviction.
         t.resize(4, 40).unwrap();
         let stock = t.visible_text();
