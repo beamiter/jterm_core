@@ -91,6 +91,42 @@ class WorkbenchTests(unittest.TestCase):
         e.ex("delfunction VimrcWorkbenchAction")
         self.assertNotIn("simple_workbench", e.snapshot()["capabilities"])
 
+    def test_modern_actions_require_complete_sources_and_observe_provider_limit(self):
+        e = self.editor()
+        e.ex("call setline(1, ['first', 'second']) | call cursor(1, 1)")
+        actions = [
+            'simple_quick_open', 'simple_actions', 'simple_problems',
+            'simple_finder_windows', 'simple_changes', 'simple_window_zoom',
+            'simple_todos', 'simple_finder_related', 'simple_finder_changes',
+            'simple_compare_select', 'simple_compare_show', 'simple_compare_clear',
+            'simple_disk_diff', 'simple_git_pick_diff', 'simple_git_pick_log',
+            'simple_git_pick_file_log', 'simple_git_review', 'simple_git_review_staged',
+            'simple_timeline', 'simple_timeline_undo', 'simple_next_project_diagnostic',
+            'simple_prev_project_diagnostic', 'simple_peek_definition', 'simple_peek_references',
+            'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
+            'simple_fix_preview', 'simple_task_history', 'simple_task_log',
+            'simple_task_find', 'simple_replace']
+        # Unknown IDs and duplicates still occupy slots in the bounded input.
+        e.ex("let g:workbench_actions = repeat(['unknown'], 95) + ['simple_files'] + "
+             + str(actions) + " + ['simple_recent']")
+        state = e.snapshot()
+        self.assertTrue(set(actions) <= set(state["capabilities"]))
+        self.assertNotIn("simple_recent", state["capabilities"])
+        source = self.source(state)
+        legacy = {field: source[field] for field in ("window", "buffer", "changedtick")}
+        e.request("workbench", command="simple_files", **legacy)
+        for action in actions:
+            e.request("workbench", command=action, ok=False, **legacy)
+            e.request("workbench", command=action, **source)
+        e.request("workbench", command="simple_recent", ok=False, **source)
+        e.request("workbench", command="simple_quick_open|quit", ok=False, **source)
+        e.ex("call cursor(2, 1)")
+        e.request("workbench", command="simple_quick_open", ok=False, **source)
+        e.ex("let g:workbench_actions = []")
+        e.request("workbench", command="simple_actions", ok=False, **self.source(e.snapshot()))
+        self.assertEqual((self.root / "workbench-actions.marker").read_text().splitlines(),
+                         ["simple_files", *actions])
+
     def test_context_is_explicitly_projected_and_bounded(self):
         e = self.editor()
         e.ex("let g:workbench_state = {'provider': repeat('中', 100), 'root': repeat('r', 6000), 'native': v:true, 'large_file': v:true, 'git': {'head': repeat('h', 300), 'ahead': 99999999, 'behind': -3, 'added': 'bad', 'changed': 2, 'removed': 1}, 'diagnostics': {'error': 4, 'warning': 2, 'info': {}, 'hint': v:true}, 'remote': {'connected': v:true, 'label': repeat('n', 400), 'root': repeat('s', 6000)}, 'secret': 'must-not-cross'}")

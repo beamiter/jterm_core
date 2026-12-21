@@ -71,10 +71,52 @@ pub enum Vim9WorkbenchAction {
     SimpleTerminalList,
     SimpleTerminalHealth,
     SimpleWorkbench,
+    SimpleQuickOpen,
+    SimpleActions,
+    SimpleProblems,
+    SimpleFinderWindows,
+    SimpleChanges,
+    SimpleWindowZoom,
+    SimpleTodos,
+    SimpleFinderRelated,
+    SimpleFinderChanges,
+    SimpleCompareSelect,
+    SimpleCompareShow,
+    SimpleCompareClear,
+    SimpleDiskDiff,
+    SimpleGitPickDiff,
+    SimpleGitPickLog,
+    SimpleGitPickFileLog,
+    SimpleGitReview,
+    SimpleGitReviewStaged,
+    SimpleTimeline,
+    SimpleTimelineUndo,
+    SimpleNextProjectDiagnostic,
+    SimplePrevProjectDiagnostic,
+    SimplePeekDefinition,
+    SimplePeekReferences,
+    SimpleRenamePreview,
+    SimpleFormatPreview,
+    SimpleImportsPreview,
+    SimpleFixPreview,
+    SimpleTaskHistory,
+    SimpleTaskLog,
+    SimpleTaskFind,
+    SimpleReplace,
 }
 
 impl Vim9WorkbenchAction {
-    pub const ALL: [Self; 64] = [
+    /// Stable button order and short captions for native hosts. Filter through
+    /// `Vim9PaletteCommand::Workbench(action).command(snapshot)` before use.
+    pub const QUICK_ACTIONS: [(Self, &'static str); 5] = [
+        (Self::SimpleQuickOpen, "Quick Open"),
+        (Self::SimpleActions, "Actions"),
+        (Self::SimpleProblems, "Problems"),
+        (Self::SimpleFinderWindows, "Windows"),
+        (Self::SimpleChanges, "Changes"),
+    ];
+
+    pub const ALL: [Self; 96] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -139,6 +181,38 @@ impl Vim9WorkbenchAction {
         Self::SimpleTerminalList,
         Self::SimpleTerminalHealth,
         Self::SimpleWorkbench,
+        Self::SimpleQuickOpen,
+        Self::SimpleActions,
+        Self::SimpleProblems,
+        Self::SimpleFinderWindows,
+        Self::SimpleChanges,
+        Self::SimpleWindowZoom,
+        Self::SimpleTodos,
+        Self::SimpleFinderRelated,
+        Self::SimpleFinderChanges,
+        Self::SimpleCompareSelect,
+        Self::SimpleCompareShow,
+        Self::SimpleCompareClear,
+        Self::SimpleDiskDiff,
+        Self::SimpleGitPickDiff,
+        Self::SimpleGitPickLog,
+        Self::SimpleGitPickFileLog,
+        Self::SimpleGitReview,
+        Self::SimpleGitReviewStaged,
+        Self::SimpleTimeline,
+        Self::SimpleTimelineUndo,
+        Self::SimpleNextProjectDiagnostic,
+        Self::SimplePrevProjectDiagnostic,
+        Self::SimplePeekDefinition,
+        Self::SimplePeekReferences,
+        Self::SimpleRenamePreview,
+        Self::SimpleFormatPreview,
+        Self::SimpleImportsPreview,
+        Self::SimpleFixPreview,
+        Self::SimpleTaskHistory,
+        Self::SimpleTaskLog,
+        Self::SimpleTaskFind,
+        Self::SimpleReplace,
     ];
 
     pub fn capability(self) -> &'static str {
@@ -207,6 +281,38 @@ impl Vim9WorkbenchAction {
             Self::SimpleTerminalList => "simple_terminal_list",
             Self::SimpleTerminalHealth => "simple_terminal_health",
             Self::SimpleWorkbench => "simple_workbench",
+            Self::SimpleQuickOpen => "simple_quick_open",
+            Self::SimpleActions => "simple_actions",
+            Self::SimpleProblems => "simple_problems",
+            Self::SimpleFinderWindows => "simple_finder_windows",
+            Self::SimpleChanges => "simple_changes",
+            Self::SimpleWindowZoom => "simple_window_zoom",
+            Self::SimpleTodos => "simple_todos",
+            Self::SimpleFinderRelated => "simple_finder_related",
+            Self::SimpleFinderChanges => "simple_finder_changes",
+            Self::SimpleCompareSelect => "simple_compare_select",
+            Self::SimpleCompareShow => "simple_compare_show",
+            Self::SimpleCompareClear => "simple_compare_clear",
+            Self::SimpleDiskDiff => "simple_disk_diff",
+            Self::SimpleGitPickDiff => "simple_git_pick_diff",
+            Self::SimpleGitPickLog => "simple_git_pick_log",
+            Self::SimpleGitPickFileLog => "simple_git_pick_file_log",
+            Self::SimpleGitReview => "simple_git_review",
+            Self::SimpleGitReviewStaged => "simple_git_review_staged",
+            Self::SimpleTimeline => "simple_timeline",
+            Self::SimpleTimelineUndo => "simple_timeline_undo",
+            Self::SimpleNextProjectDiagnostic => "simple_next_project_diagnostic",
+            Self::SimplePrevProjectDiagnostic => "simple_prev_project_diagnostic",
+            Self::SimplePeekDefinition => "simple_peek_definition",
+            Self::SimplePeekReferences => "simple_peek_references",
+            Self::SimpleRenamePreview => "simple_rename_preview",
+            Self::SimpleFormatPreview => "simple_format_preview",
+            Self::SimpleImportsPreview => "simple_imports_preview",
+            Self::SimpleFixPreview => "simple_fix_preview",
+            Self::SimpleTaskHistory => "simple_task_history",
+            Self::SimpleTaskLog => "simple_task_log",
+            Self::SimpleTaskFind => "simple_task_find",
+            Self::SimpleReplace => "simple_replace",
         }
     }
 
@@ -276,6 +382,38 @@ impl Vim9WorkbenchAction {
             Self::SimpleTerminalList => "Simple: List terminal sessions",
             Self::SimpleTerminalHealth => "Simple: Inspect terminal health",
             Self::SimpleWorkbench => "Simple: Inspect workbench",
+            Self::SimpleQuickOpen => "Simple: Quick open files, symbols, lines and actions",
+            Self::SimpleActions => "Simple: Browse workbench actions",
+            Self::SimpleProblems => "Simple: Browse workspace problems and diagnostics",
+            Self::SimpleFinderWindows => "Simple: Find windows in all tabs",
+            Self::SimpleChanges => "Simple: Review unsaved project changes",
+            Self::SimpleWindowZoom => "Simple: Toggle window zoom",
+            Self::SimpleTodos => "Simple: Find TODO and FIXME comments in project",
+            Self::SimpleFinderRelated => "Simple: Find related tests, source and header files",
+            Self::SimpleFinderChanges => "Simple: Find recent project edit locations",
+            Self::SimpleCompareSelect => "Simple: Select current text for comparison",
+            Self::SimpleCompareShow => "Simple: Compare current text with selected snapshot",
+            Self::SimpleCompareClear => "Simple: Clear comparison snapshot",
+            Self::SimpleDiskDiff => "Simple: Compare unsaved file with disk",
+            Self::SimpleGitPickDiff => "Simple: Compare file with Git branch or tag",
+            Self::SimpleGitPickLog => "Simple: Search Git commits in this repository",
+            Self::SimpleGitPickFileLog => "Simple: Search Git commits for this file",
+            Self::SimpleGitReview => "Simple: Review Git changes by layer",
+            Self::SimpleGitReviewStaged => "Simple: Review staged Git changes",
+            Self::SimpleTimeline => "Simple: Compare file history in timeline",
+            Self::SimpleTimelineUndo => "Simple: Browse undo history and restore text",
+            Self::SimpleNextProjectDiagnostic => "Simple: Next diagnostic in project",
+            Self::SimplePrevProjectDiagnostic => "Simple: Previous diagnostic in project",
+            Self::SimplePeekDefinition => "Simple: Peek definition",
+            Self::SimplePeekReferences => "Simple: Peek references",
+            Self::SimpleRenamePreview => "Simple: Preview symbol rename",
+            Self::SimpleFormatPreview => "Simple: Preview document formatting",
+            Self::SimpleImportsPreview => "Simple: Preview import organization",
+            Self::SimpleFixPreview => "Simple: Preview quick fixes with Ruff or ShellCheck",
+            Self::SimpleTaskHistory => "Simple: Browse recent task runs in this project",
+            Self::SimpleTaskLog => "Simple: Show project task output",
+            Self::SimpleTaskFind => "Simple: Search project task output",
+            Self::SimpleReplace => "Simple: Find and replace in project",
         }
     }
 
@@ -363,6 +501,42 @@ impl Vim9WorkbenchAction {
             Self::SimpleTerminalList => &["simpleterminal list sessions shells", "终端会话列表"],
             Self::SimpleTerminalHealth => &["simpleterminal health status", "终端健康检查"],
             Self::SimpleWorkbench => &["simple workbench health", "工作台状态"],
+            Self::SimpleQuickOpen => &["quick open ctrl p", "快速导航"],
+            Self::SimpleActions => &["command palette ctrl shift p", "工作台命令面板"],
+            Self::SimpleProblems => &["workspace problems diagnostics", "浏览项目问题与诊断"],
+            Self::SimpleFinderWindows => &["simplefinder switch windows", "跨标签页搜索窗口"],
+            Self::SimpleChanges => &["unsaved changes", "审阅项目改动并选择保存"],
+            Self::SimpleWindowZoom => &["maximize editor restore layout", "放大或还原当前分屏"],
+            Self::SimpleTodos => &["todo fixme", "查找项目代码待办"],
+            Self::SimpleFinderRelated => &["simplefinder related files", "查找配套测试与实现文件"],
+            Self::SimpleFinderChanges => &["simplefinder edit locations", "搜索项目编辑位置"],
+            Self::SimpleCompareSelect => &["select for compare", "选定对比基准"],
+            Self::SimpleCompareShow => &["compare with selected", "与选定基准对比"],
+            Self::SimpleCompareClear => &["clear comparison", "清除对比基准"],
+            Self::SimpleDiskDiff => &["diff with saved", "对比缓冲区与磁盘文件"],
+            Self::SimpleGitPickDiff => &["simplegit branch tag diff", "与分支或标签对比"],
+            Self::SimpleGitPickLog => &["simplegit commit log", "搜索项目提交历史"],
+            Self::SimpleGitPickFileLog => &["simplegit file history", "搜索当前文件的提交历史"],
+            Self::SimpleGitReview => &["simplegit review diff", "分层审阅 Git 改动"],
+            Self::SimpleGitReviewStaged => &["simplegit staged changes", "审阅 Git 已暂存改动"],
+            Self::SimpleTimeline => &["file timeline", "文件时间线与版本对比"],
+            Self::SimpleTimelineUndo => &["undo tree", "浏览撤销分支与恢复正文"],
+            Self::SimpleNextProjectDiagnostic => {
+                &["simplecc next project diagnostic", "跳到下一条项目诊断"]
+            }
+            Self::SimplePrevProjectDiagnostic => {
+                &["simplecc previous project diagnostic", "跳到上一条项目诊断"]
+            }
+            Self::SimplePeekDefinition => &["simplecc peek definition", "预览符号定义"],
+            Self::SimplePeekReferences => &["simplecc peek references", "预览符号引用"],
+            Self::SimpleRenamePreview => &["simplecc rename preview", "预览符号重命名"],
+            Self::SimpleFormatPreview => &["format preview", "预览文件格式化"],
+            Self::SimpleImportsPreview => &["organize imports", "预览整理导入"],
+            Self::SimpleFixPreview => &["quick fix preview", "选择并预览快速修复"],
+            Self::SimpleTaskHistory => &["task history", "查看本项目的任务历史"],
+            Self::SimpleTaskLog => &["task log", "查看任务输出"],
+            Self::SimpleTaskFind => &["find task logs", "搜索项目任务日志"],
+            Self::SimpleReplace => &["project replace preview", "预览项目替换"],
         }
     }
 
@@ -379,7 +553,12 @@ impl Vim9WorkbenchAction {
             | Self::SimpleGitUndoHunk
             | Self::SimpleGitBlame
             | Self::SimpleGitBlameLine
-            | Self::SimpleGitHistory => Some("simplegit"),
+            | Self::SimpleGitHistory
+            | Self::SimpleGitPickDiff
+            | Self::SimpleGitPickLog
+            | Self::SimpleGitPickFileLog
+            | Self::SimpleGitReview
+            | Self::SimpleGitReviewStaged => Some("simplegit"),
             Self::SimpleOutline
             | Self::SimpleImplementation
             | Self::SimpleTypeDefinition
@@ -406,7 +585,12 @@ impl Vim9WorkbenchAction {
             | Self::SimplePreviousError
             | Self::SimpleRefreshDiagnostics
             | Self::SimpleHighlightSymbol
-            | Self::SimpleClearHighlights => Some("simplecc"),
+            | Self::SimpleClearHighlights
+            | Self::SimpleNextProjectDiagnostic
+            | Self::SimplePrevProjectDiagnostic
+            | Self::SimplePeekDefinition
+            | Self::SimplePeekReferences
+            | Self::SimpleRenamePreview => Some("simplecc"),
             Self::SimpleTreeToggle | Self::SimpleTreeReveal | Self::SimpleTreeRefresh => {
                 Some("simpletree")
             }
@@ -797,6 +981,22 @@ mod tests {
             assert!(!action.title().is_empty());
             assert!(!action.aliases().is_empty());
         }
+    }
+
+    #[test]
+    fn bridge_and_native_hosts_accept_the_same_workbench_actions() {
+        let declarations = include_str!("../runtime/vim9/bridge.vim")
+            .split_once("const LEGACY_WORKBENCH_ACTIONS = ")
+            .unwrap()
+            .1
+            .split_once("const WORKBENCH_SEMANTICS = ")
+            .unwrap()
+            .0;
+        let mut bridge: Vec<_> = declarations.split('\'').skip(1).step_by(2).collect();
+        let mut native = Vim9WorkbenchAction::ALL.map(Vim9WorkbenchAction::capability);
+        bridge.sort_unstable();
+        native.sort_unstable();
+        assert_eq!(bridge, native);
     }
 
     #[test]

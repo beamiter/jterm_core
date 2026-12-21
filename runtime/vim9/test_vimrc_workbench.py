@@ -194,6 +194,25 @@ for line in sys.stdin:
         e.state_where(lambda s: s.get("buffer") == state["buffer"])
         self.assertEqual(self.capture(e, "getline(1)"), "original line")
 
+    def test_quick_open_from_native_action_returns_to_the_same_editor(self):
+        e = self.editor()
+        source = e.snapshot()
+        self.assertIn("simple_quick_open", source["capabilities"])
+        self.assertTrue(e.gui_frame()["supported"])
+        e.screen.clear()
+        self.workbench(e, "simple_quick_open", state=source)
+        self.assert_pty_text(e, "快速导航".encode())
+        e.keys(":2:4")
+        self.assert_pty_text(e, "跳转".encode())
+        e.keys("\r")
+        current = e.state_where(lambda s: s.get("line") == 2 and s.get("column") == 4)
+        for field in ("window", "buffer", "changedtick"):
+            self.assertEqual(current[field], source[field])
+        self.assertTrue(e.gui_frame()["supported"])
+        stale = self.workbench(e, "simple_quick_open", state=source, ok=False)
+        self.assertIn("cursor changed", stale["error"])
+        self.assertEqual(self.capture(e, "len(popup_list())"), 0)
+
     def test_simplecc_definition_and_diagnostics_use_real_plugin_runtime(self):
         e = self.editor(start_cc=True)
         e.state_where(lambda s: s.get("workbench", {}).get("diagnostics", {}).get("error") == 1)

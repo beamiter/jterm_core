@@ -232,7 +232,7 @@ enddef
 
 # This is an adapter for the user's already-loaded vimrc, not an Ex/RPC
 # extension point. Both directions have a closed vocabulary and bounded data.
-const WORKBENCH_ACTIONS = ['simple_files', 'simple_buffers', 'simple_grep',
+const LEGACY_WORKBENCH_ACTIONS = ['simple_files', 'simple_buffers', 'simple_grep',
   'simple_doc_pin',
   'simple_outline', 'simple_rename', 'simple_code_action', 'simple_git_status',
   'simple_git_diff', 'simple_git_hunk', 'simple_markdown_preview', 'simple_keys',
@@ -254,6 +254,18 @@ const WORKBENCH_ACTIONS = ['simple_files', 'simple_buffers', 'simple_grep',
   'simple_diagnostics_errors', 'simple_next_error', 'simple_previous_error',
   'simple_refresh_diagnostics', 'simple_highlight_symbol', 'simple_clear_highlights',
   'simple_terminal_send_line', 'simple_terminal_list', 'simple_terminal_health']
+const WORKBENCH_ACTIONS = LEGACY_WORKBENCH_ACTIONS + [
+  'simple_quick_open', 'simple_actions', 'simple_problems',
+  'simple_finder_windows', 'simple_changes', 'simple_window_zoom',
+  'simple_todos', 'simple_finder_related', 'simple_finder_changes',
+  'simple_compare_select', 'simple_compare_show', 'simple_compare_clear',
+  'simple_disk_diff', 'simple_git_pick_diff', 'simple_git_pick_log',
+  'simple_git_pick_file_log', 'simple_git_review', 'simple_git_review_staged',
+  'simple_timeline', 'simple_timeline_undo', 'simple_next_project_diagnostic',
+  'simple_prev_project_diagnostic', 'simple_peek_definition', 'simple_peek_references',
+  'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
+  'simple_fix_preview', 'simple_task_history', 'simple_task_log',
+  'simple_task_find', 'simple_replace']
 const WORKBENCH_SEMANTICS = ['definition', 'hover', 'references', 'format']
 
 def WorkbenchCapabilities(): list<string>
@@ -4349,9 +4361,9 @@ def RunWorkbench(request: dict<any>)
   if window != win_getid() || buffer != bufnr() || tick != b:changedtick
     throw 'The workbench source changed; reopen the command palette'
   endif
-  # Older hosts omitted both coordinates. New requests bind every action to
-  # the exact one-based Vim line/UTF-8 byte column observed at activation.
+  # Only legacy actions may omit both coordinates for older hosts.
   if has_key(request, 'line') || has_key(request, 'column')
+      || index(LEGACY_WORKBENCH_ACTIONS, command) < 0
     var sourceLine: any = get(request, 'line', v:null)
     var sourceColumn: any = get(request, 'column', v:null)
     if type(sourceLine) != v:t_number || sourceLine <= 0

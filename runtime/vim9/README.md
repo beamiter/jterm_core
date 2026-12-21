@@ -187,7 +187,7 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `references` | None | Advertised workbench provider, then `:LspShowReferences` |
 | `rename` | Nonempty `name` | `:LspRename name`; whitespace/command separators are rejected |
 | `format` | None | Advertised workbench provider, then `:LspFormat` |
-| `workbench` | Fixed `command`; current `window`, `buffer`, `changedtick`; optional paired `line`, `column` | Invoke an available Simple action in the user's vimrc; reject a changed source/cursor or removed capability |
+| `workbench` | Fixed `command`; current `window`, `buffer`, `changedtick`, `line`, `column` (legacy exception below) | Invoke an available Simple action in the user's vimrc; reject a changed source/cursor or removed capability |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
 | `set_render` | Boolean `enabled` | Subscribe/unsubscribe to native GUI buffer paint frames after the session is connected |
@@ -441,8 +441,10 @@ def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the thirty-three
-`simple_*` actions below, deduplicating at most 64 entries. Existing typed
+accepts only `definition`, `hover`, `references`, `format` and the 96 fixed
+`simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
+IDs first. The bridge reads the first 128 entries before filtering and
+deduplicating, so unknown IDs and duplicates use input slots. Existing typed
 semantic commands prefer a declared workbench provider, then retain their
 built-in LSP/tags fallback. SimpleCC's rename uses its own prepare-rename and
 Vim prompt workflow; it is deliberately a separate `simple_rename` action and
@@ -479,6 +481,33 @@ does not claim to consume the existing `rename` request's `name` argument.
 | `simple_keys` | SimpleWhichKey hints |
 | `simple_workbench` | Vimrc workbench report |
 
+Vimrc v13 adds the following 32 actions. The first five form
+`Vim9WorkbenchAction::QUICK_ACTIONS`. Native controls share their order and
+captions and use `Vim9PaletteCommand::Workbench(action).command(snapshot)` to
+filter unavailable actions and capture the current source. Check the live
+snapshot again before dispatch. The picker or preview inside Vim handles
+all text input, item selection and confirmation.
+
+| Fixed action | Vimrc workflow |
+| --- | --- |
+| `simple_quick_open` | Quick Open navigates files, symbols and line numbers |
+| `simple_actions` | Actions opens the live Vimrc command palette |
+| `simple_problems` | Problems browses project diagnostics |
+| `simple_finder_windows` | Windows switches across tabs |
+| `simple_changes` | Changes reviews unsaved project edits |
+| `simple_window_zoom`, `simple_todos` | Zoom a split or search project TODOs |
+| `simple_finder_related`, `simple_finder_changes` | Find related files or recent edits |
+| `simple_compare_select`, `simple_compare_show`, `simple_compare_clear` | Select, compare or clear a text snapshot |
+| `simple_disk_diff` | Compare unsaved text with disk |
+| `simple_git_pick_diff`, `simple_git_pick_log`, `simple_git_pick_file_log` | Compare refs or browse repository and file history |
+| `simple_git_review`, `simple_git_review_staged` | Review Git changes by layer or staged changes only |
+| `simple_timeline`, `simple_timeline_undo` | Inspect file history and undo branches |
+| `simple_next_project_diagnostic`, `simple_prev_project_diagnostic` | Navigate project diagnostics |
+| `simple_peek_definition`, `simple_peek_references` | Peek at definitions and references |
+| `simple_rename_preview`, `simple_format_preview`, `simple_imports_preview`, `simple_fix_preview` | Preview language edits |
+| `simple_task_history`, `simple_task_log`, `simple_task_find` | Browse task history, inspect logs or search output |
+| `simple_replace` | Preview project replacements |
+
 Every native command palette offers this finite catalog with aliases such as
 `>simple`, `>simpletree`, `>simpleterminal`, `>git`, `>markdown` and `>workbench`. Absent plugins, disabled actions
 and unsuitable buffer types remain visible with an unavailable reason. The
@@ -495,8 +524,9 @@ hook. It refuses a stale request instead of applying it to another source.
 New hosts also bind the one-based Vim line and UTF-8 byte column at activation.
 A cursor move before dispatch therefore rejects the action even when the
 buffer's changedtick has not changed. Both coordinates must be positive
-integers and match the current cursor; supplying only one is invalid. Older
-hosts may omit both fields and retain the earlier source-identity checks.
+integers and match the current cursor. Supplying only one is invalid. For
+the 64 pre-v13 actions, older hosts may omit both fields and retain the
+earlier source-identity checks. The 32 new actions require both fields.
 Plugin prompts, complex popup windows, diff views and other unsupported displays
 still use the live compatibility renderer, returning to native paint when
 supported. Protocol 6 can paint opted-in passive text popups over the buffer.

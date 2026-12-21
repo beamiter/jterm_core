@@ -36,7 +36,7 @@ pub enum Vim9PaletteCommand {
 }
 
 // The typed workbench catalog is the single source of truth. Every new Simple
-// action is automatically discoverable in all four hosts without a second list.
+// action is automatically discoverable in all five hosts without a second list.
 const COMMANDS: [Vim9PaletteCommand; 18 + Vim9WorkbenchAction::ALL.len()] = {
     use Vim9PaletteCommand::*;
     let base = [
@@ -526,12 +526,16 @@ mod tests {
             matches_with_recent("SIMPLESTATUSBAR", 256, &[]),
             matches_with_recent("simpleline", 256, &[])
         );
+        let stage = matches_with_recent("simplegit stage", 256, &[]);
         assert_eq!(
-            matches_with_recent("simplegit stage", 256, &[]),
-            [Vim9PaletteCommand::Workbench(
+            stage.first(),
+            Some(&Vim9PaletteCommand::Workbench(
                 Vim9WorkbenchAction::SimpleGitStageHunk
-            )]
+            ))
         );
+        assert!(stage.contains(&Vim9PaletteCommand::Workbench(
+            Vim9WorkbenchAction::SimpleGitReviewStaged
+        )));
         assert_eq!(
             matches_with_recent("simpleplug 安装缺失插件", 256, &[]),
             [Vim9PaletteCommand::Workbench(
@@ -800,6 +804,45 @@ mod tests {
             snapshot.capabilities.clear();
             snapshot.buffer = 4;
             snapshot.changedtick = 9;
+        }
+    }
+
+    #[test]
+    fn native_quick_actions_are_discoverable_and_bound_to_the_current_source() {
+        let mut snapshot = connected();
+        snapshot.buffer = 4;
+        snapshot.window = 1001;
+        snapshot.changedtick = 9;
+        snapshot.line = 7;
+        snapshot.column = 12;
+        for ((action, caption), query) in Vim9WorkbenchAction::QUICK_ACTIONS.into_iter().zip([
+            "快速导航",
+            "命令面板",
+            "项目问题",
+            "搜索窗口",
+            "审阅项目改动",
+        ]) {
+            let command = Vim9PaletteCommand::Workbench(action);
+            for term in [caption, query] {
+                assert!(
+                    matches_with_recent(term, 256, &[]).contains(&command),
+                    "{term}"
+                );
+            }
+            assert!(command.command(&snapshot).is_err());
+            snapshot.capabilities.push(action.capability().into());
+            let request = serde_json::to_value(command.command(&snapshot).unwrap()).unwrap();
+            assert_eq!(
+                request,
+                serde_json::json!({
+                    "action": "workbench", "command": action.capability(), "window": 1001,
+                    "buffer": 4, "changedtick": 9, "line": 7, "column": 12,
+                })
+            );
+            snapshot.waiting_for_input = true;
+            assert!(command.command(&snapshot).is_err());
+            snapshot.waiting_for_input = false;
+            snapshot.capabilities.clear();
         }
     }
 
