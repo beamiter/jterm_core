@@ -645,11 +645,25 @@ fn first_line_preview(text: &str, max_chars: usize) -> String {
     bounded_text(&out, max_chars * 4)
 }
 
-fn count_diff_lines(diff: &str) -> (usize, usize) {
+fn count_diff_lines(diff: &str, kind: &str) -> (usize, usize) {
+    // App Server can supply the full contents for a creation or deletion.
+    // Only an update (or a patch with unified file headers) uses +/- lines.
+    if matches!(kind, "add" | "delete")
+        && !(diff.starts_with("--- ") && diff.lines().nth(1).is_some_and(|l| l.starts_with("+++ ")))
+    {
+        let n = diff.lines().count();
+        return if kind == "add" { (n, 0) } else { (0, n) };
+    }
+    let mut in_hunk = false;
     let mut added = 0usize;
     let mut removed = 0usize;
     for line in diff.lines() {
-        if line.starts_with("+++") || line.starts_with("---") {
+        if line.starts_with("@@ ") {
+            in_hunk = true;
+        }
+        // Inside a hunk, even a line that looks like a file header is
+        // source text, e.g. an added `++counter` expression.
+        if !in_hunk && (line.starts_with("+++ ") || line.starts_with("--- ")) {
             continue;
         }
         if line.starts_with('+') {
@@ -671,18 +685,39 @@ fn format_file_changes(changes: &Value, max_len: usize) -> (String, usize, usize
     };
     for (index, change) in list.iter().take(24).enumerate() {
         let path = s(change, "path");
-        let kind = s(change, "kind");
+        // v2 uses a tagged PatchChangeKind. Older history can have only
+        // the kind string. Never infer rename targets from diff contents.
+        let operation = &change["kind"];
+        let kind = operation.as_str().unwrap_or_else(|| s(operation, "type"));
+        let moved_to = (kind == "update")
+            .then(|| {
+                operation["move_path"]
+                    .as_str()
+                    .or_else(|| operation["movePath"].as_str())
+            })
+            .flatten()
+            .filter(|target| !target.is_empty() && *target != path);
         let diff = s(change, "diff");
-        if !path.is_empty() && !paths.iter().any(|p| p == path) {
-            paths.push(path.to_owned());
+        for name in std::iter::once(path).chain(moved_to) {
+            if !name.is_empty()
+                && name.len() <= 2048
+                && !contains_unsafe_char(name)
+                && !paths.iter().any(|p| p == name)
+            {
+                paths.push(name.to_owned());
+            }
         }
-        let (added, removed) = count_diff_lines(diff);
+        let (added, removed) = count_diff_lines(diff, kind);
         total_added += added;
         total_removed += removed;
         if index > 0 {
             append(&mut out, "\n\n", max_len);
         }
         let mut header = format!("--- {}", if path.is_empty() { "(file)" } else { path });
+        if let Some(target) = moved_to {
+            header.push_str(" → ");
+            header.push_str(target);
+        }
         if !kind.is_empty() {
             header.push_str(&format!(" [{kind}]"));
         }
@@ -1026,6 +1061,8 @@ impl Session {
         self.pending_user = None;
         self.view.reasoning_summary = None;
         self.approvals.clear();
+        self.file_changes.clear();
+        self.streamed_outputs.clear();
         self.changed = true;
         self.view.status = "Ready".into();
     }
@@ -1289,10 +1326,7 @@ impl Session {
                             &turn,
                             &json!({"type":"fileChange","status":"inProgress","changes":[],"id":item_id}),
                         );
-                        if let Some(record) = self.records.iter_mut().rev().find(|r| r.key == key) {
-                            record.append_delta(delta, true);
-                            self.changed = true;
-                        }
+                        // item() already uses the buffered first delta.
                     } else if method == "item/plan/delta" {
                         self.item(&turn, &json!({"type":"plan","text":delta,"id":item_id}));
                     } else {
@@ -1638,6 +1672,11 @@ impl Session {
             } else {
                 format!("修改 {file_count} 个文件")
             };
+            let summary = if file_count > 24 {
+                format!("{summary} · 仅统计前 24 项，请核对完整请求")
+            } else {
+                summary
+            };
             evidence["changes"] = raw_changes;
             (
                 summary,
@@ -1757,8 +1796,15 @@ impl Session {
                 for path in &file_paths {
                     add_path(&mut data, path);
                 }
-                if changes_val.as_array().is_some_and(|a| !a.is_empty()) {
+                // Raw approval evidence may be much larger than the
+                // transcript. Never retain it for history or finished items.
+                if self.turn.as_deref() == Some(turn)
+                    && status == "inProgress"
+                    && changes_val.as_array().is_some_and(|a| !a.is_empty())
+                {
                     self.file_changes.insert(key.clone(), changes_val.clone());
+                } else {
+                    self.file_changes.remove(&key);
                 }
                 let diff_stat = if added > 0 || removed > 0 {
                     format!(" (+{added} -{removed})")
@@ -1770,6 +1816,9 @@ impl Session {
                 } else {
                     format!("文件 {changes}{diff_stat} · {status}")
                 };
+                if changes > 24 {
+                    data.text.push_str(" · 仅统计前 24 项");
+                }
                 if !formatted.is_empty() {
                     data.details = formatted;
                 } else if let Some(streamed) = self.streamed_outputs.get(&key) {
@@ -2037,6 +2086,67 @@ mod tests {
         assert!(req.summary.contains("+1 -1"));
         assert!(req.diff.contains("+Connecting…"));
         assert!(snap.entries[0].details.contains("--- src/ui.rs"));
+    }
+
+    #[test]
+    fn tagged_patch_kinds_preserve_moves_and_count_actual_source_lines() {
+        let mut c = running();
+        let changes = json!([
+            {"path":"src/old.rs","kind":{"type":"update","move_path":"src/new.rs"},
+                "diff":"--- a/src/old.rs\n+++ b/src/new.rs\n@@ -1 +1 @@\n--- old\n+++ new"},
+            {"path":"doc.md","kind":{"type":"add"},"diff":"title\nbody\n"},
+            {"path":"obsolete","kind":{"type":"delete"},"diff":"old contents"}
+        ]);
+        c.item(
+            "turn",
+            &json!({"type":"fileChange","id":"move","status":"inProgress","changes":changes}),
+        );
+        let v = snapshot(&mut c);
+        assert_eq!(
+            v.entries[0].paths,
+            ["src/old.rs", "src/new.rs", "doc.md", "obsolete"]
+        );
+        assert!(v.entries[0]
+            .details
+            .contains("src/old.rs → src/new.rs [update]"));
+        assert!(v.entries[0].text.contains("+3 -2"));
+        c.receive(json!({"id":2, "method":"item/fileChange/requestApproval",
+            "params":{"threadId":"a","turnId":"turn","itemId":"move"}}))
+            .unwrap();
+        let frozen = snapshot(&mut c).approval.clone().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&frozen.text).unwrap()["changes"],
+            changes
+        );
+        c.receive(
+            json!({"method":"item/completed","params":{"threadId":"a","turnId":"turn",
+            "item":{"type":"fileChange","id":"move","status":"completed","changes":changes}}}),
+        )
+        .unwrap();
+        assert!(c.file_changes.is_empty());
+        assert!(snapshot(&mut c).approval.is_none());
+        assert_eq!(snapshot(&mut c).entries[0].id, v.entries[0].id);
+    }
+
+    #[test]
+    fn first_change_output_is_shown_once_and_history_holds_no_approval_cache() {
+        let mut c = running();
+        for delta in ["first", " second"] {
+            c.receive(json!({"method":"item/fileChange/outputDelta",
+                "params":{"threadId":"a","turnId":"turn","itemId":"diff","delta":delta}}))
+                .unwrap();
+        }
+        assert!(snapshot(&mut c).entries[0]
+            .details
+            .ends_with("\nfirst second"));
+        let item = json!({"type":"fileChange","id":"later","status":"inProgress",
+            "changes":[{"path":"x","kind":{"type":"update","move_path":null},"diff":"+ line"}]});
+        c.item("older", &item);
+        assert!(c.file_changes.is_empty());
+        c.item("turn", &item);
+        assert_eq!(c.file_changes.len(), 1);
+        c.idle();
+        assert!(c.file_changes.is_empty() && c.streamed_outputs.is_empty());
     }
 
     #[test]
