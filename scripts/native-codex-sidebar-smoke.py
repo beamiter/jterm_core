@@ -6,6 +6,8 @@ Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
 supplies its normal PTY identity. Clipboard tests (--open-files, --collection and
 --image-clipboard) start their own private Xvfb desktop.
+--sandbox-hover also checks the pointer over and beside visible Codex artifact
+links on a private Xvfb display. It requires python-xlib and XFIXES.
 """
 
 import argparse
@@ -1349,7 +1351,41 @@ def check_collection(desktop, source, page, link, vim, system):
             "remove_last": True, "clear": True, "input_isolated": True}
 
 
-def check_sandbox_links(desktop, paths, opened):
+def check_artifact_cursor(desktop, links):
+    from Xlib import display
+
+    connection = display.Display(desktop.env["DISPLAY"])
+    try:
+        connection.xfixes_query_version()
+
+        def cursor(x, y):
+            desktop.command("xdotool", "mousemove", "--window", desktop.window, str(x), str(y))
+            time.sleep(.24)
+            image = connection.xfixes_get_cursor_image(connection.screen().root)
+            # Serial numbers can change for identical shapes. Compare the
+            # actual cursor pixels and hotspot instead.
+            return image.width, image.height, image.xhot, image.yhot, tuple(image.cursor_image)
+
+        # Some window toolkits inherit Xvfb's root cursor until the first
+        # explicit cursor change. Enter a link once before measuring text.
+        start, end, y = links[0]
+        cursor((start + end) // 2, y)
+        samples = []
+        for start, end, y in links:
+            span = end - start
+            plain = cursor(start - 28, y)
+            left = cursor(start + span // 8, y)
+            right = cursor(end - span // 8, y)
+            restored = cursor(end + 28, y)
+            samples.append([list(shape[:4]) for shape in (plain, left, right, restored)])
+            if left == plain or right != left or restored != plain:
+                raise RuntimeError(f"Unstable artifact hover at {start}..{end}, y={y}: {samples[-1]}")
+        return samples
+    finally:
+        connection.close()
+
+
+def check_sandbox_links(desktop, paths, opened, hover=False):
     """Click visible destinations after wide labels, never hidden link metadata."""
     with Image.open(desktop.screenshot("sandbox")) as pic:
         image = pic.convert("RGB")
@@ -1372,6 +1408,9 @@ def check_sandbox_links(desktop, paths, opened):
     def calls():
         return opened.read_text().splitlines() if opened.exists() else []
 
+    hover_samples = check_artifact_cursor(desktop, links[:-1]) if hover else []
+    if calls():
+        raise RuntimeError("Hover activated a file")
     expected = []
     for (_, path), (start, end, y) in zip(paths[:-1], links):
         desktop.click((start + end) // 2, y)
@@ -1395,10 +1434,11 @@ def check_sandbox_links(desktop, paths, opened):
     desktop.screenshot("missing")
     if calls() != expected:
         raise RuntimeError("Adjacent text, drag or missing file triggered an extra open")
-    return {"sandbox_files": [p.name for _, p in paths[:-1]], "no_extra_opens": True}
+    return {"sandbox_files": [p.name for _, p in paths[:-1]], "no_extra_opens": True,
+            "cursor_samples": hover_samples}
 
 
-def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None):
+def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None, hover=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / "文 档.rs"
@@ -1444,7 +1484,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             if sandbox:
                 fixture.wait_receipt("response-completed-flushed")
                 time.sleep(2)
-                return check_sandbox_links(desktop, sandbox, system)
+                return check_sandbox_links(desktop, sandbox, system, hover)
             wait_for(lambda: file_links(desktop, "reply"), "two file links", app)
             time.sleep(.5)
             first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
@@ -1552,6 +1592,8 @@ def main():
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--collection", action="store_true",
                        help="collect code ranges, verify bundles and reject changed source files")
+    cases.add_argument("--sandbox-hover", action="store_true",
+                       help="also check artifact pointer feedback with XFIXES")
     cases.add_argument("--sandbox-links", action="store_true",
                        help="click Codex artifacts in a temporary /mnt/data directory")
     cases.add_argument("--open-files", action="store_true",
@@ -1573,6 +1615,8 @@ def main():
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if args.sandbox_hover:
+        args.sandbox_links = True
     if args.open_files or args.collection or args.image_clipboard or args.sandbox_links:
         if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
             parser.error("file tests require X11 and clipboard tests also require xclip")
@@ -1629,7 +1673,7 @@ def main():
                     for _, path in paths[:-1]:
                         path.touch()
                     result.update(check_files(base, name, binary, output / name, cli, args.mode,
-                                              args.ember_renderer, sandbox=paths))
+                                              args.ember_renderer, sandbox=paths, hover=args.sandbox_hover))
             elif args.open_files or args.collection:
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
                                           collection=args.collection))

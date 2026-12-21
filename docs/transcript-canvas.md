@@ -266,8 +266,13 @@ exact JPG, Markdown, CSV and ZIP paths, including a percent-encoded space.
 Clicks on adjacent text, a drag that returns to its starting point and
 a missing file must produce no extra opens.
 
+Use `--sandbox-hover` for the same test with pointer checks. It requires
+python-xlib and XFIXES. The test compares actual cursor pixels and hotspots
+before, over and after each link, verifies that moving along the path keeps
+the same pointer, and checks that hover alone never launches the viewer.
+
 ```sh
-python3 scripts/native-codex-sidebar-smoke.py --sandbox-links \
+python3 scripts/native-codex-sidebar-smoke.py --sandbox-hover \
   --output /tmp/codex-artifacts \
   anvil="$HOME/.local/bin/anvil" forge="$HOME/.local/bin/forge" \
   ember="$HOME/.local/bin/ember" frost="$HOME/.local/bin/frost" \
