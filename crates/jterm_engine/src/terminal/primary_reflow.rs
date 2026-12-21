@@ -503,4 +503,49 @@ mod diagnostic_displacement_seam {
         assert_eq!(t.visible_text(), stock, "trial must not mutate the live frame");
         println!("TRIAL_FRAME prefix_rows=2 suffix_rows=2 restored_cursor=(3,6) stock_history_unchanged=true");
     }
+
+    #[test]
+    fn diagnostic_displaced_frame_requires_every_transcript_source() {
+        use crate::history_reflow::HistoryAnchor;
+
+        for trim in [false, true] {
+            let mut t = Terminal::new(4, 40).unwrap();
+            t.enable_primary_reflow();
+            t.track_transcript_rows();
+            t.set_history_row_limit(16);
+            t.feed(b"\x1b[1;1HOLDER-HISTORY\x1b[4;1H\r\n").unwrap();
+            let before = t.history_extent();
+            for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                let text = byte.repeat(30);
+                t.feed(format!("\x1b[{};1H{text}", row + 1).as_bytes()).unwrap();
+            }
+            t.feed(b"\x1b[4;7H").unwrap();
+            t.resize(4, 20).unwrap();
+            let narrowed = t.history_extent();
+            assert_eq!(narrowed.end - before.end, 4);
+            let displaced: Vec<_> = (before.end..narrowed.end)
+                .map(|row| {
+                    let point = HistoryAnchor { row, column: 0 };
+                    (point, t.transcript_source_at(point).unwrap())
+                })
+                .collect();
+
+            if trim {
+                t.set_history_row_limit(3);
+            }
+            let extent = t.history_extent();
+            assert_eq!(extent.end, narrowed.end, "unchanged end does not prove retention");
+            let surviving = displaced.iter().filter(|&&(point, id)| {
+                t.locate_transcript_source(id) == Some(point)
+                    && t.transcript_source_at(point) == Some(id)
+            }).count();
+            assert_eq!(surviving, if trim { 3 } else { 4 });
+            if trim {
+                assert_eq!(t.locate_transcript_source(displaced[0].1), None);
+            }
+            let trial_eligible = surviving == displaced.len();
+            assert_eq!(trial_eligible, !trim);
+            println!("TRIAL_RETENTION trim={trim} retained={surviving} eligible={trial_eligible}");
+        }
+    }
 }
