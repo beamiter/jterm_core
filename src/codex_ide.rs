@@ -1,6 +1,9 @@
 //! Desktop, local-project Codex App Server sessions. Launched only from an
 //! explicit IDE action, separate from the unattended task execution driver.
 //! The child owns authentication and its sandbox. The UI never receives keys.
+mod attachment;
+pub use attachment::{Attachment, PastedImage, IMAGE_MIMES, MAX_PASTE_BYTES};
+
 use crossbeam_channel::{bounded, Receiver, Sender};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -15,6 +18,45 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use std::{path::Path, sync::Arc};
+
+/// Per-conversation setting. Never inherited from a resumed thread or
+/// written to the user's Codex configuration.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Permission {
+    ReadOnly,
+    #[default]
+    Workspace,
+    Full,
+}
+
+impl Permission {
+    pub const ALL: [Self; 3] = [Self::ReadOnly, Self::Workspace, Self::Full];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "只读",
+            Self::Workspace => "工作区写入",
+            Self::Full => "完全访问",
+        }
+    }
+
+    fn policy(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::ReadOnly => ("read-only", "readOnly", "never"),
+            Self::Workspace => ("workspace-write", "workspaceWrite", "on-request"),
+            Self::Full => ("danger-full-access", "dangerFullAccess", "never"),
+        }
+    }
+
+    fn on_switch(self) -> Self {
+        if self == Self::Full {
+            Self::Workspace
+        } else {
+            self
+        }
+    }
+}
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize)]
 pub struct Snapshot {
@@ -33,6 +75,7 @@ pub struct Snapshot {
     pub token_summary: Option<String>,
     pub active_plan: Option<String>,
     pub models: Vec<ModelOption>,
+    pub permission: Permission,
     pub selected_model: Option<String>,
     pub selected_effort: Option<String>,
     pub reasoning_summary: Option<String>,
@@ -94,7 +137,8 @@ pub struct Client {
 }
 
 enum Action {
-    Send(String, Vec<String>),
+    Send(String, Vec<Attachment>),
+    Permission(Permission),
     Interrupt,
     Decide(u64, bool),
     New,
@@ -187,16 +231,29 @@ impl Client {
     }
 
     pub fn send_with_images(&self, text: &str, images: Vec<String>) -> Result<(), String> {
-        if text.trim().is_empty() || text.len() > MAX_PROMPT {
+        self.send_with_attachments(text, images.into_iter().map(Attachment::File).collect())
+    }
+
+    pub fn send_with_attachments(&self, text: &str, images: Vec<Attachment>) -> Result<(), String> {
+        if (text.trim().is_empty() && images.is_empty()) || text.len() > MAX_PROMPT {
             return Err("Enter a message of up to 128 KiB".into());
         }
         if images.len() > MAX_ATTACHED_IMAGES {
-            return Err("Attach up to 8 local workspace images per message".into());
+            return Err("Attach up to 8 images per message".into());
         }
+        PastedImage::check_total(images.iter().filter_map(|image| match image {
+            Attachment::Pasted(image) => Some(image),
+            _ => None,
+        }))?;
         let root = self.snapshot().root.clone();
         let mut validated = Vec::with_capacity(images.len());
         for image in images {
-            let resolved = validate_workspace_image(Path::new(&root), &image)?;
+            let resolved = match image {
+                Attachment::File(path) => {
+                    Attachment::File(validate_workspace_image(Path::new(&root), &path)?)
+                }
+                Attachment::Pasted(_) => image,
+            };
             if !validated.contains(&resolved) {
                 validated.push(resolved);
             }
@@ -234,9 +291,14 @@ impl Client {
         self.idle(Action::ArchiveThread(id.into()))
     }
 
+    pub fn set_permission(&self, permission: Permission) -> Result<(), String> {
+        self.idle(Action::Permission(permission))
+    }
+
     pub fn set_model(&self, model: Option<String>, effort: Option<String>) -> Result<(), String> {
         let model = normalize_model_choice(model)?;
-        let effort = normalize_effort_choice(effort)?;
+        let state = self.snapshot();
+        let effort = normalize_effort_choice(&state, model.as_deref(), effort)?;
         self.idle(Action::SetModel(model, effort))
     }
 
@@ -302,7 +364,7 @@ enum Request {
     Init,
     List { fetch_models: bool },
     Models,
-    Start(String, Vec<String>),
+    Start(String, Vec<Attachment>),
     Resume(String),
     History,
     OlderHistory,
@@ -424,22 +486,32 @@ fn normalize_model_choice(model: Option<String>) -> Result<Option<String>, Strin
     Ok(Some(trimmed.to_owned()))
 }
 
-fn normalize_effort_choice(effort: Option<String>) -> Result<Option<String>, String> {
-    let Some(raw) = effort else {
+fn effort_id(raw: &str) -> bool {
+    !raw.is_empty()
+        && raw.len() <= 64
+        && raw
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+fn normalize_effort_choice(
+    state: &Snapshot,
+    model: Option<&str>,
+    effort: Option<String>,
+) -> Result<Option<String>, String> {
+    let Some(raw) = effort.as_deref().map(str::trim).filter(|e| !e.is_empty()) else {
         return Ok(None);
     };
-    let trimmed = raw.trim().to_ascii_lowercase();
-    if trimmed.is_empty() {
-        return Ok(None);
+    let active = model.or(state.selected_model.as_deref());
+    if let Some(option) = state.models.iter().find(|m| Some(m.id.as_str()) == active) {
+        if let Some(choice) = option.efforts.iter().find(|e| e.eq_ignore_ascii_case(raw)) {
+            return Ok(Some(choice.clone()));
+        }
+    } else if state.models.is_empty() && effort_id(raw) {
+        // Pre-model/list servers validate their own model-specific names.
+        return Ok(Some(raw.to_ascii_lowercase()));
     }
-    if matches!(
-        trimmed.as_str(),
-        "minimal" | "low" | "medium" | "high" | "xhigh"
-    ) {
-        Ok(Some(trimmed))
-    } else {
-        Err("Unsupported reasoning effort level".into())
-    }
+    Err("This model does not advertise that reasoning effort".into())
 }
 
 fn validate_workspace_image(root: &Path, raw: &str) -> Result<String, String> {
@@ -515,21 +587,21 @@ fn parse_models(result: &Value) -> Vec<ModelOption> {
             .as_array()
             .or_else(|| row["reasoningEfforts"].as_array())
         {
-            for item in list.iter().take(8) {
+            for item in list.iter().take(64) {
                 let effort = item
                     .as_str()
                     .or_else(|| item["reasoningEffort"].as_str())
                     .or_else(|| item["effort"].as_str())
                     .unwrap_or_default();
-                if !effort.is_empty() && !efforts.iter().any(|e| e == effort) {
-                    efforts.push(bounded_text(effort, 24));
+                if effort_id(effort) && !efforts.iter().any(|e| e == effort) {
+                    efforts.push(effort.to_owned());
                 }
             }
         }
         let default_effort = row["defaultReasoningEffort"]
             .as_str()
-            .filter(|e| !e.is_empty())
-            .map(|e| bounded_text(e, 24));
+            .filter(|e| effort_id(e) && (efforts.is_empty() || efforts.iter().any(|v| v == e)))
+            .map(str::to_owned);
         if !out.iter().any(|m: &ModelOption| m.id == id) {
             out.push(ModelOption {
                 id: bounded_text(id, 128),
@@ -746,7 +818,9 @@ impl Session {
         }
         let id = self.next();
         self.request = Some((r, id, Instant::now()));
-        self.enqueue(json!({"id":id,"method":method,"params":params}))
+        let mut request = json!({"id":id,"method":method});
+        request["params"] = params;
+        self.enqueue(request)
     }
 
     fn run(
@@ -935,6 +1009,7 @@ impl Session {
         self.turn = None;
         self.cancel = false;
         self.view.thread_id = None;
+        self.view.permission = self.view.permission.on_switch();
         self.view.has_more_turns = false;
         self.view.active_plan = None;
         self.view.token_summary = None;
@@ -1008,6 +1083,11 @@ impl Session {
                     json!({"threadId": id}),
                 )?;
             }
+            Action::Permission(permission) if idle => {
+                self.view.permission = permission;
+                self.view.error = None;
+                self.idle();
+            }
             Action::SetModel(model, effort) if idle => {
                 self.view.selected_model = model;
                 self.view.selected_effort = effort;
@@ -1019,7 +1099,15 @@ impl Session {
                 self.view.running = true;
                 self.view.reasoning_summary = None;
                 self.view.status = "Working…".into();
-                self.pending_user = Some((text.clone(), images.clone()));
+                let mut echo = text.clone();
+                let mut paths = Vec::new();
+                for image in &images {
+                    match image {
+                        Attachment::File(path) => paths.push(path.clone()),
+                        Attachment::Pasted(_) => echo.push_str(" [Image]"),
+                    }
+                }
+                self.pending_user = Some((echo, paths));
                 if self.view.thread_id.is_some() {
                     self.send_turn(&text, &images)?
                 } else {
@@ -1050,7 +1138,13 @@ impl Session {
     }
 
     fn settings(&self, id: Option<&str>) -> Value {
-        let mut value = json!({"cwd":self.view.root,"sandbox":"workspace-write","approvalPolicy":"on-request","approvalsReviewer":"user"});
+        let permission = if id.is_some() {
+            self.view.permission.on_switch()
+        } else {
+            self.view.permission
+        };
+        let (sandbox, _, approval) = permission.policy();
+        let mut value = json!({"cwd":self.view.root,"sandbox":sandbox,"approvalPolicy":approval,"approvalsReviewer":"user"});
         if let Some(id) = id {
             value["threadId"] = json!(id);
         }
@@ -1060,12 +1154,21 @@ impl Session {
         value
     }
 
-    fn send_turn(&mut self, text: &str, images: &[String]) -> Result<(), String> {
-        let mut input = vec![json!({"type":"text","text":text,"text_elements":[]})];
-        for path in images {
-            input.push(json!({"type":"localImage","path":path}));
+    fn send_turn(&mut self, text: &str, images: &[Attachment]) -> Result<(), String> {
+        let mut input = Vec::new();
+        if !text.trim().is_empty() {
+            input.push(json!({"type":"text","text":text,"text_elements":[]}));
         }
-        let mut params = json!({"threadId": self.view.thread_id, "input": input});
+        for image in images {
+            input.push(match image {
+                Attachment::File(path) => json!({"type":"localImage","path":path}),
+                Attachment::Pasted(image) => json!({"type":"image","url":image.url}),
+            });
+        }
+        let (_, sandbox, approval) = self.view.permission.policy();
+        let mut params = json!({"threadId": self.view.thread_id, "sandboxPolicy":{"type":sandbox},
+            "approvalPolicy":approval,"approvalsReviewer":"user"});
+        params["input"] = Value::Array(input);
         if let Some(model) = &self.view.selected_model {
             params["model"] = json!(model);
         }
@@ -1298,10 +1401,12 @@ impl Session {
                             self.view.selected_model = Some(bounded_text(id, 128));
                         }
                         if self.view.selected_effort.is_none() {
-                            let effort = s(default_row, "defaultReasoningEffort");
-                            if !effort.is_empty() {
-                                self.view.selected_effort = Some(bounded_text(effort, 24));
-                            }
+                            self.view.selected_effort =
+                                models.iter().find(|m| m.id == id).and_then(|m| {
+                                    m.default_effort
+                                        .clone()
+                                        .or_else(|| m.efforts.first().cloned())
+                                });
                         }
                     }
                 }
@@ -1318,15 +1423,21 @@ impl Session {
             Request::Start(_, _) | Request::Resume(_) => {
                 let thread = &result["thread"];
                 let id = s(thread, "id");
+                let permission = if matches!(req, Request::Resume(_)) {
+                    self.view.permission.on_switch()
+                } else {
+                    self.view.permission
+                };
+                let (_, sandbox, approval) = permission.policy();
                 let reviewer_ok =
                     result["approvalsReviewer"].is_null() || result["approvalsReviewer"] == "user";
                 if id.is_empty()
                     || id.len() > 128
                     || !same_project_cwd(&self.view.root, s(result, "cwd"))
                     || !same_project_cwd(&self.view.root, s(thread, "cwd"))
-                    || result["approvalPolicy"] != "on-request"
+                    || result["approvalPolicy"] != approval
                     || !reviewer_ok
-                    || !matches!(s(&result["sandbox"], "type"), "workspaceWrite" | "readOnly")
+                    || s(&result["sandbox"], "type") != sandbox
                 {
                     return Err(invalid("unexpected project, approval or sandbox scope"));
                 }
@@ -1338,8 +1449,8 @@ impl Session {
                 }
                 if self.view.selected_effort.is_none() {
                     let effort = s(result, "reasoningEffort");
-                    if !effort.is_empty() {
-                        self.view.selected_effort = Some(bounded_text(effort, 24));
+                    if effort_id(effort) {
+                        self.view.selected_effort = Some(effort.to_owned());
                     }
                 }
                 if let Request::Resume(wanted) = &req {
@@ -2230,6 +2341,122 @@ mod tests {
         let snap2 = snapshot(&mut legacy);
         assert!(snap2.ready);
         assert!(snap2.error.is_none());
+    }
+
+    #[test]
+    fn effort_choices_are_scoped_to_the_advertised_model() {
+        let state = Snapshot {
+            models: parse_models(&json!({"data":[
+                {"model":"astra","supportedReasoningEfforts":["low","high","xhigh","max",{"reasoningEffort":"ultra"},"persistent","future-mode","bad value"]},
+                {"model":"luna","supportedReasoningEfforts":["low","max"]}
+            ]})),
+            selected_model: Some("astra".into()),
+            ..Default::default()
+        };
+        for effort in ["max", "ultra", "persistent", "future-mode"] {
+            assert_eq!(
+                normalize_effort_choice(&state, None, Some(effort.to_uppercase()))
+                    .unwrap()
+                    .as_deref(),
+                Some(effort)
+            );
+        }
+        assert!(normalize_effort_choice(&state, Some("luna"), Some("ultra".into())).is_err());
+        assert!(normalize_effort_choice(&state, None, Some("bad value".into())).is_err());
+        assert!(normalize_effort_choice(&state, None, Some("unknown".into())).is_err());
+    }
+
+    #[test]
+    fn permission_applies_to_start_and_live_turns_without_inheriting_full_access() {
+        for (mode, start, turn, approval) in [
+            (Permission::ReadOnly, "read-only", "readOnly", "never"),
+            (
+                Permission::Workspace,
+                "workspace-write",
+                "workspaceWrite",
+                "on-request",
+            ),
+            (
+                Permission::Full,
+                "danger-full-access",
+                "dangerFullAccess",
+                "never",
+            ),
+        ] {
+            let mut c = Session::new(Snapshot {
+                root: "/work".into(),
+                ready: true,
+                ..Default::default()
+            });
+            c.action(Action::Permission(mode)).unwrap();
+            assert_eq!(c.settings(None)["sandbox"], start);
+            assert_eq!(c.settings(None)["approvalPolicy"], approval);
+            assert_ne!(c.settings(Some("other"))["sandbox"], "danger-full-access");
+            c.action(Action::Send("hello".into(), vec![])).unwrap();
+            c.write.clear();
+            c.receive(
+                json!({"id":1,"result":{"thread":{"id":"a","cwd":"/work"},"cwd":"/work",
+                "sandbox":{"type":turn},"approvalPolicy":approval,"approvalsReviewer":"user"}}),
+            )
+            .unwrap();
+            let request: Value = serde_json::from_slice(&c.write).unwrap();
+            assert_eq!(request["params"]["approvalPolicy"], approval);
+            assert_eq!(request["params"]["sandboxPolicy"]["type"], turn);
+            c.request = None;
+            c.idle();
+            c.action(Action::New).unwrap();
+            assert_ne!(c.view.permission, Permission::Full);
+        }
+    }
+
+    #[test]
+    fn unexpected_full_access_is_never_accepted() {
+        let mut c = Session::new(Snapshot {
+            root: "/work".into(),
+            ready: true,
+            ..Default::default()
+        });
+        c.action(Action::Send("hello".into(), vec![])).unwrap();
+        assert!(c
+            .receive(
+                json!({"id":1,"result":{"thread":{"id":"a","cwd":"/work"},"cwd":"/work",
+            "sandbox":{"type":"dangerFullAccess"},"approvalPolicy":"never"}})
+            )
+            .is_err());
+    }
+
+    #[test]
+    fn clipboard_uses_inline_image_without_exposing_payload_in_state() {
+        let url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+        let image = PastedImage::from_data_url(url).unwrap();
+        for bad in [
+            "https://example.org/x.png",
+            "file:///etc/passwd",
+            "data:image/png;base64,aGk=",
+        ] {
+            assert!(PastedImage::from_data_url(bad).is_err());
+        }
+        assert!(PastedImage::from_data_url(&url.replace("png", "jpeg")).is_err());
+        assert!(!format!("{image:?}").contains("base64"));
+        let mut images: Vec<Attachment> = vec![];
+        Attachment::paste_into(&mut images, image.clone()).unwrap();
+        assert!(Attachment::paste_into(&mut images, image.clone()).is_err());
+        assert_eq!(images.len(), 1);
+        let mut c = Session::new(Snapshot {
+            ready: true,
+            thread_id: Some("t".into()),
+            ..Default::default()
+        });
+        c.action(Action::Send(String::new(), vec![Attachment::Pasted(image)]))
+            .unwrap();
+        let request: Value = serde_json::from_slice(&c.write).unwrap();
+        assert_eq!(
+            request["params"]["input"],
+            json!([{"type":"image","url":url}])
+        );
+        let snap = snapshot(&mut c);
+        assert!(!serde_json::to_string(&snap).unwrap().contains("base64"));
+        assert!(snap.entries[0].paths.is_empty());
     }
 
     #[test]

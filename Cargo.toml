@@ -18,6 +18,7 @@ terminal-session-actor = ["jterm_runtime/session-actor"]
 terminal-session-actor-test-hooks = ["terminal-session-actor", "jterm_runtime/session-actor-test-hooks"]
 
 [dependencies]
+base64 = "0.23"
 png = { version = "0.18", optional = true }
 organism_contracts = { version = "0.1.0", path = "crates/organism_contracts" }
 jterm_engine = { version = "0.1.0", path = "crates/jterm_engine" }
