@@ -14,6 +14,8 @@ be the foreground job. Do not insert a recording shell or a PTY proxy.
 --allow-step is for comparison with older builds or disabled animation.
 --cjk adds wide text and selects a fractional GTK font scale. Other renderers
 use their own font settings. Aether opens a local shell tab after startup.
+--sidebar checks scrolling both the transcript and an open source file,
+including stationary pixels in the adjacent pane.
 Pixel timings include X server readback and Python work.
 """
 import argparse
@@ -46,7 +48,7 @@ def helper():
     return module
 
 
-def trace(desktop, label, buttons, smooth):
+def trace(desktop, label, buttons, smooth, side=None):
     """Track one unique text fragment in a fixed X11 window crop."""
     connection = display.Display(desktop.env['DISPLAY'])
     window = connection.create_resource_object('window', int(desktop.window))
@@ -54,6 +56,19 @@ def trace(desktop, label, buttons, smooth):
     width, height = geometry.width, geometry.height
     x, crop_y = width * 2 // 5, height // 2 - 180
     crop_w, crop_h = min(280, width - x - 30), 360
+
+    if side:
+        x, fixed_x = (1200, 510) if side == 'file' else (510, 1200)
+        crop_w = 160
+
+    def neighbor():
+        reply = window.get_image(fixed_x, height // 2 - 50, 140, 100, X.ZPixmap, 0xffffffff)
+        return np.frombuffer(reply.data, np.uint8).reshape(100, 140, 4)[:, :, :3].astype(np.int16)
+
+    stable = neighbor() if side else None
+    neighbor_error = 0.
+    if side and np.ptp(stable) < 30:
+        raise RuntimeError('No stationary text visible in the other pane')
 
     def capture():
         reply = window.get_image(x, crop_y, crop_w, crop_h, X.ZPixmap, 0xffffffff)
@@ -63,7 +78,7 @@ def trace(desktop, label, buttons, smooth):
     # This text fixture leaves a plain strip to the right of the numbered
     # rows. The two solid bands either side of it must never move.
     def column():
-        reply = window.get_image(int(width * .83), 0, 1, height, X.ZPixmap, 0xffffffff)
+        reply = window.get_image(int(width * (.61 if side else .83)), 0, 1, height, X.ZPixmap, 0xffffffff)
         return np.frombuffer(reply.data, np.uint8).reshape(height, 4)[:, :3]
 
     desktop.screenshot(label + '-before')
@@ -91,7 +106,7 @@ def trace(desktop, label, buttons, smooth):
     frames = []
     origin = time.monotonic()
     next_event = origin + .04
-    roundtrip = label == 'reverse'
+    roundtrip = label.endswith('reverse')
     event = 0
     dispatched = []
     deadline = origin + 1.2 + .07 * len(buttons)
@@ -110,6 +125,8 @@ def trace(desktop, label, buttons, smooth):
             next_event += .095 if roundtrip else .07
         pixels = capture()
         current = column()
+        if side:
+            neighbor_error = max(neighbor_error, float(np.abs(neighbor() - stable).mean()))
         # Ignore subpixel background dithering on GPU surfaces. The actual
         # border has a contrast of over 25 and moves by a full pixel.
         error = np.abs(current.astype(np.int16) - fixed)
@@ -142,10 +159,14 @@ def trace(desktop, label, buttons, smooth):
     report['input_ms'] = dispatched
     report['first_motion_ms'] = round(changes[0] - dispatched[0], 1) if changes else None
     report['settle_ms'] = round(changes[-1] - dispatched[-1], 1) if changes else None
+    if side:
+        report['neighbor_error'] = neighbor_error
     report['worst_match_error'] = max(f['error'] for f in frames)
     report['header_unchanged'] = bool(header_stable)
     report['input_border_unchanged'] = bool(composer_stable)
     (desktop.output / (label + '.json')).write_text(json.dumps(report, indent=2))
+    if neighbor_error > 1:
+        raise RuntimeError(f'{label}: stationary pane changed during motion')
     if report['worst_match_error'] > 3:
         raise RuntimeError(f'{label}: row lost during redraw, see {desktop.output / (label + ".json")}')
     if roundtrip and (abs(displacement) > 1 or max(positions) < 2):
@@ -159,10 +180,49 @@ def trace(desktop, label, buttons, smooth):
     return {key: value for key, value in report.items() if key != 'frames'}
 
 
-def verify_return(out):
-    with Image.open(out / 'up-before.png') as first, Image.open(out / 'down-after.png') as last:
-        x, y = first.width * 2 // 5, first.height // 2
-        box = (x, y - 90, x + 260, y + 90)
+def check_draft(desktop):
+    """Interrupt scroll with typing and compare with a known unsent draft."""
+    # These keys also have sidebar actions, including clipboard writes.
+    token = "iylwargxziylwargxz"
+    def image(label):
+        with Image.open(desktop.screenshot('draft-' + label)) as source:
+            return np.asarray(source.convert('RGB'), dtype=np.int16)[490:855,350:745]
+
+    desktop.command('xdotool', 'mousemove', '--window', desktop.window, '1200', '420')
+    time.sleep(.3)
+    desktop.type(token, delay='45')
+    time.sleep(.45)
+    expected = image('reference')
+    desktop.key('ctrl+u')
+    time.sleep(.4)
+    empty = image('cleared')
+    # The editor can move back to the live edge when typing starts.
+    # Compare only the text ink that changed when the line was cleared.
+    mask = np.max(np.abs(expected - empty), axis=2) > 42
+    if mask.sum() < 150:
+        raise RuntimeError('Cannot identify text in the reference draft')
+
+    connection = display.Display(desktop.env['DISPLAY'])
+    try:
+        xtest.fake_input(connection, X.ButtonPress, 4)
+        xtest.fake_input(connection, X.ButtonRelease, 4)
+        connection.flush()
+        time.sleep(.045)
+        desktop.type(token, delay='45')
+    finally:
+        connection.close()
+    time.sleep(.45)
+    actual = image('after-wheel')
+    error = np.abs(actual - expected)[mask].mean()
+    if error > 15:
+        raise RuntimeError(f'Composer differed after wheel and typing ({error:.2f})')
+    return {'draft_match_error': float(error), 'ink_pixels': int(mask.sum())}
+
+
+def verify_return(out, prefix='', x=None):
+    with Image.open(out / (prefix + 'up-before.png')) as first, Image.open(out / (prefix + 'down-after.png')) as last:
+        x, y = x or first.width * 2 // 5, first.height // 2
+        box = (x, y - 90, x + (150 if prefix else 260), y + 90)
         start, end = [np.asarray(im.crop(box).convert('RGB'), dtype=np.int16)
                       for im in (first, last)]
         if first.size != last.size or np.abs(start - end).mean() > 1:
@@ -177,8 +237,13 @@ def main():
     parser.add_argument('--cjk', action='store_true',
                         help='use mixed Chinese text with JetBrainsMono Nerd Font Mono at 1.425 scale')
     parser.add_argument('frontends', nargs='+', metavar='NAME=PATH', help='one or more terminal binaries')
+    parser.add_argument('--sidebar', action='store_true', help='check independent file and transcript motion')
+    parser.add_argument('--interrupt', action='store_true',
+                        help='type into the composer while a sidebar wheel is in flight')
     parser.add_argument('--mode', choices=('block', 'chat'), default='block')
     args = parser.parse_args()
+    if args.interrupt and not args.sidebar:
+        parser.error('--interrupt needs --sidebar')
     if not os.environ.get('JTERM_PRIVATE_WHEEL_SMOKE'):
         env = os.environ.copy()
         for key in ('WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS'):
@@ -198,7 +263,7 @@ def main():
     m = helper()
     base = m.load_fixture(HERE.parents[1] / 'frost/scripts/native_codex_responses_fixture.py')
     results = {}
-    manifest = {'mode': args.mode, 'cjk': args.cjk,
+    manifest = {'mode': args.mode, 'cjk': args.cjk, 'sidebar': args.sidebar, 'interrupt': args.interrupt,
                 'cli': subprocess.check_output([args.codex, '--version'], text=True, timeout=10).strip(),
                 'binaries': {}}
     profile = {}
@@ -218,14 +283,26 @@ def main():
         out = args.output / name
         with base.LoopbackResponses() as fixture:
             env, work = m.prepare(base, fixture, out, args.codex.resolve())
+            if args.sidebar:
+                source = work / '文件.rs'
+                rng = random.Random(54565)
+                source.write_text(''.join('fn test_' + ''.join(
+                    rng.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(12)
+                ) + '() {}\n' for _ in range(400)))
+
             class Handler(base.Handler):
                 def stream(self, fixture):
                     rng = random.Random(73411)
                     prefix, length = ('代码片段', 49) if args.cjk else ('ROW-', 65)
+                    if args.sidebar:
+                        length = 30
                     lines = [f'{prefix}{n:04d} ' + ''.join(
                         rng.choice('abcdefghjkmnpqrstuvwxyz23456789') for _ in range(length)
                     ) for n in range(400)]
                     body = '```text\n' + '\n'.join(lines) + '\n```'
+                    if args.sidebar:
+                        body += (f'\n\n[{m.LINK}]({source}#L150)\n\nOne\n\nTwo\n\nThree'
+                                 f'\n\n[{m.SECOND_LINK}]({source}#L250)')
                     for kind, fields in [('response.created', {'response': {'id': 'wheel'}}),
                                          ('response.output_item.added', {'item': base.message('')}),
                                          ('response.output_text.delta', {'delta': body}),
@@ -238,7 +315,7 @@ def main():
             fixture.server.RequestHandlerClass = Handler
             launch = shlex.join([str(out / 'bin/codex'), '--no-daemon', base.PROMPT])
             Path(env['SHELL']).write_text('#!/bin/sh\ncd ' + shlex.quote(str(work)) + '\nexport SHELL=/bin/sh\nexec ' + launch + '\n')
-            size = (1592, 900) if name not in m.GTK_APPS else m.WINDOW_SIZE
+            size = (1592, 900) if args.sidebar or name not in m.GTK_APPS else m.WINDOW_SIZE
             with m.native_app(name, Path(binary).resolve(), out, env, work, args.mode,
                               'wgpu', initial_size=size, **profile) as (app, child_env):
                 desktop = m.NativeWindow(app, child_env, out, size)
@@ -252,23 +329,39 @@ def main():
                 m.wait_for(lambda: fixture.claimed, 'fixture response', app)
                 fixture.wait_receipt('response-completed-flushed')
                 time.sleep(3)
+                if args.sidebar:
+                    first, _ = m.wait_for(lambda: m.file_links(desktop, 'reply'), 'file links', app)
+                    desktop.click(*first)
+                    time.sleep(.65)
+                    desktop.key('ctrl+x')
+                    time.sleep(.12)
+                    desktop.key('c')
+                    time.sleep(.2)
                 desktop.command('xdotool', 'mousemove', '--window', desktop.window, '700', '350')
                 desktop.key('Prior')
                 time.sleep(.5)
                 results[name] = {}
-                for label, buttons in [('up', [4]), ('down', [5]), ('burst', [4, 4, 4]),
-                                       ('reverse', [4, 4, 5, 5])]:
-                    results[name][label] = trace(desktop, label, buttons, not args.allow_step)
-                    print(name, label, results[name][label], flush=True)
-                step = results[name]['up']['displacement_pixels']
-                # The two gestures can track different ink rows with a
-                # fractional stride. Compare the same *pixels* at both ends
-                # of the round trip, independently of the tracked fragment.
-                verify_return(out)
-                # A fractional GPU row stride can round different rows in
-                # opposite directions, e.g. 16.67 px yields 16, 17 and 17.
-                if abs(results[name]['burst']['displacement_pixels'] - 3 * step) > 2:
-                    raise RuntimeError('Three notches changed the travel per step')
+                if args.interrupt:
+                    results[name] = check_draft(desktop)
+                    print(name, results[name], flush=True)
+                    continue
+                for side in (('file', 'conversation') if args.sidebar else (None,)):
+                    prefix = side + '-' if side else ''
+                    x = None
+                    if side:
+                        x = 1200 if side == 'file' else 510
+                        desktop.command('xdotool', 'mousemove', '--window', desktop.window, str(x), '420')
+                        time.sleep(.2)
+                    for label, buttons in [('up', [4]), ('down', [5]), ('burst', [4, 4, 4]),
+                                           ('reverse', [4, 4, 5, 5])]:
+                        key = prefix + label
+                        results[name][key] = trace(desktop, key, buttons, not args.allow_step, side)
+                        print(name, key, results[name][key], flush=True)
+                    step = results[name][prefix + 'up']['displacement_pixels']
+                    verify_return(out, prefix, x)
+                    # Fractional strides can round in different directions.
+                    if abs(results[name][prefix + 'burst']['displacement_pixels'] - 3 * step) > 2:
+                        raise RuntimeError('Three notches changed the travel per step')
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     (args.output / 'results.json').write_text(json.dumps(results, indent=2))
     return 0
