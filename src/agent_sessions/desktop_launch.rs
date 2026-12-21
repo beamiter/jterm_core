@@ -1,6 +1,6 @@
 //! Resolve CLI installations without sourcing an interactive shell profile.
 use super::{valid_id, SessionLaunch};
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,8 +20,7 @@ impl SessionLaunch {
     /// often inherit a minimal PATH without the user's npm/NVM installations.
     /// No profile, shell expression, or executable installer is evaluated.
     pub fn resolve_for_spawn(&self) -> Result<Self, String> {
-        let home =
-            dirs::home_dir().ok_or("Cannot locate your home directory to find the agent CLI.")?;
+        let home = desktop_home()?;
         self.resolve_with_environment(&home, std::env::var_os("PATH").as_deref())
     }
 
@@ -37,43 +36,13 @@ impl SessionLaunch {
             explicit_path,
         } = self.provider_command()?;
         let directories = search_directories(home, inherited_path);
-        let executable = explicit_path.into_iter().chain(directories.iter().map(|directory| directory.join(provider)))
-            .find(|path| executable_file(path)).ok_or_else(|| format!(
-                "{provider} was not found in the desktop PATH or common user installations (including ~/.local/bin and ~/.nvm/versions/node/*/bin). Install {provider} or add its absolute bin directory to PATH, then retry."
-            ))?;
-        let bin = executable
-            .parent()
-            .ok_or("The agent executable has no installation directory.")?
-            .to_path_buf();
-        let mut child_dirs = Vec::new();
-        let associated_bin = associated_node_bin(&executable);
-        // NPM CLI shebangs use /usr/bin/env node. Prefer the runtime installed
-        // alongside the CLI, then the remaining explicit/user installation paths.
-        let node = associated_bin
-            .iter()
-            .chain(std::iter::once(&bin))
-            .chain(directories.iter())
-            .map(|directory| directory.join("node"))
-            .find(|path| executable_file(path));
-        if requires_env_node(&executable) && node.is_none() {
-            return Err(format!("Found {provider} at {}, but its Node.js interpreter was not found. Install Node.js in that bin directory or add its absolute directory to PATH.", executable.display()));
-        }
-        if let Some(directory) = node.as_ref().and_then(|path| path.parent()) {
-            push_directory(&mut child_dirs, directory.to_path_buf());
-        }
-        push_directory(&mut child_dirs, bin);
+        let (executable, path) = resolve_cli(provider, explicit_path, &directories)?;
         let env = ["/usr/bin/env", "/bin/env", "/run/current-system/sw/bin/env"]
             .into_iter()
             .map(PathBuf::from)
             .chain(directories.iter().map(|directory| directory.join("env")))
             .find(|path| executable_file(path))
             .ok_or("Cannot find the system env executable needed to launch the agent.")?;
-        for directory in directories {
-            push_directory(&mut child_dirs, directory);
-        }
-        let path = std::env::join_paths(&child_dirs).map_err(|_| {
-            "The agent installation directory cannot be represented in PATH.".to_owned()
-        })?;
         let path = path.to_str().ok_or("The agent PATH is not valid UTF-8.")?;
         let executable = executable
             .to_str()
@@ -146,6 +115,61 @@ impl SessionLaunch {
                 .then(|| PathBuf::from(program)),
         })
     }
+}
+
+fn desktop_home() -> Result<PathBuf, String> {
+    dirs::home_dir()
+        .ok_or_else(|| "Cannot locate your home directory to find the agent CLI.".into())
+}
+
+/// The IDE starts a private stdio process directly, without a session resume
+/// command or an env wrapper. Only this child gets the resolved PATH.
+#[cfg(unix)]
+pub(crate) fn codex_command() -> Result<std::process::Command, String> {
+    let directories = search_directories(&desktop_home()?, std::env::var_os("PATH").as_deref());
+    let (executable, path) = resolve_cli("codex", None, &directories)?;
+    let mut command = std::process::Command::new(executable);
+    command.env("PATH", path);
+    Ok(command)
+}
+
+fn resolve_cli(
+    provider: &str,
+    explicit_path: Option<PathBuf>,
+    directories: &[PathBuf],
+) -> Result<(PathBuf, OsString), String> {
+    let executable = explicit_path.into_iter().chain(directories.iter().map(|directory| directory.join(provider)))
+        .find(|path| executable_file(path)).ok_or_else(|| format!(
+            "{provider} was not found in the desktop PATH or common user installations (including ~/.local/bin and ~/.nvm/versions/node/*/bin). Install {provider} or add its absolute bin directory to PATH, then retry."
+        ))?;
+    let bin = executable
+        .parent()
+        .ok_or("The agent executable has no installation directory.")?
+        .to_path_buf();
+    let mut child_dirs = Vec::new();
+    let associated_bin = associated_node_bin(&executable);
+    // NPM CLI shebangs use /usr/bin/env node. Prefer the runtime installed
+    // alongside the CLI, then the remaining explicit/user installation paths.
+    let node = associated_bin
+        .iter()
+        .chain(std::iter::once(&bin))
+        .chain(directories.iter())
+        .map(|directory| directory.join("node"))
+        .find(|path| executable_file(path));
+    if requires_env_node(&executable) && node.is_none() {
+        return Err(format!("Found {provider} at {}, but its Node.js interpreter was not found. Install Node.js in that bin directory or add its absolute directory to PATH.", executable.display()));
+    }
+    if let Some(directory) = node.as_ref().and_then(|path| path.parent()) {
+        push_directory(&mut child_dirs, directory.to_path_buf());
+    }
+    push_directory(&mut child_dirs, bin);
+    for directory in directories {
+        push_directory(&mut child_dirs, directory.clone());
+    }
+    let path = std::env::join_paths(&child_dirs).map_err(|_| {
+        "The agent installation directory cannot be represented in PATH.".to_owned()
+    })?;
+    Ok((executable, path))
 }
 
 fn usable_directory(path: &Path) -> bool {
@@ -411,6 +435,60 @@ mod tests {
             assert!(stdout.contains(&store.to_string_lossy().into_owned()));
         }
     }
+    #[test]
+    fn codex_ide_starts_nvm_app_server_from_desktop() {
+        // Isolate HOME and PATH from other tests running in parallel.
+        if std::env::var_os("JTERM_TEST_CODEX_IDE_CHILD").is_none() {
+            let f = Fixture::new();
+            f.executable(
+                ".nvm/versions/node/v22.23.1/bin/codex",
+                "#!/usr/bin/env node\n",
+            );
+            f.executable("desktop/bin/node", "#!/bin/sh\nexit 77\n");
+            f.executable("project space/codex", "#!/bin/sh\nexit 78\n");
+            f.executable(
+                ".nvm/versions/node/v22.23.1/bin/node",
+                r#"#!/bin/sh
+set -eu
+test "$1" = "$HOME/.nvm/versions/node/v22.23.1/bin/codex"
+test "$2 $3 $4" = "app-server --listen stdio://"
+test "$PWD" = "$HOME/project space"
+read -r init
+echo '{"id":1,"result":{"userAgent":"fixture"}}'
+read -r initialized
+read -r threads
+echo '{"id":2,"result":{"data":[]}}'
+read -r models
+echo '{"id":3,"result":{"data":[]}}'
+read -r done
+"#,
+            );
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env_clear()
+                .env("JTERM_TEST_CODEX_IDE_CHILD", "1")
+                .env("HOME", &f.0)
+                .env("PATH", format!(":.:{}/desktop/bin", f.0.display()))
+                .current_dir(f.0.join("project space"))
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+
+        let client = crate::codex_ide::Client::launch(&std::env::current_dir().unwrap()).unwrap();
+        let start = std::time::Instant::now();
+        loop {
+            let state = client.snapshot();
+            assert!(state.error.is_none(), "{:?}", state.error);
+            if state.ready {
+                break;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(5));
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn inherited_absolute_path_has_priority_and_ignores_relative_entries() {
         let f = Fixture::new();

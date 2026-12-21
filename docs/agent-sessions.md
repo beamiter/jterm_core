@@ -304,6 +304,11 @@ keeps the chosen CLI's bin directory and matching Node runtime available for
 installation. Original provider-home assignments, cwd and session UUID remain
 unchanged. Discovery and command previews do not resolve executables.
 
+The local Codex IDE uses the same executable and Node lookup on open and
+reconnect. It launches `codex app-server --listen stdio://` directly in the
+selected project, with the resolved PATH scoped to that child. A desktop
+launcher does not need to load NVM or the user's interactive shell profile.
+
 Hosts still launch argv directly. Missing project directories and deleted
 history produce a recoverable error; the manager does not silently resume in
 a different directory.

@@ -5,6 +5,8 @@
 //! discovery belongs on a worker, not the GUI thread.
 
 mod desktop_launch;
+#[cfg(unix)]
+pub(crate) use desktop_launch::codex_command;
 mod library;
 mod preflight;
 pub use library::{

@@ -115,13 +115,11 @@ impl Client {
         if !root.is_dir() || root.parent().is_none() {
             return Err("Choose a project directory".into());
         }
-        let program = crate::host::find_executable_in_path("codex")
-            .ok_or("Codex CLI was not found on PATH")?;
         let root = root
             .to_str()
             .ok_or("Codex needs a UTF-8 project path")?
             .to_owned();
-        let mut command = Command::new(program);
+        let mut command = crate::agent_sessions::codex_command()?;
         command
             .args(["app-server", "--listen", "stdio://"])
             .current_dir(&root)
