@@ -228,9 +228,20 @@ SimpleFinderFiles, SimpleGitBlame and SimpleGitDiff respectively. The
 filename remains a literal argument after `--` and ordinary Vim shell
 launches keep their original arguments.
 
+Use `--collection` to check the focused sidebar with two files and a
+private clipboard. The test collects the highlighted Rust and TSX ranges,
+checks the full Markdown (`w`) and link-only (`l`) payloads, then edits the
+inactive Rust file. Both copy actions must preserve the clipboard until
+the range is refreshed or removed. The test drops invalid excerpts with
+`g` and checks the remaining TSX link and quote, removal of the last item,
+clearing, and typing in search and the composer. Screenshots record the
+count and first invalid position reported by `i`. The local checks never
+send a path toggle, paste text or submit a prompt.
+
 The local integration recognizes the focused sidebar in Codex CLI 0.179.0.
 It reads the absolute path from the temporary `p` view and toggles it back
-without reading the clipboard. Only `y` writes to it. A foreground change,
+without reading the clipboard. Only `y`, `x`, `r`, `l` and `w` write to it
+among these file actions. A foreground change,
 inconsistent tab or clipped path cancels the open. Changes to Codex's
 path view or footer can require updating the recognizer. Use the same
 binaries as in the example below and replace `--switch-image` with

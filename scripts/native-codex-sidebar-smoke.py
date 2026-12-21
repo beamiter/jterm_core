@@ -4,8 +4,8 @@
 Run inside a private Xvfb session, or use --backend wayland on a private
 Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
-supplies its normal PTY identity. The --image-clipboard case starts its own
-private Xvfb desktop because it replaces the clipboard during the test.
+supplies its normal PTY identity. Clipboard tests (--open-files, --collection and
+--image-clipboard) start their own private Xvfb desktop.
 """
 
 import argparse
@@ -1208,7 +1208,8 @@ def file_links(desktop, name):
         start = None
         for x in range(image.width * 2 // 3):
             r, g, b = pixels[x, y]
-            if b > 160 and b - g > 20 and g - r > 16:
+            # GTK can paint an antialiased underline as pale as (83, 109, 151).
+            if b > 125 and b - g > 20 and g - r > 16:
                 if start is None:
                     start = x
             elif start is not None:
@@ -1246,7 +1247,102 @@ def double_click_file_tab(desktop):
     raise RuntimeError("Could not locate the active Codex file tab")
 
 
-def check_files(base, name, binary, output, codex, mode, renderer):
+def check_collection(desktop, source, page, link, vim, system):
+    """Start on the highlighted Rust preview with a private clipboard."""
+    app, env = desktop.app, desktop.env
+
+    def clipboard():
+        return desktop.command("xclip", "-selection", "clipboard", "-o",
+                               check=False).stdout
+
+    def sentinel():
+        subprocess.run(["xclip", "-selection", "clipboard"], input="collection-sentinel",
+                       text=True, env=env, check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=6)
+        wait_for(lambda: clipboard() == "collection-sentinel",
+                 "collection clipboard sentinel", app, timeout=4)
+
+    step = 0
+
+    def gesture(key):
+        nonlocal step
+        step += 1
+        desktop.key(key)
+        time.sleep(.65)
+        desktop.screenshot(f"collection-{step:02}-{key}")
+
+    def unchanged(label):
+        if clipboard() != "collection-sentinel":
+            raise RuntimeError(label + " changed the clipboard")
+
+    rust_reference = f"[{source.name}:42-45]({link})"
+    page_reference = f"[{page.name}:1]({page}#L1)"
+    rust_quote = rust_reference + "\n\n```rust\n" + "".join(
+        f"fn example_{n:03}() {{}}\n" for n in range(42, 46)) + "```"
+    page_quote = page_reference + "\n\n```tsx\n" + page.read_text() + "```"
+    sentinel()
+    gesture("a")
+    unchanged("Collecting Rust")
+    desktop.key("Escape")
+    time.sleep(.4)
+    _, second = wait_for(lambda: file_links(desktop, "collection-links"),
+                         "second file link", app)
+    desktop.click(*second)
+    time.sleep(.65)
+    gesture("a")
+    gesture("i")
+    unchanged("Inspecting collection")
+    gesture("w")
+    wait_for(lambda: clipboard() == rust_quote + "\n\n" + page_quote,
+             "two collected Markdown excerpts", app, timeout=5)
+    gesture("l")
+    wait_for(lambda: clipboard() == rust_reference + "\n" + page_reference,
+             "two collected reference links", app, timeout=5)
+    source.write_text(source.read_text().replace("fn example_042() {}", "fn changed_042() {}"))
+    sentinel()
+    gesture("i")
+    unchanged("Checking stale excerpts")
+    gesture("w")
+    unchanged("Stale Markdown bundle")
+    gesture("l")
+    unchanged("Stale link bundle")
+    gesture("g")
+    unchanged("Removing stale excerpts")
+    gesture("l")
+    wait_for(lambda: clipboard() == page_reference, "retained TSX reference", app, timeout=5)
+    gesture("w")
+    wait_for(lambda: clipboard() == page_quote, "retained TSX excerpt", app, timeout=5)
+    sentinel()
+    gesture("u")
+    gesture("w")
+    unchanged("Removing last excerpt")
+    gesture("a")
+    gesture("z")
+    gesture("l")
+    unchanged("Clearing collection")
+    # Keep a nonempty collection in both text fields. If a copy key leaks
+    # into the local sidebar actions it would overwrite the sentinel.
+    gesture("a")
+    gesture("l")
+    wait_for(lambda: clipboard() == page_reference, "active collection", app, timeout=5)
+    sentinel()
+    for field, keys in (("search", ["F3"]),
+                        ("composer", ["Escape", "ctrl+x", "c"])):
+        for key in keys:
+            desktop.key(key)
+            time.sleep(.2)
+        desktop.type("liwgauz", delay="100")
+        time.sleep(.4)
+        desktop.screenshot("collection-" + field)
+        unchanged("Typing in " + field)
+    if vim.exists() or system.exists():
+        raise RuntimeError("Collection gestures launched an editor or viewer")
+    return {"collection": True, "markdown": True, "links": True,
+            "stale_inactive_source": True, "remove_stale": True,
+            "remove_last": True, "clear": True, "input_isolated": True}
+
+
+def check_files(base, name, binary, output, codex, mode, renderer, collection=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / "文 档.rs"
@@ -1255,7 +1351,8 @@ def check_files(base, name, binary, output, codex, mode, renderer):
         page = work / "application.TSX"
         page.write_text("export const App = () => <div />;\n")
         link = str(source).replace(" ", "%20") + "#L42-L45"
-        fixture.server.RequestHandlerClass = preview_response(base, link, page, files=True)
+        second_link = f"{page}#L1" if collection else page
+        fixture.server.RequestHandlerClass = preview_response(base, link, second_link, files=True)
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
@@ -1296,6 +1393,9 @@ def check_files(base, name, binary, output, codex, mode, renderer):
             desktop.screenshot("source")
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
+
+            if collection:
+                return check_collection(desktop, source, page, link, vim, system)
 
             def reference_copied():
                 return desktop.command("xclip", "-selection", "clipboard", "-o",
@@ -1390,6 +1490,8 @@ def main():
     parser.add_argument("--pointer-client", type=Path, help="native-pointer executable for the Wayland backend")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     cases = parser.add_mutually_exclusive_group()
+    cases.add_argument("--collection", action="store_true",
+                       help="collect code ranges, verify bundles and reject changed source files")
     cases.add_argument("--open-files", action="store_true",
                        help="copy a source reference, open a range in native Vim, view and edit TSX")
     cases.add_argument("--image-clipboard", action="store_true",
@@ -1409,7 +1511,7 @@ def main():
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
-    if args.open_files or args.image_clipboard:
+    if args.open_files or args.collection or args.image_clipboard:
         if args.backend != "x11" or not shutil.which("xclip"):
             parser.error("clipboard tests require X11 and xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
@@ -1445,12 +1547,17 @@ def main():
     output.mkdir(parents=True, exist_ok=False)
     results = {}
     for name, binary in targets.items():
+        # The Ubuntu 22.04 desktop ships Python 3.10, before hashlib.file_digest.
+        checksum = hashlib.sha256()
         with binary.open("rb") as executable:
-            digest = hashlib.file_digest(executable, "sha256").hexdigest()
+            for chunk in iter(lambda: executable.read(1024 * 1024), b""):
+                checksum.update(chunk)
+        digest = checksum.hexdigest()
         result = {"binary": str(binary), "sha256": digest}
         try:
-            if args.open_files:
-                result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer))
+            if args.open_files or args.collection:
+                result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
+                                          collection=args.collection))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,
