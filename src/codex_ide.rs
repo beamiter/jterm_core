@@ -63,6 +63,11 @@ pub struct Snapshot {
     pub revision: u64,
     pub ready: bool,
     pub running: bool,
+    /// One-shot handle for an explicit, text-only follow-up to this turn.
+    /// Absent during startup, approvals, steering, interruption and idle.
+    pub steer_token: Option<u64>,
+    /// Echo only an acknowledged handle. Queueing alone never clears a draft.
+    pub steer_accepted: Option<u64>,
     pub status: String,
     pub error: Option<String>,
     pub root: String,
@@ -119,6 +124,7 @@ pub struct Approval {
 }
 
 const MAX_PROMPT: usize = 128 * 1024;
+const MAX_STEER: usize = 64 * 1024;
 const MAX_PACKET: usize = 16 * 1024 * 1024;
 const MAX_TEXT: usize = 192 * 1024;
 const MAX_DETAIL: usize = 24 * 1024;
@@ -138,6 +144,7 @@ pub struct Client {
 
 enum Action {
     Send(String, Vec<Attachment>),
+    Steer(u64, String),
     Permission(Permission),
     Interrupt,
     Decide(u64, bool),
@@ -302,6 +309,18 @@ impl Client {
         self.idle(Action::SetModel(model, effort))
     }
 
+    /// Explicitly add text to the active turn. The caller must keep its
+    /// draft until a snapshot acknowledges this specific token.
+    pub fn steer(&self, token: u64, text: &str) -> Result<(), String> {
+        if text.trim().is_empty() || text.len() > MAX_STEER {
+            return Err("Enter a follow-up of up to 64 KiB".into());
+        }
+        if self.snapshot().steer_token != Some(token) {
+            return Err("This turn is no longer available for a follow-up".into());
+        }
+        self.queue(Action::Steer(token, text.to_owned()))
+    }
+
     pub fn interrupt(&self) -> Result<(), String> {
         if !self.snapshot().running {
             return Err("No active Codex turn".into());
@@ -417,6 +436,10 @@ struct Session {
     view: Snapshot,
     seq: u64,
     request: Option<(Request, u64, Instant)>,
+    // Steering is independent of the primary RPC. Interruption and
+    // approval replies must never wait for a steering response.
+    steering: Option<(u64, u64, Instant)>,
+    stopping: bool,
     write: Vec<u8>,
     written: usize,
     turn: Option<String>,
@@ -823,6 +846,8 @@ impl Session {
             view,
             seq: 0,
             request: None,
+            steering: None,
+            stopping: false,
             write: Vec::new(),
             written: 0,
             turn: None,
@@ -894,6 +919,7 @@ impl Session {
         let mut err_buf = [0; 4096];
         let mut last = Instant::now();
         loop {
+            self.expire_steering();
             if self
                 .request
                 .as_ref()
@@ -1039,6 +1065,8 @@ impl Session {
     }
 
     fn clear(&mut self) {
+        self.reset_steering();
+        self.view.steer_accepted = None;
         self.records.clear();
         self.file_changes.clear();
         self.streamed_outputs.clear();
@@ -1058,6 +1086,7 @@ impl Session {
     }
 
     fn idle(&mut self) {
+        self.reset_steering();
         self.view.running = false;
         self.view.ready = true;
         self.cancel = false;
@@ -1069,6 +1098,36 @@ impl Session {
         self.streamed_outputs.clear();
         self.changed = true;
         self.view.status = "Ready".into();
+    }
+
+    fn can_steer(&self) -> bool {
+        self.view.ready
+            && self.view.running
+            && self.view.thread_id.is_some()
+            && self.turn.is_some()
+            && self.request.is_none()
+            && self.steering.is_none()
+            && self.approvals.is_empty()
+            && !self.cancel
+            && !self.stopping
+    }
+
+    fn reset_steering(&mut self) {
+        self.view.steer_token = None;
+        self.steering = None;
+        self.stopping = false;
+    }
+
+    fn expire_steering(&mut self) {
+        if self
+            .steering
+            .is_some_and(|(_, _, at)| at.elapsed() >= Duration::from_secs(45))
+        {
+            self.steering = None;
+            self.view.error =
+                Some("Follow-up unconfirmed. Check the conversation before retrying.".into());
+            self.changed = true;
+        }
     }
 
     fn action(&mut self, cmd: Action) -> Result<(), String> {
@@ -1136,6 +1195,7 @@ impl Session {
                 self.idle();
             }
             Action::Send(text, images) if idle => {
+                self.view.steer_accepted = None;
                 self.view.error = None;
                 self.view.running = true;
                 self.view.reasoning_summary = None;
@@ -1159,7 +1219,22 @@ impl Session {
                     )?
                 }
             }
+            Action::Steer(token, text)
+                if self.view.steer_token == Some(token) && self.can_steer() =>
+            {
+                self.view.steer_token = None;
+                self.view.error = None;
+                let id = self.next();
+                self.enqueue(json!({"id":id,"method":"turn/steer","params":{
+                    "threadId":self.view.thread_id,
+                    "expectedTurnId":self.turn,
+                    "input":[{"type":"text","text":text,"text_elements":[]}]
+                }}))?;
+                self.steering = Some((id, token, Instant::now()));
+            }
             Action::Interrupt if self.view.running => {
+                self.reset_steering();
+                self.stopping = true;
                 self.cancel = true;
                 self.view.status = "Stopping…".into();
                 while let Some(p) = self.approvals.pop_front() {
@@ -1406,6 +1481,22 @@ impl Session {
                 _ => {}
             }
             return Ok(());
+        }
+        if let Some((id, token, _)) = self.steering {
+            if v["id"].as_u64() == Some(id) {
+                self.steering = None;
+                self.changed = true;
+                let result_turn = v["result"]["turnId"].as_str();
+                if !v["error"].is_null() {
+                    let detail = bounded_text(s(&v["error"], "message"), 512);
+                    self.view.error = Some(format!("Follow-up rejected: {detail}"));
+                } else if result_turn.is_some() && result_turn == self.turn.as_deref() {
+                    self.view.steer_accepted = Some(token);
+                } else {
+                    self.view.error = Some("Follow-up not confirmed for this turn.".into());
+                }
+                return Ok(());
+            }
         }
         let Some((_, id, _)) = self.request.as_ref() else {
             return Ok(());
@@ -1757,6 +1848,7 @@ impl Session {
         // An old dialog from a closed client must not approve a new one.
         // Keep the random capability exactly representable by WebView JS.
         let token = (uuid::Uuid::new_v4().as_u128() as u64) & ((1_u64 << 53) - 1);
+        self.view.steer_token = None;
         self.approvals.push_back(Pending {
             id,
             item: s(p, "itemId").to_owned(),
@@ -2005,6 +2097,14 @@ impl Session {
 
     fn publish(&mut self, output: &Mutex<Arc<Snapshot>>, busy: &AtomicBool) {
         self.trim();
+        if self.can_steer() {
+            self.view.steer_token.get_or_insert_with(|| {
+                // Exact in JavaScript and unrelated to row IDs or RPC IDs.
+                (uuid::Uuid::new_v4().as_u128() as u64) % ((1_u64 << 53) - 1) + 1
+            });
+        } else {
+            self.view.steer_token = None;
+        }
         self.view.revision += 1;
         // The session stores metadata and raw records. Build the published
         // entries once, directly in the immutable snapshot given to the UI.
@@ -2111,6 +2211,150 @@ mod tests {
 
     fn approval(id: u64) -> Value {
         json!({"id":id,"method":"item/commandExecution/requestApproval","params":{"threadId":"a","turnId":"turn","itemId":"shell","command":"cargo test","cwd":"/work"}})
+    }
+
+    #[test]
+    fn text_steering_is_one_shot_and_acknowledged_only_by_the_active_turn() {
+        let mut c = running();
+        let token = snapshot(&mut c).steer_token.unwrap();
+        assert!((1..(1u64 << 53)).contains(&token));
+        assert_eq!(snapshot(&mut c).steer_token, Some(token));
+        c.action(Action::Steer(token + 1, "wrong turn".into()))
+            .unwrap();
+        assert!(c.write.is_empty());
+        c.action(Action::Steer(token, "请保留接口\n先跑测试".into()))
+            .unwrap();
+        c.action(Action::Steer(token, "double click".into()))
+            .unwrap();
+        let req: Value = serde_json::from_slice(&c.write).unwrap();
+        assert_eq!(req["method"], "turn/steer");
+        assert_eq!(
+            req["params"],
+            json!({"threadId":"a","expectedTurnId":"turn",
+            "input":[{"type":"text","text":"请保留接口\n先跑测试","text_elements":[]}]})
+        );
+        assert!(c.request.is_none());
+        let waiting = snapshot(&mut c);
+        assert!(
+            waiting.running && waiting.steer_token.is_none() && waiting.steer_accepted.is_none()
+        );
+        assert!(waiting.entries.is_empty());
+        c.receive(json!({"id":999,"result":{"turnId":"turn"}}))
+            .unwrap();
+        assert!(snapshot(&mut c).steer_accepted.is_none());
+        c.receive(json!({"id":req["id"],"result":{"turnId":"turn"}}))
+            .unwrap();
+        let accepted = snapshot(&mut c);
+        assert_eq!(accepted.steer_accepted, Some(token));
+        assert_ne!(accepted.steer_token.unwrap(), token);
+        c.write.clear();
+        c.action(Action::Steer(token, "replay".into())).unwrap();
+        assert!(c.write.is_empty());
+        c.idle();
+        assert_eq!(snapshot(&mut c).steer_accepted, Some(token));
+        c.clear();
+        assert!(snapshot(&mut c).steer_accepted.is_none());
+    }
+
+    #[test]
+    fn steering_errors_and_timeouts_keep_the_active_turn_alive() {
+        let mut c = running();
+        for response in [
+            json!({"error":{"code":-32601,"message":"unsupported"}}),
+            json!({"result":{"turnId":"other"}}),
+            json!({"result":{}}),
+            Value::Null,
+        ] {
+            let token = snapshot(&mut c).steer_token.unwrap();
+            c.action(Action::Steer(token, "test".into())).unwrap();
+            let id = c.steering.unwrap().0;
+            c.write.clear();
+            if response.is_null() {
+                c.steering.as_mut().unwrap().2 -= Duration::from_secs(46);
+                c.expire_steering();
+                c.receive(json!({"id":id,"result":{"turnId":"turn"}}))
+                    .unwrap();
+            } else {
+                let mut reply = response;
+                reply["id"] = id.into();
+                c.receive(reply).unwrap();
+            }
+            let snap = snapshot(&mut c);
+            assert!(snap.running && snap.error.is_some() && snap.steer_accepted.is_none());
+            assert_ne!(snap.steer_token.unwrap(), token);
+            assert_eq!(c.turn.as_deref(), Some("turn"));
+            assert!(c.write.is_empty());
+        }
+    }
+
+    #[test]
+    fn approval_and_interrupt_take_priority_over_steering() {
+        let mut c = running();
+        c.request = Some((Request::Turn, 100, Instant::now()));
+        assert!(snapshot(&mut c).steer_token.is_none());
+        c.request = None;
+        let stale = snapshot(&mut c).steer_token.unwrap();
+        c.receive(approval(101)).unwrap();
+        c.action(Action::Steer(stale, "after request".into()))
+            .unwrap();
+        let s = snapshot(&mut c);
+        assert!(s.steer_token.is_none() && c.write.is_empty());
+        c.action(Action::Decide(s.approval.as_ref().unwrap().token, false))
+            .unwrap();
+        c.write.clear();
+        let token = snapshot(&mut c).steer_token.unwrap();
+        assert_ne!(stale, token);
+        c.action(Action::Steer(token, "still running".into()))
+            .unwrap();
+        let id = c.steering.unwrap().0;
+        c.write.clear();
+        c.action(Action::Interrupt).unwrap();
+        assert!(c.cancel && c.request.is_none());
+        c.cancel = false;
+        c.receive(json!({"id":id,"result":{"turnId":"turn"}}))
+            .unwrap();
+        let state = snapshot(&mut c);
+        assert!(state.steer_token.is_none() && state.steer_accepted.is_none());
+    }
+
+    #[test]
+    fn late_steering_does_not_cross_turns() {
+        let mut c = running();
+        let token = snapshot(&mut c).steer_token.unwrap();
+        c.action(Action::Steer(token, "first".into())).unwrap();
+        let id = c.steering.unwrap().0;
+        c.write.clear();
+        c.receive(json!({"method":"turn/completed","params":{"threadId":"a","turn":{"id":"turn","status":"completed"}}})).unwrap();
+        assert!(!snapshot(&mut c).running);
+        c.turn = Some("new".into());
+        c.view.running = true;
+        let current = snapshot(&mut c).steer_token.unwrap();
+        c.action(Action::Steer(token, "late".into())).unwrap();
+        c.receive(json!({"id":id,"result":{"turnId":"turn"}}))
+            .unwrap();
+        assert!(c.write.is_empty());
+        assert_eq!(snapshot(&mut c).steer_token, Some(current));
+        assert!(snapshot(&mut c).steer_accepted.is_none());
+    }
+
+    #[test]
+    fn public_steer_validates_the_snapshot_and_utf8_byte_limit() {
+        let mut c = running();
+        let state = snapshot(&mut c);
+        let token = state.steer_token.unwrap();
+        let (commands, rx) = bounded(2);
+        let client = Client {
+            state: Arc::new(Mutex::new(state)),
+            commands,
+            busy: Arc::new(AtomicBool::new(true)),
+        };
+        let text = "界".repeat(MAX_STEER / 3) + "a";
+        assert!(client.steer(token + 1, "wrong").is_err());
+        assert!(client.steer(token, " \n\t").is_err());
+        assert!(client.steer(token, &(text.clone() + "b")).is_err());
+        assert!(rx.is_empty());
+        client.steer(token, &text).unwrap();
+        assert!(matches!(rx.recv().unwrap(), Action::Steer(t,s) if t==token && s==text));
     }
 
     #[test]
