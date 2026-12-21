@@ -415,6 +415,7 @@ mod diagnostic_displacement_seam {
     fn diagnostic_project_complete_prefix_before_untouched_live_suffix() {
         let mut t = Terminal::new(4, 40).unwrap();
         t.enable_primary_reflow();
+        t.track_transcript_rows();
         t.set_history_row_limit(16);
         t.feed(b"\x1b[1;1HOLDER-HISTORY\x1b[4;1H\r\n").unwrap();
         for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
@@ -435,6 +436,40 @@ mod diagnostic_displacement_seam {
         orig_rows.truncate(2);
         t.resize(4, 20).unwrap();
         assert_eq!(t.history_rows(), 5);
+        let history = t.history_extent();
+        let displaced: Vec<_> = (history.end - 4..history.end)
+            .map(|row| {
+                let point = HistoryAnchor { row, column: 0 };
+                (point, t.transcript_source_at(point).unwrap())
+            })
+            .collect();
+        let narrow_revision = t.revision;
+        let wrap_bits = t.vt.screen.grid.row_wrapped.clone();
+        let hosted_wrap = t.vt.screen.grid.separate_hosted_cursor_wraps().to_vec();
+        let cursor_state = (t.vt.screen.cursor_row, t.vt.screen.cursor_col, t.vt.screen.pending_wrap);
+        let autowrap = t.vt.protocol.modes().contains(&7);
+        let trial_ready = |t: &Terminal| {
+            let s = &t.vt.screen;
+            t.history_extent() == history
+                && displaced.iter().all(|&(point, id)| {
+                    t.locate_transcript_source(id) == Some(point)
+                        && t.transcript_source_at(point) == Some(id)
+                })
+                && s.grid.captured_rows_unchanged_after(narrow_revision)
+                && s.grid.row_wrapped == wrap_bits
+                && s.grid.separate_hosted_cursor_wraps() == hosted_wrap.as_slice()
+                && (s.cursor_row, s.cursor_col, s.pending_wrap) == cursor_state
+                && t.vt.protocol.modes().contains(&7) == autowrap
+                && !s.use_alt_buffer
+                && !s.origin_mode
+                && s.scroll_region_top == 0
+                && s.scroll_region_bottom + 1 == s.grid.rows()
+                && s.primary_hosted_cursor_save().is_none()
+        };
+        assert!(trial_ready(&t));
+        let answer = t.feed(b"\x1b[6n").unwrap();
+        assert!(answer.starts_with(b"\x1b[") && answer.ends_with(b"R"));
+        assert!(trial_ready(&t), "non-painting query preserved all trial inputs");
         let before_rejection = (
             t.layout,
             t.revision,
@@ -467,8 +502,15 @@ mod diagnostic_displacement_seam {
             before_rejection
         );
         println!("TRIAL_PTY_REFUSAL archive_and_cursor_unchanged=true live_columns=20");
-        // No intermediate input, no alternate screen, and no eviction.
-        t.resize(4, 40).unwrap();
+        // Only compose the disposable frame after a successful host resize.
+        assert!(trial_ready(&t), "refused PTY callback must preserve the guarded state");
+        let mut accepted_callbacks = 0;
+        t.resize_with(4, 40, || {
+            accepted_callbacks += 1;
+            Ok(())
+        }).unwrap();
+        assert_eq!(accepted_callbacks, 1);
+        println!("TRIAL_PREFLIGHT source_ids=4 query_safe=true accepted_callback_once=true");
         let stock = t.visible_text();
         assert!(!stock.contains("AAAA"));
         assert!(!stock.contains("BBBB"));
