@@ -373,7 +373,8 @@ def wayland_keyboard(output):
 
 @contextmanager
 def native_app(app_name, binary, output, env, work, mode, ember_renderer, backend="x11",
-               initial_size=WINDOW_SIZE, font="DejaVu Sans Mono 11", font_scale=1.0):
+               initial_size=WINDOW_SIZE, font="DejaVu Sans Mono 11", font_scale=1.0,
+               render_threads=2):
     env = env.copy()
     display_keys = ("WAYLAND_DISPLAY", "SWAYSOCK") if backend == "wayland" else ("DISPLAY", "XAUTHORITY")
     env.update({key: os.environ[key] for key in (*display_keys, "DBUS_SESSION_BUS_ADDRESS")
@@ -382,7 +383,7 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
                XDG_SESSION_TYPE=backend, GDK_BACKEND=backend, GTK_A11Y="none",
                NO_AT_BRIDGE="1", GTK_USE_PORTAL="0", GSETTINGS_BACKEND="memory",
                GTK_IM_MODULE="simple", WINIT_X11_SCALE_FACTOR="1", LIBGL_ALWAYS_SOFTWARE="1",
-               LP_NUM_THREADS="2", WGPU_BACKEND="vulkan", GSK_RENDERER="cairo", RUST_LOG="warn")
+               LP_NUM_THREADS=str(render_threads), WGPU_BACKEND="vulkan", GSK_RENDERER="cairo", RUST_LOG="warn")
     env[f"{app_name.upper()}_SHELL"] = env["SHELL"]
     config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
     config_dir.mkdir(mode=0o700)

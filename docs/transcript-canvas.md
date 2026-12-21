@@ -234,9 +234,21 @@ divider at a fixed terminal column next to ASCII, Chinese, bold text and
 emoji. It measures all 20 rows, leaves the alternate screen, then reopens
 it with different row contents and measures again. A hidden prompt, a
 missing row or a horizontal spread above one pixel fails the check.
-The screenshots and `results.json` record the measurements for each binary. Use
-`native-codex-wheel-smoke.py --sidebar --cjk` separately to check scrolling
-and interaction with the real CLI.
+The screenshots and `results.json` record measurements for each binary.
+
+Run `scripts/native-codex-wheel-smoke.py --sidebar --cjk` with the same
+arguments for the real CLI. Add `--command-center` to open all three panes
+and check that the session list stays fixed during file and conversation
+scrolling. Use `--rapid` for five notches spaced 32 ms apart and a reversal
+at 48 ms intervals. Use `--interrupt` without Command Center to verify that
+typing a draft stops motion without submitting it.
+
+The wheel test records first movement and settling times separately. Keep
+the display size and `--render-threads` setting equal when comparing runs.
+Xvfb uses software rendering with two Mesa workers by default. The test
+requires four distinct positions per gesture unless `--allow-step` is set
+to record a baseline. The baseline still checks direction, travel distance,
+round trips and fixed panes.
 
 `scripts/native-codex-sidebar-smoke.py` checks regular `codex` launches with
 the frontend's PTY identity and a loopback Responses fixture. Use

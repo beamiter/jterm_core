@@ -15,7 +15,10 @@ be the foreground job. Do not insert a recording shell or a PTY proxy.
 --cjk adds wide text and selects a fractional GTK font scale. Other renderers
 use their own font settings. Aether opens a local shell tab after startup.
 --sidebar checks scrolling both the transcript and an open source file,
-including stationary pixels in the adjacent pane.
+including stationary pixels in the adjacent pane. Add --command-center to
+open /agents alongside the two panes and check that its content stays fixed.
+--rapid sends five notches 32 ms apart and reverses at 48 ms intervals.
+--render-threads sets the Mesa software worker count for the test process.
 Pixel timings include X server readback and Python work.
 """
 import argparse
@@ -48,7 +51,7 @@ def helper():
     return module
 
 
-def trace(desktop, label, buttons, smooth, side=None):
+def trace(desktop, label, buttons, smooth, side=None, command_center=False, rapid=False):
     """Track one unique text fragment in a fixed X11 window crop."""
     connection = display.Display(desktop.env['DISPLAY'])
     window = connection.create_resource_object('window', int(desktop.window))
@@ -59,6 +62,8 @@ def trace(desktop, label, buttons, smooth, side=None):
 
     if side:
         x, fixed_x = (1200, 510) if side == 'file' else (510, 1200)
+        if command_center:
+            x, fixed_x = (2060, 900) if side == 'file' else (900, 2060)
         crop_w = 160
 
     def neighbor():
@@ -66,6 +71,12 @@ def trace(desktop, label, buttons, smooth, side=None):
         return np.frombuffer(reply.data, np.uint8).reshape(100, 140, 4)[:, :, :3].astype(np.int16)
 
     stable = neighbor() if side else None
+
+    def command_sidebar():
+        reply = window.get_image(390, 170, 250, min(350, height - 170), X.ZPixmap, 0xffffffff)
+        return np.frombuffer(reply.data, np.uint8).copy()
+
+    command_stable = command_sidebar() if command_center else None
     neighbor_error = 0.
     if side and np.ptp(stable) < 30:
         raise RuntimeError('No stationary text visible in the other pane')
@@ -78,7 +89,7 @@ def trace(desktop, label, buttons, smooth, side=None):
     # This text fixture leaves a plain strip to the right of the numbered
     # rows. The two solid bands either side of it must never move.
     def column():
-        reply = window.get_image(int(width * (.61 if side else .83)), 0, 1, height, X.ZPixmap, 0xffffffff)
+        reply = window.get_image((1750 if command_center else int(width * (.61 if side else .83))), 0, 1, height, X.ZPixmap, 0xffffffff)
         return np.frombuffer(reply.data, np.uint8).reshape(height, 4)[:, :3]
 
     desktop.screenshot(label + '-before')
@@ -122,11 +133,16 @@ def trace(desktop, label, buttons, smooth, side=None):
             event += 1
             # Reverse during a short run; the expected final row is exactly
             # the starting row. Keep original report timing in the evidence.
-            next_event += .095 if roundtrip else .07
+            if rapid:
+                next_event += .048 if roundtrip else .032
+            else:
+                next_event += .095 if roundtrip else .07
         pixels = capture()
         current = column()
         if side:
             neighbor_error = max(neighbor_error, float(np.abs(neighbor() - stable).mean()))
+        if command_center and not np.array_equal(command_sidebar(), command_stable):
+            raise RuntimeError('Command Center moved during pane scrolling')
         # Ignore subpixel background dithering on GPU surfaces. The actual
         # border has a contrast of over 25 and moves by a full pixel.
         error = np.abs(current.astype(np.int16) - fixed)
@@ -238,10 +254,19 @@ def main():
                         help='use mixed Chinese text with JetBrainsMono Nerd Font Mono at 1.425 scale')
     parser.add_argument('frontends', nargs='+', metavar='NAME=PATH', help='one or more terminal binaries')
     parser.add_argument('--sidebar', action='store_true', help='check independent file and transcript motion')
+    parser.add_argument('--rapid', action='store_true', help='exercise overlapping wheel gestures')
+    parser.add_argument('--render-threads', type=int, default=2, help='Mesa software rendering threads (default 2)')
+    parser.add_argument('--command-center', action='store_true', help='open Command Center beside conversation and file preview')
     parser.add_argument('--interrupt', action='store_true',
                         help='type into the composer while a sidebar wheel is in flight')
     parser.add_argument('--mode', choices=('block', 'chat'), default='block')
     args = parser.parse_args()
+    if not 1 <= args.render_threads <= 64:
+        parser.error('--render-threads must be between 1 and 64')
+    if args.command_center and args.interrupt:
+        parser.error('--interrupt types in the composer and cannot run inside /agents')
+    if args.command_center and not args.sidebar:
+        parser.error('--command-center needs --sidebar')
     if args.interrupt and not args.sidebar:
         parser.error('--interrupt needs --sidebar')
     if not os.environ.get('JTERM_PRIVATE_WHEEL_SMOKE'):
@@ -249,7 +274,7 @@ def main():
         for key in ('WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS'):
             env.pop(key, None)
         env['JTERM_PRIVATE_WHEEL_SMOKE'] = '1'
-        return subprocess.call(['xvfb-run', '-a', '-s', '-screen 0 1700x1100x24',
+        return subprocess.call(['xvfb-run', '-a', '-s', ('-screen 0 2680x1500x24' if args.command_center else '-screen 0 1700x1100x24'),
                                 'dbus-run-session', '--', sys.executable, __file__, *sys.argv[1:]], env=env)
     if os.environ.get('DISPLAY', '').split(':')[-1].split('.')[0] in ('', '0'):
         parser.error('private Xvfb desktop required')
@@ -262,8 +287,11 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     m = helper()
     base = m.load_fixture(HERE.parents[1] / 'frost/scripts/native_codex_responses_fixture.py')
+    if args.command_center:
+        base.PROMPT = '☁️ 优化五终端 Codex CLI 体验'
     results = {}
-    manifest = {'mode': args.mode, 'cjk': args.cjk, 'sidebar': args.sidebar, 'interrupt': args.interrupt,
+    manifest = {'mode': args.mode, 'cjk': args.cjk, 'sidebar': args.sidebar, 'interrupt': args.interrupt, 'command_center': args.command_center,
+                'rapid': args.rapid, 'render_threads': args.render_threads,
                 'cli': subprocess.check_output([args.codex, '--version'], text=True, timeout=10).strip(),
                 'binaries': {}}
     profile = {}
@@ -273,6 +301,8 @@ def main():
         if family not in actual:
             parser.error('--cjk requires JetBrainsMono Nerd Font Mono')
         profile = dict(font=family + ' 12px', font_scale=1.425)
+    profile['render_threads'] = args.render_threads
+    burst = 5 if args.rapid else 3
     for target in args.frontends:
         name, _, binary = target.partition('=')
         if name in results or not os.access(binary, os.X_OK):
@@ -315,7 +345,7 @@ def main():
             fixture.server.RequestHandlerClass = Handler
             launch = shlex.join([str(out / 'bin/codex'), '--no-daemon', base.PROMPT])
             Path(env['SHELL']).write_text('#!/bin/sh\ncd ' + shlex.quote(str(work)) + '\nexport SHELL=/bin/sh\nexec ' + launch + '\n')
-            size = (1592, 900) if args.sidebar or name not in m.GTK_APPS else m.WINDOW_SIZE
+            size = (2510, 1330) if args.command_center else ((1592, 900) if args.sidebar or name not in m.GTK_APPS else m.WINDOW_SIZE)
             with m.native_app(name, Path(binary).resolve(), out, env, work, args.mode,
                               'wgpu', initial_size=size, **profile) as (app, child_env):
                 desktop = m.NativeWindow(app, child_env, out, size)
@@ -340,6 +370,12 @@ def main():
                 desktop.command('xdotool', 'mousemove', '--window', desktop.window, '700', '350')
                 desktop.key('Prior')
                 time.sleep(.5)
+                if args.command_center:
+                    desktop.type('/agents', delay='80')
+                    time.sleep(.4)
+                    desktop.key('Return')
+                    time.sleep(.8)
+                    desktop.screenshot('command-center')
                 results[name] = {}
                 if args.interrupt:
                     results[name] = check_draft(desktop)
@@ -349,19 +385,19 @@ def main():
                     prefix = side + '-' if side else ''
                     x = None
                     if side:
-                        x = 1200 if side == 'file' else 510
+                        x = ((2060 if side == 'file' else 900) if args.command_center else (1200 if side == 'file' else 510))
                         desktop.command('xdotool', 'mousemove', '--window', desktop.window, str(x), '420')
                         time.sleep(.2)
-                    for label, buttons in [('up', [4]), ('down', [5]), ('burst', [4, 4, 4]),
+                    for label, buttons in [('up', [4]), ('down', [5]), ('burst', [4] * burst),
                                            ('reverse', [4, 4, 5, 5])]:
                         key = prefix + label
-                        results[name][key] = trace(desktop, key, buttons, not args.allow_step, side)
+                        results[name][key] = trace(desktop, key, buttons, not args.allow_step, side, args.command_center, args.rapid)
                         print(name, key, results[name][key], flush=True)
                     step = results[name][prefix + 'up']['displacement_pixels']
                     verify_return(out, prefix, x)
                     # Fractional strides can round in different directions.
-                    if abs(results[name][prefix + 'burst']['displacement_pixels'] - 3 * step) > 2:
-                        raise RuntimeError('Three notches changed the travel per step')
+                    if abs(results[name][prefix + 'burst']['displacement_pixels'] - burst * step) > (burst + 1) // 2:
+                        raise RuntimeError('Burst changed the travel per step')
     (args.output / 'manifest.json').write_text(json.dumps(manifest, indent=2))
     (args.output / 'results.json').write_text(json.dumps(results, indent=2))
     return 0
