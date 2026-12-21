@@ -26,6 +26,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 
 from PIL import Image, ImageDraw
@@ -83,7 +84,7 @@ def load_fixture(path):
     return module
 
 
-def preview_response(base, image, second=None, *, inline=False, files=False):
+def preview_response(base, image, second=None, *, inline=False, files=False, sandbox=None):
     class SidebarHandler(base.Handler):
         def stream(self, fixture):
             def emit(kind, **fields):
@@ -103,6 +104,11 @@ def preview_response(base, image, second=None, *, inline=False, files=False):
                          "\n\nThe next image has a different size."
                          "\n\nClick its link to open it in another tab."
                          f"\n\n[{SECOND_LINK}]({second})")
+            if sandbox:
+                body = "\n\n".join(
+                    f"[{title}](sandbox:{str(path).replace(' ', '%20')})"
+                    for title, path in sandbox
+                )
             emit("response.created", response={"id": "resp-sidebar"})
             emit("response.output_item.added", item=base.message(""))
             emit("response.output_text.delta", delta=body)
@@ -1343,7 +1349,56 @@ def check_collection(desktop, source, page, link, vim, system):
             "remove_last": True, "clear": True, "input_isolated": True}
 
 
-def check_files(base, name, binary, output, codex, mode, renderer, collection=False):
+def check_sandbox_links(desktop, paths, opened):
+    """Click visible destinations after wide labels, never hidden link metadata."""
+    with Image.open(desktop.screenshot("sandbox")) as pic:
+        image = pic.convert("RGB")
+    links = []
+    pixels = image.load()
+    for y in range(90, image.height - 60):
+        start = None
+        for x in range(330, image.width):
+            r, g, b = pixels[x, y]
+            if b > 117 and b - g > 16 and g - r > 14:
+                if start is None:
+                    start = x
+            elif start is not None:
+                if x - start > 180 and (not links or y - links[-1][2] > 12):
+                    links.append((start, x, y - 5))
+                start = None
+    if len(links) != len(paths):
+        raise RuntimeError(f"Found {len(links)} visible sandbox links, expected {len(paths)}")
+
+    def calls():
+        return opened.read_text().splitlines() if opened.exists() else []
+
+    expected = []
+    for (_, path), (start, end, y) in zip(paths[:-1], links):
+        desktop.click((start + end) // 2, y)
+        expected.append(str(path))
+        wait_for(lambda: len(calls()) >= len(expected), f"system viewer for {path.name}",
+                 desktop.app, timeout=4)
+        if calls() != expected:
+            raise RuntimeError(f"Unexpected sandbox viewer targets: {calls()}")
+    start, end, y = links[0]
+    desktop.click(start - 28, y)
+    # Leave and return to the same link. Press/release coordinates alone
+    # cannot distinguish this from a click.
+    for action in [("mousemove", "--window", desktop.window, str(start + 40), str(y)),
+                   ("mousedown", "1"), ("mousemove_relative", "--", "82", "0"),
+                   ("mousemove_relative", "--", "-82", "0"), ("mouseup", "1")]:
+        desktop.command("xdotool", *action)
+        time.sleep(.09)
+    left, right, bottom = links[-1]
+    desktop.click((left + right) // 2, bottom)
+    time.sleep(.85)
+    desktop.screenshot("missing")
+    if calls() != expected:
+        raise RuntimeError("Adjacent text, drag or missing file triggered an extra open")
+    return {"sandbox_files": [p.name for _, p in paths[:-1]], "no_extra_opens": True}
+
+
+def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / "文 档.rs"
@@ -1353,7 +1408,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         page.write_text("export const App = () => <div />;\n")
         link = str(source).replace(" ", "%20") + "#L42-L45"
         second_link = f"{page}#L1" if collection else page
-        fixture.server.RequestHandlerClass = preview_response(base, link, second_link, files=True)
+        fixture.server.RequestHandlerClass = preview_response(base, link, second_link, files=True, sandbox=sandbox)
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
@@ -1386,6 +1441,10 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
                 desktop.type(shlex.join(args), delay="2")
                 desktop.key("Return")
             wait_for(lambda: fixture.claimed, "local Codex response", app)
+            if sandbox:
+                fixture.wait_receipt("response-completed-flushed")
+                time.sleep(2)
+                return check_sandbox_links(desktop, sandbox, system)
             wait_for(lambda: file_links(desktop, "reply"), "two file links", app)
             time.sleep(.5)
             first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
@@ -1493,6 +1552,8 @@ def main():
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--collection", action="store_true",
                        help="collect code ranges, verify bundles and reject changed source files")
+    cases.add_argument("--sandbox-links", action="store_true",
+                       help="click Codex artifacts in a temporary /mnt/data directory")
     cases.add_argument("--open-files", action="store_true",
                        help="copy a source reference, open a range in native Vim, view and edit TSX")
     cases.add_argument("--image-clipboard", action="store_true",
@@ -1512,9 +1573,9 @@ def main():
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
-    if args.open_files or args.collection or args.image_clipboard:
-        if args.backend != "x11" or not shutil.which("xclip"):
-            parser.error("clipboard tests require X11 and xclip")
+    if args.open_files or args.collection or args.image_clipboard or args.sandbox_links:
+        if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
+            parser.error("file tests require X11 and clipboard tests also require xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
             env = os.environ.copy()
             for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
@@ -1556,7 +1617,20 @@ def main():
         digest = checksum.hexdigest()
         result = {"binary": str(binary), "sha256": digest}
         try:
-            if args.open_files or args.collection:
+            if args.sandbox_links:
+                with tempfile.TemporaryDirectory(dir="/mnt/data", prefix="codex-links-") as tmp:
+                    folder = Path(tmp)
+                    paths = [("查看全身姿态对比", folder / "audit1.jpg"),
+                             ("完整报告", folder / "report 1.md"),
+                             ("任务记录", folder / "records.csv"),
+                             ("文件汇总", folder / "summary.zip"),
+                             ("文件已移除", folder / "missing.jpg")]
+                    # xdg-open is a recorder, no real file viewer is launched.
+                    for _, path in paths[:-1]:
+                        path.touch()
+                    result.update(check_files(base, name, binary, output / name, cli, args.mode,
+                                              args.ember_renderer, sandbox=paths))
+            elif args.open_files or args.collection:
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
                                           collection=args.collection))
             elif args.switch_terminal or args.split:

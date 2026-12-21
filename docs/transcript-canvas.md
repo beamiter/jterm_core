@@ -258,6 +258,22 @@ the same pixels as the Codex upload. Clicking beside the image must leave
 the viewer closed. On X11 the fixture also checks that a drag ending at
 its starting point does not launch the viewer.
 
+Use `--sandbox-links` to test single-click desktop opens for Codex artifacts
+on Linux. The test needs a writable `/mnt/data`. It creates a temporary
+directory there, launches the real CLI with a loopback reply and clicks
+visible paths after Chinese link labels. A private `xdg-open` records the
+exact JPG, Markdown, CSV and ZIP paths, including a percent-encoded space.
+Clicks on adjacent text, a drag that returns to its starting point and
+a missing file must produce no extra opens.
+
+```sh
+python3 scripts/native-codex-sidebar-smoke.py --sandbox-links \
+  --output /tmp/codex-artifacts \
+  anvil="$HOME/.local/bin/anvil" forge="$HOME/.local/bin/forge" \
+  ember="$HOME/.local/bin/ember" frost="$HOME/.local/bin/frost" \
+  aether="$HOME/.local/bin/aether"
+```
+
 Use `--open-files` with Vim 9 and `xclip`. The test starts a private Xvfb
 desktop with a disposable Vim profile, runs Codex in the foreground and
 records the arguments to a private `xdg-open`. A single click previews a
