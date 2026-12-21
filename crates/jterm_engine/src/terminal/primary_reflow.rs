@@ -508,7 +508,7 @@ mod diagnostic_displacement_seam {
     fn diagnostic_displaced_frame_requires_every_transcript_source() {
         use crate::history_reflow::HistoryAnchor;
 
-        for trim in [false, true] {
+        for (trim, edit) in [(false, false), (true, false), (false, true)] {
             let mut t = Terminal::new(4, 40).unwrap();
             t.enable_primary_reflow();
             t.track_transcript_rows();
@@ -530,8 +530,17 @@ mod diagnostic_displacement_seam {
                 })
                 .collect();
 
+            let before_live = t.visible_text();
+            let old_cursor = (t.vt.screen.cursor_row, t.vt.screen.cursor_col);
             if trim {
                 t.set_history_row_limit(3);
+            }
+            if edit {
+                // Edit one visible cell without scrolling, then return the cursor
+                // to its original coordinates. Archive identity alone still agrees.
+                t.feed(format!("\x1b[1;1HZ\x1b[{};{}H", old_cursor.0 + 1, old_cursor.1 + 1).as_bytes()).unwrap();
+                assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col), old_cursor);
+                assert!(t.visible_text().contains('Z'));
             }
             let extent = t.history_extent();
             assert_eq!(extent.end, narrowed.end, "unchanged end does not prove retention");
@@ -543,9 +552,11 @@ mod diagnostic_displacement_seam {
             if trim {
                 assert_eq!(t.locate_transcript_source(displaced[0].1), None);
             }
-            let trial_eligible = surviving == displaced.len();
-            assert_eq!(trial_eligible, !trim);
-            println!("TRIAL_RETENTION trim={trim} retained={surviving} eligible={trial_eligible}");
+            let same_live_bytes = t.visible_text() == before_live;
+            assert_eq!(same_live_bytes, !edit);
+            let trial_eligible = surviving == displaced.len() && same_live_bytes;
+            assert_eq!(trial_eligible, !(trim || edit));
+            println!("TRIAL_RETENTION trim={trim} edit={edit} retained={surviving} same_live_bytes={same_live_bytes} eligible={trial_eligible}");
         }
     }
 }
