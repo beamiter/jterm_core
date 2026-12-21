@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: beamiter/vimrc
-          ref: a53367a5ae86a0f75bd7d2450a39577e3e158e5f
+          ref: 8aea12c553590224fd12bf3dc12767621fbfe1ca
           path: .providers/vimrc
           persist-credentials: false
       - name: Check out audited SimpleWhichKey provider
