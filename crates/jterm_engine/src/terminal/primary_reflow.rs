@@ -696,6 +696,8 @@ mod diagnostic_displacement_seam {
         let mut t = Terminal::new(4, 40).unwrap();
         t.enable_primary_reflow();
         t.enable_grapheme_clusters();
+        t.enable_underline_colors();
+        t.enable_hyperlinks(|_, uri| uri == "https://example.invalid/fixture");
         t.set_history_row_limit(16);
         for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
             let tail = byte.repeat(26);
@@ -722,6 +724,7 @@ mod diagnostic_displacement_seam {
         let pristine = owned_frame(&t.vt.screen.grid);
         assert!(pristine.iter().all(|row| row.2.is_some()));
         assert!(pristine.iter().all(|row| !row.1.is_empty()));
+        assert!(pristine.iter().all(|row| !row.0[0].hyperlink_id.is_none()));
         assert!(pristine.iter().all(|row| row.0[2].flags.wide_continuation()));
         let original_cursor = Cursor { row: 3, column: 6, pending_wrap: false, autowrap: true };
         let (mut archive_probe, protected) = primary_rows(&t.vt.screen.grid, original_cursor, None, 20);
