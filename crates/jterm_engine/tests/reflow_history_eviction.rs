@@ -68,14 +68,8 @@ fn ordinary_output_evicts_displaced_rows_without_reviving_them_at_the_next_width
         t.enable_grapheme_clusters();
         t.set_history_row_limit(4);
         for line in 1..=4 {
-            t.feed(
-                format!(
-                    "\x1b[{line};1HAWAY-{line:02}{}\x1b[4;1H",
-                    "x".repeat(23)
-                )
-                .as_bytes(),
-            )
-            .unwrap();
+            t.feed(format!("\x1b[{line};1HAWAY-{line:02}{}\x1b[4;1H", "x".repeat(23)).as_bytes())
+                .unwrap();
         }
         t.resize(4, 20).unwrap();
         assert_eq!(t.history_rows(), 4);
