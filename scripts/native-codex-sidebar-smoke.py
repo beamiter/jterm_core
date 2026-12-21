@@ -1307,10 +1307,25 @@ def check_collection(desktop, source, page, link, vim, system):
     gesture("l")
     wait_for(lambda: clipboard() == rust_reference + "\n" + page_reference,
              "two collected reference links", app, timeout=5)
+    source.write_text("// inserted above selection\n" + source.read_text())
+    sentinel()
+    gesture("w")
+    unchanged("Shifted source before relocation")
+    gesture("n")
+    unchanged("Relocating excerpts")
+    shifted = f"[{source.name}:43-46]({link.removesuffix('#L42-L45')}#L43-L46)"
+    gesture("l")
+    wait_for(lambda: clipboard() == shifted + "\n" + page_reference,
+             "relocated link and unchanged second file", app, timeout=5)
+    gesture("w")
+    wait_for(lambda: clipboard() == rust_quote.replace(rust_reference, shifted) + "\n\n" + page_quote,
+             "relocated Markdown", app, timeout=5)
     source.write_text(source.read_text().replace("fn example_042() {}", "fn changed_042() {}"))
     sentinel()
     gesture("i")
     unchanged("Checking stale excerpts")
+    gesture("n")
+    unchanged("Rejecting changed source")
     gesture("w")
     unchanged("Stale Markdown bundle")
     gesture("l")
@@ -1340,14 +1355,14 @@ def check_collection(desktop, source, page, link, vim, system):
         for key in keys:
             desktop.key(key)
             time.sleep(.2)
-        desktop.type("liwgauz", delay="100")
+        desktop.type("linwgauz", delay="100")
         time.sleep(.4)
         desktop.screenshot("collection-" + field)
         unchanged("Typing in " + field)
     if vim.exists() or system.exists():
         raise RuntimeError("Collection gestures launched an editor or viewer")
     return {"collection": True, "markdown": True, "links": True,
-            "stale_inactive_source": True, "remove_stale": True,
+            "relocation": True, "stale_inactive_source": True, "remove_stale": True,
             "remove_last": True, "clear": True, "input_isolated": True}
 
 
