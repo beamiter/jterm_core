@@ -141,7 +141,10 @@ for line in sys.stdin:
         # documentation split). Give each request its own result identity.
         self.capture_serial = getattr(self, "capture_serial", 0) + 1
         output = self.root / f"capture-{self.capture_serial}.json"
-        command = "call writefile([json_encode(" + expression + ")], " + vim_string(output) + ")"
+        # A diagnostic message or a wrapped Ex line can otherwise leave the
+        # probe at Vim's hit-enter prompt. Redraw after sampling, in the same
+        # command, without sending another key or altering the user's layout.
+        command = "call writefile([json_encode(" + expression + ")], " + vim_string(output) + ") | redraw"
         if input_evidence is None:
             e.ex(command)
         else:

@@ -94,7 +94,7 @@ class CaptureDiagnosticsTests(unittest.TestCase):
         harness = SimpleNamespace(root=self.root, fail=self.fail)
         expression = "PRIVATE_CAPTURE_é"
         command = (":call writefile([json_encode(" + expression + ")], "
-                   + workbench.vim_string(self.root / "capture-1.json") + ")").encode()
+                   + workbench.vim_string(self.root / "capture-1.json") + ") | redraw").encode()
 
         with patch("test_bridge.os.write", side_effect=[5, len(command) - 1, 1]) as write:
             editor.keys("gg0y$", observe_write=evidence.observe_yank)
