@@ -154,3 +154,50 @@ fn raw_history_text_agrees_with_selection_and_exact_byte_limits() {
         }
     }
 }
+
+#[test]
+fn raw_history_matches_known_unicode_rows_after_eviction_and_resize() {
+    fn line(index: usize) -> String {
+        format!("ARCH-{index:03} 界 e\u{301} 👩\u{200d}💻")
+    }
+
+    for tracked in [false, true] {
+        let mut t = Terminal::new(4, 52).unwrap();
+        if tracked {
+            t.enable_primary_reflow();
+        }
+        t.enable_grapheme_clusters();
+        t.set_history_row_limit(8);
+        for index in 0..48 {
+            t.feed(format!("{}\r\n", line(index)).as_bytes()).unwrap();
+        }
+        for width in [52, 31, 52] {
+            t.resize(4, width).unwrap();
+            assert_eq!(t.history_rows(), 8, "{tracked} {width}");
+            for offset in 0..8 {
+                for size in 1..=8 {
+                    let end = 45_usize - offset;
+                    let start = end.saturating_sub(size).max(37);
+                    let expected = (start..end).map(line).collect::<Vec<_>>().join("\n");
+                    let page = t.history_page(offset, size).unwrap();
+                    assert_eq!(page.text, expected, "{tracked} {width} {offset} {size}");
+                    assert_eq!(
+                        page.selection_text(0, 0, page.row_count, 0).unwrap(),
+                        expected
+                    );
+                    assert!(t
+                        .history_page_with_text_limit(offset, size, expected.len() - 1)
+                        .unwrap()
+                        .is_none());
+                    assert_eq!(
+                        t.history_page_with_text_limit(offset, size, expected.len())
+                            .unwrap()
+                            .unwrap()
+                            .text,
+                        expected
+                    );
+                }
+            }
+        }
+    }
+}
