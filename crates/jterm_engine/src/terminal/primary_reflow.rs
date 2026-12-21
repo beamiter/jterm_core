@@ -437,6 +437,10 @@ mod diagnostic_displacement_seam {
         t.resize(4, 20).unwrap();
         assert_eq!(t.history_rows(), 5);
         let history = t.history_extent();
+        let oldest_point = HistoryAnchor { row: history.start, column: 0 };
+        let oldest_id = t.transcript_source_at(oldest_point).unwrap();
+        let oldest_text = t.history_page(0, 1).unwrap().text;
+        assert!(oldest_text.contains("OLDER-HISTORY"));
         let displaced: Vec<_> = (history.end - 4..history.end)
             .map(|row| {
                 let point = HistoryAnchor { row, column: 0 };
@@ -544,6 +548,47 @@ mod diagnostic_displacement_seam {
         assert_eq!(t.history_rows(), 5, "trial must not mutate scrollback");
         assert_eq!(t.visible_text(), stock, "trial must not mutate the live frame");
         println!("TRIAL_FRAME prefix_rows=2 suffix_rows=2 restored_cursor=(3,6) stock_history_unchanged=true");
+
+        // Independently exercise a conservative identity policy on this
+        // disposable engine, not in resize() or a production front end.
+        //
+        // The four fragments enter two physical rows, so no old fragment ID
+        // may alias a new row (one-to-one is part of TranscriptAnchor today).
+        // Preserve the unrelated older row ID and rebase numerical positions.
+        let retained = t.history.len() - displaced.len();
+        assert_eq!(retained, 1);
+        let old_end = history.end;
+        let old_live_end = old_end.checked_add(4).unwrap();
+        let next_end = old_live_end.checked_add(retained as u64).unwrap();
+        assert_eq!(t.history.take_suffix(displaced.len()).len(), 4);
+        t.row_sources
+            .as_mut()
+            .unwrap()
+            .rebase_after_backfill(displaced.len(), next_end - (old_end - displaced.len() as u64));
+        t.history_end = next_end;
+        t.history_hints.clear();
+        t.discard_history_viewport();
+        t.vt.screen.grid = frame;
+        t.vt.screen.cursor_row = 3;
+        t.vt.screen.cursor_col = 6;
+        t.vt.screen.pending_wrap = false;
+        t.renew_live_source_rows();
+
+        assert_eq!(t.history_rows(), 1);
+        assert_eq!(t.history_page(0, 1).unwrap().text, oldest_text);
+        assert_eq!(
+            t.locate_transcript_source(oldest_id),
+            Some(HistoryAnchor { row: old_live_end, column: 0 }),
+        );
+        for row in history.start..old_live_end {
+            assert!(t.transcript_source_at(HistoryAnchor { row, column: 0 }).is_none());
+        }
+        for &(_, retired) in &displaced {
+            assert!(t.locate_transcript_source(retired).is_none());
+        }
+        assert_eq!(characters(&t.vt.screen.grid), original);
+        assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col), (3, 6));
+        println!("TRIAL_TRANSFER historical_rows=1 retired_fragments=4 unrelated_id_preserved=true old_coordinates_fail=true visible_bytes_exact=true");
     }
 
     #[test]
