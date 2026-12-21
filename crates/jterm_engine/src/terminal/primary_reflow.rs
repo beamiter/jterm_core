@@ -559,4 +559,47 @@ mod diagnostic_displacement_seam {
             println!("TRIAL_RETENTION trim={trim} edit={edit} retained={surviving} same_live_bytes={same_live_bytes} eligible={trial_eligible}");
         }
     }
+
+    // Diagnostic only: visible_text equality alone misses same-glyph paint changes.
+    #[test]
+    fn diagnostic_same_text_style_edit_invalidates_trial() {
+        for style_edit in [false, true] {
+            let mut t = Terminal::new(4, 40).unwrap();
+            t.enable_primary_reflow();
+            t.set_history_row_limit(16);
+            for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                let text = byte.repeat(30);
+                t.feed(format!("\x1b[{};1H{text}", row + 1).as_bytes()).unwrap();
+            }
+            t.feed(b"\x1b[4;7H").unwrap();
+            t.resize(4, 20).unwrap();
+            assert_eq!(t.history_rows(), 4);
+            let visual_revision = t.revision;
+            let original = t.vt.screen.grid[0][0];
+            assert_eq!(original.character, 'C');
+            let live = t.visible_text();
+            let history = t.history_extent();
+            let cursor = (t.vt.screen.cursor_row, t.vt.screen.cursor_col, t.vt.screen.pending_wrap);
+            if style_edit {
+                t.feed(
+                    format!("\x1b[1;1H\x1b[31mC\x1b[0m\x1b[{};{}H", cursor.0 + 1, cursor.1 + 1)
+                        .as_bytes(),
+                ).unwrap();
+            } else {
+                // Cursor Position Report yields a real reply, but should not paint.
+                let answer = t.feed(b"\x1b[6n").unwrap();
+                assert!(answer.starts_with(b"\x1b[") && answer.ends_with(b"R"));
+            }
+            assert!(t.revision > visual_revision);
+            assert_eq!(t.visible_text(), live);
+            assert_eq!(t.history_extent(), history);
+            assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col, t.vt.screen.pending_wrap), cursor);
+            let current = t.vt.screen.grid[0][0];
+            assert_eq!(current.character, original.character);
+            assert_eq!(current.foreground != original.foreground, style_edit);
+            let unchanged_paint = t.vt.screen.grid.captured_rows_unchanged_after(visual_revision);
+            assert_eq!(unchanged_paint, !style_edit);
+            println!("TRIAL_PAINT style_edit={style_edit} same_text=true same_cursor=true unchanged_paint={unchanged_paint} terminal_revision_advanced=true");
+        }
+    }
 }
