@@ -2,7 +2,8 @@ use jterm_engine::terminal::Terminal;
 
 #[test]
 fn a_resize_displaced_primary_row_cannot_reappear_after_history_eviction() {
-    const EVICTED: &str = "EVICT界e\u{301}";
+    const EVICTED: &str = "EVICT-row";
+    const RAW_EVICTED: &str = "EVICT-row 界e\u{301}";
     const TAIL: &str = "TAIL-live";
     const ALTERNATE: &str = "ALT-only";
     for hidden in [false, true] {
@@ -11,8 +12,8 @@ fn a_resize_displaced_primary_row_cannot_reappear_after_history_eviction() {
         t.enable_grapheme_clusters();
         t.set_history_row_limit(16);
         t.feed(format!(
-            "\x1b[1;1H\x1b[1\"q{EVICTED}\x1b[0\"q{}\x1b[2;1H{}\x1b[3;1H{}\x1b[4;1H{TAIL}{}\x1b[4;5H",
-            "a".repeat(25),
+            "\x1b[1;1H\x1b[1\"q{RAW_EVICTED}\x1b[0\"q{}\x1b[2;1H{}\x1b[3;1H{}\x1b[4;1H{TAIL}{}\x1b[4;5H",
+            "a".repeat(20),
             "b".repeat(34),
             "c".repeat(34),
             "d".repeat(24)
@@ -30,7 +31,7 @@ fn a_resize_displaced_primary_row_cannot_reappear_after_history_eviction() {
         let archived = t.history_rows();
         assert!(archived > 0, "hidden={hidden}");
         let history = t.history_page(0, archived).unwrap();
-        assert!(history.text.contains(EVICTED), "hidden={hidden}");
+        assert!(history.text.contains(RAW_EVICTED), "hidden={hidden}: {:?}", history.text);
         t.set_history_row_limit(0);
         assert_eq!(t.history_rows(), 0);
         t.set_history_row_limit(16);
