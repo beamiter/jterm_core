@@ -356,3 +356,56 @@ fn restore_wide_glyph(
     continuation.flags.set_protected(lead.flags.protected());
     Some([lead, continuation])
 }
+
+#[cfg(test)]
+mod diagnostic_displacement_seam {
+    use super::*;
+
+    #[test]
+    fn diagnostic_full_logical_line_seam_is_not_just_a_projected_row_boundary() {
+        for (lengths, widened_cols, expected, protected) in [
+            ([30, 30, 30, 30], 40, Some(2_usize), false),
+            ([30, 10, 10, 10], 40, None, false),
+            ([30, 30, 30, 30], 25, None, false),
+            ([10, 10, 10, 10], 40, None, false),
+            ([30, 30, 30, 30], 40, None, true),
+        ] {
+            let mut t = Terminal::new(4, 40).unwrap();
+            t.enable_primary_reflow();
+            for (i, len) in lengths.into_iter().enumerate() {
+                let text = "x".repeat(len);
+                let text = if protected && i == 0 {
+                    format!("\x1b[1\"q{text}\x1b[0\"q")
+                } else {
+                    text
+                };
+                t.feed(format!("\x1b[{};1H{text}", i + 1).as_bytes()).unwrap();
+            }
+            t.feed(b"\x1b[4;2H").unwrap();
+            let cursor = Cursor { row: 3, column: 1, pending_wrap: false, autowrap: true };
+            let (raw, protection) = primary_rows(&t.vt.screen.grid, cursor, None, 20);
+            let range = 0..raw.len() as u64;
+            let narrow = HistoryLayout::new(&raw, range.clone(), 20);
+            let wide = HistoryLayout::new(&raw, range, widened_cols);
+            let viewport_rows = 4;
+            let displaced = narrow.len().saturating_sub(viewport_rows);
+            let eligible = (|| {
+                if displaced == 0 || wide.len() > viewport_rows {
+                    return None;
+                }
+                let previous = narrow.projected_row(displaced - 1)?;
+                let first_live = narrow.projected_row(displaced)?;
+                let first_origin = usize::try_from(first_live.anchor.row).ok()?;
+                if previous.wrapped || first_live.anchor.column != 0 || first_origin == 0 {
+                    return None;
+                }
+                if protection.iter().take(first_origin).any(|columns| !columns.is_empty()) {
+                    return None;
+                }
+                Some(first_origin)
+            })();
+            println!("DISPLACEMENT_SEAM lengths={lengths:?} width={widened_cols} protected={protected} displaced={displaced} candidate={eligible:?}");
+            assert_eq!(eligible, expected);
+        }
+    }
+}
