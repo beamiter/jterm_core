@@ -281,7 +281,12 @@ const WORKBENCH_ACTIONS = LEGACY_WORKBENCH_ACTIONS + [
   'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed',
   'simple_test_nearest', 'simple_test_file', 'simple_test_project', 'simple_test_last',
   'simple_test_results', 'simple_test_next', 'simple_test_prev', 'simple_inspector',
-  'simple_file_items', 'simple_test_setup']
+  'simple_file_items', 'simple_test_setup',
+  'simple_debug_panel', 'simple_debug_breakpoint', 'simple_debug_file',
+  'simple_debug_test', 'simple_debug_continue', 'simple_debug_next',
+  'simple_debug_into', 'simple_debug_out', 'simple_debug_stack',
+  'simple_debug_locals', 'simple_debug_output', 'simple_debug_pause',
+  'simple_debug_stop']
 const WORKBENCH_SEMANTICS = ['definition', 'hover', 'references', 'format']
 
 def WorkbenchCapabilities(): list<string>
@@ -294,7 +299,7 @@ def WorkbenchCapabilities(): list<string>
     if type(provided) != v:t_list
       return result
     endif
-    for action in provided[: 127]
+    for action in provided[: 143]
       if type(action) == v:t_string
           && (index(WORKBENCH_ACTIONS, action) >= 0 || index(WORKBENCH_SEMANTICS, action) >= 0)
           && index(result, action) < 0
@@ -357,6 +362,15 @@ def WorkbenchState(): dict<any>
     var lsp = WorkbenchDict(provided, 'lsp')
     var plugins = WorkbenchDict(provided, 'plugins')
     var task = WorkbenchDict(provided, 'task')
+    var context = WorkbenchDict(provided, 'debug')
+    var debugEpoch: any = get(context, 'epoch', 0)
+    var phase = WorkbenchText(context, 'phase', 16)
+    if type(debugEpoch) != v:t_number || debugEpoch <= 0 || debugEpoch > 2147483647
+        || index(['idle', 'starting', 'running', 'paused', 'stopping', 'stopped', 'done', 'failed'], phase) < 0
+        || WorkbenchBool(remote, 'connected')
+      debugEpoch = 0
+      phase = ''
+    endif
     var tree = WorkbenchDict(provided, 'tree')
     var statusline = WorkbenchDict(provided, 'statusline')
     # Never serialize the returned dictionary itself. A provider could carry
@@ -364,6 +378,7 @@ def WorkbenchState(): dict<any>
     return {buffer: bufnr(), window: win_getid(), changedtick: b:changedtick,
       provider: WorkbenchText(provided, 'provider', 64),
       root: WorkbenchText(provided, 'root', 4096),
+      debug_epoch: debugEpoch, debug_phase: phase,
       native: WorkbenchBool(provided, 'native'),
       large_file: WorkbenchBool(provided, 'large_file'),
       git: {head: WorkbenchText(git, 'head', 128),
@@ -4239,10 +4254,26 @@ def ForgetView(number: number)
   endif
 enddef
 
-def SafeToChange()
+def OwnDebugPanel(request: dict<any>): bool
+  if get(request, 'action', '') !=# 'workbench_debug' || mode(1) !=# 'n'
+      || !has('popupwin') || pumvisible()
+    return false
+  endif
+  var ids = filter(VisiblePopups(), (_, id) => has_key(popup_getoptions(id), 'filter'))
+  var epoch: any = get(request, 'debug_epoch', 0)
+  return len(ids) == 1 && type(epoch) == v:t_number && epoch > 0
+    && getwinvar(ids[0], 'jvide_debug', false) && getwinvar(ids[0], 'jvide_debug_epoch', 0) == epoch
+    && getwinvar(ids[0], 'jterm_native_popup_keys', 0) is 1
+    && !get(popup_getoptions(ids[0]), 'mapping', 1)
+enddef
+
+def SafeToChange(request: dict<any> = {})
   var currentMode = mode(1)
+  var busy = state('moaSw')
+  # Vim marks the input read inside a mapping:false popup as non-SafeState.
+  # Only that same debugger stop may service its own typed control here.
   if workbenchActionDepth > 0 || currentMode =~# '^no' || currentMode =~# '^[cr!t]'
-      || !empty(state('moaSw'))
+      || (!empty(busy) && !(busy ==# 'S' && OwnDebugPanel(request)))
     throw 'Vim is busy with a command, operator or completion; finish it before this action'
   endif
 enddef
@@ -4884,7 +4915,8 @@ def DirectFilter(query: string): bool
 enddef
 
 def RunWorkbench(request: dict<any>, action: string)
-  var isQuery = action !=# 'workbench'
+  var debugger = action ==# 'workbench_debug'
+  var isQuery = action !=# 'workbench' && !debugger
   var peek = action ==# 'workbench_peek'
   var pick = peek || action ==# 'workbench_pick'
   var command = isQuery ? 'simple_quick_query' : RequiredString(request, 'command', 64)
@@ -4909,6 +4941,13 @@ def RunWorkbench(request: dict<any>, action: string)
     CheckQuickInput(pick)
   elseif index(WORKBENCH_ACTIONS, command) < 0
     throw 'Unsupported workbench action: ' .. command
+  elseif debugger != (stridx(command, 'simple_debug_') == 0)
+    throw 'A debug command requires the original debug session and stop'
+  elseif debugger
+    if mode(1) !=# 'n' || pumvisible() || (has('popupwin') && !empty(filter(VisiblePopups(),
+        (_, id) => has_key(popup_getoptions(id), 'filter') && !getwinvar(id, 'jvide_debug', false))))
+      throw 'Finish current Vim input before using the debugger'
+    endif
   elseif has('popupwin') && !empty(filter(VisiblePopups(),
       (_, id) => getwinvar(id, 'jterm_native_popup_keys', 0) is 1))
     throw 'Finish the current Vim picker before using the workbench'
@@ -4918,6 +4957,13 @@ def RunWorkbench(request: dict<any>, action: string)
   var capabilities = WorkbenchCapabilities()
   if index(capabilities, command) < 0
     throw 'This workbench action is unavailable for the current buffer'
+  endif
+  if debugger
+    var expected: any = get(request, 'debug_epoch', 0)
+    if type(expected) != v:t_number || expected <= 0 || expected != get(WorkbenchState(), 'debug_epoch', 0)
+      throw 'The debugger changed. Reopen the command palette'
+    endif
+    CheckWorkbenchSource(request, command)
   endif
   if !pick
     InvokeWorkbench(command, query)
@@ -5038,7 +5084,7 @@ def Dispatch(request: dict<any>, id: number)
   elseif action ==# 'cancel_search'
     CancelSearch()
   else
-    SafeToChange()
+    SafeToChange(request)
     if action ==# 'open'
       var path = RequiredString(request, 'path')
       if path =~# '[\r\n]'
@@ -5179,7 +5225,7 @@ def Dispatch(request: dict<any>, id: number)
       cnext
     elseif action ==# 'previous_diagnostic'
       cprevious
-    elseif index(['workbench', 'workbench_query', 'workbench_pick', 'workbench_peek'], action) >= 0
+    elseif index(['workbench', 'workbench_query', 'workbench_pick', 'workbench_peek', 'workbench_debug'], action) >= 0
       RunWorkbench(request, action)
     elseif index(['definition', 'hover', 'references', 'rename', 'format'], action) >= 0
       LspAction(action, request)

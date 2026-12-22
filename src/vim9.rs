@@ -390,6 +390,16 @@ pub enum Vim9Command {
         line: i64,
         column: i64,
     },
+    /// Bind a debugger action to the exact stop or launch shown in the menu.
+    WorkbenchDebug {
+        command: Vim9WorkbenchAction,
+        debug_epoch: u64,
+        window: i64,
+        buffer: i64,
+        changedtick: u64,
+        line: i64,
+        column: i64,
+    },
     /// A prefixed Quick Open query. The query is an argument to a fixed
     /// Vimrc provider, bound to the source of the native result row.
     WorkbenchQuery {
@@ -466,6 +476,20 @@ pub enum Vim9Command {
 impl Vim9Command {
     fn frame(&self, id: u64) -> io::Result<Vec<u8>> {
         match self {
+            Self::Workbench { command, .. } if command.group() == Some("debug") => {
+                return Err(invalid(
+                    "Debugger action requires its original stop identity",
+                ));
+            }
+            Self::WorkbenchDebug {
+                command,
+                debug_epoch,
+                ..
+            } if command.group() != Some("debug")
+                || !(1..=i32::MAX as u64).contains(debug_epoch) =>
+            {
+                return Err(invalid("Invalid debugger action"));
+            }
             Self::WorkbenchQuery { query, .. }
                 if Vim9SimpleQuery::route(query).is_none()
                     || !Vim9SimpleQuery::valid_text(query) =>
@@ -492,6 +516,14 @@ impl Vim9Command {
                 return Err(invalid("Invalid Quick Open target"));
             }
             Self::Workbench {
+                window,
+                buffer,
+                changedtick,
+                line,
+                column,
+                ..
+            }
+            | Self::WorkbenchDebug {
                 window,
                 buffer,
                 changedtick,

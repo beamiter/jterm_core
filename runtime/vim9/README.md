@@ -191,6 +191,7 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `workbench_query` | Prefixed `query` and all five source fields | Open a Vimrc picker with a prefilled search in Normal mode |
 | `workbench_pick` | Filtered `%`, `=`, `&`, `[` or `@` query, all five source fields and one exact target | Select a buffer, diagnostic, quickfix position, file item or symbol in a local session |
 | `workbench_peek` | Filtered `[` or `@` query, all five source fields and `file_item.fingerprint` | Preview one live result in the Vim picker, retaining the source position |
+| `workbench_debug` | A fixed `simple_debug_*` command, five source fields and the displayed `debug_epoch` | Invoke one advertised JVide debugger action for the same source and stop |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
 | `set_render` | Boolean `enabled` | Subscribe/unsubscribe to native GUI buffer paint frames after the session is connected |
@@ -453,9 +454,9 @@ def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the 124 fixed
+accepts only `definition`, `hover`, `references`, `format` and the 137 fixed
 `simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
-IDs first. The bridge reads the first 128 entries before filtering and
+IDs first. The bridge reads the first 144 entries before filtering and
 deduplicating, so unknown IDs and duplicates use input slots. Existing typed
 semantic commands prefer a declared workbench provider, then retain their
 built-in LSP/tags fallback. SimpleCC's rename uses its own prepare-rename and
@@ -606,6 +607,15 @@ file-item fields as a pick. Vim resolves the private provider fingerprint
 against fresh results and passes it and the original query to the preview
 hook. If this fails, retire the preview. Never substitute a jump, a command
 or a different row.
+
+The `>debug` palette group contains 13 actions. The provider's optional
+`debug` dictionary contributes only its positive integer `epoch` and a
+known `phase` to the native workbench state. Variable values, debug output,
+arguments and adapter traffic stay out of that metadata. The host captures
+`debug_epoch` with the displayed source. Both the host and the bridge reject
+old controls, including a different stop on the same line. A bare workbench
+command cannot invoke a debug action. Only the corresponding debug panel
+can accept these controls while its own keyboard filter is active.
 
 Expand the `Vim9SimpleQuery` returned by `parse` using `rows(snapshot, 9)`.
 Keep each returned query with its displayed result and call `command`

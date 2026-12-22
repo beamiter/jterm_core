@@ -343,6 +343,25 @@ selected item again, even when only a background result changed. Set
 `let g:vimrc_native_file_items = 0` to keep this file list inside Vim.
 A filename beginning with `[` can be opened with the `./` prefix.
 
+### Debug a Python file or a single pytest case
+
+With the matching JVide checkout, install its isolated adapter once with
+`jvide --setup-debug`. Open a saved Python file in a trusted local project.
+Press **Ctrl+Shift+P** and type `>debug`. Choose **Toggle a breakpoint** on a
+line, then **Debug current Python file**. These actions also have Vim shortcuts
+**Space db** and **Space df**. Only an explicit launch runs the program.
+
+For a failing test, select `[failed`, press **Ctrl+Enter** and then **Ctrl+B**.
+JVide uses the configured `python -m pytest` runner and places a temporary
+breakpoint at the failure when it belongs to the current file revision.
+Choose **Debug nearest pytest test** to start directly from the cursor.
+
+While stopped, press **Enter** on a variable to expand it, **h** to return,
+and **s** to view the stack. **Enter** on a project frame shows its source
+and locals. **n**, **i** and **o** step over, into and out. **c** continues,
+**x** stops and **Esc** hides the panel. Reopen it with **Space dv** or
+choose `>debug stack` or `>debug output`. The adapter is owned by Vim.
+
 ### Prefilled Vimrc pickers
 
 In Normal mode, press **Ctrl+Shift+P**, type `@handle_event` and confirm

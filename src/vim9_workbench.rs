@@ -131,6 +131,19 @@ pub enum Vim9WorkbenchAction {
     SimpleInspector,
     SimpleFileItems,
     SimpleTestSetup,
+    SimpleDebugPanel,
+    SimpleDebugBreakpoint,
+    SimpleDebugFile,
+    SimpleDebugTest,
+    SimpleDebugContinue,
+    SimpleDebugNext,
+    SimpleDebugInto,
+    SimpleDebugOut,
+    SimpleDebugStack,
+    SimpleDebugLocals,
+    SimpleDebugOutput,
+    SimpleDebugPause,
+    SimpleDebugStop,
 }
 
 impl Vim9WorkbenchAction {
@@ -145,7 +158,7 @@ impl Vim9WorkbenchAction {
         (Self::SimpleFileItems, "This file"),
     ];
 
-    pub const ALL: [Self; 124] = [
+    pub const ALL: [Self; 137] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -270,6 +283,19 @@ impl Vim9WorkbenchAction {
         Self::SimpleInspector,
         Self::SimpleFileItems,
         Self::SimpleTestSetup,
+        Self::SimpleDebugPanel,
+        Self::SimpleDebugBreakpoint,
+        Self::SimpleDebugFile,
+        Self::SimpleDebugTest,
+        Self::SimpleDebugContinue,
+        Self::SimpleDebugNext,
+        Self::SimpleDebugInto,
+        Self::SimpleDebugOut,
+        Self::SimpleDebugStack,
+        Self::SimpleDebugLocals,
+        Self::SimpleDebugOutput,
+        Self::SimpleDebugPause,
+        Self::SimpleDebugStop,
     ];
 
     pub fn capability(self) -> &'static str {
@@ -398,6 +424,19 @@ impl Vim9WorkbenchAction {
             Self::SimpleInspector => "simple_inspector",
             Self::SimpleFileItems => "simple_file_items",
             Self::SimpleTestSetup => "simple_test_setup",
+            Self::SimpleDebugPanel => "simple_debug_panel",
+            Self::SimpleDebugBreakpoint => "simple_debug_breakpoint",
+            Self::SimpleDebugFile => "simple_debug_file",
+            Self::SimpleDebugTest => "simple_debug_test",
+            Self::SimpleDebugContinue => "simple_debug_continue",
+            Self::SimpleDebugNext => "simple_debug_next",
+            Self::SimpleDebugInto => "simple_debug_into",
+            Self::SimpleDebugOut => "simple_debug_out",
+            Self::SimpleDebugStack => "simple_debug_stack",
+            Self::SimpleDebugLocals => "simple_debug_locals",
+            Self::SimpleDebugOutput => "simple_debug_output",
+            Self::SimpleDebugPause => "simple_debug_pause",
+            Self::SimpleDebugStop => "simple_debug_stop",
         }
     }
 
@@ -527,6 +566,19 @@ impl Vim9WorkbenchAction {
             Self::SimpleInspector => "JVide: Toggle file inspector",
             Self::SimpleFileItems => "JVide: Browse this file with source preview",
             Self::SimpleTestSetup => "JVide: Choose a test runner for this session",
+            Self::SimpleDebugPanel => "Debug: Open debug panel",
+            Self::SimpleDebugBreakpoint => "Debug: Toggle a breakpoint",
+            Self::SimpleDebugFile => "Debug: Debug current Python file",
+            Self::SimpleDebugTest => "Debug: Debug nearest pytest test",
+            Self::SimpleDebugContinue => "Debug: Continue execution",
+            Self::SimpleDebugNext => "Debug: Step over",
+            Self::SimpleDebugInto => "Debug: Step into",
+            Self::SimpleDebugOut => "Debug: Step out",
+            Self::SimpleDebugStack => "Debug: Show call stack",
+            Self::SimpleDebugLocals => "Debug: Inspect local variables",
+            Self::SimpleDebugOutput => "Debug: Show debug output",
+            Self::SimpleDebugPause => "Debug: Pause execution",
+            Self::SimpleDebugStop => "Debug: Stop debugging",
         }
     }
 
@@ -622,6 +674,37 @@ impl Vim9WorkbenchAction {
                 "当前文件",
                 "文件预览",
             ],
+            Self::SimpleDebugPanel => &[
+                "simple debug variables debugger",
+                "打开调试面板",
+                "Space dd",
+            ],
+            Self::SimpleDebugBreakpoint => &[
+                "simple debug breakpoint toggle",
+                "切换当前行断点",
+                "Space db",
+            ],
+            Self::SimpleDebugFile => &[
+                "simple debug start file python",
+                "调试当前 Python 文件",
+                "Space df",
+            ],
+            Self::SimpleDebugTest => &[
+                "simple debug test nearest case",
+                "调试最近的 pytest 测试",
+                "Space dt",
+            ],
+            Self::SimpleDebugContinue => &["simple debug continue resume", "继续运行", "Space dc"],
+            Self::SimpleDebugNext => &["simple debug next step over", "单步跳过", "Space dn"],
+            Self::SimpleDebugInto => &["simple debug into step in", "单步进入", "Space di"],
+            Self::SimpleDebugOut => &["simple debug out step return", "跳出函数", "Space do"],
+            Self::SimpleDebugStack => &["simple debug stack frames", "查看调用栈", "Space ds"],
+            Self::SimpleDebugLocals => {
+                &["simple debug locals variables", "查看局部变量", "Space dv"]
+            }
+            Self::SimpleDebugOutput => &["simple debug output log", "查看调试输出", "Space dl"],
+            Self::SimpleDebugPause => &["simple debug pause suspend", "暂停调试", "Space dp"],
+            Self::SimpleDebugStop => &["simple debug stop terminate", "停止调试", "Space dx"],
             Self::SimpleTestSetup => &[
                 "simple test setup",
                 "setup",
@@ -801,6 +884,19 @@ impl Vim9WorkbenchAction {
             | Self::SimpleTaskHistory
             | Self::SimpleTaskLog
             | Self::SimpleTaskFind => Some("tasks"),
+            Self::SimpleDebugPanel
+            | Self::SimpleDebugBreakpoint
+            | Self::SimpleDebugFile
+            | Self::SimpleDebugTest
+            | Self::SimpleDebugContinue
+            | Self::SimpleDebugNext
+            | Self::SimpleDebugInto
+            | Self::SimpleDebugOut
+            | Self::SimpleDebugStack
+            | Self::SimpleDebugLocals
+            | Self::SimpleDebugOutput
+            | Self::SimpleDebugPause
+            | Self::SimpleDebugStop => Some("debug"),
             Self::SimpleTestSetup
             | Self::SimpleTestNearest
             | Self::SimpleTestFile
@@ -959,6 +1055,10 @@ pub struct Vim9WorkbenchState {
     pub lsp: Vim9WorkbenchLsp,
     pub plugins: Vim9WorkbenchPlugins,
     pub task: Vim9WorkbenchTask,
+    /// Monotonic change counter for this Vim's debugger. No expressions,
+    /// values, command lines, paths or debug protocol payloads cross here.
+    pub debug_epoch: u64,
+    pub debug_phase: String,
     pub tree: Vim9WorkbenchTree,
     pub statusline: Vim9WorkbenchStatusline,
 }
@@ -985,6 +1085,24 @@ impl Vim9WorkbenchState {
         text(&mut self.lsp.status, 256);
         text(&mut self.plugins.operation, 64);
         text(&mut self.tree.root, 4096);
+        if self.remote.connected
+            || self.root.is_empty()
+            || !(1..=i32::MAX as u64).contains(&self.debug_epoch)
+            || !matches!(
+                self.debug_phase.as_str(),
+                "idle"
+                    | "starting"
+                    | "paused"
+                    | "running"
+                    | "stopping"
+                    | "stopped"
+                    | "done"
+                    | "failed"
+            )
+        {
+            self.debug_epoch = 0;
+            self.debug_phase.clear();
+        }
         self.task.id = self.task.id.min(1_000_000);
         text(&mut self.task.name, 48);
         if self.remote.connected || self.task.summary().is_none() {
@@ -1091,6 +1209,9 @@ impl Vim9WorkbenchState {
                 parts.push(format!("Plugins {} errors", self.plugins.errors));
             }
         }
+        if self.debug_epoch > 0 && self.debug_phase != "idle" {
+            parts.push(format!("Debug {}", self.debug_phase));
+        }
         if self.task.phase != "idle" {
             if let Some(summary) = self.task.summary() {
                 parts.push(format!("Task {summary}"));
@@ -1193,6 +1314,9 @@ impl Vim9WorkbenchState {
             ("Plugins", ">simpleplug", plugins),
             ("Status", ">simpleline", status),
         ];
+        if self.debug_epoch > 0 {
+            groups.push(("Debug", ">debug", format!("Python · {}", self.debug_phase)));
+        }
         if let Some(summary) = self.task.summary() {
             groups.push(("Tasks", ">tasks", summary));
         }

@@ -202,6 +202,13 @@ impl Vim9PaletteCommand {
                     .any(|value| value == capability))
                 .then_some("The current buffer's language service does not provide this action")
             }
+            Self::Workbench(command)
+                if command.group() == Some("debug")
+                    && (snapshot.workbench.debug_epoch == 0
+                        || snapshot.workbench.remote.connected) =>
+            {
+                Some("Open a local Python source file with JVide debugging support")
+            }
             Self::Workbench(command) => {
                 if snapshot.buffer <= 0
                     || snapshot.window <= 0
@@ -246,6 +253,18 @@ impl Vim9PaletteCommand {
             Self::Format => Vim9Command::Format,
             Self::CancelBuild => Vim9Command::CancelBuild,
             Self::CancelSearch => Vim9Command::CancelSearch,
+            Self::Workbench(command) if command.group() == Some("debug") => {
+                Vim9Command::WorkbenchDebug {
+                    command,
+                    debug_epoch: snapshot.workbench.debug_epoch,
+                    window: snapshot.window,
+                    buffer: snapshot.buffer,
+                    changedtick: snapshot.changedtick,
+                    line: i64::try_from(snapshot.line).map_err(|_| "Invalid Vim source line")?,
+                    column: i64::try_from(snapshot.column)
+                        .map_err(|_| "Invalid Vim source column")?,
+                }
+            }
             Self::Workbench(command) => Vim9Command::Workbench {
                 command,
                 window: snapshot.window,
@@ -300,6 +319,18 @@ fn workbench_unavailable_reason(
             return "Configure g:vimrc_tasks for this local project and finish any running task"
         }
         SimpleTaskStop => return "Return to the project with a running task",
+        SimpleDebugFile | SimpleDebugTest if snapshot.modified => {
+            return "Save the Python file before debugging"
+        }
+        SimpleDebugTest => {
+            return "Configure python -m pytest for this project and finish any running task"
+        }
+        SimpleDebugFile => return "Finish the current task or debug session first",
+        SimpleDebugBreakpoint => return "Choose a saved Python file in the current project",
+        SimpleDebugPause => return "Start the debugger first",
+        SimpleDebugStop | SimpleDebugOutput => return "No debug session in this project",
+        SimpleDebugContinue | SimpleDebugNext | SimpleDebugInto | SimpleDebugOut
+        | SimpleDebugStack | SimpleDebugLocals => return "Pause at a breakpoint first",
         SimpleTestNearest | SimpleTestFile | SimpleTestProject | SimpleTestLast
             if snapshot.modified =>
         {
@@ -427,7 +458,8 @@ impl Vim9PaletteCommand {
             Vim9Command::Format => Self::Format,
             Vim9Command::CancelBuild => Self::CancelBuild,
             Vim9Command::CancelSearch => Self::CancelSearch,
-            Vim9Command::Workbench { command, .. } => Self::Workbench(*command),
+            Vim9Command::Workbench { command, .. }
+            | Vim9Command::WorkbenchDebug { command, .. } => Self::Workbench(*command),
             _ => return None,
         })
     }
@@ -560,6 +592,7 @@ mod tests {
             "simplewhichkey",
             "tasks",
             "tests",
+            "debug",
         ] {
             let matches = matches_with_recent(group, 256, &[]);
             assert!(!matches.is_empty(), "{group}");
@@ -716,6 +749,50 @@ mod tests {
                 Vim9WorkbenchAction::SimpleKeys
             )]
         );
+    }
+
+    #[test]
+    fn debug_actions_bind_the_stop_that_the_native_picker_displayed() {
+        let mut state = connected();
+        state.window = 1001;
+        state.buffer = 7;
+        state.line = 17;
+        state.column = 5;
+        state.changedtick = 6;
+        let commands = matches_with_recent("debug", 64, &[]);
+        assert_eq!(commands.len(), 13);
+        for command in commands {
+            let Vim9PaletteCommand::Workbench(action) = command else {
+                panic!("non-debug action in debug group")
+            };
+            state.capabilities = vec![action.capability().into()];
+            state.workbench.debug_epoch = 0;
+            assert!(command.command(&state).is_err());
+            state.workbench.debug_epoch = 42;
+            let bound = command.command(&state).unwrap();
+            state.workbench.debug_epoch = 43;
+            let wire = serde_json::to_value(&bound).unwrap();
+            assert_eq!(wire["action"], "workbench_debug");
+            assert_eq!(wire["debug_epoch"], 42);
+            assert_eq!(wire["line"], 17);
+            assert_eq!(wire["column"], 5);
+            assert_eq!(wire["changedtick"], 6);
+            assert_eq!(wire["command"], action.capability());
+        }
+        for (text, expected) in [
+            ("debug test", Vim9WorkbenchAction::SimpleDebugTest),
+            ("debug stack", Vim9WorkbenchAction::SimpleDebugStack),
+            (
+                "debug breakpoint",
+                Vim9WorkbenchAction::SimpleDebugBreakpoint,
+            ),
+            ("debug 继续运行", Vim9WorkbenchAction::SimpleDebugContinue),
+        ] {
+            assert_eq!(
+                matches_with_recent(text, 1, &[]),
+                [Vim9PaletteCommand::Workbench(expected)]
+            );
+        }
     }
 
     #[test]

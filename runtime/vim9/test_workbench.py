@@ -50,6 +50,35 @@ class WorkbenchTests(unittest.TestCase):
         self.editors.append(result)
         return result
 
+    def test_debugger_requires_matching_stop_and_source_and_only_publishes_phase(self):
+        e = self.editor()
+        e.ex("let g:workbench_actions = ['simple_files','simple_debug_next','simple_debug_file']")
+        e.ex("let g:workbench_state = {'provider':'simple','root':getcwd(),"
+             "'debug':{'phase':'paused','epoch':18,'variables':['private local'],'output':'private log'}}")
+        state = e.snapshot()
+        source = self.source(state)
+        self.assertEqual((state["workbench"]["debug_phase"], state["workbench"]["debug_epoch"]), ("paused", 18))
+        self.assertNotIn("private local", json.dumps(state))
+        self.assertNotIn("private log", json.dumps(state))
+        args = dict(source, command="simple_debug_next")
+        e.request("workbench", ok=False, **args)
+        e.request("workbench_debug", ok=False, **args)
+        e.request("workbench_debug", command="simple_files", ok=False, debug_epoch=18, **source)
+        for epoch in [0, -1, 17, "18", True, 19]:
+            e.request("workbench_debug", ok=False, debug_epoch=epoch, **args)
+        e.request("workbench_debug", debug_epoch=18, **args)
+        e.ex("let g:workbench_state.debug.epoch = 19")
+        e.request("workbench_debug", ok=False, debug_epoch=18, **args)
+        e.ex("call cursor(2, 1)")
+        e.request("workbench_debug", ok=False, debug_epoch=19, **args)
+        e.ex("let g:workbench_state.remote = {'connected': v:true}")
+        new = e.snapshot()
+        self.assertEqual(new["workbench"]["debug_epoch"], 0)
+        e.request("workbench_debug", command="simple_debug_next", ok=False,
+                  debug_epoch=19, **self.source(new))
+        self.assertEqual((self.root / "workbench-actions.marker").read_text().splitlines(),
+                         ["simple_debug_next"])
+
     def query_editor(self):
         return self.editor(extra="""
 let g:workbench_actions = ['simple_quick_open']
@@ -125,7 +154,7 @@ endfunction
             'simple_test_results', 'simple_test_next', 'simple_test_prev', 'simple_inspector',
             'simple_file_items', 'simple_test_setup']
         # Unknown IDs and duplicates still occupy slots in the bounded input.
-        e.ex(f"let g:workbench_actions = repeat(['unknown'], {127 - len(actions)}) + ['simple_files'] + "
+        e.ex(f"let g:workbench_actions = repeat(['unknown'], {143 - len(actions)}) + ['simple_files'] + "
              + str(actions) + " + ['simple_recent']")
         state = e.snapshot()
         self.assertTrue(set(actions) <= set(state["capabilities"]))
