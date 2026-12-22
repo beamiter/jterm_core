@@ -13,6 +13,7 @@ import re
 import runpy
 import select
 import statistics
+import random
 import subprocess
 import sys
 import termios
@@ -209,6 +210,7 @@ def measure_pixels(directory, samples, window, pid, stage_timing=False):
             raise RuntimeError('the witness moved before measurement')
         elapsed_ns = []
         pixels = []
+        cadence = random.Random(1243)
         for index in range(samples + WARMUP):
             expected = rgb[(index + 1) % 2]
             sync(display, 0)
@@ -232,7 +234,7 @@ def measure_pixels(directory, samples, window, pid, stage_timing=False):
                     check_witness(directory)
                     raise TimeoutError(f'pixel did not change at sample {index}')
                 time.sleep(0.0005)
-            time.sleep(0.02)
+            time.sleep(0.012 + cadence.random() * 0.016)
         consumed = directory / 'pixel-consumed'
         deadline = time.monotonic() + 1
         while not consumed.is_file() and time.monotonic() < deadline:
