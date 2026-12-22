@@ -189,6 +189,7 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `format` | None | Advertised workbench provider, then `:LspFormat` |
 | `workbench` | Fixed `command`; current `window`, `buffer`, `changedtick`, `line`, `column` (legacy exception below) | Invoke an available Simple action in the user's vimrc; reject a changed source/cursor or removed capability |
 | `workbench_query` | Prefixed `query` and all five source fields | Open a Vimrc picker with a prefilled search in Normal mode |
+| `workbench_pick` | Filtered `%` or `=` query, all five source fields and one exact target | Select a listed buffer or a current-file diagnostic in a local session |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
 | `set_render` | Boolean `enabled` | Subscribe/unsubscribe to native GUI buffer paint frames after the session is connected |
@@ -540,14 +541,35 @@ The synthetic capability occupies no action slot and cannot be invoked as a
 {"id":43,"action":"workbench_query","query":"@handle_event","window":1001,"buffer":3,"changedtick":7,"line":12,"column":5}
 ```
 
-Keep the `Vim9SimpleQuery` returned by `parse` with its displayed result
-and call `command` against the latest snapshot on activation. The host and
+Expand the `Vim9SimpleQuery` returned by `parse` using `rows(snapshot, 9)`.
+Keep each returned query with its displayed result and call `command`
+against the latest snapshot on activation. The host and
 Vim both verify the original source and Normal mode. Vim also refuses a
 second query while an interactive popup owns input. The request allows up
 to 256 Unicode scalar values including the [picker prefix](../../docs/vim9-ide.md#prefilled-vimrc-pickers),
 excluding C0, DEL and C1 controls. The bridge passes the text directly to
 the hook without interpreting Ex syntax. No query is added to native command
 history.
+
+The bridge sets `g:jterm_vim9_quick_results` to 1 before the authenticated
+ready event and to 0 before disconnect. Direct rows require
+`simple_quick_query`, a local workspace, a nonempty filter and the
+corresponding provider. A `workbench_pick` carries the same source and
+query fields as `workbench_query` plus exactly one target.
+
+* `%lib` with `simple_buffers` uses `target_buffer` (number), `target_name`
+  (absolute path) and `target_modified` (Boolean). Vim compares the listed
+  buffer's live identity and selects it by number. It never opens the
+  supplied path.
+* `=unused` with `simple_problems` uses a nested `diagnostic` containing
+  `filename`, `line`, `column`, `text` and `kind`. The entry must still
+  match a current-file diagnostic when Vim refreshes the providers. The
+  location uses one-based Vim byte columns.
+
+Direct picks also reject visible popups, mixed targets and stale source
+positions. They preserve Vim's jumplist. Keep the last row available
+for the full Vim picker, including advanced Problems filters and entries
+beyond the snapshot limit.
 
 Plugin prompts, complex popup windows, diff views and other unsupported displays
 still use the live compatibility renderer, returning to native paint when

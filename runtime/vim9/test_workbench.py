@@ -28,8 +28,8 @@ endfunction
 function! VimrcWorkbenchDiagnostics() abort
   return get(g:, 'workbench_diagnostics', {})
 endfunction
-autocmd User JTermVim9Ready call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(exists('$JTERM_VIM9_TOKEN'))], 'workbench-ready.marker')
-autocmd User JTermVim9Disconnected call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol)], 'workbench-disconnected.marker', 'a')
+autocmd User JTermVim9Ready call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(g:jterm_vim9_quick_results), string(exists('$JTERM_VIM9_TOKEN'))], 'workbench-ready.marker')
+autocmd User JTermVim9Disconnected call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(g:jterm_vim9_quick_results)], 'workbench-disconnected.marker', 'a')
 """
 
 
@@ -67,7 +67,7 @@ endfunction
         e = self.editor(authenticate=False)
         self.assertFalse((self.root / "workbench-ready.marker").exists())
         e.authenticate()
-        self.assertEqual((self.root / "workbench-ready.marker").read_text(), "v:true\n1\n0\n")
+        self.assertEqual((self.root / "workbench-ready.marker").read_text(), "v:true\n1\n1\n0\n")
         state = e.snapshot()
         self.assertIs(state["workbench"]["native"], True)
         for name in ("window", "buffer", "changedtick"):
@@ -79,10 +79,10 @@ endfunction
         # writefile() creates the file before writing its contents. Waiting
         # for existence alone races the real callback under parallel builds.
         while time.monotonic() < deadline:
-            if marker.exists() and marker.read_text() == "v:false\n0\n":
+            if marker.exists() and marker.read_text() == "v:false\n0\n0\n":
                 break
             e.pump(0.02)
-        self.assertEqual(marker.read_text(), "v:false\n0\n")
+        self.assertEqual(marker.read_text(), "v:false\n0\n0\n")
         self.assertIsNone(e.process.poll(), "a lost provider bridge must leave Vim alive")
 
     def test_capabilities_are_closed_bounded_and_rechecked(self):
@@ -182,6 +182,82 @@ endfunction
         e.state_where(lambda s: s.get("mode") == "n")
         e.ex("call popup_menu(['active'], {})")
         e.request("workbench_query", query="@symbol", ok=False, **source)
+        self.assertFalse((self.root / "queries.marker").exists())
+
+    def buffer_pick(self, e):
+        e.ex("let g:workbench_actions += ['simple_buffers'] | badd other.txt")
+        state = e.snapshot()
+        target = next(b for b in state["buffers"] if b["name"] == str(e.other))
+        return dict(self.source(state), query="%other", target_buffer=target["id"],
+                    target_name=target["name"], target_modified=target["modified"])
+
+    def test_direct_buffer_requires_live_source_and_target_even_after_reload(self):
+        e = self.query_editor()
+        pick = self.buffer_pick(e)
+        for field in pick:
+            e.request("workbench_pick", ok=False, **{k: v for k, v in pick.items() if k != field})
+        for query in ("%", "%　 ", "@other", "=other", "%other\0"):
+            e.request("workbench_pick", ok=False, **dict(pick, query=query))
+        for change in (dict(column=2), dict(target_name=str(e.file)), dict(target_modified=True),
+                       dict(target_modified=0), dict(target_buffer=True), dict(diagnostic={})):
+            e.request("workbench_pick", ok=False, **dict(pick, **change))
+        e.ex("let g:workbench_state = {'remote': {'connected': v:true}}")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("unlet g:workbench_state | let g:workbench_actions = ['simple_quick_open']")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("let g:workbench_actions = ['simple_buffers']")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("let g:workbench_actions += ['simple_quick_open'] | call popup_create('info', {})")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("call popup_clear() | bwipeout other.txt | badd other.txt")
+        e.request("workbench_pick", ok=False, **pick)
+        source = self.source(e.snapshot())
+        self.assertEqual(source, {k: pick[k] for k in source})
+        self.assertFalse((self.root / "queries.marker").exists())
+
+    def test_direct_buffer_keeps_unsaved_edits_and_never_autowrites(self):
+        e = self.query_editor()
+        original = e.file.read_bytes()
+        e.ex("call setline(1, 'unsaved') | set nohidden autowrite | clearjumps")
+        pick = self.buffer_pick(e)
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("set hidden | setlocal bufhidden=wipe")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("setlocal bufhidden=")
+        e.request("workbench_pick", **pick)
+        self.assertEqual(e.snapshot()["file"], str(e.other))
+        e.keys(b"\x0f")
+        returned = e.state_where(lambda s: s["file"] == str(e.file))
+        self.assertTrue(returned["modified"])
+        self.assertEqual(returned["changedtick"], pick["changedtick"])
+        self.assertEqual(e.file.read_bytes(), original)
+
+    def test_direct_problem_rechecks_identity_and_jumps_by_utf8_byte(self):
+        e = self.query_editor()
+        e.ex("let g:workbench_actions += ['simple_problems']")
+        e.ex("call setline(2, 'A界é🙂Z') | clearjumps")
+        e.ex("call setqflist([{'bufnr': bufnr(), 'lnum': 2, 'col': 7, 'type': 'W', 'text': 'needle'}])")
+        state = e.snapshot()
+        source = self.source(state)
+        diagnostic = {k: state["diagnostics"][0][k] for k in ("filename", "line", "column", "text", "kind")}
+        pick = dict(source, query="=needle", diagnostic=diagnostic)
+        for query in ("=", "=@ruff", "=needle　#F401", "=needle %", "%needle"):
+            e.request("workbench_pick", ok=False, **dict(pick, query=query))
+        for change in (dict(filename=str(e.other)), dict(line=1), dict(column=1),
+                       dict(kind="error"), dict(text="different"), dict(column=True)):
+            e.request("workbench_pick", ok=False, **dict(pick, diagnostic=dict(diagnostic, **change)))
+        e.request("workbench_pick", ok=False, **dict(pick, target_buffer=source["buffer"]))
+        e.ex("let g:workbench_actions = ['simple_quick_open']")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("let g:workbench_actions += ['simple_problems']")
+        e.request("workbench_pick", **pick)
+        result = e.snapshot()
+        self.assertEqual((result["line"], result["column"]), (2, 7))
+        e.keys(b"\x0f")
+        e.state_where(lambda s: self.source(s) == source)
+        e.ex("call setqflist([{'bufnr': bufnr(), 'lnum': 2, 'col': 7, 'type': 'W', 'text': 'new'}])")
+        e.request("workbench_pick", ok=False, **pick)
+        self.assertEqual(self.source(e.snapshot()), source)
         self.assertFalse((self.root / "queries.marker").exists())
 
     def test_context_is_explicitly_projected_and_bounded(self):
@@ -417,7 +493,7 @@ endfunction
         e.ex("autocmd User JTermVim9Disconnected throw 'optional shutdown observer failed'")
         e.request("quit")
         e.process.wait(timeout=3)
-        self.assertEqual((self.root / "workbench-disconnected.marker").read_text(), "v:false\n0\n")
+        self.assertEqual((self.root / "workbench-disconnected.marker").read_text(), "v:false\n0\n0\n")
 
 
 if __name__ == "__main__":

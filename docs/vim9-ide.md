@@ -264,7 +264,7 @@ not in a normal terminal tab or a native text field):
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+Shift+P` | Quick Open for filenames, `>` commands and [prefilled Vimrc pickers](#prefilled-vimrc-pickers) |
+| `Ctrl+Shift+P` | Quick Open for filenames, `>` commands, buffers, diagnostics and [prefilled Vimrc pickers](#prefilled-vimrc-pickers) |
 | `Ctrl+Shift+G` | Go to a one-based `line` or `line:byte-column` in the current buffer |
 | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` | Increase / decrease / reset editor font size |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save all |
@@ -317,6 +317,19 @@ opens the corresponding picker without an initial filter.
 | `~main` | Windows | `%lib` | Buffers |
 | `^cleanup` | TODOs | `,main` | Recent edits |
 | `;error` | Task output | `*test` | Related files |
+
+With matching Vimrc providers, `%lib` and `=unused` also show up to eight
+direct matches above the picker row in local sessions. Press Enter to
+switch to a listed buffer or jump to a diagnostic in the current file.
+Use **Ctrl+O** to return. A `[+]` marks unsaved edits. Search terms are
+case-insensitive and can include the buffer directory or the diagnostic's
+severity and location. For example, `=warning unused` narrows the list.
+
+The last row opens the full Vim picker, useful for workspace diagnostics,
+more matches or searches such as `=@ruff #F401`. Bare prefixes and remote
+sessions keep the Vim picker. A changed source or a vanished target requires
+a fresh selection. Vim refuses to leave a modified buffer if that would
+save or discard the edits.
 
 This needs a Vimrc that provides `simple_quick_query` through the
 [workbench bridge](../runtime/vim9/README.md#simple-plugin-workbench).

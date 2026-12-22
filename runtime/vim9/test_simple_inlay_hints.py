@@ -142,11 +142,13 @@ for line in sys.stdin:
     def test_empty_provider_reply_clears_without_edit_and_wrap_recovers(self):
         e = self.start()
         frame = self.enable()
-        e.ex('set wrap')
+        # Clear SimpleCC's toggle message in the same Ex command so Vim can
+        # return to Normal mode without stopping at a hit-enter prompt.
+        e.ex('set wrap | redraw')
         fallback = e.gui_frame()
         self.assertFalse(fallback['supported'])
         self.assertTrue(self.capture(e, '&wrap'), 'fallback must preserve the user display option')
-        e.ex('set nowrap')
+        e.ex('set nowrap | redraw')
         recovered = e.gui_frame()
         self.assertTrue(recovered['supported'], recovered.get('fallback_reason'))
         self.assertEqual(self.labels(recovered), self.labels(frame))

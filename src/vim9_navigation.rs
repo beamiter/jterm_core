@@ -1,14 +1,13 @@
 //! Shared Quick Open and Go to line input policy. Locations are data, never Ex
 //! commands; resolving a query only reads the immutable project index.
 
-use super::{Vim9Command, Vim9ProjectFile, Vim9ProjectSnapshot, Vim9Snapshot};
+use super::{Vim9Command, Vim9ProjectFile, Vim9ProjectSnapshot, Vim9Snapshot, Vim9WorkbenchPick};
 
 const MAX_QUERY_CHARS: usize = 256;
 const MAX_POSITION: u64 = i32::MAX as u64;
 
-/// A single result in the native picker that opens a Vimrc picker with its
-/// search field prefilled. Cache this object with the row until the input
-/// changes, so a background snapshot cannot silently retarget an activation.
+/// A Vimrc picker or direct result. Cache this object with the row until the
+/// input changes, so a background snapshot cannot retarget an activation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vim9SimpleQuery {
     label: &'static str,
@@ -18,6 +17,7 @@ pub struct Vim9SimpleQuery {
     changedtick: u64,
     line: u64,
     column: u64,
+    target: Option<Box<Vim9WorkbenchPick>>,
 }
 
 impl Vim9SimpleQuery {
@@ -65,10 +65,41 @@ impl Vim9SimpleQuery {
             changedtick: snapshot.changedtick,
             line: snapshot.line,
             column: snapshot.column,
+            target: None,
         })
     }
 
+    /// Expand a typed query against this snapshot only. Reserve the final
+    /// slot for the full Vimrc picker, including when there are no matches.
+    pub fn rows(&self, snapshot: &Vim9Snapshot, limit: usize) -> Vec<Self> {
+        if limit == 0 {
+            return Vec::new();
+        }
+        let mut picker = self.clone();
+        picker.target = None;
+        let mut rows = Vec::new();
+        if limit > 1 {
+            if let Ok(query) = picker.checked_query(snapshot) {
+                for target in Vim9WorkbenchPick::search(query, snapshot, limit - 1) {
+                    rows.push(Self {
+                        target: Some(Box::new(target)),
+                        ..picker.clone()
+                    });
+                }
+            }
+        }
+        rows.push(picker);
+        rows
+    }
+
+    pub fn is_direct(&self) -> bool {
+        self.target.is_some()
+    }
+
     pub fn title(&self) -> String {
+        if let Some(target) = &self.target {
+            return target.title();
+        }
         // Prefixes are single ASCII bytes. Control characters and excessive
         // input are never copied to the result row.
         let text = self
@@ -89,9 +120,9 @@ impl Vim9SimpleQuery {
         if snapshot.waiting_for_input || snapshot.mode != "n" {
             return Err("Return to Vim Normal mode before opening a picker");
         }
-        if self.window <= 0
+        if !(1..=i64::from(i32::MAX)).contains(&self.window)
             || self.window != snapshot.window
-            || self.buffer <= 0
+            || !(1..=i64::from(i32::MAX)).contains(&self.buffer)
             || self.buffer != snapshot.buffer
             || self.changedtick > i64::MAX as u64
             || self.changedtick != snapshot.changedtick
@@ -101,6 +132,13 @@ impl Vim9SimpleQuery {
             || self.column != snapshot.column
         {
             return Err("The Vim source changed. Reopen Quick Open");
+        }
+        if self
+            .target
+            .as_ref()
+            .is_some_and(|target| !target.is_current(snapshot))
+        {
+            return Err("The Vim target changed. Reopen Quick Open");
         }
         self.query
             .as_deref()
@@ -112,8 +150,20 @@ impl Vim9SimpleQuery {
     }
 
     pub fn command(&self, snapshot: &Vim9Snapshot) -> Result<Vim9Command, &'static str> {
+        let query = self.checked_query(snapshot)?.to_owned();
+        if let Some(target) = &self.target {
+            return Ok(Vim9Command::WorkbenchPick {
+                query,
+                window: self.window,
+                buffer: self.buffer,
+                changedtick: self.changedtick,
+                line: self.line as i64,
+                column: self.column as i64,
+                target: target.as_ref().clone(),
+            });
+        }
         Ok(Vim9Command::WorkbenchQuery {
-            query: self.checked_query(snapshot)?.to_owned(),
+            query,
             window: self.window,
             buffer: self.buffer,
             changedtick: self.changedtick,

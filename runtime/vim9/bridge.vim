@@ -371,6 +371,7 @@ def WorkbenchLifecycle(connected: bool)
   endif
   workbenchConnected = connected
   g:jterm_vim9_connected = connected
+  g:jterm_vim9_quick_results = connected ? 1 : 0
   g:jterm_vim9_popup_cards = connected && renderProtocol >= 7
   g:jterm_vim9_render_protocol = connected ? renderProtocol : 0
   # This producer capability is independent of the wire version: older
@@ -3599,11 +3600,11 @@ def WorkbenchDiagnostics(): dict<any>
   return result
 enddef
 
-def Diagnostics(): dict<any>
+def Diagnostics(refresh: bool = false): dict<any>
   var workbench = WorkbenchDiagnostics()
   var keyNow = string([getqflist({id: 0, changedtick: 0}),
     getloclist(0, {id: 0, changedtick: 0}), bufnr(), b:changedtick, lspDiagnosticsTick, workbench])
-  if keyNow ==# diagnosticsKey
+  if !refresh && keyNow ==# diagnosticsKey
     return diagnosticsCache
   endif
   var result: list<dict<any>> = []
@@ -3669,7 +3670,7 @@ def Diagnostics(): dict<any>
     endtry
   endif
   # Simple workbench diagnostics do not create/replace a quickfix or location
-  # list. All four hosts consume the same existing native problem-row schema.
+  # list. All five hosts consume the same native problem-row schema.
   var filename = expand('%:p')
   for entry in workbench.items
     var key = string([filename, entry.line, entry.column, entry.text])
@@ -4359,23 +4360,7 @@ def LspAction(action: string, request: dict<any>)
   endif
 enddef
 
-def RunWorkbench(request: dict<any>, isQuery: bool)
-  var command = isQuery ? 'simple_quick_query' : RequiredString(request, 'command', 64)
-  var query = ''
-  if isQuery
-    query = RequiredString(request, 'query', 1024)
-    var prefix = strcharpart(query, 0, 1)
-    if stridx('@#!=~%^,;*', prefix) < 0 || (prefix ==# '~' && stridx(query, '/') >= 0)
-        || strchars(query) > 256 || query =~# '[\x00-\x1f\x7f-\x9f]'
-      throw 'Invalid Quick Open query'
-    endif
-    if mode(1) !=# 'n' || pumvisible()
-        || (has('popupwin') && !empty(filter(VisiblePopups(), (_, id) => has_key(popup_getoptions(id), 'filter'))))
-      throw 'Finish the current Vim input before opening another picker'
-    endif
-  elseif index(WORKBENCH_ACTIONS, command) < 0
-    throw 'Unsupported workbench action: ' .. command
-  endif
+def CheckWorkbenchSource(request: dict<any>, command: string)
   var window = PositiveNumber(request, 'window', 0)
   var buffer = PositiveNumber(request, 'buffer', 0)
   var tick: any = get(request, 'changedtick', -1)
@@ -4398,12 +4383,139 @@ def RunWorkbench(request: dict<any>, isQuery: bool)
       throw 'The workbench source cursor changed; reopen the command palette'
     endif
   endif
-  # Recheck after preceding queued requests and all mode/source checks. An
-  # action removed by reload must never execute through stale picker metadata.
-  if index(WorkbenchCapabilities(), command) < 0
+enddef
+
+def CheckQuickInput(pick: bool)
+  if mode(1) !=# 'n' || pumvisible()
+      || (has('popupwin') && !empty(filter(VisiblePopups(),
+        (_, id) => pick || has_key(popup_getoptions(id), 'filter'))))
+    throw 'Finish the current Vim input before using Quick Open'
+  endif
+enddef
+
+def SelectBuffer(number: number, restore: bool = true)
+  var previous = bufnr()
+  # :buffer records the origin on Vim's own jumplist.
+  execute 'buffer ' .. number
+  if restore && number != previous && number == bufnr()
+    RestoreView(number)
+  endif
+enddef
+
+def JumpTo(lineNumber: number, column: number)
+  if lineNumber != line('.') || column != col('.')
+    normal! m'
+    cursor(lineNumber, column)
+  endif
+enddef
+
+def LocalPickName(name: string): bool
+  return name =~# '^/.*[^/]$' && name !~# '[\x00-\x1f\x7f-\x9f]' && strchars(name) <= 4096
+enddef
+
+def PickBuffer(request: dict<any>)
+  var number = PositiveNumber(request, 'target_buffer', 0)
+  var name = RequiredString(request, 'target_name')
+  var modified: any = get(request, 'target_modified', v:null)
+  var info = getbufinfo(number)
+  if has_key(request, 'diagnostic') || type(modified) != v:t_bool
+      || number == bufnr() || empty(info) || !info[0].listed
+      || !LocalPickName(name) || info[0].name !=# name || getbufvar(number, '&buftype') !=# ''
+      || (info[0].changed != 0) != modified
+    throw 'This Quick Open buffer is no longer available'
+  endif
+  # Do not let autowrite or a destructive 'bufhidden' save or discard edits.
+  if &modified && len(win_findbuf(bufnr())) == 1 && &bufhidden !=# 'hide'
+      && (!&hidden || !empty(&bufhidden))
+    throw 'Save changes before leaving this buffer or enable hidden buffers'
+  endif
+  SelectBuffer(number)
+enddef
+
+def PickDiagnostic(request: dict<any>, items: list<dict<any>>)
+  var target = WorkbenchDict(request, 'diagnostic')
+  var filename = RequiredString(target, 'filename')
+  var lineNumber = PositiveNumber(target, 'line', 0)
+  var column = PositiveNumber(target, 'column', 0)
+  var text: any = get(target, 'text', v:null)
+  var kind: any = get(target, 'kind', v:null)
+  if has_key(request, 'target_buffer') || has_key(request, 'target_name') || has_key(request, 'target_modified')
+      || !empty(&buftype) || !LocalPickName(filename) || filename !=# expand('%:p')
+      || lineNumber > line('$') || type(text) != v:t_string || strchars(text) > 2048
+      || type(kind) != v:t_string || strchars(kind) > 32 || kind =~# '[\x00-\x1f\x7f-\x9f]'
+    throw 'Invalid Quick Open diagnostic'
+  endif
+  # Never jump by row index. Providers may reorder or replace diagnostics
+  # without editing the source or changing the quickfix selection.
+  for item in items
+    if item.filename ==# filename && item.line == lineNumber && item.column == column
+        && item.text ==# text && item.kind ==# kind
+      JumpTo(lineNumber, column)
+      normal! zv
+      return
+    endif
+  endfor
+  throw 'This Quick Open diagnostic is no longer available'
+enddef
+
+# Keep the same Unicode whitespace and Problems operators as the native
+# matcher. Vimrc owns workspace filters that need data beyond the snapshot.
+def DirectFilter(query: string): bool
+  var words = split(strpart(query, 1), "[ \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]")
+  if empty(words)
+    return false
+  endif
+  if query[0] ==# '%'
+    return true
+  endif
+  return query[0] ==# '=' && empty(filter(words, (_, word) => word ==# '%' || word =~# '^[@#].'))
+enddef
+
+def RunWorkbench(request: dict<any>, action: string)
+  var isQuery = action !=# 'workbench'
+  var pick = action ==# 'workbench_pick'
+  var command = isQuery ? 'simple_quick_query' : RequiredString(request, 'command', 64)
+  var query = ''
+  if isQuery
+    query = RequiredString(request, 'query', 1024)
+    var prefix = strcharpart(query, 0, 1)
+    if stridx('@#!=~%^,;*', prefix) < 0 || (prefix ==# '~' && stridx(query, '/') >= 0)
+        || strchars(query) > 256 || query =~# '[\x00-\x1f\x7f-\x9f]'
+      throw 'Invalid Quick Open query'
+    endif
+    if pick && !DirectFilter(query)
+      throw 'A buffer or problem filter is required'
+    endif
+    CheckQuickInput(pick)
+  elseif index(WORKBENCH_ACTIONS, command) < 0
+    throw 'Unsupported workbench action: ' .. command
+  endif
+  CheckWorkbenchSource(request, command)
+  # An action removed by reload must never execute through stale picker metadata.
+  var capabilities = WorkbenchCapabilities()
+  if index(capabilities, command) < 0
     throw 'This workbench action is unavailable for the current buffer'
   endif
-  InvokeWorkbench(command, query)
+  if !pick
+    InvokeWorkbench(command, query)
+    return
+  endif
+  var bufferPick = query[0] ==# '%'
+  if index(capabilities, bufferPick ? 'simple_buffers' : 'simple_problems') < 0
+      || WorkbenchBool(WorkbenchDict(WorkbenchState(), 'remote'), 'connected')
+    throw 'This Quick Open provider is unavailable for the current buffer'
+  endif
+  # Read through the cache even for a provider that missed its change event.
+  # Recheck the source after all optional user hooks have returned.
+  var items: list<dict<any>> = bufferPick ? [] : Diagnostics(true).items
+  SafeToChange()
+  CheckQuickInput(true)
+  CheckWorkbenchSource(request, command)
+  if bufferPick
+    PickBuffer(request)
+  else
+    PickDiagnostic(request, items)
+  endif
 enddef
 
 def ScrollWindow(request: dict<any>)
@@ -4507,11 +4619,7 @@ def Dispatch(request: dict<any>, id: number)
         normal! m'
       endif
       if existing > 0
-        var previous = bufnr()
-        execute 'buffer ' .. existing
-        if !hasPosition && existing != previous
-          RestoreView(existing)
-        endif
+        SelectBuffer(existing, !hasPosition)
       else
         execute 'edit ' .. fnameescape(path)
       endif
@@ -4523,20 +4631,13 @@ def Dispatch(request: dict<any>, id: number)
       if !bufexists(number)
         throw 'The requested Vim buffer no longer exists'
       endif
-      var previous = bufnr()
-      execute 'buffer ' .. number
-      if number != previous
-        RestoreView(number)
-      endif
+      SelectBuffer(number)
     elseif action ==# 'goto'
       var lineNumber = PositiveNumber(request, 'line', 0)
       var column = PositiveNumber(request, 'column')
       # Keep this in the current buffer, including unnamed/modified buffers.
       # Vim clamps out-of-range positions and keeps its byte-column convention.
-      if lineNumber != line('.') || column != col('.')
-        normal! m'
-        cursor(lineNumber, column)
-      endif
+      JumpTo(lineNumber, column)
     elseif action ==# 'navigate_back' || action ==# 'navigate_forward'
       var navigation = Navigation()
       var backward = action ==# 'navigate_back'
@@ -4631,8 +4732,8 @@ def Dispatch(request: dict<any>, id: number)
       cnext
     elseif action ==# 'previous_diagnostic'
       cprevious
-    elseif action ==# 'workbench' || action ==# 'workbench_query'
-      RunWorkbench(request, action ==# 'workbench_query')
+    elseif action ==# 'workbench' || action ==# 'workbench_query' || action ==# 'workbench_pick'
+      RunWorkbench(request, action)
     elseif index(['definition', 'hover', 'references', 'rename', 'format'], action) >= 0
       LspAction(action, request)
     elseif action ==# 'quit'
@@ -4686,7 +4787,7 @@ def Receive(_: channel, message: string)
     endif
     # json_decode() silently drops U+0000 bytes in Vim strings. Reject a
     # real NUL escape while preserving literal backslashes in search text.
-    if get(request, 'action', '') ==# 'workbench_query'
+    if index(['workbench_query', 'workbench_pick'], get(request, 'action', '')) >= 0
         && message =~# '\%(^\|[^\\]\)\%(\\\\\)*\\u0000'
       throw 'Invalid Quick Open query'
     endif

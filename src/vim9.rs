@@ -30,6 +30,10 @@ pub use project::{Vim9ProjectFile, Vim9ProjectIndex, Vim9ProjectSnapshot};
 mod navigation;
 pub use navigation::{parse_vim9_location, Vim9QuickOpenQuery, Vim9SimpleQuery};
 
+#[path = "vim9_picks.rs"]
+mod picks;
+pub use picks::Vim9WorkbenchPick;
+
 #[path = "vim9_palette.rs"]
 mod palette;
 pub use palette::{vim9_palette_matches, vim9_palette_query, Vim9PaletteCommand};
@@ -368,6 +372,18 @@ pub enum Vim9Command {
         line: i64,
         column: i64,
     },
+    /// A specific native Quick Open result. Vim checks both the source and
+    /// the selected item against its live state before moving the cursor.
+    WorkbenchPick {
+        query: String,
+        window: i64,
+        buffer: i64,
+        changedtick: u64,
+        line: i64,
+        column: i64,
+        #[serde(flatten)]
+        target: Vim9WorkbenchPick,
+    },
     NextDiagnostic,
     PreviousDiagnostic,
     /// Scroll an existing window without focusing it or evaluating user text.
@@ -416,6 +432,14 @@ impl Vim9Command {
             {
                 return Err(invalid("Invalid Quick Open query"));
             }
+            Self::WorkbenchPick {
+                query,
+                buffer,
+                target,
+                ..
+            } if !target.valid_for(query, *buffer) => {
+                return Err(invalid("Invalid Quick Open target"));
+            }
             Self::Workbench {
                 window,
                 buffer,
@@ -431,11 +455,19 @@ impl Vim9Command {
                 line,
                 column,
                 ..
-            } if *window <= 0
-                || *buffer <= 0
+            }
+            | Self::WorkbenchPick {
+                window,
+                buffer,
+                changedtick,
+                line,
+                column,
+                ..
+            } if !(1..=i64::from(i32::MAX)).contains(window)
+                || !(1..=i64::from(i32::MAX)).contains(buffer)
                 || *changedtick > i64::MAX as u64
-                || *line <= 0
-                || *column <= 0 =>
+                || !(1..=i64::from(i32::MAX)).contains(line)
+                || !(1..=i64::from(i32::MAX)).contains(column) =>
             {
                 return Err(invalid("Invalid source-bound workbench action"));
             }
