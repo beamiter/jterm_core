@@ -114,9 +114,15 @@ endfunction
             'simple_prev_project_diagnostic', 'simple_peek_definition', 'simple_peek_references',
             'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
             'simple_fix_preview', 'simple_task_history', 'simple_task_log',
-            'simple_task_find', 'simple_replace']
+            'simple_task_find', 'simple_replace',
+            'simple_terminal_project', 'simple_terminal_project_pick', 'simple_terminal_pick',
+            'simple_terminal_quickfix', 'simple_task_run', 'simple_task_stop',
+            'simple_task_rerun_failed', 'simple_task_quickfix', 'simple_task_locations',
+            'simple_git_project_hunks', 'simple_project_diagnostics', 'simple_treesitter_pick',
+            'simple_remote', 'simple_remote_recent', 'simple_markdown_project_tasks',
+            'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed']
         # Unknown IDs and duplicates still occupy slots in the bounded input.
-        e.ex("let g:workbench_actions = repeat(['unknown'], 95) + ['simple_files'] + "
+        e.ex(f"let g:workbench_actions = repeat(['unknown'], {127 - len(actions)}) + ['simple_files'] + "
              + str(actions) + " + ['simple_recent']")
         state = e.snapshot()
         self.assertTrue(set(actions) <= set(state["capabilities"]))
@@ -161,6 +167,30 @@ endfunction
         e.request("workbench_query", query="@missing", ok=False, **source)
         recorded = (self.root / "queries.marker").read_text().splitlines()
         self.assertEqual(list(map(json.loads, recorded)), queries + ["=filter"] * 3)
+
+    def test_extended_queries_require_live_opt_in_and_cannot_be_actions_or_picks(self):
+        e = self.query_editor()
+        source = self.source(e.snapshot())
+        prefixes = "]$+&'?"
+        for prefix in prefixes:
+            e.request("workbench_query", query=prefix, ok=False, **source)
+        e.ex("let g:workbench_actions += ['simple_quick_query_v2']")
+        self.assertNotIn("simple_quick_query_v2", e.snapshot()["capabilities"])
+        e.ex("function! VimrcWorkbenchQueryV2(q) abort\n"
+             "call writefile([json_encode(a:q)], 'v2.marker', 'a')\n"
+             "return v:true\nendfunction")
+        self.assertIn("simple_quick_query_v2", e.snapshot()["capabilities"])
+        e.request("workbench", command="simple_quick_query_v2", ok=False, **source)
+        queries = [p + "中文 | quit" for p in prefixes]
+        for query in queries:
+            e.request("workbench_query", query=query, **source)
+            e.request("workbench_pick", query=query, ok=False, **source)
+        for query in ["?x\n", "+x\x80", "&" + "字" * 256]:
+            e.request("workbench_query", query=query, ok=False, **source)
+        e.ex("delfunction VimrcWorkbenchQueryV2")
+        e.request("workbench_query", query="?keys", ok=False, **source)
+        e.request("workbench_query", query="!text", **source)
+        self.assertEqual([json.loads(q) for q in (self.root / "v2.marker").read_text().splitlines()], queries)
 
     def test_quick_query_rejects_malformed_or_stale_sources_and_busy_vim(self):
         e = self.query_editor()

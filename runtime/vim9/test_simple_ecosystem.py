@@ -164,7 +164,9 @@ class SimpleEcosystemTests(unittest.TestCase):
         self.assert_pty_text(e, b"Discard the saved Git hunk")
         e.keys(b"\r")
         response = e.wait(lambda m: m.get("event") == "response" and m.get("id") == request_id)
-        self.assertTrue(response["ok"], response)
+        # A cancelled action must not count as a successful recent command.
+        self.assertFalse(response["ok"], response)
+        self.assertIn("cancelled", response["error"])
         self.assertEqual(self.requests(log, "undo"), [])
         self.assertEqual(e.file.read_bytes(), original_file)
         self.assertEqual(e.snapshot()["buffer"], source["buffer"])

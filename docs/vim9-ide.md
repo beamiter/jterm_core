@@ -15,6 +15,18 @@ center editor draws buffer-origin text with Vim's **GUI** highlight colors and
 attributes through native GUI text rendering. PTY input remains connected to
 real Vim; the GUI does not maintain another editable document.
 
+## Choose a launch mode
+
+Use `anvil --ide [path]` to open a project or file in Vim9. Use
+`anvil --terminal [directory]` to start a fresh shell and keep interactive
+`vim` on its PTY, even when automatic GUI routing is enabled. Replace
+`anvil` with `forge`, `ember`, `frost` or `aether` for the same launch
+options. Both accept `--` before a dash-leading path. The terminal override
+skips layout restoration for that launch and leaves saved preferences intact.
+For persistent terminal Vim, set `auto_gui = false` under `[vim9]` in the four
+native hosts, or turn off **Open interactive vim in Vim9 Workbench** in Aether.
+Vimrc commands such as `:VimrcGo` and `:VimrcActions` work in either mode.
+
 ## Vimrc workflows and workbench state
 
 The matching Vimrc exposes safe close/reopen and pinned LSP documentation as
@@ -317,6 +329,14 @@ opens the corresponding picker without an initial filter.
 | `~main` | Windows | `%lib` | Buffers |
 | `^cleanup` | TODOs | `,main` | Recent edits |
 | `;error` | Task output | `*test` | Related files |
+| `]release` | Compare a Git ref | `$fix` | Project commits |
+| `+TODO` | Search changed files with a Vim pattern | `&src` | Filter quickfix |
+| `'readme` | Recent files | `?paste` | Key bindings |
+
+The last three rows need the v16 Vimrc hook and matching host. For example,
+run `+TODO` and then `&src` to filter the results and jump to an unsaved
+edit. A bare `+` prompts for a pattern in Vim. Use `./+notes` for a file
+whose name starts with a reserved prefix.
 
 With matching Vimrc providers, `%lib` and `=unused` also show up to eight
 direct matches above the picker row in local sessions. Press Enter to
@@ -526,7 +546,7 @@ accept/cancel, code-action cancel and subsequent typing in the original buffer.
 
 ## Simple plugin groups and live service state
 
-The existing `Ctrl+Shift+P` picker includes five on-demand groups when the
+The existing `Ctrl+Shift+P` picker includes five default groups when the
 vimrc workbench provider is present. They do not enable any persistent IDE
 panels. Each group displays a summary from the same source-bound snapshot
 as the editor; selecting a group only changes the search query.
@@ -538,6 +558,19 @@ as the editor; selecting a group only changes the search query.
 | Tree | `>simpletree` | Toggle, reveal current file, refresh the open tree |
 | Plugins | `>simpleplug` | Status, update check, install, update, stop, diff, startup profile and health |
 | Status | `>simpleline` or `>simplestatusbar` | Toggle or inspect the actual SimpleLine statusbar provider |
+| Tasks | `>tasks` | Choose a configured task, stop, retry a failure, inspect history, search logs or export diagnostics |
+
+The Tasks button appears when the current local project has configured tasks
+or owns the most recent run. Vimrc reads `g:vimrc_tasks` from user settings.
+Running a task opens a chooser inside Vim. Stop and retry check project
+identity, and retry also checks the saved argument list. A failed test can
+send locations to quickfix, where `&src` filters them. The provider publishes
+the run number, name and phase on transitions. The host does not receive
+task arguments or log text in this summary.
+
+Other exact filters include `>simpleterminal` (find sessions, return to this
+project or import diagnostics), `>simplefinder`, `>simpletreesitter`,
+`>simpleremote`, `>simplewhichkey` and `>simplemarkdown`.
 
 These prefixes are exact provider filters. A suffix such as `>simplegit stage`
 fuzzy-searches only that group's actions. All Simple commands come from the

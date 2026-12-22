@@ -265,7 +265,13 @@ const WORKBENCH_ACTIONS = LEGACY_WORKBENCH_ACTIONS + [
   'simple_prev_project_diagnostic', 'simple_peek_definition', 'simple_peek_references',
   'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
   'simple_fix_preview', 'simple_task_history', 'simple_task_log',
-  'simple_task_find', 'simple_replace']
+  'simple_task_find', 'simple_replace',
+  'simple_terminal_project', 'simple_terminal_project_pick', 'simple_terminal_pick',
+  'simple_terminal_quickfix', 'simple_task_run', 'simple_task_stop',
+  'simple_task_rerun_failed', 'simple_task_quickfix', 'simple_task_locations',
+  'simple_git_project_hunks', 'simple_project_diagnostics', 'simple_treesitter_pick',
+  'simple_remote', 'simple_remote_recent', 'simple_markdown_project_tasks',
+  'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed']
 const WORKBENCH_SEMANTICS = ['definition', 'hover', 'references', 'format']
 
 def WorkbenchCapabilities(): list<string>
@@ -289,6 +295,9 @@ def WorkbenchCapabilities(): list<string>
     # vimrc versions and users who disable Quick Open retain filename syntax.
     if index(result, 'simple_quick_open') >= 0 && exists('*g:VimrcWorkbenchQuery')
       add(result, 'simple_quick_query')
+      if exists('*g:VimrcWorkbenchQueryV2')
+        add(result, 'simple_quick_query_v2')
+      endif
     endif
   catch
     # Optional user hooks may be reloading or their plugins may be absent.
@@ -333,6 +342,7 @@ def WorkbenchState(): dict<any>
     var remote = WorkbenchDict(provided, 'remote')
     var lsp = WorkbenchDict(provided, 'lsp')
     var plugins = WorkbenchDict(provided, 'plugins')
+    var task = WorkbenchDict(provided, 'task')
     var tree = WorkbenchDict(provided, 'tree')
     var statusline = WorkbenchDict(provided, 'statusline')
     # Never serialize the returned dictionary itself. A provider could carry
@@ -357,6 +367,10 @@ def WorkbenchState(): dict<any>
         total: WorkbenchCount(plugins, 'total'), completed: WorkbenchCount(plugins, 'completed'),
         installed: WorkbenchCount(plugins, 'installed'), updated: WorkbenchCount(plugins, 'updated'),
         errors: WorkbenchCount(plugins, 'errors')},
+      # The ID distinguishes consecutive fast runs with identical outcomes
+      # even when they both finish inside the 40 ms state coalescing window.
+      task: {id: WorkbenchCount(task, 'id'), name: WorkbenchText(task, 'name', 48),
+        phase: WorkbenchText(task, 'phase', 16)},
       tree: {available: WorkbenchBool(tree, 'available'), visible: WorkbenchBool(tree, 'visible'),
         root: WorkbenchText(tree, 'root', 4096)},
       statusline: {available: WorkbenchBool(statusline, 'available'), enabled: WorkbenchBool(statusline, 'enabled')}}
@@ -4314,13 +4328,19 @@ def InvokeWorkbench(action: string, query: string = '')
   try
     EmitRender(true)
     FlushSendBatch()
-    if action ==# 'simple_quick_query'
-      var accepted: any = call('g:VimrcWorkbenchQuery', [query])
+    if action ==# 'simple_quick_query' || action ==# 'simple_quick_query_v2'
+      var hook = action ==# 'simple_quick_query' ? 'g:VimrcWorkbenchQuery' : 'g:VimrcWorkbenchQueryV2'
+      var accepted: any = call(hook, [query])
       if type(accepted) != v:t_bool || !accepted
         throw 'This Quick Open provider is unavailable for the current buffer'
       endif
     else
-      call('g:VimrcWorkbenchAction', [action])
+      # Legacy providers return nothing. A modern picker can explicitly
+      # decline (for example, a cancelled task must not enter recent actions).
+      var dispatched: any = call('g:VimrcWorkbenchAction', [action])
+      if type(dispatched) == v:t_bool && !dispatched
+        throw 'Workbench action cancelled or unavailable'
+      endif
     endif
   finally
     workbenchActionDepth -= 1
@@ -4479,7 +4499,12 @@ def RunWorkbench(request: dict<any>, action: string)
   if isQuery
     query = RequiredString(request, 'query', 1024)
     var prefix = strcharpart(query, 0, 1)
-    if stridx('@#!=~%^,;*', prefix) < 0 || (prefix ==# '~' && stridx(query, '/') >= 0)
+    if stridx("]$+&'?", prefix) >= 0
+      command = 'simple_quick_query_v2'
+    elseif stridx('@#!=~%^,;*', prefix) < 0 || (prefix ==# '~' && stridx(query, '/') >= 0)
+      throw 'Invalid Quick Open query'
+    endif
+    if empty(prefix)
         || strchars(query) > 256 || query =~# '[\x00-\x1f\x7f-\x9f]'
       throw 'Invalid Quick Open query'
     endif

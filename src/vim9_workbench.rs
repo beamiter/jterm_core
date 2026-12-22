@@ -103,6 +103,24 @@ pub enum Vim9WorkbenchAction {
     SimpleTaskLog,
     SimpleTaskFind,
     SimpleReplace,
+    SimpleTerminalProject,
+    SimpleTerminalProjectPick,
+    SimpleTerminalPick,
+    SimpleTerminalQuickfix,
+    SimpleTaskRun,
+    SimpleTaskStop,
+    SimpleTaskRerunFailed,
+    SimpleTaskQuickfix,
+    SimpleTaskLocations,
+    SimpleGitProjectHunks,
+    SimpleProjectDiagnostics,
+    SimpleTreesitterPick,
+    SimpleRemote,
+    SimpleRemoteRecent,
+    SimpleMarkdownProjectTasks,
+    SimpleFinderQuickfix,
+    SimpleKeySearch,
+    SimpleGitGrepChanged,
 }
 
 impl Vim9WorkbenchAction {
@@ -116,7 +134,7 @@ impl Vim9WorkbenchAction {
         (Self::SimpleChanges, "Changes"),
     ];
 
-    pub const ALL: [Self; 96] = [
+    pub const ALL: [Self; 114] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -213,6 +231,24 @@ impl Vim9WorkbenchAction {
         Self::SimpleTaskLog,
         Self::SimpleTaskFind,
         Self::SimpleReplace,
+        Self::SimpleTerminalProject,
+        Self::SimpleTerminalProjectPick,
+        Self::SimpleTerminalPick,
+        Self::SimpleTerminalQuickfix,
+        Self::SimpleTaskRun,
+        Self::SimpleTaskStop,
+        Self::SimpleTaskRerunFailed,
+        Self::SimpleTaskQuickfix,
+        Self::SimpleTaskLocations,
+        Self::SimpleGitProjectHunks,
+        Self::SimpleProjectDiagnostics,
+        Self::SimpleTreesitterPick,
+        Self::SimpleRemote,
+        Self::SimpleRemoteRecent,
+        Self::SimpleMarkdownProjectTasks,
+        Self::SimpleFinderQuickfix,
+        Self::SimpleKeySearch,
+        Self::SimpleGitGrepChanged,
     ];
 
     pub fn capability(self) -> &'static str {
@@ -313,6 +349,24 @@ impl Vim9WorkbenchAction {
             Self::SimpleTaskLog => "simple_task_log",
             Self::SimpleTaskFind => "simple_task_find",
             Self::SimpleReplace => "simple_replace",
+            Self::SimpleTerminalProject => "simple_terminal_project",
+            Self::SimpleTerminalProjectPick => "simple_terminal_project_pick",
+            Self::SimpleTerminalPick => "simple_terminal_pick",
+            Self::SimpleTerminalQuickfix => "simple_terminal_quickfix",
+            Self::SimpleTaskRun => "simple_task_run",
+            Self::SimpleTaskStop => "simple_task_stop",
+            Self::SimpleTaskRerunFailed => "simple_task_rerun_failed",
+            Self::SimpleTaskQuickfix => "simple_task_quickfix",
+            Self::SimpleTaskLocations => "simple_task_locations",
+            Self::SimpleGitProjectHunks => "simple_git_project_hunks",
+            Self::SimpleProjectDiagnostics => "simple_project_diagnostics",
+            Self::SimpleTreesitterPick => "simple_treesitter_pick",
+            Self::SimpleRemote => "simple_remote",
+            Self::SimpleRemoteRecent => "simple_remote_recent",
+            Self::SimpleMarkdownProjectTasks => "simple_markdown_project_tasks",
+            Self::SimpleFinderQuickfix => "simple_finder_quickfix",
+            Self::SimpleKeySearch => "simple_key_search",
+            Self::SimpleGitGrepChanged => "simple_git_grep_changed",
         }
     }
 
@@ -414,6 +468,24 @@ impl Vim9WorkbenchAction {
             Self::SimpleTaskLog => "Simple: Show project task output",
             Self::SimpleTaskFind => "Simple: Search project task output",
             Self::SimpleReplace => "Simple: Find and replace in project",
+            Self::SimpleTerminalProject => "Simple: Return to the last project terminal",
+            Self::SimpleTerminalProjectPick => "Simple: Pick a terminal in this project",
+            Self::SimpleTerminalPick => "Simple: Find terminal session",
+            Self::SimpleTerminalQuickfix => "Simple: Import terminal diagnostics to quickfix",
+            Self::SimpleTaskRun => "Simple: Run project task or test",
+            Self::SimpleTaskStop => "Simple: Stop running project task",
+            Self::SimpleTaskRerunFailed => "Simple: Rerun last failed project task",
+            Self::SimpleTaskQuickfix => "Simple: Send task diagnostics to quickfix",
+            Self::SimpleTaskLocations => "Simple: Send task diagnostics to this window",
+            Self::SimpleGitProjectHunks => "Simple: List unstaged project Git hunks in quickfix",
+            Self::SimpleProjectDiagnostics => "Simple: Collect diagnostics for the local project",
+            Self::SimpleTreesitterPick => "Simple: Find syntax symbols",
+            Self::SimpleRemote => "Simple: Choose SSH host or Docker container",
+            Self::SimpleRemoteRecent => "Simple: Find recent remote workspaces",
+            Self::SimpleMarkdownProjectTasks => "Simple: Find project Markdown tasks",
+            Self::SimpleFinderQuickfix => "Simple: Filter quickfix results",
+            Self::SimpleKeySearch => "Simple: Search mappings and plugin actions",
+            Self::SimpleGitGrepChanged => "Simple: Search changed and untracked files",
         }
     }
 
@@ -537,6 +609,31 @@ impl Vim9WorkbenchAction {
             Self::SimpleTaskLog => &["task log", "查看任务输出"],
             Self::SimpleTaskFind => &["find task logs", "搜索项目任务日志"],
             Self::SimpleReplace => &["project replace preview", "预览项目替换"],
+            Self::SimpleTerminalProject => &["last workspace shell", "返回本项目终端"],
+            Self::SimpleTerminalProjectPick => &["choose project shell", "选择本项目终端"],
+            Self::SimpleTerminalPick => &["search terminal sessions", "搜索终端会话"],
+            Self::SimpleTerminalQuickfix => &[
+                "import terminal output errors",
+                "导入终端诊断到快速修复列表",
+            ],
+            Self::SimpleTaskRun => &["choose project task test build", "选择项目任务"],
+            Self::SimpleTaskStop => &["cancel task", "停止项目任务"],
+            Self::SimpleTaskRerunFailed => &["retry failed task", "重跑最近失败的任务"],
+            Self::SimpleTaskQuickfix => &["task errors quickfix", "把任务诊断导入快速修复列表"],
+            Self::SimpleTaskLocations => &["task errors location list", "把任务诊断导入位置列表"],
+            Self::SimpleGitProjectHunks => &["project hunks quickfix", "列出项目未暂存改动块"],
+            Self::SimpleProjectDiagnostics => {
+                &["project diagnostics quickfix", "汇总本地项目缓存的诊断"]
+            }
+            Self::SimpleTreesitterPick => &["tree sitter find symbol", "搜索当前文件的语法符号"],
+            Self::SimpleRemote => &["connect ssh docker", "选择远程主机或容器"],
+            Self::SimpleRemoteRecent => &["recent remote projects", "最近的远程工作区"],
+            Self::SimpleMarkdownProjectTasks => {
+                &["project todo checklist", "搜索项目 Markdown 待办"]
+            }
+            Self::SimpleFinderQuickfix => &["filter quickfix problems", "筛选快速修复列表"],
+            Self::SimpleKeySearch => &["search keyboard shortcuts", "搜索快捷键与插件动作"],
+            Self::SimpleGitGrepChanged => &["grep changed files", "搜索 Git 改动文件"],
         }
     }
 
@@ -558,7 +655,9 @@ impl Vim9WorkbenchAction {
             | Self::SimpleGitPickLog
             | Self::SimpleGitPickFileLog
             | Self::SimpleGitReview
-            | Self::SimpleGitReviewStaged => Some("simplegit"),
+            | Self::SimpleGitReviewStaged
+            | Self::SimpleGitProjectHunks
+            | Self::SimpleGitGrepChanged => Some("simplegit"),
             Self::SimpleOutline
             | Self::SimpleImplementation
             | Self::SimpleTypeDefinition
@@ -590,7 +689,8 @@ impl Vim9WorkbenchAction {
             | Self::SimplePrevProjectDiagnostic
             | Self::SimplePeekDefinition
             | Self::SimplePeekReferences
-            | Self::SimpleRenamePreview => Some("simplecc"),
+            | Self::SimpleRenamePreview
+            | Self::SimpleProjectDiagnostics => Some("simplecc"),
             Self::SimpleTreeToggle | Self::SimpleTreeReveal | Self::SimpleTreeRefresh => {
                 Some("simpletree")
             }
@@ -609,7 +709,33 @@ impl Vim9WorkbenchAction {
             | Self::SimpleTerminalPrevious
             | Self::SimpleTerminalSendLine
             | Self::SimpleTerminalList
-            | Self::SimpleTerminalHealth => Some("simpleterminal"),
+            | Self::SimpleTerminalHealth
+            | Self::SimpleTerminalProject
+            | Self::SimpleTerminalProjectPick
+            | Self::SimpleTerminalPick
+            | Self::SimpleTerminalQuickfix => Some("simpleterminal"),
+            Self::SimpleTaskRun
+            | Self::SimpleTaskStop
+            | Self::SimpleTaskRerunFailed
+            | Self::SimpleTaskQuickfix
+            | Self::SimpleTaskLocations
+            | Self::SimpleTaskHistory
+            | Self::SimpleTaskLog
+            | Self::SimpleTaskFind => Some("tasks"),
+            Self::SimpleFiles
+            | Self::SimpleRecent
+            | Self::SimpleBuffers
+            | Self::SimpleGrep
+            | Self::SimpleFinderWindows
+            | Self::SimpleFinderRelated
+            | Self::SimpleFinderChanges
+            | Self::SimpleFinderQuickfix => Some("simplefinder"),
+            Self::SimpleRemote | Self::SimpleRemoteRecent => Some("simpleremote"),
+            Self::SimpleTreesitterPick => Some("simpletreesitter"),
+            Self::SimpleMarkdownPreview | Self::SimpleMarkdownProjectTasks => {
+                Some("simplemarkdown")
+            }
+            Self::SimpleKeys | Self::SimpleKeySearch => Some("simplewhichkey"),
             _ => None,
         }
     }
@@ -681,6 +807,27 @@ pub struct Vim9WorkbenchStatusline {
     pub enabled: bool,
 }
 
+/// Project-scoped display data. Arguments, output and command lines stay in Vim.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Vim9WorkbenchTask {
+    pub id: u64,
+    pub name: String,
+    pub phase: String,
+}
+
+impl Vim9WorkbenchTask {
+    fn summary(&self) -> Option<String> {
+        match self.phase.as_str() {
+            "idle" => Some("Choose a project task to run".into()),
+            "running" | "done" | "failed" | "timeout" | "cancelled" if !self.name.is_empty() => {
+                Some(format!("{} · {}", self.name, self.phase))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// On-demand navigation inside the existing native command picker. Queries
 /// select finite action groups; no provider command is executed by browsing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -724,6 +871,7 @@ pub struct Vim9WorkbenchState {
     pub remote: Vim9WorkbenchRemote,
     pub lsp: Vim9WorkbenchLsp,
     pub plugins: Vim9WorkbenchPlugins,
+    pub task: Vim9WorkbenchTask,
     pub tree: Vim9WorkbenchTree,
     pub statusline: Vim9WorkbenchStatusline,
 }
@@ -750,6 +898,11 @@ impl Vim9WorkbenchState {
         text(&mut self.lsp.status, 256);
         text(&mut self.plugins.operation, 64);
         text(&mut self.tree.root, 4096);
+        self.task.id = self.task.id.min(1_000_000);
+        text(&mut self.task.name, 48);
+        if self.remote.connected || self.task.summary().is_none() {
+            self.task = Vim9WorkbenchTask::default();
+        }
         for value in [
             &mut self.git.ahead,
             &mut self.git.behind,
@@ -851,6 +1004,11 @@ impl Vim9WorkbenchState {
                 parts.push(format!("Plugins {} errors", self.plugins.errors));
             }
         }
+        if self.task.phase != "idle" {
+            if let Some(summary) = self.task.summary() {
+                parts.push(format!("Task {summary}"));
+            }
+        }
         if self.remote.connected {
             parts.push(if self.remote.label.is_empty() {
                 "remote".into()
@@ -941,30 +1099,34 @@ impl Vim9WorkbenchState {
         } else {
             "SimpleLine disabled · toggle or inspect from this group".into()
         };
-        [
+        let mut groups = vec![
             ("Git", ">simplegit", git),
             ("Code", ">simplecc", code),
             ("Tree", ">simpletree", tree),
             ("Plugins", ">simpleplug", plugins),
             ("Status", ">simpleline", status),
-        ]
-        .into_iter()
-        .map(|(title, query, summary)| Vim9WorkbenchSection {
-            title,
-            query,
-            // Long workspace paths must not push all command rows out of a
-            // small picker. The full value remains in the workbench state.
-            summary: if summary.chars().count() > 256 {
-                summary
-                    .chars()
-                    .take(255)
-                    .chain(std::iter::once('…'))
-                    .collect()
-            } else {
-                summary
-            },
-        })
-        .collect()
+        ];
+        if let Some(summary) = self.task.summary() {
+            groups.push(("Tasks", ">tasks", summary));
+        }
+        groups
+            .into_iter()
+            .map(|(title, query, summary)| Vim9WorkbenchSection {
+                title,
+                query,
+                // Long workspace paths must not push all command rows out of a
+                // small picker. The full value remains in the workbench state.
+                summary: if summary.chars().count() > 256 {
+                    summary
+                        .chars()
+                        .take(255)
+                        .chain(std::iter::once('…'))
+                        .collect()
+                } else {
+                    summary
+                },
+            })
+            .collect()
     }
 }
 
@@ -981,6 +1143,33 @@ mod tests {
             assert!(!action.title().is_empty());
             assert!(!action.aliases().is_empty());
         }
+    }
+
+    #[test]
+    fn task_status_only_uses_known_local_project_state() {
+        let mut state = Vim9WorkbenchState {
+            provider: "simple".into(),
+            task: Vim9WorkbenchTask {
+                id: 1,
+                name: "test".repeat(16),
+                phase: "running".into(),
+            },
+            ..Default::default()
+        };
+        state.bound(0, 0, 0);
+        assert_eq!(state.task.name.len(), 48);
+        assert!(state.status_text().contains("running"));
+        let group = state.sections().pop().unwrap();
+        assert!(group.matches_query(">tasks stop"));
+        assert!(group.summary.ends_with("running"));
+        state.task.phase = "unknown".into();
+        state.bound(0, 0, 0);
+        assert_eq!(state.task, Vim9WorkbenchTask::default());
+        state.task.phase = "idle".into();
+        assert_eq!(state.sections().pop().unwrap().title, "Tasks");
+        state.remote.connected = true;
+        state.bound(0, 0, 0);
+        assert!(!state.sections().iter().any(|s| s.title == "Tasks"));
     }
 
     #[test]

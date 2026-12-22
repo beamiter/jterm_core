@@ -23,11 +23,30 @@ pub struct Vim9SimpleQuery {
 impl Vim9SimpleQuery {
     pub(super) const CAPABILITY: &'static str = "simple_quick_query";
 
+    pub(super) const EXTENDED: &'static str = "simple_quick_query_v2";
+
+    /// Older Vimrc sessions retain literal filename syntax for the new prefixes.
+    pub fn extended(snapshot: &Vim9Snapshot) -> bool {
+        Self::supported(snapshot) && snapshot.capabilities.iter().any(|id| id == Self::EXTENDED)
+    }
+
     pub fn supported(snapshot: &Vim9Snapshot) -> bool {
         snapshot
             .capabilities
             .iter()
             .any(|id| id == Self::CAPABILITY)
+    }
+
+    fn extra_route(input: &str) -> Option<&'static str> {
+        Some(match input.as_bytes().first()? {
+            b']' => "Compare Git ref",
+            b'$' => "Git commits",
+            b'+' => "Search changed files",
+            b'&' => "Quickfix",
+            b'\'' => "Recent files",
+            b'?' => "Key bindings",
+            _ => return None,
+        })
     }
 
     pub(super) fn route(input: &str) -> Option<&'static str> {
@@ -42,7 +61,7 @@ impl Vim9SimpleQuery {
             b',' => "Recent edits",
             b';' => "Task output",
             b'*' => "Related files",
-            _ => return None,
+            _ => return Self::extra_route(input),
         })
     }
 
@@ -57,6 +76,9 @@ impl Vim9SimpleQuery {
     /// but invalid query stays a disabled result and cannot open a file.
     pub fn parse(input: &str, snapshot: &Vim9Snapshot) -> Option<Self> {
         let label = Self::route(input)?;
+        if Self::extra_route(input).is_some() && !Self::extended(snapshot) {
+            return None;
+        }
         Self::supported(snapshot).then(|| Self {
             label,
             query: Self::valid_text(input).then(|| input.to_owned()),
@@ -140,9 +162,14 @@ impl Vim9SimpleQuery {
         {
             return Err("The Vim target changed. Reopen Quick Open");
         }
-        self.query
+        let query = self
+            .query
             .as_deref()
-            .ok_or("Enter up to 256 characters without control characters")
+            .ok_or("Enter up to 256 characters without control characters")?;
+        if Self::extra_route(query).is_some() && !Self::extended(snapshot) {
+            return Err("Extended Quick Open is no longer available in Vim");
+        }
+        Ok(query)
     }
 
     pub fn unavailable_reason(&self, snapshot: &Vim9Snapshot) -> Option<&'static str> {
@@ -394,6 +421,27 @@ mod tests {
         state.capabilities = vec!["simple_quick_open".into()];
         assert!(Vim9SimpleQuery::parse(input, &state).is_none());
         assert!(row.command(&state).is_err());
+    }
+
+    #[test]
+    fn extended_queries_require_an_opt_in_at_lookup_and_activation() {
+        let old = editor();
+        let mut new = old.clone();
+        new.capabilities.push("simple_quick_query_v2".into());
+        for prefix in "]$+&'?".chars() {
+            let query = format!("{prefix}源 | quit");
+            assert!(Vim9SimpleQuery::parse(&query, &old).is_none());
+            assert!(Vim9SimpleQuery::parse(&format!("./{query}"), &new).is_none());
+            let row = Vim9SimpleQuery::parse(&query, &new).unwrap();
+            assert!(row.command(&old).is_err());
+            let frame = row.command(&new).unwrap().frame(1).unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&frame).unwrap()["query"],
+                query
+            );
+        }
+        new.capabilities.remove(0);
+        assert!(!Vim9SimpleQuery::extended(&new));
     }
 
     #[test]

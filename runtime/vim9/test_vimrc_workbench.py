@@ -133,6 +133,14 @@ for line in sys.stdin:
             },
         )
         self.editors.append(e)
+        if start_cc and interaction_fixture:
+            # The bridge can authenticate before SimpleCC has processed the
+            # fixture's initialize reply. Probe the live provider before input.
+            deadline = time.monotonic() + 6
+            while e.snapshot()["workbench"]["lsp"]["status"] != "ready":
+                if time.monotonic() >= deadline:
+                    self.fail("SimpleCC did not finish initializing the interaction fixture")
+                e.pump(0.025)
         return e
 
     def capture(self, e: Editor, expression: str, *, input_evidence=None):

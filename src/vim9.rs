@@ -47,7 +47,7 @@ mod workbench;
 pub use workbench::{
     Vim9WorkbenchAction, Vim9WorkbenchDiagnostics, Vim9WorkbenchGit, Vim9WorkbenchLsp,
     Vim9WorkbenchPlugins, Vim9WorkbenchRemote, Vim9WorkbenchSection, Vim9WorkbenchState,
-    Vim9WorkbenchStatusline, Vim9WorkbenchTree,
+    Vim9WorkbenchStatusline, Vim9WorkbenchTask, Vim9WorkbenchTree,
 };
 
 #[path = "vim9_render.rs"]
@@ -1262,6 +1262,7 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                         | "format"
                         | "reopen_buffer"
                         | Vim9SimpleQuery::CAPABILITY
+                        | Vim9SimpleQuery::EXTENDED
                 ) || Vim9WorkbenchAction::ALL
                     .iter()
                     .any(|action| action.capability() == capability)
@@ -2396,13 +2397,18 @@ mod tests {
             render_resync: false,
             render_publisher: render_watch::Publisher::default(),
         });
-        apply_event(json!({"event":"state","buffers":vec![json!({"id":1});300],"capabilities":["eval","definition","definition","format","simple_quick_query"],"search":{"query":"needle","count":256,"truncated":3,"exit_code":2,"errors":vec!["search failed";12]}}), &shared).unwrap();
+        apply_event(json!({"event":"state","buffers":vec![json!({"id":1});300],"capabilities":["eval","definition","definition","format","simple_quick_query","simple_quick_query_v2"],"search":{"query":"needle","count":256,"truncated":3,"exit_code":2,"errors":vec!["search failed";12]}}), &shared).unwrap();
         let snapshot = &shared.lock().snapshot;
         assert_eq!(snapshot.buffers.len(), MAX_ITEMS);
         assert!(snapshot.buffers_truncated);
         assert_eq!(
             snapshot.capabilities,
-            ["definition", "format", "simple_quick_query"]
+            [
+                "definition",
+                "format",
+                "simple_quick_query",
+                "simple_quick_query_v2"
+            ]
         );
         assert_eq!(snapshot.search.query, "needle");
         assert_eq!(snapshot.search.exit_code, 2);

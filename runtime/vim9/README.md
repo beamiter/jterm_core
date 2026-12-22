@@ -439,12 +439,13 @@ sources arbitrary project-local files:
 def g:VimrcWorkbenchCapabilities(): list<string>
 def g:VimrcWorkbenchAction(action: string)
 def g:VimrcWorkbenchQuery(query: string): bool
+def g:VimrcWorkbenchQueryV2(query: string): bool
 def g:VimrcWorkbenchState(): dict<any>
 def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the 96 fixed
+accepts only `definition`, `hover`, `references`, `format` and the 114 fixed
 `simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
 IDs first. The bridge reads the first 128 entries before filtering and
 deduplicating, so unknown IDs and duplicates use input slots. Existing typed
@@ -510,6 +511,21 @@ all text input, item selection and confirmation.
 | `simple_rename_preview`, `simple_format_preview`, `simple_imports_preview`, `simple_fix_preview` | Preview language edits |
 | `simple_task_history`, `simple_task_log`, `simple_task_find` | Browse task history, inspect logs or search output |
 | `simple_replace` | Preview project replacements |
+| `simple_task_run`, `simple_task_stop`, `simple_task_rerun_failed` | Choose, stop or retry a project task |
+| `simple_task_quickfix`, `simple_task_locations` | Export task positions to quickfix or a window location list |
+| `simple_terminal_project`, `simple_terminal_project_pick`, `simple_terminal_pick` | Return to a project shell or select a session |
+| `simple_terminal_quickfix`, `simple_finder_quickfix` | Import terminal diagnostics or filter quickfix |
+| `simple_git_project_hunks`, `simple_git_grep_changed` | List unstaged hunks or search changed files |
+| `simple_project_diagnostics`, `simple_treesitter_pick` | Collect project diagnostics or pick a syntax symbol |
+| `simple_remote`, `simple_remote_recent` | Choose a remote host or reopen a workspace |
+| `simple_markdown_project_tasks`, `simple_key_search` | Find Markdown tasks or key bindings |
+
+The optional `task` summary contains a run ID (0–1,000,000), name (48
+characters) and phase (`idle`, `running`, `done`, `failed`, `timeout` or
+`cancelled`). Missing and remote task state is hidden. The run ID distinguishes
+fast retries whose start and finish fit in one state update. No arguments or
+log records are copied. An explicit Vim Boolean `false` from the action hook
+reports cancellation or refusal. Legacy hooks may return nothing.
 
 Every native command palette offers this finite catalog with aliases such as
 `>simple`, `>simpletree`, `>simpleterminal`, `>git`, `>markdown` and `>workbench`. Absent plugins, disabled actions
@@ -529,7 +545,7 @@ A cursor move before dispatch therefore rejects the action even when the
 buffer's changedtick has not changed. Both coordinates must be positive
 integers and match the current cursor. Supplying only one is invalid. For
 the 64 pre-v13 actions, older hosts may omit both fields and retain the
-earlier source-identity checks. The 32 new actions require both fields.
+earlier source-identity checks. The 50 newer actions require both fields.
 
 When `simple_quick_open` is available and the optional query hook exists, the
 bridge also advertises `simple_quick_query`. The hook receives one string
@@ -540,6 +556,13 @@ The synthetic capability occupies no action slot and cannot be invoked as a
 ```json
 {"id":43,"action":"workbench_query","query":"@handle_event","window":1001,"buffer":3,"changedtick":7,"line":12,"column":5}
 ```
+
+The optional `VimrcWorkbenchQueryV2` hook adds `simple_quick_query_v2`
+only alongside `simple_quick_query`. The same source-bound request routes
+`]`, `$`, `+`, `&`, `'` and `?` through V2. The original ten prefixes continue
+to use the original hook. Both capabilities are checked again at dispatch.
+Neither capability can be passed as a bare action, and the extra prefixes
+cannot be used as direct `workbench_pick` targets.
 
 Expand the `Vim9SimpleQuery` returned by `parse` using `rows(snapshot, 9)`.
 Keep each returned query with its displayed result and call `command`

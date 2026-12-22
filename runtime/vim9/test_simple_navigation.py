@@ -153,7 +153,9 @@ for line in sys.stdin:
                 before = e.snapshot()
                 e.screen.clear()
                 self.workbench(e, 'simple_workspace_symbols')
-                self.assert_pty_text(e, b'Workspace Symbol')
+                # SimpleCC changed the title when it added :kind filters.
+                # The live input prompt is identical on both versions.
+                self.assert_pty_text(e, b'Type to search workspace symbols...')
                 frame = e.gui_frame()
                 self.assertFalse(frame['supported'])
                 self.assertIn('popup', frame['fallback_reason'].lower())

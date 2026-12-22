@@ -11,6 +11,7 @@ import test_vimrc_workbench as workbench
 
 PLUGINS = workbench.PLUGINS + ("simpleterminal",)
 AVAILABLE = workbench.AVAILABLE and (workbench.PLUGIN_ROOT / "simpleterminal/plugin/simpleterminal.vim").is_file()
+FINDER = (workbench.PLUGIN_ROOT / "simplefinder/plugin/simplefinder.vim").is_file()
 
 
 @unittest.skipUnless(AVAILABLE, "Needs Vim and the actual Simple plugin checkouts")
@@ -18,10 +19,11 @@ class WorkbenchWorkflowTests(unittest.TestCase):
     setUp = workbench.VimrcWorkbenchTests.setUp
     tearDown = workbench.VimrcWorkbenchTests.tearDown
     capture = workbench.VimrcWorkbenchTests.capture
+    assert_pty_text = workbench.VimrcWorkbenchTests.assert_pty_text
     workbench = workbench.VimrcWorkbenchTests.workbench
 
-    def editor(self, extra_setup=""):
-        return workbench.VimrcWorkbenchTests.editor(self, plugins=PLUGINS, extra_setup=extra_setup)
+    def editor(self, extra_setup="", plugins=PLUGINS):
+        return workbench.VimrcWorkbenchTests.editor(self, plugins=plugins, extra_setup=extra_setup)
 
     def until(self, editor, predicate):
         deadline = time.monotonic() + 4
@@ -104,7 +106,7 @@ for line in sys.stdin:
         e.ex('setlocal filetype=markdown')
         self.assertFalse(self.capture(e, "simplecc#WorkbenchSupports('diagnostics')"))
 
-    def terminal_editor(self):
+    def terminal_editor(self, plugins=PLUGINS):
         (self.root / '.git').mkdir()
         receiver = self.root / 'receiver.py'
         receiver.write_text("import sys\nfrom pathlib import Path\nfor line in sys.stdin:\n with Path(sys.argv[1]).open('a') as f:f.write(line)\n")
@@ -115,10 +117,93 @@ for line in sys.stdin:
             "let g:test_terminal_spec = json_decode(" + workbench.vim_string(json.dumps(spec)) + ")",
             "let g:SimpleTerminalSpecProvider = {argument -> copy(g:test_terminal_spec)}",
         ])
-        return self.editor(setup)
+        return self.editor(setup, plugins)
+
+    def close_terminals(self, e, count):
+        # Redraw after cleanup so a pending terminal notification cannot
+        # leave Vim waiting for hit-enter instead of returning to Normal.
+        for _ in range(count):
+            e.ex("execute 'SimpleTerminalKill' | redraw")
 
     def received_lines(self):
         return self.received.read_text().splitlines() if self.received.exists() else []
+
+    @unittest.skipUnless(FINDER, "Needs the actual SimpleFinder checkout")
+    def test_terminal_pickers_distinguish_all_sessions_from_the_project(self):
+        e = self.terminal_editor((*PLUGINS, 'simplefinder'))
+        source = e.snapshot()
+        self.assertNotIn('simple_terminal_project_pick', source['capabilities'])
+        other = self.root / 'other-project'
+        other.mkdir()
+        for name, cwd in (('source', self.root), ('outside', other)):
+            e.ex("let g:test_terminal_spec.cwd = " + workbench.vim_string(cwd)
+                 + " | call simpleterminal#New('') | call simpleterminal#SetAlias('@"
+                 + name + "') | call simpleterminal#Hide()")
+        e.screen.clear()
+        self.workbench(e, 'simple_terminal_pick')
+        self.assert_pty_text(e, b'@outside')
+        e.keys(b"\x1b")
+        e.state_where(lambda s: s.get('buffer') == source['buffer'])
+        e.screen.clear()
+        self.workbench(e, 'simple_terminal_project_pick')
+        self.assert_pty_text(e, b'@source')
+        self.assertNotIn(b'@outside', e.screen)
+        e.keys('\r')
+        e.state_where(lambda s: s.get('mode') in ('t', 'nt'))
+        e.keys(b"\x1b[19~")
+        e.state_where(lambda s: s.get('mode') == 'n' and s.get('buffer') == source['buffer'])
+        state = self.capture(e, 'simpleterminal#State()')
+        self.assertEqual(len(state['sessions']), 2)
+        self.assertEqual(state['sessions'][state['current']]['alias'], '@source')
+        self.assertEqual(self.received_lines(), [])
+        self.close_terminals(e, 2)
+
+    def test_terminal_diagnostics_are_bound_to_the_live_project_session(self):
+        e = self.terminal_editor()
+        for action in ('simple_terminal_project', 'simple_terminal_quickfix'):
+            self.assertNotIn(action, e.snapshot()['capabilities'])
+            self.workbench(e, action, ok=False)
+
+        # Write a diagnostic to a real, hidden Vim terminal and keep it alive.
+        report = ['python3', '-u', '-c', 'print("main.txt:2:3:terminal error"); input()']
+        e.ex("let g:test_terminal_spec.command = json_decode("
+             + workbench.vim_string(json.dumps(report)) + ")"
+             + " | let g:source_term = simpleterminal#Run('') | call simpleterminal#Hide()")
+        self.until(e, lambda: 'terminal error' in self.capture(e, 'term_getline(g:source_term, 1)'))
+        source = e.snapshot()
+        self.assertIn('simple_terminal_project', source['capabilities'])
+        self.assertIn('simple_terminal_quickfix', source['capabilities'])
+        self.assertNotIn('simple_terminal_project_pick', source['capabilities'], 'no SimpleFinder')
+        e.keys('j')
+        e.state_where(lambda s: s.get('line') == 2)
+        self.workbench(e, 'simple_terminal_quickfix', state=source, ok=False)
+        self.assertEqual(self.capture(e, 'getqflist()'), [])
+        self.workbench(e, 'simple_terminal_quickfix')
+        items = self.capture(e, 'getqflist()')
+        self.assertEqual(len(items), 1)
+        self.assertEqual([items[0][k] for k in ('bufnr', 'lnum', 'col', 'text')],
+                         [source['buffer'], 2, 3, 'terminal error'])
+        terminal = self.capture(e, 'g:source_term')
+        self.assertEqual(self.capture(e, "getqflist({'context': 0}).context.simpleterminal"), terminal)
+
+        # A terminal from another project cannot replace the existing list.
+        other = self.root / 'other-project'
+        other.mkdir()
+        e.ex("let g:test_terminal_spec.cwd = " + workbench.vim_string(other)
+             + " | call simpleterminal#New('') | call simpleterminal#Hide()")
+        self.assertIn('simple_terminal_project', e.snapshot()['capabilities'])
+        self.assertNotIn('simple_terminal_quickfix', e.snapshot()['capabilities'])
+        self.workbench(e, 'simple_terminal_quickfix', ok=False)
+        self.assertEqual(self.capture(e, 'getqflist()'), items)
+
+        self.workbench(e, 'simple_terminal_project')
+        visible = e.state_where(lambda s: s.get('mode') in ('t', 'nt'))
+        self.assertEqual(visible['buffer'], terminal)
+        e.keys(b"\x1b[19~")  # F8 hides the terminal and restores the source.
+        e.state_where(lambda s: s.get('mode') == 'n' and s.get('buffer') == source['buffer'])
+        self.assertIn('simple_terminal_quickfix', e.snapshot()['capabilities'])
+        self.assertEqual(self.capture(e, 'len(simpleterminal#State().sessions)'), 2)
+        self.close_terminals(e, 2)
 
     def test_terminal_line_uses_existing_owned_workspace_and_rejects_stale_source(self):
         e = self.terminal_editor()
@@ -147,8 +232,7 @@ for line in sys.stdin:
         self.workbench(e, 'simple_terminal_send_line', ok=False)
         self.assertEqual(self.received_lines(), [text])
         self.assertEqual(e.file.read_text(), 'original line\nsecond line\n')
-        e.ex('SimpleTerminalKill')
-        e.ex('SimpleTerminalKill')
+        self.close_terminals(e, 2)
 
     def test_exited_current_terminal_never_redirects_to_another_live_session(self):
         e = self.terminal_editor()
@@ -162,8 +246,7 @@ for line in sys.stdin:
              + ", {}, 'do-not-retarget') | catch | let g:test_delivery_error = v:exception | endtry")
         self.assertIn('no live current terminal', self.capture(e, 'g:test_delivery_error'))
         self.assertEqual(self.received_lines(), [])
-        e.ex('SimpleTerminalKill')
-        e.ex('SimpleTerminalKill')
+        self.close_terminals(e, 2)
 
     def test_terminal_source_control_keys_are_rejected_and_tab_indent_is_preserved(self):
         e = self.terminal_editor()
@@ -181,7 +264,7 @@ for line in sys.stdin:
         self.until(e, lambda: 'simple_terminal_send_line' in e.snapshot()['capabilities'])
         self.workbench(e, 'simple_terminal_send_line')
         self.until(e, lambda: self.received_lines() == ['\tindented-code'])
-        e.ex('SimpleTerminalKill')
+        self.close_terminals(e, 1)
 
     def test_remote_source_generation_must_match_current_workspace_and_terminal(self):
         e = self.terminal_editor()
@@ -202,10 +285,12 @@ for line in sys.stdin:
         self.until(e, lambda: 'simple_terminal_send_line' in e.snapshot()['capabilities'])
         self.workbench(e, 'simple_terminal_send_line')
         self.until(e, lambda: self.received_lines() == ['remote-line'])
-        e.ex("let b:vimrc_remote.path = '/other/project/code.rs'")
+        # Clear the previous terminal notification before probing the stale
+        # path. Otherwise Vim can stay at its hit-enter prompt.
+        e.ex("let b:vimrc_remote.path = '/other/project/code.rs' | redraw")
         self.assertNotIn('simple_terminal_send_line', e.snapshot()['capabilities'])
         self.workbench(e, 'simple_terminal_send_line', ok=False)
-        e.ex('SimpleTerminalKill')
+        self.close_terminals(e, 1)
 
 
 if __name__ == '__main__':

@@ -291,6 +291,32 @@ fn workbench_unavailable_reason(
     if action == SimpleTerminalSendLine {
         return "Requires a live current terminal for this exact source workspace and a nonempty line up to 4096 bytes";
     }
+    match action {
+        SimpleTerminalProject | SimpleTerminalProjectPick => {
+            return "Open a terminal for this project first"
+        }
+        SimpleTerminalQuickfix => return "Requires a current local terminal in this project",
+        SimpleTaskRun => {
+            return "Configure g:vimrc_tasks for this local project and finish any running task"
+        }
+        SimpleTaskStop => return "Return to the project with a running task",
+        SimpleTaskRerunFailed => {
+            return "Requires a failed task with unchanged local configuration"
+        }
+        SimpleTaskQuickfix | SimpleTaskLocations => {
+            return "Requires task output with file positions in this project"
+        }
+        SimpleFinderQuickfix if snapshot.quickfix.count == 0 => {
+            return "The quickfix list is empty"
+        }
+        SimpleGitProjectHunks | SimpleGitGrepChanged => {
+            return "Requires SimpleGit and a local Git project"
+        }
+        SimpleTreesitterPick => {
+            return "Requires SimpleFinder and Tree-sitter support for this file"
+        }
+        _ => {}
+    }
     if matches!(action, SimpleRefreshDiagnostics | SimpleHighlightSymbol) {
         return "Requires a running language server serving this buffer and supporting this action";
     }
@@ -403,14 +429,14 @@ fn matches_with_recent(query: &str, limit: usize, recent: &[String]) -> Vec<Vim9
         return Vec::new();
     }
     let (prefix, rest) = query.split_once(char::is_whitespace).unwrap_or((query, ""));
-    let group = match prefix.to_ascii_lowercase().as_str() {
-        "simplegit" => Some("simplegit"),
-        "simplecc" => Some("simplecc"),
-        "simpletree" => Some("simpletree"),
-        "simpleterminal" => Some("simpleterminal"),
-        "simpleplug" => Some("simpleplug"),
-        "simpleline" | "simplestatusbar" => Some("simpleline"),
-        _ => None,
+    let group = if prefix.eq_ignore_ascii_case("simplestatusbar") {
+        Some("simpleline")
+    } else {
+        // Keep exact provider tokens in sync with the typed action catalog.
+        COMMANDS
+            .iter()
+            .filter_map(|command| command.group())
+            .find(|group| prefix.eq_ignore_ascii_case(group))
     };
     let query = if group.is_some() { rest.trim() } else { query };
     let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
@@ -509,6 +535,13 @@ mod tests {
             "simpletree",
             "simpleplug",
             "simpleline",
+            "simpleterminal",
+            "simplefinder",
+            "simpleremote",
+            "simpletreesitter",
+            "simplemarkdown",
+            "simplewhichkey",
+            "tasks",
         ] {
             let matches = matches_with_recent(group, 256, &[]);
             assert!(!matches.is_empty(), "{group}");
@@ -754,7 +787,7 @@ mod tests {
             assert!(command.command(&snapshot).is_err());
             snapshot.mode = "n".into();
         }
-        assert_eq!(vim9_palette_matches("simpleterminal", 256).len(), 7);
+        assert_eq!(vim9_palette_matches("simpleterminal", 256).len(), 11);
         let tree = vim9_palette_matches("simpletree", 2);
         assert!(tree.contains(&Vim9PaletteCommand::Workbench(
             Vim9WorkbenchAction::SimpleTreeToggle
@@ -942,9 +975,54 @@ mod tests {
             assert!(command.command(&snapshot).is_err());
         }
         let terminal_actions = vim9_palette_matches("simpleterminal", 256);
-        assert_eq!(terminal_actions.len(), 7);
+        assert_eq!(terminal_actions.len(), 11);
         assert!(terminal_actions.contains(&send));
         assert!(vim9_palette_matches("simplecc 下一条错误", 256).contains(&next_error));
+    }
+
+    #[test]
+    fn project_commands_use_fixed_ids_and_live_source_coordinates() {
+        use Vim9WorkbenchAction::*;
+        let mut snapshot = connected();
+        snapshot.window = 1001;
+        snapshot.buffer = 3;
+        snapshot.changedtick = 42;
+        snapshot.line = 7;
+        snapshot.column = 12;
+        for (query, action) in [
+            ("simpleterminal 返回本项目终端", SimpleTerminalProject),
+            ("simpleterminal 选择本项目终端", SimpleTerminalProjectPick),
+            ("simpleterminal 搜索终端会话", SimpleTerminalPick),
+            ("simpleterminal 导入终端诊断", SimpleTerminalQuickfix),
+            ("tasks 选择项目任务", SimpleTaskRun),
+            ("tasks 停止项目任务", SimpleTaskStop),
+            ("tasks 重跑最近失败的任务", SimpleTaskRerunFailed),
+            ("tasks quickfix", SimpleTaskQuickfix),
+            ("tasks 位置列表", SimpleTaskLocations),
+            ("simplegit project hunks", SimpleGitProjectHunks),
+            ("simplecc 项目缓存的诊断", SimpleProjectDiagnostics),
+            ("simpletreesitter 语法符号", SimpleTreesitterPick),
+            ("simpleremote docker", SimpleRemote),
+            ("simpleremote 最近的远程工作区", SimpleRemoteRecent),
+            ("simplemarkdown 项目待办", SimpleMarkdownProjectTasks),
+            ("simplefinder quickfix", SimpleFinderQuickfix),
+            ("simplewhichkey 搜索快捷键", SimpleKeySearch),
+            ("simplegit 搜索 Git 改动文件", SimpleGitGrepChanged),
+        ] {
+            let command = Vim9PaletteCommand::Workbench(action);
+            assert_eq!(matches_with_recent(query, 1, &[]), [command], "{query}");
+            snapshot.capabilities.push(action.capability().into());
+            let request = serde_json::to_value(command.command(&snapshot).unwrap()).unwrap();
+            assert_eq!(
+                request,
+                serde_json::json!({
+                    "action": "workbench", "command": action.capability(), "window": 1001,
+                    "buffer": 3, "changedtick": 42, "line": 7, "column": 12,
+                })
+            );
+            snapshot.capabilities.clear();
+            assert!(command.command(&snapshot).is_err());
+        }
     }
 
     #[test]
