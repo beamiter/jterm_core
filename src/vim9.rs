@@ -32,7 +32,7 @@ pub use navigation::{parse_vim9_location, Vim9QuickOpenQuery, Vim9SimpleQuery};
 
 #[path = "vim9_picks.rs"]
 mod picks;
-pub use picks::{Vim9FileItem, Vim9QuickfixPick, Vim9WorkbenchPick};
+pub use picks::{Vim9FileAction, Vim9FileItem, Vim9QuickfixPick, Vim9WorkbenchPick};
 
 #[cfg(test)]
 #[path = "vim9_file_tests.rs"]
@@ -434,6 +434,18 @@ pub enum Vim9Command {
         #[serde(flatten)]
         target: Vim9WorkbenchPick,
     },
+    /// Intentionally distinct from pick and preview. Never downgrade a rejected action.
+    WorkbenchFileAction {
+        operation: Vim9FileAction,
+        query: String,
+        window: i64,
+        buffer: i64,
+        changedtick: u64,
+        line: i64,
+        column: i64,
+        #[serde(flatten)]
+        target: Vim9WorkbenchPick,
+    },
     NextDiagnostic,
     PreviousDiagnostic,
     /// Scroll an existing window without focusing it or evaluating user text.
@@ -496,12 +508,29 @@ impl Vim9Command {
             {
                 return Err(invalid("Invalid Quick Open query"));
             }
+            Self::WorkbenchFileAction {
+                operation,
+                target,
+                query,
+                ..
+            } if !query.starts_with('[')
+                || !matches!(target, Vim9WorkbenchPick::FileItem { file_item, .. }
+                    if file_item.kind == operation.kind() && file_item.actions.contains(operation)) =>
+            {
+                return Err(invalid("Invalid JVide file action"));
+            }
             Self::WorkbenchPeek { target, .. }
                 if !matches!(target, Vim9WorkbenchPick::FileItem { .. }) =>
             {
                 return Err(invalid("Only file items support source preview"));
             }
-            Self::WorkbenchPeek {
+            Self::WorkbenchFileAction {
+                query,
+                buffer,
+                target,
+                ..
+            }
+            | Self::WorkbenchPeek {
                 query,
                 buffer,
                 target,
@@ -532,6 +561,14 @@ impl Vim9Command {
                 ..
             }
             | Self::WorkbenchQuery {
+                window,
+                buffer,
+                changedtick,
+                line,
+                column,
+                ..
+            }
+            | Self::WorkbenchFileAction {
                 window,
                 buffer,
                 changedtick,
@@ -1381,6 +1418,7 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                         | Vim9SimpleQuery::FILE_PICKER
                         | Vim9SimpleQuery::FILE_RESULTS
                         | Vim9SimpleQuery::FILE_PEEK
+                        | Vim9SimpleQuery::FILE_ACTIONS
                 ) || Vim9WorkbenchAction::ALL
                     .iter()
                     .any(|action| action.capability() == capability)

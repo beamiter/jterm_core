@@ -3745,11 +3745,32 @@ def FileItemSource(root: string): string
   return string([root, win_getid(), bufnr(), b:changedtick, expand('%:p'), &filetype])
 enddef
 
+const FILE_OPERATIONS = {
+  test: ['run', 'debug', 'failure', 'log'],
+  hunk: ['diff'],
+  diagnostic: ['fix', 'code'],
+}
+
+def FileActions(item: dict<any>, kind: string, debugEpoch: number): list<string>
+  var offered: any = get(item, 'actions', [])
+  if type(offered) != v:t_list || len(offered) > 4 || !exists('*g:VimrcWorkbenchFileAction')
+    return []
+  endif
+  var actions: list<string> = []
+  for op in get(FILE_OPERATIONS, kind, [])
+    if (op !=# 'debug' || debugEpoch > 0) && index(offered, op) >= 0
+      add(actions, op)
+    endif
+  endfor
+  return actions
+enddef
+
 # Never forward provider dictionaries, commands, test selectors or source
 # paths. Bind the provider's revision to the exact fields seen by the host.
-def FileItems(root: string, refresh: bool, originals: dict<string> = {}): list<dict<any>>
+def FileItems(root: string, refresh: bool, debugEpoch: number, originals: dict<string> = {}): list<dict<any>>
   var key = FileItemSource(root)
-  if !refresh && key ==# fileItemKey
+  var cacheKey = key .. ':' .. debugEpoch
+  if !refresh && cacheKey ==# fileItemKey
     return fileItemCache
   endif
   fileItemKey = ''
@@ -3778,13 +3799,19 @@ def FileItems(root: string, refresh: bool, originals: dict<string> = {}): list<d
       endif
       var label = WorkbenchText(item, 'label', 256)
       var detail = WorkbenchText(item, 'detail', 80)
-      var fingerprint = sha256(json_encode([key, id, kind, row, column, label, detail]))
+      var actions = FileActions(item, kind, debugEpoch)
+      # A completed debug session can return to the same file and cursor.
+      var epoch = index(actions, 'debug') >= 0 ? debugEpoch : 0
+      var fingerprint = sha256(json_encode([key, id, kind, row, column, label, detail, actions, epoch]))
       if empty(trim(label)) || has_key(seen, fingerprint)
         continue
       endif
       seen[fingerprint] = true
-      var entry = {kind: kind, line: row, column: column, label: label, detail: detail,
+      var entry: dict<any> = {kind: kind, line: row, column: column, label: label, detail: detail,
         fingerprint: fingerprint}
+      if !empty(actions)
+        entry.actions = actions
+      endif
       bytes += strlen(json_encode(entry)) + 1
       if bytes > 65536
         break
@@ -3798,7 +3825,7 @@ def FileItems(root: string, refresh: bool, originals: dict<string> = {}): list<d
   catch
     return []
   endtry
-  fileItemKey = key
+  fileItemKey = cacheKey
   fileItemCache = rows
   return rows
 enddef
@@ -4083,9 +4110,12 @@ def State(refresh: bool): dict<any>
     add(state.capabilities, 'simple_file_results')
     if index(capabilities, 'simple_file_items') >= 0 && exists('*g:VimrcWorkbenchFilePeek')
       add(state.capabilities, 'simple_file_peek')
+      if exists('*g:VimrcWorkbenchFileAction')
+        add(state.capabilities, 'simple_file_actions')
+      endif
     endif
     if state.mode ==# 'n'
-      state.file_items = FileItems(root, refresh)
+      state.file_items = FileItems(root, refresh, get(workbench, 'debug_epoch', 0))
     endif
   else
     fileItemKey = ''
@@ -4661,7 +4691,7 @@ def StartSearch(request: dict<any>)
   Changed()
 enddef
 
-def InvokeWorkbench(action: string, query: string = '', itemId: string = '')
+def InvokeWorkbench(action: string, query: string = '', itemId: string = '', operation: string = '')
   # Some real providers run getcharstr()/input() inside this channel callback.
   # They can prevent timer/channel callbacks from running until input arrives.
   # Retire the native overlay BEFORE entering that loop, and flush any batching
@@ -4671,7 +4701,12 @@ def InvokeWorkbench(action: string, query: string = '', itemId: string = '')
   try
     EmitRender(true)
     FlushSendBatch()
-    if action ==# 'simple_file_peek'
+    if action ==# 'simple_file_actions'
+      var performed: any = call('g:VimrcWorkbenchFileAction', [query, itemId, operation])
+      if type(performed) != v:t_bool || !performed
+        throw 'The selected JVide action is no longer available'
+      endif
+    elseif action ==# 'simple_file_peek'
       var opened: any = call('g:VimrcWorkbenchFilePeek', [query, itemId])
       if type(opened) != v:t_bool || !opened
         throw 'The JVide preview changed; reopen Quick Open'
@@ -4801,7 +4836,7 @@ def PickBuffer(request: dict<any>)
   SelectBuffer(number)
 enddef
 
-def PickFileItem(request: dict<any>, root: string, symbols: bool, peek: bool)
+def PickFileItem(request: dict<any>, root: string, symbols: bool, peek: bool, operation: string, debugEpoch: number)
   var target = WorkbenchDict(request, 'file_item')
   var fingerprint = RequiredString(target, 'fingerprint', 64)
   if len(target) != 1 || fingerprint !~# '^[0-9a-f]\{64}$'
@@ -4813,12 +4848,20 @@ def PickFileItem(request: dict<any>, root: string, symbols: bool, peek: bool)
   # Provider output can change without a buffer edit. Never accept a line
   # number from the GUI or use a row number in a newly sorted section.
   var originals: dict<string> = {}
-  for row in FileItems(root, true, originals)
+  for row in FileItems(root, true, debugEpoch, originals)
     if row.fingerprint ==# fingerprint && (!symbols || row.kind ==# 'symbol')
       SafeToChange()
       CheckQuickInput(true)
       CheckWorkbenchSource(request, 'simple_quick_query_v3')
-      if peek
+      if !empty(operation)
+        if index(get(row, 'actions', []), operation) < 0
+            || (operation ==# 'debug' && get(WorkbenchState(), 'debug_epoch', 0) != debugEpoch)
+          throw 'This action is unavailable for the selected JVide result'
+        endif
+        CheckWorkbenchSource(request, 'simple_quick_query_v3')
+        InvokeWorkbench('simple_file_actions', request.query, originals[row.fingerprint], operation)
+        return
+      elseif peek
         InvokeWorkbench('simple_file_peek', request.query, originals[row.fingerprint])
         return
       endif
@@ -4918,7 +4961,12 @@ def RunWorkbench(request: dict<any>, action: string)
   var debugger = action ==# 'workbench_debug'
   var isQuery = action !=# 'workbench' && !debugger
   var peek = action ==# 'workbench_peek'
-  var pick = peek || action ==# 'workbench_pick'
+  var fileAction = action ==# 'workbench_file_action'
+  var operation = fileAction ? RequiredString(request, 'operation', 16) : ''
+  var pick = peek || fileAction || action ==# 'workbench_pick'
+  if (!fileAction && has_key(request, 'operation')) || (fileAction && has_key(request, 'command'))
+    throw 'Mismatched JVide action'
+  endif
   var command = isQuery ? 'simple_quick_query' : RequiredString(request, 'command', 64)
   var query = ''
   if isQuery
@@ -4975,7 +5023,10 @@ def RunWorkbench(request: dict<any>, action: string)
   var root = exists('*g:VimrcWorkbenchResultsV2') || index(capabilities, 'simple_quick_query_v3') >= 0
     ? QuickfixRoot(workbench) : ''
   var filePick = query[0] ==# '[' || query[0] ==# '@'
-  if peek && (!filePick || index(capabilities, 'simple_file_items') < 0
+  if fileAction && (query[0] !=# '[' || !exists('*g:VimrcWorkbenchFileAction'))
+    throw 'Selected file actions are unavailable for this result'
+  endif
+  if (peek || fileAction) && (!filePick || index(capabilities, 'simple_file_items') < 0
       || !exists('*g:VimrcWorkbenchFilePeek'))
     throw 'Source preview is unavailable for this result'
   endif
@@ -4987,7 +5038,7 @@ def RunWorkbench(request: dict<any>, action: string)
         || (query[0] ==# '@' && index(capabilities, 'simple_treesitter_pick') < 0)
       throw 'This JVide file picker is unavailable for the current buffer'
     endif
-    PickFileItem(request, root, query[0] ==# '@', peek)
+    PickFileItem(request, root, query[0] ==# '@', peek, operation, get(workbench, 'debug_epoch', 0))
     return
   endif
   if (quickfixPick ? !QuickfixEnabled(capabilities, root)
@@ -5225,7 +5276,7 @@ def Dispatch(request: dict<any>, id: number)
       cnext
     elseif action ==# 'previous_diagnostic'
       cprevious
-    elseif index(['workbench', 'workbench_query', 'workbench_pick', 'workbench_peek', 'workbench_debug'], action) >= 0
+    elseif index(['workbench', 'workbench_query', 'workbench_pick', 'workbench_peek', 'workbench_file_action', 'workbench_debug'], action) >= 0
       RunWorkbench(request, action)
     elseif index(['definition', 'hover', 'references', 'rename', 'format'], action) >= 0
       LspAction(action, request)
@@ -5280,7 +5331,7 @@ def Receive(_: channel, message: string)
     endif
     # json_decode() silently drops U+0000 bytes in Vim strings. Reject a
     # real NUL escape while preserving literal backslashes in search text.
-    if index(['workbench_query', 'workbench_pick', 'workbench_peek'], get(request, 'action', '')) >= 0
+    if index(['workbench_query', 'workbench_pick', 'workbench_peek', 'workbench_file_action'], get(request, 'action', '')) >= 0
         && message =~# '\%(^\|[^\\]\)\%(\\\\\)*\\u0000'
       throw 'Invalid Quick Open query'
     endif

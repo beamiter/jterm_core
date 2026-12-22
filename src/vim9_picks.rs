@@ -26,6 +26,85 @@ pub struct Vim9QuickfixPick {
     item: Vim9QuickfixItem,
 }
 
+/// Only fixed, provider-advertised operations on a particular file result.
+/// The native UI never receives a test selector, executable or diagnostic edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Vim9FileAction {
+    Run,
+    Debug,
+    Failure,
+    Log,
+    Diff,
+    Fix,
+    Code,
+}
+
+impl Vim9FileAction {
+    pub fn key(self) -> char {
+        match self {
+            Self::Run => 'r',
+            Self::Debug => 'b',
+            Self::Failure => 'e',
+            Self::Log => 'l',
+            Self::Diff => 'd',
+            Self::Fix => 'f',
+            Self::Code => 'k',
+        }
+    }
+
+    pub fn from_key(key: char) -> Option<Self> {
+        [
+            Self::Run,
+            Self::Debug,
+            Self::Failure,
+            Self::Log,
+            Self::Diff,
+            Self::Fix,
+            Self::Code,
+        ]
+        .into_iter()
+        .find(|action| action.key() == key.to_ascii_lowercase())
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Run => "Run",
+            Self::Debug => "Debug",
+            Self::Failure => "Failure",
+            Self::Log => "Log",
+            Self::Diff => "Diff",
+            Self::Fix => "Preview fix",
+            Self::Code => "Code actions",
+        }
+    }
+
+    pub(super) fn kind(self) -> &'static str {
+        match self {
+            Self::Run | Self::Debug | Self::Failure | Self::Log => "test",
+            Self::Fix | Self::Code => "diagnostic",
+            Self::Diff => "hunk",
+        }
+    }
+}
+
+// An unknown action in a newer provider must not break snapshot decoding.
+fn read_actions<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Vec<Vim9FileAction>, D::Error> {
+    let mut actions = Vec::new();
+    if let serde_json::Value::Array(values) = serde_json::Value::deserialize(input)? {
+        for value in values.into_iter().take(4) {
+            if let Ok(action) = serde_json::from_value(value) {
+                if !actions.contains(&action) {
+                    actions.push(action);
+                }
+            }
+        }
+    }
+    Ok(actions)
+}
+
 /// A row in JVide's file inspector. Only the opaque identity goes back to
 /// Vim. Presentation and line numbers always come from the live provider.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -42,6 +121,8 @@ pub struct Vim9FileItem {
     pub line: u64,
     #[serde(skip_serializing)]
     pub column: u64,
+    #[serde(skip_serializing, deserialize_with = "read_actions")]
+    pub actions: Vec<Vim9FileAction>,
 }
 
 const MAX_FILE_ITEMS: usize = 128;
@@ -70,7 +151,9 @@ impl Vim9FileItem {
         let items = std::mem::take(&mut snapshot.file_items);
         if !Vim9SimpleQuery::file_results(snapshot) {
             snapshot.capabilities.retain(|id| {
-                id != Vim9SimpleQuery::FILE_RESULTS && id != Vim9SimpleQuery::FILE_PEEK
+                id != Vim9SimpleQuery::FILE_RESULTS
+                    && id != Vim9SimpleQuery::FILE_PEEK
+                    && id != Vim9SimpleQuery::FILE_ACTIONS
             });
             return;
         }
@@ -83,8 +166,11 @@ impl Vim9FileItem {
                 if !item.valid(snapshot.line_count) || !seen.insert(&item.fingerprint) {
                     return false;
                 }
-                let bytes =
-                    item.label.len() + item.detail.len() + item.kind.len() + item.fingerprint.len();
+                let bytes = item.label.len()
+                    + item.detail.len()
+                    + item.kind.len()
+                    + item.fingerprint.len()
+                    + item.actions.len() * 10;
                 let Some(left) = remaining.checked_sub(bytes) else {
                     return false;
                 };

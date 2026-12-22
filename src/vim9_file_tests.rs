@@ -9,6 +9,7 @@ fn item(kind: &str, label: &str, detail: &str, digit: char) -> Vim9FileItem {
         label: label.into(),
         detail: detail.into(),
         fingerprint: digit.to_string().repeat(64),
+        actions: Vec::new(),
     }
 }
 
@@ -229,4 +230,132 @@ fn reserved_first_word_selects_a_group_or_phase_instead_of_a_label_substring() {
             .collect::<String>();
         assert_eq!(ids, digits, "{query}");
     }
+}
+
+fn action_editor() -> Vim9Snapshot {
+    use super::Vim9FileAction::*;
+    let mut state = editor();
+    state.capabilities.extend(
+        [
+            "simple_file_items",
+            "simple_file_peek",
+            "simple_file_actions",
+        ]
+        .map(str::to_owned),
+    );
+    let mut items = state.file_items.to_vec();
+    for item in &mut items {
+        item.actions = vec![Run, Debug, Failure, Log, Diff, Fix, Code];
+    }
+    state.file_items = items.into();
+    state
+}
+
+#[test]
+fn file_action_wire_contains_typed_operation_and_opaque_item_only() {
+    use super::Vim9FileAction::*;
+    let state = action_editor();
+    for (query, operation, name, fingerprint) in [
+        ("[test", Run, "run", '1'),
+        ("[test", Debug, "debug", '1'),
+        ("[test", Failure, "failure", '1'),
+        ("[test", Log, "log", '1'),
+        ("[git", Diff, "diff", '2'),
+        ("[error", Fix, "fix", '4'),
+        ("[error", Code, "code", '4'),
+    ] {
+        let row = rows(query, &state).remove(0);
+        let selected = row.file_action(operation, &state).unwrap();
+        let frame = wire(&selected, &state);
+        assert_eq!(frame["action"], "workbench_file_action");
+        assert_eq!(frame["operation"], name);
+        assert_eq!(
+            frame["file_item"],
+            json!({"fingerprint":fingerprint.to_string().repeat(64)})
+        );
+        assert!(frame.get("path").is_none());
+        assert!(selected.file_actions(&state).is_empty());
+        assert_eq!(
+            super::Vim9FileAction::from_key(operation.key()),
+            Some(operation)
+        );
+        assert_eq!(
+            super::Vim9FileAction::from_key(operation.key().to_ascii_uppercase()),
+            Some(operation)
+        );
+        assert!(!operation.label().is_empty());
+    }
+    assert_eq!(super::Vim9FileAction::from_key('z'), None);
+    assert_eq!(
+        rows("[test", &state)[0].file_actions(&state),
+        vec![Run, Debug, Failure, Log]
+    );
+    assert_eq!(rows("[git", &state)[0].file_actions(&state), vec![Diff]);
+    assert_eq!(
+        rows("[error", &state)[0].file_actions(&state),
+        vec![Fix, Code]
+    );
+    assert!(rows("@login", &state)[0].file_actions(&state).is_empty());
+    assert!(rows("[test", &state)
+        .last()
+        .unwrap()
+        .file_actions(&state)
+        .is_empty());
+}
+
+#[test]
+fn file_actions_revalidate_identity_source_and_capabilities() {
+    use super::Vim9FileAction::Run;
+    let state = action_editor();
+    let row = rows("[test", &state).remove(0);
+    let selected = row.file_action(Run, &state).unwrap();
+    let mut reordered = state.clone();
+    reordered.file_items = state
+        .file_items
+        .iter()
+        .rev()
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    assert!(selected.command(&reordered).is_ok());
+    for capability in [
+        "simple_file_actions",
+        "simple_file_peek",
+        "simple_file_items",
+        "simple_file_results",
+    ] {
+        let mut changed = state.clone();
+        changed.capabilities.retain(|id| id != capability);
+        assert!(row.file_actions(&changed).is_empty());
+        assert!(selected.command(&changed).is_err());
+    }
+    let mut changed = state.clone();
+    changed.changedtick += 1;
+    assert!(selected.command(&changed).is_err());
+    let mut changed = state.clone();
+    changed.window += 1;
+    assert!(selected.command(&changed).is_err());
+    let mut changed = state.clone();
+    let mut items = changed.file_items.to_vec();
+    items[0].actions.clear();
+    changed.file_items = items.into();
+    assert!(selected.command(&changed).is_err());
+    assert!(rows("[test", &editor())[0]
+        .file_actions(&editor())
+        .is_empty());
+}
+
+#[test]
+fn unknown_provider_action_is_ignored_without_losing_known_actions() {
+    let item: Vim9FileItem =
+        serde_json::from_value(json!({"actions":["run", "future-action", "run", "debug"]}))
+            .unwrap();
+    assert_eq!(
+        item.actions,
+        vec![super::Vim9FileAction::Run, super::Vim9FileAction::Debug]
+    );
+    assert!(serde_json::from_value::<Vim9FileItem>(json!({}))
+        .unwrap()
+        .actions
+        .is_empty());
 }

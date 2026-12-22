@@ -191,6 +191,7 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `workbench_query` | Prefixed `query` and all five source fields | Open a Vimrc picker with a prefilled search in Normal mode |
 | `workbench_pick` | Filtered `%`, `=`, `&`, `[` or `@` query, all five source fields and one exact target | Select a buffer, diagnostic, quickfix position, file item or symbol in a local session |
 | `workbench_peek` | Filtered `[` or `@` query, all five source fields and `file_item.fingerprint` | Preview one live result in the Vim picker, retaining the source position |
+| `workbench_file_action` | Filtered `[` query, five source fields, `file_item.fingerprint` and `operation` | [Act on the displayed result](#selected-file-actions) |
 | `workbench_debug` | A fixed `simple_debug_*` command, five source fields and the displayed `debug_epoch` | Invoke one advertised JVide debugger action for the same source and stop |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
@@ -449,6 +450,7 @@ def g:VimrcWorkbenchQueryV3(query: string): bool
 def g:VimrcWorkbenchFileItemsEnabled(): bool
 def g:VimrcWorkbenchFileItems(): list<dict<any>>
 def g:VimrcWorkbenchFilePeek(query: string, fingerprint: string): bool
+def g:VimrcWorkbenchFileAction(query: string, fingerprint: string, operation: string): bool
 def g:VimrcWorkbenchState(): dict<any>
 def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
@@ -607,6 +609,34 @@ file-item fields as a pick. Vim resolves the private provider fingerprint
 against fresh results and passes it and the original query to the preview
 hook. If this fails, retire the preview. Never substitute a jump, a command
 or a different row.
+
+### Selected file actions
+
+The optional `simple_file_actions` capability advertises the
+`VimrcWorkbenchFileAction(query, fingerprint, operation)` hook alongside the
+existing file results and preview capabilities. Each published file item can
+include an `actions` list. Tests offer `run`, `debug`, `failure` and `log`, Git
+hunks offer `diff`, and diagnostics offer `fix` and `code`. Debug is published
+only with a valid debugger epoch. Older providers continue to support their
+existing jump and preview operations.
+
+A `workbench_file_action` request carries the observed source coordinates,
+query, `file_item` containing only its opaque `fingerprint`, and a typed
+`operation`. The bridge refreshes the provider and validates the item and
+operation before calling the hook. Changes to available operations or the
+debugger epoch invalidate the observed result. The item carries no runner arguments,
+source excerpts, diagnostic edits or variable values. Rejected actions preserve the source
+cursor and never fall back to a jump.
+
+Inside native Quick Open, contextual buttons show the selected item's
+available actions. Ctrl+R runs, Ctrl+B debugs, Ctrl+E opens its failure,
+Ctrl+L opens its log, Ctrl+D shows a hunk, Ctrl+F previews a fix and Ctrl+K
+requests code actions. These shortcuts apply only to supported file results.
+Enter keeps its existing jump behavior and Ctrl+Enter opens the preview.
+
+Run `python3 -m unittest -v test_workbench.WorkbenchTests.test_file_actions_are_opaque_scoped_and_never_fall_back_to_jump`
+from this directory for the real Vim regression covering the action hook,
+capability negotiation, stale operations and debugger epochs.
 
 The `>debug` palette group contains 13 actions. The provider's optional
 `debug` dictionary contributes only its positive integer `epoch` and a

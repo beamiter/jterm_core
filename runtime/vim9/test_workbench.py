@@ -328,6 +328,51 @@ endfunction
             self.assertFalse(marker.exists())
         self.assertEqual(self.source(e.snapshot()), self.source(state))
 
+    def test_file_actions_are_opaque_scoped_and_never_fall_back_to_jump(self):
+        e = self.file_editor()
+        e.ex("let g:workbench_actions += ['simple_file_items'] | let g:row.kind = 'test' | let g:row.actions = ['run','debug','failure','log']")
+        old = e.snapshot()
+        self.assertNotIn("simple_file_actions", old["capabilities"])
+        e.ex("function! VimrcWorkbenchFilePeek(q, id) abort\nreturn v:true\nendfunction")
+        e.ex("function! VimrcWorkbenchFileAction(q, id, op) abort\n"
+             "call writefile([a:q,a:id,a:op], 'file-action.marker')\n"
+             "return get(g:, 'allow_action', v:true)\nendfunction")
+        e.ex("let g:workbench_state = {'provider':'simple','root':getcwd(),'debug':{'phase':'idle','epoch':18,'variables':['private value']}}")
+        state = e.snapshot()
+        self.assertIn("simple_file_actions", state["capabilities"])
+        self.assertNotIn("secret-selector", json.dumps(state))
+        self.assertNotIn("private value", json.dumps(state))
+        item = {"fingerprint":state["file_items"][0]["fingerprint"]}
+        args = dict(self.source(state), query="[test", file_item=item, operation="run")
+        marker = self.root / "file-action.marker"
+        for change in ({"operation":"unknown"}, {"operation":"diff"}, {"operation":""},
+                       {"query":"@login"}, {"query":"%login"}, {"line":2},
+                       {"file_item":dict(item, line=2)}, {"command":"simple_file_actions"}):
+            e.request("workbench_file_action", ok=False, **dict(args, **change))
+            self.assertFalse(marker.exists())
+        e.request("workbench_file_action", **args)
+        self.assertEqual(marker.read_text().splitlines(), ["[test", "a" * 64, "run"])
+        self.assertEqual(self.source(e.snapshot()), self.source(state))
+        marker.unlink()
+        e.ex("let g:row.actions = ['log']")
+        e.request("workbench_file_action", ok=False, **args)
+        e.ex("let g:row.actions = ['run','debug','failure','log'] | let g:workbench_state.debug.epoch = 19")
+        e.request("workbench_file_action", ok=False, **dict(args, operation="debug"))
+        self.assertFalse(marker.exists())
+        fresh = e.snapshot()
+        current = dict(self.source(fresh), query="[test", file_item={"fingerprint":fresh["file_items"][0]["fingerprint"]}, operation="debug")
+        e.request("workbench_file_action", **current)
+        self.assertEqual(marker.read_text().splitlines()[-1], "debug")
+        marker.unlink()
+        e.ex("let g:allow_action = v:false")
+        e.request("workbench_file_action", ok=False, **current)
+        self.assertEqual(self.source(e.snapshot()), self.source(state))
+        marker.unlink()
+        e.ex("delfunction VimrcWorkbenchFileAction")
+        e.request("workbench_file_action", ok=False, **current)
+        self.assertFalse(marker.exists())
+        self.assertNotIn("simple_file_actions", e.snapshot()["capabilities"])
+
     def test_file_items_filter_fallback_and_provider_limits(self):
         e = self.file_editor()
         e.ex("let g:rows = map(range(150), {i, _ -> extend(copy(g:row), {'label': string(i)})})")

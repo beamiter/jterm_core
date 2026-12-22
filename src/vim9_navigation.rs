@@ -1,10 +1,20 @@
 //! Shared Quick Open and Go to line input policy. Locations are data, never Ex
 //! commands; resolving a query only reads the immutable project index.
 
-use super::{Vim9Command, Vim9ProjectFile, Vim9ProjectSnapshot, Vim9Snapshot, Vim9WorkbenchPick};
+use super::{
+    Vim9Command, Vim9FileAction, Vim9ProjectFile, Vim9ProjectSnapshot, Vim9Snapshot,
+    Vim9WorkbenchPick,
+};
 
 const MAX_QUERY_CHARS: usize = 256;
 const MAX_POSITION: u64 = i32::MAX as u64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Activation {
+    Open,
+    Peek,
+    File(Vim9FileAction),
+}
 
 /// A Vimrc picker or direct result. Cache this object with the row until the
 /// input changes, so a background snapshot cannot retarget an activation.
@@ -18,7 +28,7 @@ pub struct Vim9SimpleQuery {
     line: u64,
     column: u64,
     target: Option<Box<Vim9WorkbenchPick>>,
-    peek: bool,
+    activation: Activation,
 }
 
 impl Vim9SimpleQuery {
@@ -29,6 +39,7 @@ impl Vim9SimpleQuery {
 
     pub(super) const FILE_PICKER: &'static str = "simple_quick_query_v3";
     pub(super) const FILE_RESULTS: &'static str = "simple_file_results";
+    pub(super) const FILE_ACTIONS: &'static str = "simple_file_actions";
     pub(super) const FILE_PEEK: &'static str = "simple_file_peek";
 
     /// The full Vim picker remains available with native file metadata disabled.
@@ -137,7 +148,7 @@ impl Vim9SimpleQuery {
             line: snapshot.line,
             column: snapshot.column,
             target: None,
-            peek: false,
+            activation: Activation::Open,
         })
     }
 
@@ -149,7 +160,7 @@ impl Vim9SimpleQuery {
         }
         let mut picker = self.clone();
         picker.target = None;
-        picker.peek = false;
+        picker.activation = Activation::Open;
         let mut rows = Vec::new();
         if limit > 1 {
             if let Ok(query) = picker.checked_query(snapshot) {
@@ -181,8 +192,43 @@ impl Vim9SimpleQuery {
             return None;
         }
         let mut row = self.clone();
-        row.peek = true;
+        row.activation = Activation::Peek;
         Some(row)
+    }
+
+    fn available_actions(&self, snapshot: &Vim9Snapshot) -> Vec<Vim9FileAction> {
+        let Some(Vim9WorkbenchPick::FileItem { file_item, .. }) = self.target.as_deref() else {
+            return Vec::new();
+        };
+        if !Self::can_peek(snapshot)
+            || !snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == Self::FILE_ACTIONS)
+        {
+            return Vec::new();
+        }
+        file_item
+            .actions
+            .iter()
+            .copied()
+            .filter(|op| op.kind() == file_item.kind)
+            .collect()
+    }
+
+    /// Resolve against the originally displayed result, never a new row index.
+    pub fn file_actions(&self, snapshot: &Vim9Snapshot) -> Vec<Vim9FileAction> {
+        if self.activation != Activation::Open || self.checked_query(snapshot).is_err() {
+            return Vec::new();
+        }
+        self.available_actions(snapshot)
+    }
+
+    pub fn file_action(&self, action: Vim9FileAction, snapshot: &Vim9Snapshot) -> Option<Self> {
+        self.file_actions(snapshot).contains(&action).then(|| Self {
+            activation: Activation::File(action),
+            ..self.clone()
+        })
     }
 
     fn can_peek(snapshot: &Vim9Snapshot) -> bool {
@@ -235,8 +281,13 @@ impl Vim9SimpleQuery {
             .query
             .as_deref()
             .ok_or("Enter up to 256 characters without control characters")?;
-        if self.peek && !Self::can_peek(snapshot) {
+        if self.activation == Activation::Peek && !Self::can_peek(snapshot) {
             return Err("The JVide preview is no longer available");
+        }
+        if let Activation::File(operation) = self.activation {
+            if !self.available_actions(snapshot).contains(&operation) {
+                return Err("The selected JVide action is no longer available");
+            }
         }
         if query.starts_with('[') && !Self::file_picker(snapshot) {
             return Err("The JVide file picker is no longer available");
@@ -261,7 +312,19 @@ impl Vim9SimpleQuery {
     pub fn command(&self, snapshot: &Vim9Snapshot) -> Result<Vim9Command, &'static str> {
         let query = self.checked_query(snapshot)?.to_owned();
         if let Some(target) = &self.target {
-            if self.peek {
+            if let Activation::File(operation) = self.activation {
+                return Ok(Vim9Command::WorkbenchFileAction {
+                    operation,
+                    query,
+                    window: self.window,
+                    buffer: self.buffer,
+                    changedtick: self.changedtick,
+                    line: self.line as i64,
+                    column: self.column as i64,
+                    target: target.as_ref().clone(),
+                });
+            }
+            if self.activation == Activation::Peek {
                 return Ok(Vim9Command::WorkbenchPeek {
                     query,
                     window: self.window,
