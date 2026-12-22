@@ -435,6 +435,7 @@ mod diagnostic_displacement_seam {
         assert_eq!(orig_rows.len(), 4);
         orig_rows.truncate(2);
         t.resize(4, 20).unwrap();
+        t.set_window_pixels(4, 20, crate::native_window_ops::NativeWindowPixels::Viewport { width: 180, height: 68 }).unwrap();
         assert_eq!(t.history_rows(), 5);
         let history = t.history_extent();
         let oldest_point = HistoryAnchor { row: history.start, column: 0 };
@@ -485,14 +486,25 @@ mod diagnostic_displacement_seam {
             characters(&t.vt.screen.grid),
             t.history_page(0, 5).unwrap().text,
         );
+        let requested = crate::native_window_ops::NativeWindowPixels::Viewport { width: 400, height: 72 };
+        assert_eq!(t.window_geometry().unwrap().text_pixels(), (68, 180));
+        let invalid = crate::native_window_ops::NativeWindowPixels::Viewport { width: 0, height: 72 };
+        let mut invalid_callbacks = 0;
+        assert!(t.resize_with_window_pixels(4, 40, Some(invalid), || {
+            invalid_callbacks += 1;
+            Ok(())
+        }).is_err());
+        assert_eq!(invalid_callbacks, 0);
+        assert_eq!(t.window_geometry().unwrap().text_pixels(), (68, 180));
         let mut callbacks = 0;
-        let rejected = t.resize_with(4, 40, || {
+        let rejected = t.resize_with_window_pixels(4, 40, Some(requested), || {
             callbacks += 1;
             Err("synthetic PTY resize refused".into())
         });
         assert_eq!(callbacks, 1);
         assert_eq!(rejected.unwrap_err(), "synthetic PTY resize refused");
         assert_eq!(t.vt.screen.grid.cols(), 20);
+        assert_eq!(t.window_geometry().unwrap().text_pixels(), (68, 180));
         assert_eq!(
             (
                 t.layout,
@@ -510,11 +522,13 @@ mod diagnostic_displacement_seam {
         // Only compose the disposable frame after a successful host resize.
         assert!(trial_ready(&t), "refused PTY callback must preserve the guarded state");
         let mut accepted_callbacks = 0;
-        t.resize_with(4, 40, || {
+        t.resize_with_window_pixels(4, 40, Some(requested), || {
             accepted_callbacks += 1;
             Ok(())
         }).unwrap();
         assert_eq!(accepted_callbacks, 1);
+        assert_eq!(t.window_geometry().unwrap().text_pixels(), (72, 400));
+        println!("TRIAL_PTY_PIXELS invalid_no_callback=true refusal_preserves_old=true accepted_once=true");
         println!("TRIAL_PREFLIGHT source_ids=4 query_safe=true accepted_callback_once=true");
         let stock = t.visible_text();
         assert!(!stock.contains("AAAA"));

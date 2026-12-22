@@ -20,4 +20,8 @@ jobs:
         with:
           toolchain: ${{ matrix.toolchain }}
       - name: Exercise the eviction seam against the actual independent engine
-        run: cargo test --locked --manifest-path crates/jterm_engine/Cargo.toml --lib diagnostic_displacement_seam -- --nocapture
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path crates/jterm_engine/Cargo.toml --lib diagnostic_displacement_seam -- --nocapture | tee "$RUNNER_TEMP/jterm-reflow-seam.log"
+          grep -Fx 'TRIAL_PTY_PIXELS invalid_no_callback=true refusal_preserves_old=true accepted_once=true' "$RUNNER_TEMP/jterm-reflow-seam.log"
+          grep -F 'test result: ok. 5 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/jterm-reflow-seam.log"
