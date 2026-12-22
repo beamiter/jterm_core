@@ -379,7 +379,44 @@ pub(super) struct PreparedWidthArchive {
 
 #[cfg(test)]
 impl Terminal {
-    // This is a private, test-only opt-in; there is no automatic ticket producer.
+
+    pub(super) fn width_archive_before_shrink(
+        &self, rows: usize, cols: usize,
+    ) -> Option<(usize, u64)> {
+        use super::PrimaryResize;
+        let screen = &self.vt.screen;
+        let grid = &screen.grid;
+        if !self.experimental_width_archive || self.primary_resize != PrimaryResize::Reflow
+            || self.row_sources.is_some() || self.command_blocks.is_some()
+            || self.inline_graphics.is_some() || screen.use_alt_buffer || screen.origin_mode
+            || screen.scroll_region_top != 0 || screen.scroll_region_bottom + 1 != rows
+            || screen.primary_hosted_cursor_save().is_some() || screen.pending_wrap
+            || !self.vt.protocol.modes().contains(&7)
+            || rows != grid.rows() || rows > 128 || cols >= grid.cols()
+            || grid.cols() > 256 || self.history_row_limit == 0
+            || grid.separate_hosted_cursor_wraps().iter().any(|&wrapped| wrapped)
+            || (0..rows).any(|row| grid.row_wrapped[row]
+                || grid.synthetic_margin_gap(row).is_some()
+                || grid[row].iter().any(|cell| cell.flags.protected()))
+        {
+            return None;
+        }
+        Some((grid.cols(), self.history_extent().end))
+    }
+
+    pub(super) fn record_width_archive_after_shrink(&mut self, original_cols: usize, start: u64) {
+        let extent = self.history_extent();
+        if start < extent.start || !(1..=128).contains(&extent.end.saturating_sub(start)) {
+            return;
+        }
+        let s = &self.vt.screen;
+        self.width_archive_ticket = Some(WidthArchiveTicket {
+            start, end: extent.end, original_cols, narrow_cols: s.grid.cols(), rows: s.grid.rows(),
+            revision: self.revision, cursor: (s.cursor_row, s.cursor_col),
+        });
+    }
+
+    // This remains a private, test-only experiment.
     pub(super) fn prepare_width_archive_backfill(
         &self, rows: usize, cols: usize, revision: u64,
     ) -> Option<PreparedWidthArchive> {
@@ -476,30 +513,49 @@ mod diagnostic_displacement_seam {
 
     #[test]
     fn diagnostic_width_archive_resize_commits_only_on_pty_acceptance() {
-        for case in ["accept", "edited", "trimmed", "tracked"] {
+        for case in ["accept", "rich", "edited", "trimmed", "tracked"] {
             let mut t = Terminal::new(4, 40).unwrap();
             t.enable_primary_reflow();
             t.set_history_row_limit(16);
-            if case == "tracked" {
-                t.track_transcript_rows();
+            t.experimental_width_archive = true;
+            if case == "rich" {
+                t.enable_grapheme_clusters();
+                t.enable_underline_colors();
+                t.enable_hyperlinks(|_, uri| uri == "https://example.invalid/fixture");
             }
             t.feed(b"\x1b[1;1HOLDER-HISTORY\x1b[4;1H\r\n").unwrap();
             let start = t.history_extent().end;
             for (row, glyph) in ["A", "B", "C", "D"].into_iter().enumerate() {
-                t.feed(format!("\x1b[{};1H{}", row + 1, glyph.repeat(30)).as_bytes()).unwrap();
+                if case == "rich" {
+                    let payload = format!(
+                        "\x1b[{};1H\x1b[1;31;4m\x1b[58;5;34m\x1b]8;;https://example.invalid/fixture\x1b\\{glyph}界e\u{301}\x1b]8;;\x1b\\\x1b[0m{}",
+                        row + 1, glyph.repeat(26)
+                    );
+                    t.feed(payload.as_bytes()).unwrap();
+                } else {
+                    t.feed(format!("\x1b[{};1H{}", row + 1, glyph.repeat(30)).as_bytes()).unwrap();
+                }
             }
             t.feed(b"\x1b[4;7H").unwrap();
+            let owned = |t: &Terminal| {
+                let grid = &t.vt.screen.grid;
+                (0..grid.rows()).map(|row| {
+                    (grid[row].to_vec(), grid.underline_colors(row).to_vec(), grid.row_annotations(row).cloned())
+                }).collect::<Vec<_>>()
+            };
             let expected = t.visible_text();
+            let exact = owned(&t);
             t.resize(4, 20).unwrap();
             let narrow = t.history_extent();
             let before = t.visible_text();
             let old = t.history_page(t.history_rows() - 1, 1).unwrap().text;
             let cursor = (t.vt.screen.cursor_row, t.vt.screen.cursor_col);
             assert_eq!(narrow.end - start, 4);
-            t.width_archive_ticket = Some(WidthArchiveTicket {
-                start, end: narrow.end, original_cols: 40, narrow_cols: 20, rows: 4,
-                revision: t.revision, cursor,
-            });
+            let automatic = t.width_archive_ticket.as_ref().expect("narrowing captured a witness");
+            assert_eq!((automatic.start, automatic.end), (start, narrow.end));
+            if case == "tracked" {
+                t.track_transcript_rows();
+            }
             if case == "edited" {
                 t.feed(format!("\x1b[1;1HZ\x1b[{};{}H", cursor.0 + 1, cursor.1 + 1).as_bytes()).unwrap();
             } else if case == "trimmed" {
@@ -520,8 +576,10 @@ mod diagnostic_displacement_seam {
             }
             t.resize(4, 40).unwrap();
             assert!(t.width_archive_ticket.is_none());
-            if case == "accept" {
+            let restored = matches!(case, "accept" | "rich");
+            if restored {
                 assert_eq!(t.visible_text(), expected);
+                assert_eq!(owned(&t), exact, "actual resize preserves cells and decorations");
                 assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col), (3, 6));
                 assert_eq!(t.history_rows(), 1);
                 assert!(t.history_extent().start >= narrow.end + 4);
@@ -533,7 +591,7 @@ mod diagnostic_displacement_seam {
                     assert!(t.visible_text().contains('Z'));
                 }
             }
-            println!("TRIAL_WIDTH_RESIZE_PIPELINE case={case} committed={}", case == "accept");
+            println!("TRIAL_WIDTH_RESIZE_PIPELINE case={case} committed={restored} automatic_ticket=true");
         }
     }
 

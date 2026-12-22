@@ -987,6 +987,8 @@ pub struct Terminal {
     history_hints: crate::history_search::WindowHints,
     primary_resize: PrimaryResize,
     #[cfg(test)]
+    experimental_width_archive: bool,
+    #[cfg(test)]
     width_archive_ticket: Option<primary_reflow::WidthArchiveTicket>,
     command_blocks: Option<CommandBlocks>,
     capture_sync_end: bool,
@@ -1681,6 +1683,8 @@ impl Terminal {
             retained_layout: Mutex::default(),
             history_hints: Default::default(),
             primary_resize: PrimaryResize::Physical,
+            #[cfg(test)]
+            experimental_width_archive: false,
             #[cfg(test)]
             width_archive_ticket: None,
             command_blocks: None,
@@ -7127,6 +7131,8 @@ impl Terminal {
         };
         #[cfg(test)]
         let width_backfill = self.prepare_width_archive_backfill(rows, cols, revision);
+        #[cfg(test)]
+        let width_capture = self.width_archive_before_shrink(rows, cols);
         resize_pty()?;
         self.window_pixels = pixels;
         if cols != self.vt.screen.grid.cols() || backfill.is_some() {
@@ -7148,6 +7154,10 @@ impl Terminal {
             }
         }
         if self.primary_resize == PrimaryResize::Reflow && self.reflow_primary(rows, cols) {
+            #[cfg(test)]
+            if let Some((original_cols, start)) = width_capture {
+                self.record_width_archive_after_shrink(original_cols, start);
+            }
             self.layout = layout;
             self.retire_mouse_reports();
             return Ok(());
