@@ -693,68 +693,107 @@ mod diagnostic_displacement_seam {
 
     #[test]
     fn diagnostic_composed_rich_frame_matches_cells_and_owned_annotations() {
-        let mut t = Terminal::new(4, 40).unwrap();
-        t.enable_primary_reflow();
-        t.enable_grapheme_clusters();
-        t.enable_underline_colors();
-        t.enable_hyperlinks(|_, uri| uri == "https://example.invalid/fixture");
-        t.set_history_row_limit(16);
-        for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
-            let tail = byte.repeat(26);
-            let target = format!(
-                "\x1b[{};1H\x1b[1;31;4m\x1b[58;5;34m\x1b]8;;https://example.invalid/fixture\x1b\\{byte}界e\u{301}\x1b]8;;\x1b\\\x1b[0m{tail}",
-                row + 1,
-            );
-            t.feed(target.as_bytes()).unwrap();
-        }
-        t.feed(b"\x1b[4;7H").unwrap();
+        for tracked in [false, true] {
+            let mut t = Terminal::new(4, 40).unwrap();
+            t.enable_primary_reflow();
+            t.enable_grapheme_clusters();
+            t.enable_underline_colors();
+            t.enable_hyperlinks(|_, uri| uri == "https://example.invalid/fixture");
+            t.set_history_row_limit(16);
+            if tracked {
+                t.track_transcript_rows();
+            }
+            t.feed(b"\x1b[1;1HOLDER-HISTORY\x1b[4;1H\r\n").unwrap();
+            for (row, byte) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                let tail = byte.repeat(26);
+                let target = format!(
+                    "\x1b[{};1H\x1b[1;31;4m\x1b[58;5;34m\x1b]8;;https://example.invalid/fixture\x1b\\{byte}界e\u{301}\x1b]8;;\x1b\\\x1b[0m{tail}",
+                    row + 1,
+                );
+                t.feed(target.as_bytes()).unwrap();
+            }
+            t.feed(b"\x1b[4;7H").unwrap();
 
-        let owned_frame = |grid: &TerminalGrid| {
-            (0..grid.rows())
+            let owned_frame = |grid: &TerminalGrid| {
+                (0..grid.rows())
+                    .map(|row| {
+                        (
+                            grid[row].to_vec(),
+                            grid.underline_colors(row).to_vec(),
+                            grid.row_annotations(row).cloned(),
+                            grid.row_wrapped[row],
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let pristine = owned_frame(&t.vt.screen.grid);
+            assert!(pristine.iter().all(|row| row.2.is_some()));
+            assert!(pristine.iter().all(|row| !row.1.is_empty()));
+            assert!(pristine.iter().all(|row| !row.0[0].hyperlink_id.is_none()));
+            assert!(pristine.iter().all(|row| row.0[2].flags.wide_continuation()));
+            let original_cursor = Cursor { row: 3, column: 6, pending_wrap: false, autowrap: true };
+            let (mut archive_probe, protected) = primary_rows(&t.vt.screen.grid, original_cursor, None, 20);
+            assert!(protected.is_empty());
+            archive_probe.truncate(2);
+            t.resize(4, 20).unwrap();
+            assert_eq!(t.history_rows(), 5);
+            let previous = t.history_extent();
+            let oldest = t.history_page(t.history_rows() - 1, 1).unwrap().text;
+            let saved = (previous.start..previous.end)
                 .map(|row| {
-                    (
-                        grid[row].to_vec(),
-                        grid.underline_colors(row).to_vec(),
-                        grid.row_annotations(row).cloned(),
-                        grid.row_wrapped[row],
-                    )
+                    let point = HistoryAnchor { row, column: 0 };
+                    (point, t.transcript_source_at(point))
                 })
-                .collect::<Vec<_>>()
-        };
-        let pristine = owned_frame(&t.vt.screen.grid);
-        assert!(pristine.iter().all(|row| row.2.is_some()));
-        assert!(pristine.iter().all(|row| !row.1.is_empty()));
-        assert!(pristine.iter().all(|row| !row.0[0].hyperlink_id.is_none()));
-        assert!(pristine.iter().all(|row| row.0[2].flags.wide_continuation()));
-        let original_cursor = Cursor { row: 3, column: 6, pending_wrap: false, autowrap: true };
-        let (mut archive_probe, protected) = primary_rows(&t.vt.screen.grid, original_cursor, None, 20);
-        assert!(protected.is_empty());
-        archive_probe.truncate(2);
-        t.resize(4, 20).unwrap();
-        assert_eq!(t.history_rows(), 4);
-        t.resize(4, 40).unwrap();
-        let cursor = Cursor {
-            row: t.vt.screen.cursor_row,
-            column: t.vt.screen.cursor_col,
-            pending_wrap: t.vt.screen.pending_wrap,
-            autowrap: true,
-        };
-        let (live, protected) = primary_rows(&t.vt.screen.grid, cursor, None, 40);
-        assert!(protected.is_empty());
-        assert_eq!(live.len(), 2);
-        archive_probe.extend(live);
-        let layout = HistoryLayout::new(&archive_probe, 0..archive_probe.len() as u64, 40);
-        let mut reader = HistoryReader::new(&archive_probe, &layout);
-        let cursor = Cursor { row: cursor.row + 2, ..cursor };
-        assert_eq!(cursor.project(&archive_probe, &layout), (3, 6));
-        let mut frame = TerminalGrid::new(4, 40);
-        assert_eq!(layout.len(), 4);
-        for index in 0..layout.len() {
-            let projected = layout.projected_row(index).unwrap();
-            let row = reader.project(projected);
-            frame.install_projected_row(index, row.cells, projected.wrapped, false, &row.underline, row.annotations);
+                .collect::<Vec<_>>();
+            // First bounded experiment does not retire published transcript IDs.
+            let admitted = t.row_sources.is_none();
+            assert_eq!(admitted, !tracked);
+            t.resize(4, 40).unwrap();
+            if !admitted {
+                assert_eq!(t.history_extent(), previous);
+                assert_eq!(t.history_page(t.history_rows() - 1, 1).unwrap().text, oldest);
+                for (before, id) in saved {
+                    assert_eq!(t.locate_transcript_source(id.unwrap()), Some(before));
+                }
+                println!("TRIAL_TRACKED_FALLBACK retained_source_ids=5 unchanged_archive=true");
+                continue;
+            }
+            let cursor = Cursor {
+                row: t.vt.screen.cursor_row,
+                column: t.vt.screen.cursor_col,
+                pending_wrap: t.vt.screen.pending_wrap,
+                autowrap: true,
+            };
+            let (live, protected) = primary_rows(&t.vt.screen.grid, cursor, None, 40);
+            assert!(protected.is_empty());
+            assert_eq!(live.len(), 2);
+            archive_probe.extend(live);
+            let layout = HistoryLayout::new(&archive_probe, 0..archive_probe.len() as u64, 40);
+            let mut reader = HistoryReader::new(&archive_probe, &layout);
+            let cursor = Cursor { row: cursor.row + 2, ..cursor };
+            assert_eq!(cursor.project(&archive_probe, &layout), (3, 6));
+            let mut frame = TerminalGrid::new(4, 40);
+            assert_eq!(layout.len(), 4);
+            for index in 0..layout.len() {
+                let projected = layout.projected_row(index).unwrap();
+                let row = reader.project(projected);
+                frame.install_projected_row(index, row.cells, projected.wrapped, false, &row.underline, row.annotations);
+            }
+            assert_eq!(owned_frame(&frame), pristine);
+            assert!(saved.iter().all(|(_, id)| id.is_none()));
+            assert_eq!(t.history.take_suffix(4).len(), 4);
+            // Retire numerical coordinates even in the no-source variant.
+            t.history_end = previous.end.checked_add(4 + t.history.len() as u64).unwrap();
+            t.history_hints.clear();
+            t.discard_history_viewport();
+            t.vt.screen.grid = frame;
+            t.vt.screen.cursor_row = 3;
+            t.vt.screen.cursor_col = 6;
+            t.vt.screen.pending_wrap = false;
+            assert_eq!(owned_frame(&t.vt.screen.grid), pristine);
+            assert_eq!(t.history_rows(), 1);
+            assert_eq!(t.history_page(0, 1).unwrap().text, oldest);
+            println!("TRIAL_RICH_FRAME complete_cells=true wide=true underline=true row_annotations=true untracked_transfer=true");
         }
-        assert_eq!(owned_frame(&frame), pristine);
-        println!("TRIAL_RICH_FRAME complete_cells=true wide=true underline=true row_annotations=true");
     }
 }
