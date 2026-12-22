@@ -128,20 +128,24 @@ pub enum Vim9WorkbenchAction {
     SimpleTestResults,
     SimpleTestNext,
     SimpleTestPrev,
+    SimpleInspector,
+    SimpleFileItems,
+    SimpleTestSetup,
 }
 
 impl Vim9WorkbenchAction {
     /// Stable button order and short captions for native hosts. Filter through
     /// `Vim9PaletteCommand::Workbench(action).command(snapshot)` before use.
-    pub const QUICK_ACTIONS: [(Self, &'static str); 5] = [
+    pub const QUICK_ACTIONS: [(Self, &'static str); 6] = [
         (Self::SimpleQuickOpen, "Quick Open"),
         (Self::SimpleActions, "Actions"),
         (Self::SimpleProblems, "Problems"),
         (Self::SimpleFinderWindows, "Windows"),
         (Self::SimpleChanges, "Changes"),
+        (Self::SimpleFileItems, "This file"),
     ];
 
-    pub const ALL: [Self; 121] = [
+    pub const ALL: [Self; 124] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -263,6 +267,9 @@ impl Vim9WorkbenchAction {
         Self::SimpleTestResults,
         Self::SimpleTestNext,
         Self::SimpleTestPrev,
+        Self::SimpleInspector,
+        Self::SimpleFileItems,
+        Self::SimpleTestSetup,
     ];
 
     pub fn capability(self) -> &'static str {
@@ -388,6 +395,9 @@ impl Vim9WorkbenchAction {
             Self::SimpleTestResults => "simple_test_results",
             Self::SimpleTestNext => "simple_test_next",
             Self::SimpleTestPrev => "simple_test_prev",
+            Self::SimpleInspector => "simple_inspector",
+            Self::SimpleFileItems => "simple_file_items",
+            Self::SimpleTestSetup => "simple_test_setup",
         }
     }
 
@@ -514,6 +524,9 @@ impl Vim9WorkbenchAction {
             Self::SimpleTestResults => "Simple: Show test results",
             Self::SimpleTestNext => "Simple: Go to next test failure",
             Self::SimpleTestPrev => "Simple: Go to previous test failure",
+            Self::SimpleInspector => "JVide: Toggle file inspector",
+            Self::SimpleFileItems => "JVide: Browse this file with source preview",
+            Self::SimpleTestSetup => "JVide: Choose a test runner for this session",
         }
     }
 
@@ -601,6 +614,29 @@ impl Vim9WorkbenchAction {
             Self::SimpleTerminalList => &["simpleterminal list sessions shells", "终端会话列表"],
             Self::SimpleTerminalHealth => &["simpleterminal health status", "终端健康检查"],
             Self::SimpleWorkbench => &["simple workbench health", "工作台状态"],
+            Self::SimpleFileItems => &[
+                "simple file items",
+                "this file",
+                "file items",
+                "preview tests symbols changes",
+                "当前文件",
+                "文件预览",
+            ],
+            Self::SimpleTestSetup => &[
+                "simple test setup",
+                "setup",
+                "configure runner",
+                "choose test runner",
+                "选择测试运行器",
+                "配置测试",
+            ],
+            Self::SimpleInspector => &[
+                "inspector",
+                "simple inspector",
+                "file sidebar",
+                "当前文件侧栏",
+                "文件检查器",
+            ],
             Self::SimpleQuickOpen => &["quick open ctrl p", "快速导航"],
             Self::SimpleActions => &["command palette ctrl shift p", "工作台命令面板"],
             Self::SimpleProblems => &["workspace problems diagnostics", "浏览项目问题与诊断"],
@@ -765,7 +801,8 @@ impl Vim9WorkbenchAction {
             | Self::SimpleTaskHistory
             | Self::SimpleTaskLog
             | Self::SimpleTaskFind => Some("tasks"),
-            Self::SimpleTestNearest
+            Self::SimpleTestSetup
+            | Self::SimpleTestNearest
             | Self::SimpleTestFile
             | Self::SimpleTestProject
             | Self::SimpleTestLast

@@ -18,6 +18,7 @@ pub struct Vim9SimpleQuery {
     line: u64,
     column: u64,
     target: Option<Box<Vim9WorkbenchPick>>,
+    peek: bool,
 }
 
 impl Vim9SimpleQuery {
@@ -25,6 +26,34 @@ impl Vim9SimpleQuery {
 
     pub(super) const EXTENDED: &'static str = "simple_quick_query_v2";
     pub(super) const QUICKFIX_RESULTS: &'static str = "simple_quickfix_results";
+
+    pub(super) const FILE_PICKER: &'static str = "simple_quick_query_v3";
+    pub(super) const FILE_RESULTS: &'static str = "simple_file_results";
+    pub(super) const FILE_PEEK: &'static str = "simple_file_peek";
+
+    /// The full Vim picker remains available with native file metadata disabled.
+    pub fn file_picker(snapshot: &Vim9Snapshot) -> bool {
+        snapshot.connected
+            && !snapshot.workbench.remote.connected
+            && !snapshot.workbench.large_file
+            && Self::supported(snapshot)
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == Self::FILE_PICKER)
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == super::Vim9WorkbenchAction::SimpleInspector.capability())
+    }
+
+    pub fn file_results(snapshot: &Vim9Snapshot) -> bool {
+        Self::file_picker(snapshot)
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == Self::FILE_RESULTS)
+    }
 
     /// Older bridges may support the & picker without publishing local rows.
     pub fn quickfix_results(snapshot: &Vim9Snapshot) -> bool {
@@ -67,6 +96,7 @@ impl Vim9SimpleQuery {
 
     pub(super) fn route(input: &str) -> Option<&'static str> {
         Some(match input.as_bytes().first()? {
+            b'[' => "JVide file inspector",
             b'@' => "Document symbols",
             b'#' => "Workspace symbols",
             b'!' => "Search text",
@@ -92,6 +122,9 @@ impl Vim9SimpleQuery {
     /// but invalid query stays a disabled result and cannot open a file.
     pub fn parse(input: &str, snapshot: &Vim9Snapshot) -> Option<Self> {
         let label = Self::route(input)?;
+        if input.starts_with('[') && !Self::file_picker(snapshot) {
+            return None;
+        }
         if Self::extra_route(input).is_some() && !Self::extended(snapshot) {
             return None;
         }
@@ -104,6 +137,7 @@ impl Vim9SimpleQuery {
             line: snapshot.line,
             column: snapshot.column,
             target: None,
+            peek: false,
         })
     }
 
@@ -115,6 +149,7 @@ impl Vim9SimpleQuery {
         }
         let mut picker = self.clone();
         picker.target = None;
+        picker.peek = false;
         let mut rows = Vec::new();
         if limit > 1 {
             if let Ok(query) = picker.checked_query(snapshot) {
@@ -132,6 +167,31 @@ impl Vim9SimpleQuery {
 
     pub fn is_direct(&self) -> bool {
         self.target.is_some()
+    }
+
+    /// Pin a read-only preview to the same row. Vim renders the context from
+    /// its live buffer, including unsaved edits, without sending it as metadata.
+    pub fn peek(&self, snapshot: &Vim9Snapshot) -> Option<Self> {
+        if !matches!(
+            self.target.as_deref(),
+            Some(Vim9WorkbenchPick::FileItem { .. })
+        ) || !Self::can_peek(snapshot)
+            || self.checked_query(snapshot).is_err()
+        {
+            return None;
+        }
+        let mut row = self.clone();
+        row.peek = true;
+        Some(row)
+    }
+
+    fn can_peek(snapshot: &Vim9Snapshot) -> bool {
+        Self::file_results(snapshot)
+            && snapshot.capabilities.iter().any(|id| id == Self::FILE_PEEK)
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == super::Vim9WorkbenchAction::SimpleFileItems.capability())
     }
 
     pub fn title(&self) -> String {
@@ -171,17 +231,23 @@ impl Vim9SimpleQuery {
         {
             return Err("The Vim source changed. Reopen Quick Open");
         }
-        if self
-            .target
-            .as_ref()
-            .is_some_and(|target| !target.is_current(snapshot))
-        {
-            return Err("The Vim target changed. Reopen Quick Open");
-        }
         let query = self
             .query
             .as_deref()
             .ok_or("Enter up to 256 characters without control characters")?;
+        if self.peek && !Self::can_peek(snapshot) {
+            return Err("The JVide preview is no longer available");
+        }
+        if query.starts_with('[') && !Self::file_picker(snapshot) {
+            return Err("The JVide file picker is no longer available");
+        }
+        if self
+            .target
+            .as_ref()
+            .is_some_and(|target| !target.is_current(snapshot, query))
+        {
+            return Err("The Vim target changed. Reopen Quick Open");
+        }
         if Self::extra_route(query).is_some() && !Self::extended(snapshot) {
             return Err("Extended Quick Open is no longer available in Vim");
         }
@@ -195,6 +261,17 @@ impl Vim9SimpleQuery {
     pub fn command(&self, snapshot: &Vim9Snapshot) -> Result<Vim9Command, &'static str> {
         let query = self.checked_query(snapshot)?.to_owned();
         if let Some(target) = &self.target {
+            if self.peek {
+                return Ok(Vim9Command::WorkbenchPeek {
+                    query,
+                    window: self.window,
+                    buffer: self.buffer,
+                    changedtick: self.changedtick,
+                    line: self.line as i64,
+                    column: self.column as i64,
+                    target: target.as_ref().clone(),
+                });
+            }
             return Ok(Vim9Command::WorkbenchPick {
                 query,
                 window: self.window,

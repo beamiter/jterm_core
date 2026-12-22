@@ -310,6 +310,12 @@ fn workbench_unavailable_reason(
         }
         SimpleTestLast => return "Run a test in this project first",
         SimpleTestResults => return "No test results for this project",
+        SimpleInspector | SimpleFileItems => {
+            return "Open a local source file with the JVide inspector enabled"
+        }
+        SimpleTestSetup => {
+            return "Requires a local project without a custom runner and no running task"
+        }
         SimpleTestNext | SimpleTestPrev => return "No test failures to navigate in this project",
         SimpleTaskRerunFailed => {
             return "Requires a failed task with unchanged local configuration"
@@ -866,6 +872,7 @@ mod tests {
             "项目问题",
             "搜索窗口",
             "审阅项目改动",
+            "当前文件",
         ]) {
             let command = Vim9PaletteCommand::Workbench(action);
             for term in [caption, query] {
@@ -1027,6 +1034,10 @@ mod tests {
             ("tests 查看测试结果", SimpleTestResults),
             ("tests 下一条测试失败", SimpleTestNext),
             ("tests 上一条测试失败", SimpleTestPrev),
+            ("inspector", SimpleInspector),
+            ("tests setup", SimpleTestSetup),
+            ("this file", SimpleFileItems),
+            ("文件侧栏", SimpleInspector),
         ] {
             let command = Vim9PaletteCommand::Workbench(action);
             assert_eq!(matches_with_recent(query, 1, &[]), [command], "{query}");

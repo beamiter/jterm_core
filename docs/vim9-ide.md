@@ -245,6 +245,10 @@ the core searches its parent directories for a project marker such as `.git`,
 An explicit directory target is used as the project root without climbing.
 New files in an existing directory can also be opened. Workbench paths must be
 UTF-8. `JTERM_VIM9_BIN=/absolute/path/to/vim` selects another Vim executable.
+An opt-in `JTERM_VIM9_VIMRC=/absolute/path/to/.vimrc` lets the launcher
+select a profile for the editor child. The host requires an existing file
+and uses a fixed `VIMINIT` expression with an escaped path. Explicit Vim
+`-u` and `--clean` options keep their normal precedence.
 
 Normal terminal startup remains available without `--ide`. Opening an IDE from
 an existing terminal creates a dedicated editor; it does not commandeer the
@@ -314,6 +318,30 @@ An exact indexed prefix also wins: when `notes:42` is a real file,
 `notes:42:9` opens that file at line 9. Unindexed/external files still use the
 explicit Open path control. All five frontends share the same parser and send
 typed Open/Goto actions; the query never becomes an Ex or shell command.
+
+### JVide file inspector
+
+With the matching bridge and [JVide](https://github.com/beamiter/JVide), open
+**Ctrl+Shift+P** in Normal mode and type `[` for the current file. Try
+`[error`, `[test login`, `[git` or `[symbol`. Use `@render` for direct
+document symbol matches when the symbol picker is available. Choose a row
+to jump and **Ctrl+O** to return. Test results are navigation targets.
+Run a test explicitly through `>tests`. Use `>inspector` for a persistent
+Vim split with preview, fixes and test controls.
+
+On a current-file or symbol match, **Ctrl+Enter** opens the selected
+item in a keyboard-controlled Vim popup. **Space vf** or `:JVideFile`
+opens it in ordinary Vim. **Ctrl+V** splits, **Ctrl+D** previews a hunk,
+**Ctrl+X** previews a fix and **Ctrl+A** requests a code action. Use
+**Ctrl+T** to choose a runner in a trusted project. **Ctrl+R** runs the
+selected test without moving the source cursor. **Ctrl+E** follows its
+first failure and **Ctrl+L** opens the log for that run. A modified
+revision marks old results stale. **Esc** cancels.
+
+Up to eight matches precede the Vim picker. Vim checks the source and
+selected item again, even when only a background result changed. Set
+`let g:vimrc_native_file_items = 0` to keep this file list inside Vim.
+A filename beginning with `[` can be opened with the `./` prefix.
 
 ### Prefilled Vimrc pickers
 
@@ -577,7 +605,9 @@ send locations to quickfix, where `&src` filters them. The provider publishes
 the run number, name and phase on transitions. The host does not receive
 task arguments or log text in this summary.
 
-The exact filter `>tests` offers seven test actions for configured projects.
+The exact filter `>tests` groups the seven test actions with session setup
+when the provider supports it. Choose `>tests setup` to pick a preset in a
+trusted project, then select a run action separately.
 Other exact filters include `>simpleterminal` (find sessions, return to this
 project or import diagnostics), `>simplefinder`, `>simpletreesitter`,
 `>simpleremote`, `>simplewhichkey` and `>simplemarkdown`.

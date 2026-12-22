@@ -401,7 +401,7 @@ impl Vim9RenderPopup {
     pub fn is_documentation_card(&self) -> bool {
         matches!(
             self.kind.as_str(),
-            "hover" | "signature" | "diagnostic" | "completion_documentation"
+            "hover" | "signature" | "diagnostic" | "completion_documentation" | "picker"
         )
     }
 }
@@ -886,6 +886,7 @@ mod tests {
             "signature",
             "diagnostic",
             "completion_documentation",
+            "picker",
             "future",
         ] {
             let mut value = split_frame();

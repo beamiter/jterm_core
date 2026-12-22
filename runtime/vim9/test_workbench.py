@@ -122,7 +122,8 @@ endfunction
             'simple_remote', 'simple_remote_recent', 'simple_markdown_project_tasks',
             'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed',
             'simple_test_nearest', 'simple_test_file', 'simple_test_project', 'simple_test_last',
-            'simple_test_results', 'simple_test_next', 'simple_test_prev']
+            'simple_test_results', 'simple_test_next', 'simple_test_prev', 'simple_inspector',
+            'simple_file_items', 'simple_test_setup']
         # Unknown IDs and duplicates still occupy slots in the bounded input.
         e.ex(f"let g:workbench_actions = repeat(['unknown'], {127 - len(actions)}) + ['simple_files'] + "
              + str(actions) + " + ['simple_recent']")
@@ -215,6 +216,115 @@ endfunction
         e.ex("call popup_menu(['active'], {})")
         e.request("workbench_query", query="@symbol", ok=False, **source)
         self.assertFalse((self.root / "queries.marker").exists())
+
+    def file_editor(self):
+        return self.editor(extra="""
+let g:workbench_actions = ['simple_quick_open', 'simple_inspector', 'simple_treesitter_pick']
+let g:row = {'kind':'symbol','label':'登录','line':2,'column':4,'detail':'symbol method',
+            \ 'fingerprint':repeat('a', 64), 'private':'secret-selector'}
+let g:rows = [g:row]
+function! VimrcWorkbenchQuery(q) abort
+  return v:true
+endfunction
+function! VimrcWorkbenchQueryV3(q) abort
+  call writefile([a:q], 'filter.marker')
+  return v:true
+endfunction
+function! VimrcWorkbenchFileItemsEnabled() abort
+  return get(g:, 'enabled', v:true)
+endfunction
+function! VimrcWorkbenchFileItems() abort
+  return g:rows
+endfunction
+""")
+
+    def test_file_items_jump_without_trusting_host_positions_or_old_provider_data(self):
+        e = self.file_editor()
+        state = e.snapshot()
+        self.assertIn("simple_file_results", state["capabilities"])
+        self.assertNotIn("secret-selector", json.dumps(state))
+        item, = state["file_items"]
+        self.assertEqual(set(item), {"kind", "label", "detail", "line", "column", "fingerprint"})
+        source = self.source(state)
+        target = {"fingerprint": item["fingerprint"]}
+        pick = dict(source, query="@登录", file_item=target)
+        e.request("workbench", command="simple_quick_query_v3", ok=False, **source)
+        for change in ({"target_buffer": 2}, {"diagnostic": {}}, {"quickfix": {}},
+                       {"file_item": dict(target, line=1)}, {"query": "%登录"}, {"query": "@"}):
+            e.request("workbench_pick", ok=False, **dict(pick, **change))
+        e.ex("let g:row.label = 'renamed'")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("let g:row.label = '登录' | let g:row.fingerprint = repeat('b', 64)")
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("let g:row.fingerprint = repeat('a', 64) | call remove(g:workbench_actions, -1)")
+        e.request("workbench_pick", ok=False, **pick)
+        self.assertEqual(self.source(e.snapshot()), source)
+        e.request("workbench_pick", **dict(pick, query="["))
+        jumped = e.snapshot()
+        self.assertEqual((jumped["line"], jumped["column"]), (2, 4))
+        e.request("workbench_pick", ok=False, **dict(pick, query="["))
+        self.assertEqual(jumped["quickfix"], state["quickfix"])
+
+    def test_preview_is_distinct_local_source_bound_and_opaque(self):
+        e = self.file_editor()
+        state = e.snapshot()
+        self.assertNotIn("simple_file_peek", state["capabilities"])
+        item = {"fingerprint": state["file_items"][0]["fingerprint"]}
+        pick = dict(self.source(state), query="@登录", file_item=item)
+        e.request("workbench_peek", ok=False, **pick)
+        e.ex("let g:workbench_actions += ['simple_file_items']")
+        e.ex("function! VimrcWorkbenchFilePeek(q, id) abort\n"
+             "call writefile([a:q,a:id], 'peek.marker')\n"
+             "return get(g:, 'allow_peek', v:true)\nendfunction")
+        self.assertIn("simple_file_peek", e.snapshot()["capabilities"])
+        for change in ({"query": "%other"}, {"query": "&login"}, {"line": 2},
+                       {"file_item": dict(item, line=1)}, {"diagnostic": {}},
+                       {"file_item": {"fingerprint": "a" * 64}}):
+            e.request("workbench_peek", ok=False, **dict(pick, **change))
+        e.request("workbench", command="simple_file_peek", ok=False, **self.source(state))
+        marker = self.root / "peek.marker"
+        self.assertFalse(marker.exists())
+        e.request("workbench_peek", **pick)
+        self.assertEqual(marker.read_text().splitlines(), ["@登录", "a" * 64])
+        self.assertEqual(self.source(e.snapshot()), self.source(state))
+        e.ex("let g:allow_peek = v:false")
+        e.request("workbench_peek", ok=False, **dict(pick, query="[中文 | quit"))
+        self.assertEqual(marker.read_text().splitlines(), ["[中文 | quit", "a" * 64])
+        marker.unlink()
+        for change in ("let g:enabled = v:false", "let g:enabled = v:true | let g:row.line = 1",
+                       "let g:row.line = 2 | let g:simpleremote_workspace = {'id':1}",
+                       "unlet g:simpleremote_workspace | delfunction VimrcWorkbenchFilePeek"):
+            e.ex(change)
+            e.request("workbench_peek", ok=False, **pick)
+            self.assertFalse(marker.exists())
+        self.assertEqual(self.source(e.snapshot()), self.source(state))
+
+    def test_file_items_filter_fallback_and_provider_limits(self):
+        e = self.file_editor()
+        e.ex("let g:rows = map(range(150), {i, _ -> extend(copy(g:row), {'label': string(i)})})")
+        state = e.snapshot()
+        self.assertEqual(len(state["file_items"]), 128)
+        e.ex("let g:rows = map(range(150), {i, _ -> extend(copy(g:row), {'label': repeat('数',255)..string(i)})})")
+        rows = e.snapshot()["file_items"]
+        self.assertTrue(0 < len(rows) < 128)
+        self.assertLessEqual(len(json.dumps(rows, ensure_ascii=False, separators=(',', ':')).encode()), 65536)
+        e.ex("let g:rows = [v:null, {}, extend(copy(g:row), {'kind':'command'}), "
+             "extend(copy(g:row), {'line':999}), g:row, g:row]")
+        valid = e.snapshot()
+        self.assertEqual(len(valid["file_items"]), 1)
+        pick = dict(self.source(valid), query="[symbol",
+                    file_item={"fingerprint":valid["file_items"][0]["fingerprint"]})
+        e.ex("let g:enabled = v:false")
+        e.request("workbench_pick", ok=False, **pick)
+        self.assertNotIn("simple_file_results", e.snapshot()["capabilities"])
+        e.request("workbench_query", query="[中文 | quit", **self.source(valid))
+        self.assertEqual((self.root / "filter.marker").read_text(), "[中文 | quit\n")
+        e.ex("let g:enabled = v:true | let g:simpleremote_workspace = {'id':1}")
+        self.assertNotIn("file_items", e.snapshot())
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("unlet g:simpleremote_workspace | delfunction VimrcWorkbenchQueryV3")
+        self.assertNotIn("simple_quick_query_v3", e.snapshot()["capabilities"])
+        e.request("workbench_query", query="[symbol", ok=False, **self.source(valid))
 
     def buffer_pick(self, e):
         e.ex("let g:workbench_actions += ['simple_buffers'] | badd other.txt")

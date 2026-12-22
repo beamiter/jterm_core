@@ -5,7 +5,7 @@ use super::{
     Vim9Diagnostic, Vim9Quickfix, Vim9QuickfixItem, Vim9SimpleQuery, Vim9Snapshot,
     Vim9WorkbenchAction, MAX_ITEMS,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Component, Path};
 
 const MAX_PICKS: usize = 8;
@@ -26,6 +26,113 @@ pub struct Vim9QuickfixPick {
     item: Vim9QuickfixItem,
 }
 
+/// A row in JVide's file inspector. Only the opaque identity goes back to
+/// Vim. Presentation and line numbers always come from the live provider.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Vim9FileItem {
+    pub fingerprint: String,
+    #[serde(skip_serializing)]
+    pub kind: String,
+    #[serde(skip_serializing)]
+    pub label: String,
+    #[serde(skip_serializing)]
+    pub detail: String,
+    #[serde(skip_serializing)]
+    pub line: u64,
+    #[serde(skip_serializing)]
+    pub column: u64,
+}
+
+const MAX_FILE_ITEMS: usize = 128;
+
+impl Vim9FileItem {
+    fn valid(&self, lines: u64) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "diagnostic" | "test" | "hunk" | "symbol"
+        ) && valid_fingerprint(&self.fingerprint)
+            && (1..=lines.min(i32::MAX as u64)).contains(&self.line)
+            && (1..=i32::MAX as u64).contains(&self.column)
+            && !self.label.trim().is_empty()
+            && self.label.chars().count() <= 256
+            && self.detail.chars().count() <= 80
+            && !self.label.contains(char::is_control)
+            && !self.detail.contains(char::is_control)
+    }
+
+    pub(super) fn bound_results(snapshot: &mut Vim9Snapshot) {
+        if !Vim9SimpleQuery::file_picker(snapshot) || !local_file(&snapshot.file) {
+            snapshot
+                .capabilities
+                .retain(|id| id != Vim9SimpleQuery::FILE_PICKER);
+        }
+        let items = std::mem::take(&mut snapshot.file_items);
+        if !Vim9SimpleQuery::file_results(snapshot) {
+            snapshot.capabilities.retain(|id| {
+                id != Vim9SimpleQuery::FILE_RESULTS && id != Vim9SimpleQuery::FILE_PEEK
+            });
+            return;
+        }
+        let mut remaining = 64 * 1024usize;
+        let mut seen = std::collections::HashSet::new();
+        snapshot.file_items = items
+            .iter()
+            .take(MAX_FILE_ITEMS)
+            .filter(|item| {
+                if !item.valid(snapshot.line_count) || !seen.insert(&item.fingerprint) {
+                    return false;
+                }
+                let bytes =
+                    item.label.len() + item.detail.len() + item.kind.len() + item.fingerprint.len();
+                let Some(left) = remaining.checked_sub(bytes) else {
+                    return false;
+                };
+                remaining = left;
+                true
+            })
+            .cloned()
+            .collect();
+    }
+
+    // Match JVide's first-word filters. A symbol named test_login must
+    // never take the place of the runnable declaration under [test.
+    fn in_group(&self, token: &str) -> bool {
+        match token {
+            "test" | "symbol" | "diagnostic" | "hunk" => self.kind == token,
+            "git" => self.kind == "hunk",
+            "error" | "warning" | "info" | "hint" => {
+                self.kind == "diagnostic"
+                    && self
+                        .detail
+                        .split_whitespace()
+                        .any(|w| w.eq_ignore_ascii_case(token))
+            }
+            "failed" | "done" | "running" | "timeout" | "cancelled" => {
+                self.kind == "test"
+                    && self
+                        .detail
+                        .split_whitespace()
+                        .any(|w| w.eq_ignore_ascii_case(token))
+            }
+            _ => true,
+        }
+    }
+
+    fn available(snapshot: &Vim9Snapshot, symbols_only: bool) -> bool {
+        Vim9SimpleQuery::file_results(snapshot)
+            && local_file(&snapshot.file)
+            && (!symbols_only || supported(snapshot, Vim9WorkbenchAction::SimpleTreesitterPick))
+    }
+}
+
+fn valid_fingerprint(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
 /// The exact identity to recheck in Vim. No pick opens a path from the
 /// query or executes text from the snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -42,6 +149,13 @@ pub enum Vim9WorkbenchPick {
     Quickfix {
         quickfix: Box<Vim9QuickfixPick>,
     },
+    FileItem {
+        file_item: Box<Vim9FileItem>,
+        #[serde(skip)]
+        file: String,
+        #[serde(skip)]
+        root: String,
+    },
 }
 
 // Only plain text maps to local results. Vimrc's Problems picker owns
@@ -51,11 +165,14 @@ pub enum Vim9WorkbenchPick {
 fn direct_filter(query: &str) -> Option<(&str, &str)> {
     let (prefix, term) = query.split_at_checked(1)?;
     let term = term.trim();
+    if prefix == "[" {
+        return Some((prefix, term));
+    }
     if term.is_empty() {
         return None;
     }
     match prefix {
-        "%" | "&" => Some((prefix, term)),
+        "%" | "&" | "@" => Some((prefix, term)),
         "=" if !term
             .split_whitespace()
             .any(|word| word == "%" || (word.len() > 1 && word.starts_with(['@', '#']))) =>
@@ -90,11 +207,7 @@ impl Vim9QuickfixItem {
     fn valid(&self, root: &str, count: usize) -> bool {
         let file = Path::new(&self.file);
         (1..=count.min(MAX_QUICKFIX_ITEMS)).contains(&self.index)
-            && self.fingerprint.len() == 64
-            && self
-                .fingerprint
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            && valid_fingerprint(&self.fingerprint)
             && local_file(&self.file)
             && file != Path::new(root)
             && file.starts_with(root)
@@ -210,6 +323,32 @@ impl Vim9WorkbenchPick {
         let term = term.to_lowercase();
         let words: Vec<_> = term.split_whitespace().collect();
         match prefix {
+            "[" | "@" if Vim9FileItem::available(snapshot, prefix == "@") => {
+                let items = &snapshot.file_items[..snapshot.file_items.len().min(MAX_FILE_ITEMS)];
+                ranked(items, limit, |row| {
+                    if !row.valid(snapshot.line_count)
+                        || (prefix == "@" && row.kind != "symbol")
+                        || (prefix == "[" && !row.in_group(words.first().copied().unwrap_or("")))
+                    {
+                        return None;
+                    }
+                    let context = format!(
+                        "{} {} {}:{}",
+                        row.kind,
+                        row.detail.to_lowercase(),
+                        row.line,
+                        row.column
+                    );
+                    score(&term, &words, &row.label.to_lowercase(), &context)
+                })
+                .into_iter()
+                .map(|item| Self::FileItem {
+                    file_item: Box::new(item.clone()),
+                    file: snapshot.file.clone(),
+                    root: snapshot.root.clone(),
+                })
+                .collect()
+            }
             "%" if supported(snapshot, Vim9WorkbenchAction::SimpleBuffers) => {
                 ranked(&snapshot.buffers, limit, |b| {
                     if !(1..=i64::from(i32::MAX)).contains(&b.id)
@@ -299,6 +438,16 @@ impl Vim9WorkbenchPick {
                     && *target_buffer != source
                     && local_file(target_name)
             }
+            (
+                Self::FileItem {
+                    file_item, file, ..
+                },
+                Some((prefix @ ("[" | "@"), _)),
+            ) => {
+                local_file(file)
+                    && file_item.valid(i32::MAX as u64)
+                    && (prefix != "@" || file_item.kind == "symbol")
+            }
             (Self::Diagnostic { diagnostic }, Some(("=", _))) => valid_diagnostic(diagnostic),
             (Self::Quickfix { quickfix }, Some(("&", _))) => {
                 quickfix.item.valid(&quickfix.root, MAX_QUICKFIX_ITEMS)
@@ -309,8 +458,23 @@ impl Vim9WorkbenchPick {
         }
     }
 
-    pub(super) fn is_current(&self, snapshot: &Vim9Snapshot) -> bool {
+    pub(super) fn is_current(&self, snapshot: &Vim9Snapshot, query: &str) -> bool {
         match self {
+            Self::FileItem {
+                file_item,
+                file,
+                root,
+            } => {
+                Vim9FileItem::available(snapshot, query.starts_with('@'))
+                    && *file == snapshot.file
+                    && *root == snapshot.root
+                    && file_item.valid(snapshot.line_count)
+                    && snapshot
+                        .file_items
+                        .iter()
+                        .take(MAX_FILE_ITEMS)
+                        .any(|item| item == file_item.as_ref())
+            }
             Self::Buffer {
                 target_buffer,
                 target_name,
@@ -351,6 +515,20 @@ impl Vim9WorkbenchPick {
 
     pub(super) fn title(&self) -> String {
         let label = match self {
+            Self::FileItem { file_item: row, .. } => {
+                let kind = if row.detail.is_empty() {
+                    &row.kind
+                } else {
+                    &row.detail
+                };
+                format!(
+                    "{} {}:{} · {}",
+                    kind.trim(),
+                    row.line,
+                    row.column,
+                    row.label
+                )
+            }
             Self::Buffer {
                 target_name,
                 target_modified,

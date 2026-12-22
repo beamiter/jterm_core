@@ -189,7 +189,8 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `format` | None | Advertised workbench provider, then `:LspFormat` |
 | `workbench` | Fixed `command`; current `window`, `buffer`, `changedtick`, `line`, `column` (legacy exception below) | Invoke an available Simple action in the user's vimrc; reject a changed source/cursor or removed capability |
 | `workbench_query` | Prefixed `query` and all five source fields | Open a Vimrc picker with a prefilled search in Normal mode |
-| `workbench_pick` | Filtered `%`, `=` or `&` query, all five source fields and one exact target | Select a listed buffer, a current-file diagnostic or a project quickfix position in a local session |
+| `workbench_pick` | Filtered `%`, `=`, `&`, `[` or `@` query, all five source fields and one exact target | Select a buffer, diagnostic, quickfix position, file item or symbol in a local session |
+| `workbench_peek` | Filtered `[` or `@` query, all five source fields and `file_item.fingerprint` | Preview one live result in the Vim picker, retaining the source position |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
 | `set_render` | Boolean `enabled` | Subscribe/unsubscribe to native GUI buffer paint frames after the session is connected |
@@ -433,7 +434,7 @@ need an explicit adapter rather than guessed commands.
 
 ### Simple plugin workbench
 
-[beamiter/vimrc](https://github.com/beamiter/vimrc) can provide these optional,
+[JVide](https://github.com/beamiter/JVide) can provide these optional,
 already-loaded global functions. The runtime neither installs the vimrc nor
 sources arbitrary project-local files:
 
@@ -443,12 +444,16 @@ def g:VimrcWorkbenchAction(action: string)
 def g:VimrcWorkbenchQuery(query: string): bool
 def g:VimrcWorkbenchQueryV2(query: string): bool
 def g:VimrcWorkbenchResultsV2(): bool
+def g:VimrcWorkbenchQueryV3(query: string): bool
+def g:VimrcWorkbenchFileItemsEnabled(): bool
+def g:VimrcWorkbenchFileItems(): list<dict<any>>
+def g:VimrcWorkbenchFilePeek(query: string, fingerprint: string): bool
 def g:VimrcWorkbenchState(): dict<any>
 def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the 121 fixed
+accepts only `definition`, `hover`, `references`, `format` and the 124 fixed
 `simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
 IDs first. The bridge reads the first 128 entries before filtering and
 deduplicating, so unknown IDs and duplicates use input slots. Existing typed
@@ -488,8 +493,9 @@ does not claim to consume the existing `rename` request's `name` argument.
 | `simple_keys` | SimpleWhichKey hints |
 | `simple_workbench` | Vimrc workbench report |
 
-Vimrc v13 through v17 add the following 57 actions. The first five form
-`Vim9WorkbenchAction::QUICK_ACTIONS`. Native controls share their order and
+Vimrc v13 through v17 add the following 57 actions. The first five and
+JVide's `simple_file_items` form `Vim9WorkbenchAction::QUICK_ACTIONS`.
+Native controls share their order and
 captions and use `Vim9PaletteCommand::Workbench(action).command(snapshot)` to
 filter unavailable actions and capture the current source. Check the live
 snapshot again before dispatch. The picker or preview inside Vim handles
@@ -576,6 +582,31 @@ to use the original hook. Both capabilities are checked again at dispatch.
 Neither capability can be passed as a bare action. Of the six V2 prefixes,
 only `&` supports direct results, with a separate opt-in.
 
+JVide v18 adds the source-bound `simple_inspector` action. A provider offering
+this action and the original Quick Open hook can also supply
+`VimrcWorkbenchQueryV3` to negotiate `simple_quick_query_v3` for `[`.
+Without that capability, the host retains the original filename syntax.
+The full picker is independent of the optional `simple_file_results` capability.
+
+In Normal mode, the two file-item hooks can publish up to 128 rows within
+64 KiB for a local file under the launch and Vim project roots. The bridge
+projects `kind` (diagnostic, test, hunk or symbol), `line`, `column`, `label`,
+`detail` and a fingerprint. The fingerprint binds the provider identity and
+displayed fields to the source. File metadata is cached across cursor changes,
+invalidated by provider events and refreshed on the existing poll. A pick
+always fetches fresh data. The bridge sets `g:jterm_vim9_file_results` when
+authenticated and able to construct identities. JVide can opt out separately.
+
+The two additional fixed actions are `simple_file_items` (open the current
+file picker) and `simple_test_setup` (select a test runner for this session).
+An eligible picker can advertise `simple_file_peek`. For **Ctrl+Enter**,
+call `peek(snapshot)` on the displayed match and bind the returned query
+to its own menu action. A `workbench_peek` request has the same source and
+file-item fields as a pick. Vim resolves the private provider fingerprint
+against fresh results and passes it and the original query to the preview
+hook. If this fails, retire the preview. Never substitute a jump, a command
+or a different row.
+
 Expand the `Vim9SimpleQuery` returned by `parse` using `rows(snapshot, 9)`.
 Keep each returned query with its displayed result and call `command`
 against the latest snapshot on activation. The host and
@@ -588,10 +619,14 @@ history.
 
 The bridge sets `g:jterm_vim9_quick_results` to 1 before the authenticated
 ready event and to 0 before disconnect. Direct rows require
-`simple_quick_query`, a local workspace, a nonempty filter and the
-corresponding provider. A `workbench_pick` carries the same source and
+`simple_quick_query`, a local workspace and the corresponding provider.
+All direct filters except `[` require a nonempty search term. A `workbench_pick` carries the same source and
 query fields as `workbench_query` plus exactly one target.
 
+* `[` and `[test login` use `file_item` containing only `fingerprint`.
+  `@render` accepts the same shape for symbols when `simple_treesitter_pick`
+  is available. Vim finds the matching row and moves the cursor without
+  executing any test, fix or Git action.
 * `%lib` with `simple_buffers` uses `target_buffer` (number), `target_name`
   (absolute path) and `target_modified` (Boolean). Vim compares the listed
   buffer's live identity and selects it by number. It never opens the
@@ -856,6 +891,16 @@ All four native hosts render these surfaces as rounded theme-colored cards,
 with a subtle shadow and outline. Vim's original rectangle, text positions,
 font grid, z-index and input ownership remain authoritative. Card padding is
 provided by Vim; hosts do not relayout text or turn documentation into HTML.
+
+After authentication with render protocol 7 or later, check
+`g:jterm_vim9_popup_keys` before opting in a keyboard picker. Alongside the
+usual opaque `w:jterm_native_popup = 1`, set `w:jterm_native_popup_keys = 1`
+and `w:jterm_native_popup_kind = 'picker'`. The whole padded popup buffer
+must be visible, with a Vim filter, no mapping, wrapping, border, scrollbar,
+title, drag or resize. Paint the selection with text properties. Vim owns
+all keys, lifetimes and selection. Hosts disable source pointer and scroll
+routing and draw the text surface. Notify `User JTermVim9PopupChanged` on
+redraw and close. Other filtered popups retain the compatibility view.
 
 Registered `nowrap` popups may expose a vertical viewport in protocol 7. The
 bridge samples the visible physical buffer lines and Vim's scrollbar styles

@@ -32,7 +32,11 @@ pub use navigation::{parse_vim9_location, Vim9QuickOpenQuery, Vim9SimpleQuery};
 
 #[path = "vim9_picks.rs"]
 mod picks;
-pub use picks::{Vim9QuickfixPick, Vim9WorkbenchPick};
+pub use picks::{Vim9FileItem, Vim9QuickfixPick, Vim9WorkbenchPick};
+
+#[cfg(test)]
+#[path = "vim9_file_tests.rs"]
+mod file_tests;
 
 #[path = "vim9_palette.rs"]
 mod palette;
@@ -297,6 +301,9 @@ pub struct Vim9Snapshot {
     pub search: Vim9Search,
     pub navigation: Vim9Navigation,
     pub quickfix: Vim9Quickfix,
+    /// Current-file metadata shared by all five hosts. No buffer text is cloned
+    /// when the UI reads a fresh snapshot.
+    pub file_items: Arc<[Vim9FileItem]>,
     pub workbench: Vim9WorkbenchState,
     /// Available optional semantic commands; for example `definition`.
     pub capabilities: Vec<String>,
@@ -405,6 +412,18 @@ pub enum Vim9Command {
         #[serde(flatten)]
         target: Vim9WorkbenchPick,
     },
+    /// Open JVide's file picker on a validated row. A separate command
+    /// prevents an older bridge from interpreting a preview as a jump.
+    WorkbenchPeek {
+        query: String,
+        window: i64,
+        buffer: i64,
+        changedtick: u64,
+        line: i64,
+        column: i64,
+        #[serde(flatten)]
+        target: Vim9WorkbenchPick,
+    },
     NextDiagnostic,
     PreviousDiagnostic,
     /// Scroll an existing window without focusing it or evaluating user text.
@@ -453,7 +472,18 @@ impl Vim9Command {
             {
                 return Err(invalid("Invalid Quick Open query"));
             }
-            Self::WorkbenchPick {
+            Self::WorkbenchPeek { target, .. }
+                if !matches!(target, Vim9WorkbenchPick::FileItem { .. }) =>
+            {
+                return Err(invalid("Only file items support source preview"));
+            }
+            Self::WorkbenchPeek {
+                query,
+                buffer,
+                target,
+                ..
+            }
+            | Self::WorkbenchPick {
                 query,
                 buffer,
                 target,
@@ -470,6 +500,14 @@ impl Vim9Command {
                 ..
             }
             | Self::WorkbenchQuery {
+                window,
+                buffer,
+                changedtick,
+                line,
+                column,
+                ..
+            }
+            | Self::WorkbenchPeek {
                 window,
                 buffer,
                 changedtick,
@@ -662,6 +700,28 @@ impl std::fmt::Debug for Vim9Session {
     }
 }
 
+/// A launcher may opt its managed editors into a specific checkout. Use
+/// Vim's startup environment so an explicit -u or --clean keeps precedence.
+/// Only the Vim child receives the initialization command. Paths are data.
+fn editor_profile(env: &mut Vec<String>, profile: Option<std::ffi::OsString>) -> io::Result<()> {
+    let Some(path) = profile.filter(|value| !value.is_empty()) else {
+        return Ok(());
+    };
+    let file = Path::new(&path);
+    if !file.is_absolute() || !file.is_file() {
+        return Err(invalid(
+            "JTERM_VIM9_VIMRC must be an existing absolute file",
+        ));
+    }
+    let value = path_text(file)?;
+    if value.contains(char::is_control) {
+        return Err(invalid("Vim profile path contains control characters"));
+    }
+    env.push(format!("JTERM_VIM9_VIMRC={value}"));
+    env.push("VIMINIT=execute 'source ' . fnameescape($JTERM_VIM9_VIMRC)".into());
+    Ok(())
+}
+
 impl Vim9Session {
     /// Prepare a Vim9 workbench for a directory or file, including a new file
     /// in an existing directory. The caller must launch the returned command
@@ -704,11 +764,12 @@ impl Vim9Session {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let token = uuid::Uuid::new_v4().simple().to_string();
-        let env = vec![
+        let mut env = vec![
             format!("JTERM_VIM9_ADDR={}", listener.local_addr()?),
             format!("JTERM_VIM9_TOKEN={token}"),
             format!("JTERM_VIM9_ROOT={}", path_text(&root)?),
         ];
+        editor_profile(&mut env, std::env::var_os("JTERM_VIM9_VIMRC"))?;
         let mut args = vec!["-S".into(), path_text(&runtime)?];
         args.extend(original_args);
         let mut launch = Vim9Launch {
@@ -1285,6 +1346,9 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                         | Vim9SimpleQuery::CAPABILITY
                         | Vim9SimpleQuery::EXTENDED
                         | Vim9SimpleQuery::QUICKFIX_RESULTS
+                        | Vim9SimpleQuery::FILE_PICKER
+                        | Vim9SimpleQuery::FILE_RESULTS
+                        | Vim9SimpleQuery::FILE_PEEK
                 ) || Vim9WorkbenchAction::ALL
                     .iter()
                     .any(|action| action.capability() == capability)
@@ -1294,6 +1358,7 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
             snapshot.connected = true;
             // Observe the original remote flag before expiring any workbench
             // context that belongs to a different source.
+            Vim9FileItem::bound_results(&mut snapshot);
             let allow_results = Vim9SimpleQuery::quickfix_results(&snapshot);
             if !allow_results {
                 snapshot
@@ -1470,6 +1535,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn explicit_profile_is_literal_child_data_and_never_selected_from_the_project() {
+        let tmp = Scratch::new();
+        let mut vars = Vec::new();
+        editor_profile(&mut vars, None).unwrap();
+        assert!(vars.is_empty());
+        for path in [
+            PathBuf::from(".vimrc"),
+            tmp.0.clone(),
+            tmp.0.join("missing"),
+        ] {
+            assert!(editor_profile(&mut vars, Some(path.into_os_string())).is_err());
+        }
+        let path = tmp.0.join("JVide #1 ' 你好 | quit");
+        fs::write(&path, "set nocompatible").unwrap();
+        editor_profile(&mut vars, Some(path.clone().into_os_string())).unwrap();
+        assert_eq!(vars.len(), 2);
+        assert_eq!(vars[0], format!("JTERM_VIM9_VIMRC={}", path.display()));
+        assert_eq!(
+            vars[1],
+            "VIMINIT=execute 'source ' . fnameescape($JTERM_VIM9_VIMRC)"
+        );
     }
 
     fn session(scratch: &Scratch) -> Vim9Session {

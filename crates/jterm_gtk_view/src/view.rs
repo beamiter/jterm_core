@@ -1529,8 +1529,9 @@ impl TerminalView {
     }
 
     // Pango fallback scripts can increase a paragraph beyond the terminal's logical
-    // row height. Coalesce adjustments and only fit when the last row is clipped.
-    pub(crate) fn schedule_row_fit(&self) {
+    // row height. Even when all text fits, an embedded editor needs its
+    // uncovered separators and status rows to line up with the native grid.
+    pub(crate) fn schedule_row_fit(&self, align_overlay_rows: bool) {
         if !self.widget.is_mapped() || self.widget.buffer().has_selection() {
             return;
         }
@@ -1555,7 +1556,14 @@ impl TerminalView {
         let presentation = Rc::downgrade(&self.presentation);
         let registering_fit = self.registering_row_fit_tag.clone();
         let font = self.font_geometry();
-        let target = font.fitted_row_height(self.scaled_cell_height(font.cell_height), false);
+        let cell_height = self.scaled_cell_height(font.cell_height);
+        let target = font.fitted_row_height(cell_height, align_overlay_rows);
+        // GTK applies the paragraph line-height factor before adding padding.
+        let padding = if align_overlay_rows {
+            cell_height - font.cell_height
+        } else {
+            0
+        };
         let source =
             glib::timeout_add_local_once(std::time::Duration::from_millis(45), move || {
                 timer.borrow_mut().take();
@@ -1578,7 +1586,11 @@ impl TerminalView {
                 let viewport = view.visible_rect();
                 let bottom = viewport.y().saturating_add(viewport.height());
                 let overhang = y.saturating_add(height).saturating_sub(bottom);
-                if overhang <= 1 {
+                if align_overlay_rows {
+                    if y.saturating_add(height) <= target.saturating_mul(buffer.line_count()) {
+                        return;
+                    }
+                } else if overhang <= 1 {
                     return;
                 }
                 let Some(present) = presentation.upgrade() else {
@@ -1651,7 +1663,8 @@ impl TerminalView {
                         tag
                     } else {
                         let tag = gtk4::TextTag::new(None);
-                        tag.set_property("line-height", (target as f32) / (height as f32));
+                        let factor = (target - padding) as f32 / (height - padding) as f32;
+                        tag.set_property("line-height", factor);
                         registering_fit.replace(Some(tag.clone()));
                         let added = gate.owned([0, 0, 0, 0, 1, 0], || table.add(&tag));
                         registering_fit.take();

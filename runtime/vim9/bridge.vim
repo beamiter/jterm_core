@@ -24,7 +24,9 @@ endif
 g:jterm_vim9_bridge_loaded = true
 g:jterm_vim9_connected = false
 g:jterm_vim9_quickfix_results = false
+g:jterm_vim9_file_results = false
 g:jterm_vim9_popup_cards = false
+g:jterm_vim9_popup_keys = false
 g:jterm_vim9_render_protocol = 0
 g:jterm_vim9_virtual_text_after = false
 g:jterm_vim9_virtual_text_inline = false
@@ -48,6 +50,8 @@ var inputWakeNegotiation = false
 var previousState = ''
 var diagnosticsKey = ''
 var diagnosticsCache: dict<any> = {items: [], total: 0}
+var fileItemKey = ''
+var fileItemCache: list<dict<any>> = []
 var quickfixKey = ''
 var quickfixCache: dict<any> = {}
 var lspDiagnosticsTick = 0
@@ -276,7 +280,8 @@ const WORKBENCH_ACTIONS = LEGACY_WORKBENCH_ACTIONS + [
   'simple_remote', 'simple_remote_recent', 'simple_markdown_project_tasks',
   'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed',
   'simple_test_nearest', 'simple_test_file', 'simple_test_project', 'simple_test_last',
-  'simple_test_results', 'simple_test_next', 'simple_test_prev']
+  'simple_test_results', 'simple_test_next', 'simple_test_prev', 'simple_inspector',
+  'simple_file_items', 'simple_test_setup']
 const WORKBENCH_SEMANTICS = ['definition', 'hover', 'references', 'format']
 
 def WorkbenchCapabilities(): list<string>
@@ -302,6 +307,10 @@ def WorkbenchCapabilities(): list<string>
       add(result, 'simple_quick_query')
       if exists('*g:VimrcWorkbenchQueryV2')
         add(result, 'simple_quick_query_v2')
+      endif
+      if index(result, 'simple_inspector') >= 0 && exists('*g:VimrcWorkbenchQueryV3')
+          && (!exists('*g:VimrcWorkbenchFilePeek') || index(result, 'simple_file_items') >= 0)
+        add(result, 'simple_quick_query_v3')
       endif
     endif
   catch
@@ -392,7 +401,9 @@ def WorkbenchLifecycle(connected: bool)
   g:jterm_vim9_connected = connected
   g:jterm_vim9_quick_results = connected ? 1 : 0
   g:jterm_vim9_quickfix_results = connected && exists('*sha256')
+  g:jterm_vim9_file_results = connected && exists('*sha256')
   g:jterm_vim9_popup_cards = connected && renderProtocol >= 7
+  g:jterm_vim9_popup_keys = connected && renderProtocol >= 7
   g:jterm_vim9_render_protocol = connected ? renderProtocol : 0
   # This producer capability is independent of the wire version: older
   # protocol-6 bridges did not compose virtual text into source-free runs.
@@ -2977,7 +2988,7 @@ def RenderCompletion(): dict<any>
 enddef
 
 # Vim does not expose popup masks through popup_getoptions(). Only a provider
-# that owns an opaque, rectangular, read-only text popup may opt in by setting
+# that owns an opaque, rectangular text popup may opt in by setting
 # w:jterm_native_popup = 1. It must remove that marker before adding a mask or
 # any other transparency. Unregistered plugins retain Vim compatibility paint.
 # Exposed geometry/options are still validated on every sample; this marker is
@@ -3034,7 +3045,15 @@ def SampleRenderPopup()
   if empty(position) || empty(options) || !get(position, 'visible', 0)
     throw 'A Vim popup changed during native sampling'
   endif
-  if has_key(options, 'filter') || !empty(get(options, 'mask', []))
+  # A picker is a complete, unscrolled text surface. Its Vim filter alone
+  # owns every key, while native pointer and scroll remain disabled.
+  var requestedKind: any = getwinvar(id, 'jterm_native_popup_kind', '')
+  var keys: any = getwinvar(id, 'jterm_native_popup_keys', 0)
+  var picker = renderProtocol >= 7 && &buftype ==# 'popup' && type(keys) == v:t_number && keys == 1
+    && type(requestedKind) == v:t_string && requestedKind ==# 'picker' && has_key(options, 'filter')
+    && !get(options, 'mapping', 1) && !get(options, 'wrap', 1) && !get(options, 'scrollbar', 1)
+    && get(options, 'close', 'none') ==# 'none'
+  if (has_key(options, 'filter') && !picker) || !empty(get(options, 'mask', []))
       || !empty(get(options, 'title', '')) || get(options, 'close', 'none') ==# 'button'
       || get(options, 'cursorline', 0) || get(options, 'drag', 0)
       || get(options, 'dragall', 0) || get(options, 'resize', 0)
@@ -3050,12 +3069,15 @@ def SampleRenderPopup()
     throw 'Vim popup geometry exceeds the native paint budget'
   endif
   if position.core_width < 1 || position.core_height < 1
-      || (renderProtocol < 7 && (position.scrollbar || position.firstline != 1 || position.core_height < line('$')))
-      || (get(options, 'wrap', 1) && (position.scrollbar || position.firstline != 1 || position.core_height < line('$')))
+      || ((renderProtocol < 7 || picker || get(options, 'wrap', 1))
+        && (position.scrollbar || position.firstline != 1 || position.core_height < line('$')))
     throw 'Scrolling or clipped Vim popups use the compatibility view'
   endif
   var border = PopupBox(options, 'border')
   var padding = PopupBox(options, 'padding')
+  if picker && (max(border) != 0 || min(padding) < 1)
+    throw 'Decorated or unpadded Vim pickers use the compatibility view'
+  endif
   if position.core_line != position.line + border[0] + padding[0]
       || position.core_col != position.col + border[3] + padding[3]
       || position.width != position.core_width + border[1] + border[3] + padding[1] + padding[3]
@@ -3219,9 +3241,8 @@ def SampleRenderPopup()
     endfor
   endif
   var kind = ''
-  var requestedKind: any = getwinvar(id, 'jterm_native_popup_kind', '')
   if renderProtocol >= 7 && type(requestedKind) == v:t_string
-      && index(['hover', 'signature', 'diagnostic', 'completion_documentation'], requestedKind) >= 0
+      && (picker || index(['hover', 'signature', 'diagnostic', 'completion_documentation'], requestedKind) >= 0)
       && border == [0, 0, 0, 0] && min(padding) >= 1
     kind = requestedKind
   endif
@@ -3689,6 +3710,84 @@ def QuickfixRoot(state: dict<any>): string
   endtry
 enddef
 
+# The full '[' picker and the native projection are independent. A user
+# can keep labels inside Vim, including during a live configuration reload.
+def FileItemsEnabled(capabilities: list<string>, root: string): bool
+  if empty(root) || !g:jterm_vim9_file_results || &diff
+      || index(capabilities, 'simple_quick_query_v3') < 0
+      || !exists('*g:VimrcWorkbenchFileItems') || !exists('*g:VimrcWorkbenchFileItemsEnabled')
+    return false
+  endif
+  try
+    var enabled: any = call('g:VimrcWorkbenchFileItemsEnabled', [])
+    return type(enabled) == v:t_bool && enabled
+  catch
+    return false
+  endtry
+enddef
+
+def FileItemSource(root: string): string
+  return string([root, win_getid(), bufnr(), b:changedtick, expand('%:p'), &filetype])
+enddef
+
+# Never forward provider dictionaries, commands, test selectors or source
+# paths. Bind the provider's revision to the exact fields seen by the host.
+def FileItems(root: string, refresh: bool, originals: dict<string> = {}): list<dict<any>>
+  var key = FileItemSource(root)
+  if !refresh && key ==# fileItemKey
+    return fileItemCache
+  endif
+  fileItemKey = ''
+  fileItemCache = []
+  var rows: list<dict<any>> = []
+  var seen: dict<bool> = {}
+  var bytes = 2
+  try
+    var items: any = call('g:VimrcWorkbenchFileItems', [])
+    if type(items) != v:t_list || key !=# FileItemSource(root)
+      return []
+    endif
+    for item in items[: 127]
+      if type(item) != v:t_dict
+        continue
+      endif
+      var kind: any = get(item, 'kind', '')
+      var row: any = get(item, 'line', 0)
+      var column: any = get(item, 'column', 0)
+      var id: any = get(item, 'fingerprint', '')
+      if type(kind) != v:t_string || index(['diagnostic', 'test', 'hunk', 'symbol'], kind) < 0
+          || type(row) != v:t_number || row < 1 || row > line('$')
+          || type(column) != v:t_number || column < 1 || column > 2147483647
+          || type(id) != v:t_string || id !~# '^[0-9a-f]\{64}$'
+        continue
+      endif
+      var label = WorkbenchText(item, 'label', 256)
+      var detail = WorkbenchText(item, 'detail', 80)
+      var fingerprint = sha256(json_encode([key, id, kind, row, column, label, detail]))
+      if empty(trim(label)) || has_key(seen, fingerprint)
+        continue
+      endif
+      seen[fingerprint] = true
+      var entry = {kind: kind, line: row, column: column, label: label, detail: detail,
+        fingerprint: fingerprint}
+      bytes += strlen(json_encode(entry)) + 1
+      if bytes > 65536
+        break
+      endif
+      # Only a fresh lookup at dispatch needs to recover the provider ID.
+      if refresh
+        originals[fingerprint] = id
+      endif
+      add(rows, entry)
+    endfor
+  catch
+    return []
+  endtry
+  fileItemKey = key
+  fileItemCache = rows
+  return rows
+enddef
+
 def QuickfixEnabled(capabilities: list<string>, root: string): bool
   if empty(root) || !g:jterm_vim9_quickfix_results
       || index(capabilities, 'simple_quick_query_v2') < 0
@@ -3924,7 +4023,8 @@ def State(refresh: bool): dict<any>
   endfor
   var capabilities = Capabilities()
   var workbench = WorkbenchState()
-  var root = exists('*g:VimrcWorkbenchResultsV2') ? QuickfixRoot(workbench) : ''
+  var root = exists('*g:VimrcWorkbenchResultsV2') || index(capabilities, 'simple_quick_query_v3') >= 0
+    ? QuickfixRoot(workbench) : ''
   var direct = QuickfixEnabled(capabilities, root)
   var diagnostics = Diagnostics(refresh && !empty(root), root)
   var quickfix = getqflist({context: 0, title: 0, idx: 0, size: 0, id: 0, changedtick: 0})
@@ -3964,6 +4064,18 @@ def State(refresh: bool): dict<any>
     search: {running: searchRunning, query: searchQuery, count: len(searchRows),
       truncated: searchDropped, exit_code: searchExit, errors: searchErrors,
       options: searchOptions, cancelled: searchCancelled}}
+  if FileItemsEnabled(capabilities, root)
+    add(state.capabilities, 'simple_file_results')
+    if index(capabilities, 'simple_file_items') >= 0 && exists('*g:VimrcWorkbenchFilePeek')
+      add(state.capabilities, 'simple_file_peek')
+    endif
+    if state.mode ==# 'n'
+      state.file_items = FileItems(root, refresh)
+    endif
+  else
+    fileItemKey = ''
+    fileItemCache = []
+  endif
   if direct
     add(state.capabilities, 'simple_quickfix_results')
     extend(state.quickfix, QuickfixSnapshot(root, quickfix, refresh))
@@ -3974,7 +4086,9 @@ def State(refresh: bool): dict<any>
   # Leave headroom inside the host's 1 MiB framing limit even for pathological
   # path names or error messages that require substantial JSON escaping.
   while strlen(json_encode(state)) > 900000
-    if !empty(state.diagnostics)
+    if has_key(state, 'file_items')
+      remove(state, 'file_items')
+    elseif !empty(state.diagnostics)
       remove(state.diagnostics, -1)
       state.diagnostics_truncated = true
       state.diagnostics_omitted += 1
@@ -4090,12 +4204,19 @@ def Poll(_: number)
   # setqflist() itself has no QuickFixCmdPost event.  This bounded, low-rate
   # reconciliation also observes plugin capabilities loaded after VimEnter.
   quickfixKey = ''
+  fileItemKey = ''
   EmitState()
   RefreshRenderTheme()
   EmitRender()
 enddef
 
+def FileItemsChanged()
+  fileItemKey = ''
+  Changed()
+enddef
+
 def LspDiagnosticsChanged()
+  fileItemKey = ''
   lspDiagnosticsTick += 1
   Changed()
 enddef
@@ -4509,7 +4630,7 @@ def StartSearch(request: dict<any>)
   Changed()
 enddef
 
-def InvokeWorkbench(action: string, query: string = '')
+def InvokeWorkbench(action: string, query: string = '', itemId: string = '')
   # Some real providers run getcharstr()/input() inside this channel callback.
   # They can prevent timer/channel callbacks from running until input arrives.
   # Retire the native overlay BEFORE entering that loop, and flush any batching
@@ -4519,8 +4640,14 @@ def InvokeWorkbench(action: string, query: string = '')
   try
     EmitRender(true)
     FlushSendBatch()
-    if action ==# 'simple_quick_query' || action ==# 'simple_quick_query_v2'
-      var hook = action ==# 'simple_quick_query' ? 'g:VimrcWorkbenchQuery' : 'g:VimrcWorkbenchQueryV2'
+    if action ==# 'simple_file_peek'
+      var opened: any = call('g:VimrcWorkbenchFilePeek', [query, itemId])
+      if type(opened) != v:t_bool || !opened
+        throw 'The JVide preview changed; reopen Quick Open'
+      endif
+    elseif !empty(query)
+      var hook = action ==# 'simple_quick_query_v3' ? 'g:VimrcWorkbenchQueryV3'
+        : action ==# 'simple_quick_query_v2' ? 'g:VimrcWorkbenchQueryV2' : 'g:VimrcWorkbenchQuery'
       var accepted: any = call(hook, [query])
       if type(accepted) != v:t_bool || !accepted
         throw 'This Quick Open provider is unavailable for the current buffer'
@@ -4643,6 +4770,38 @@ def PickBuffer(request: dict<any>)
   SelectBuffer(number)
 enddef
 
+def PickFileItem(request: dict<any>, root: string, symbols: bool, peek: bool)
+  var target = WorkbenchDict(request, 'file_item')
+  var fingerprint = RequiredString(target, 'fingerprint', 64)
+  if len(target) != 1 || fingerprint !~# '^[0-9a-f]\{64}$'
+      || has_key(request, 'diagnostic') || has_key(request, 'quickfix')
+      || has_key(request, 'target_buffer') || has_key(request, 'target_name')
+      || has_key(request, 'target_modified')
+    throw 'Invalid JVide file item'
+  endif
+  # Provider output can change without a buffer edit. Never accept a line
+  # number from the GUI or use a row number in a newly sorted section.
+  var originals: dict<string> = {}
+  for row in FileItems(root, true, originals)
+    if row.fingerprint ==# fingerprint && (!symbols || row.kind ==# 'symbol')
+      SafeToChange()
+      CheckQuickInput(true)
+      CheckWorkbenchSource(request, 'simple_quick_query_v3')
+      if peek
+        InvokeWorkbench('simple_file_peek', request.query, originals[row.fingerprint])
+        return
+      endif
+      JumpTo(row.line, row.column)
+      normal! zvzz
+      # A channel callback can move the native caret before the next PTY
+      # keystroke. Refresh Vim's status line and breadcrumb at the same time.
+      redrawstatus!
+      return
+    endif
+  endfor
+  throw 'The JVide file item changed; reopen Quick Open'
+enddef
+
 def PickQuickfix(request: dict<any>, root: string)
   var target = WorkbenchDict(request, 'quickfix')
   var position = PositiveNumber(target, 'index', 0)
@@ -4711,11 +4870,14 @@ enddef
 # Keep the same Unicode whitespace and Problems operators as the native
 # matcher. Vimrc owns workspace filters that need data beyond the snapshot.
 def DirectFilter(query: string): bool
+  if query[0] ==# '['
+    return true
+  endif
   var words = split(strpart(query, 1), "[ \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]")
   if empty(words)
     return false
   endif
-  if query[0] ==# '%' || query[0] ==# '&'
+  if query[0] ==# '%' || query[0] ==# '&' || query[0] ==# '@'
     return true
   endif
   return query[0] ==# '=' && empty(filter(words, (_, word) => word ==# '%' || word =~# '^[@#].'))
@@ -4723,13 +4885,16 @@ enddef
 
 def RunWorkbench(request: dict<any>, action: string)
   var isQuery = action !=# 'workbench'
-  var pick = action ==# 'workbench_pick'
+  var peek = action ==# 'workbench_peek'
+  var pick = peek || action ==# 'workbench_pick'
   var command = isQuery ? 'simple_quick_query' : RequiredString(request, 'command', 64)
   var query = ''
   if isQuery
     query = RequiredString(request, 'query', 1024)
     var prefix = strcharpart(query, 0, 1)
-    if stridx("]$+&'?", prefix) >= 0
+    if prefix ==# '['
+      command = 'simple_quick_query_v3'
+    elseif stridx("]$+&'?", prefix) >= 0
       command = 'simple_quick_query_v2'
     elseif stridx('@#!=~%^,;*', prefix) < 0 || (prefix ==# '~' && stridx(query, '/') >= 0)
       throw 'Invalid Quick Open query'
@@ -4739,11 +4904,14 @@ def RunWorkbench(request: dict<any>, action: string)
       throw 'Invalid Quick Open query'
     endif
     if pick && !DirectFilter(query)
-      throw 'A buffer, problem or quickfix filter is required'
+      throw 'Invalid Quick Open result filter'
     endif
     CheckQuickInput(pick)
   elseif index(WORKBENCH_ACTIONS, command) < 0
     throw 'Unsupported workbench action: ' .. command
+  elseif has('popupwin') && !empty(filter(VisiblePopups(),
+      (_, id) => getwinvar(id, 'jterm_native_popup_keys', 0) is 1))
+    throw 'Finish the current Vim picker before using the workbench'
   endif
   CheckWorkbenchSource(request, command)
   # An action removed by reload must never execute through stale picker metadata.
@@ -4758,7 +4926,24 @@ def RunWorkbench(request: dict<any>, action: string)
   var bufferPick = query[0] ==# '%'
   var quickfixPick = query[0] ==# '&'
   var workbench = WorkbenchState()
-  var root = exists('*g:VimrcWorkbenchResultsV2') ? QuickfixRoot(workbench) : ''
+  var root = exists('*g:VimrcWorkbenchResultsV2') || index(capabilities, 'simple_quick_query_v3') >= 0
+    ? QuickfixRoot(workbench) : ''
+  var filePick = query[0] ==# '[' || query[0] ==# '@'
+  if peek && (!filePick || index(capabilities, 'simple_file_items') < 0
+      || !exists('*g:VimrcWorkbenchFilePeek'))
+    throw 'Source preview is unavailable for this result'
+  endif
+  if filePick != !!has_key(request, 'file_item')
+    throw 'Mismatched Quick Open result type'
+  endif
+  if filePick
+    if !FileItemsEnabled(capabilities, root)
+        || (query[0] ==# '@' && index(capabilities, 'simple_treesitter_pick') < 0)
+      throw 'This JVide file picker is unavailable for the current buffer'
+    endif
+    PickFileItem(request, root, query[0] ==# '@', peek)
+    return
+  endif
   if (quickfixPick ? !QuickfixEnabled(capabilities, root)
       : index(capabilities, bufferPick ? 'simple_buffers' : 'simple_problems') < 0)
       || !!has_key(request, 'quickfix') != quickfixPick
@@ -4994,7 +5179,7 @@ def Dispatch(request: dict<any>, id: number)
       cnext
     elseif action ==# 'previous_diagnostic'
       cprevious
-    elseif action ==# 'workbench' || action ==# 'workbench_query' || action ==# 'workbench_pick'
+    elseif index(['workbench', 'workbench_query', 'workbench_pick', 'workbench_peek'], action) >= 0
       RunWorkbench(request, action)
     elseif index(['definition', 'hover', 'references', 'rename', 'format'], action) >= 0
       LspAction(action, request)
@@ -5049,7 +5234,7 @@ def Receive(_: channel, message: string)
     endif
     # json_decode() silently drops U+0000 bytes in Vim strings. Reject a
     # real NUL escape while preserving literal backslashes in search text.
-    if index(['workbench_query', 'workbench_pick'], get(request, 'action', '')) >= 0
+    if index(['workbench_query', 'workbench_pick', 'workbench_peek'], get(request, 'action', '')) >= 0
         && message =~# '\%(^\|[^\\]\)\%(\\\\\)*\\u0000'
       throw 'Invalid Quick Open query'
     endif
@@ -5124,7 +5309,8 @@ augroup JTermVim9Bridge
   autocmd CompleteChanged,CompleteDone * RenderChanged()
   autocmd QuickFixCmdPost * Changed()
   autocmd User LspDiagsUpdated,LspAttached,LspDetached,SimpleCCDiagnosticsChanged,VimrcWorkbenchChanged LspDiagnosticsChanged()
-  autocmd User SimpleGitUpdate,SimpleRemoteConnected,SimpleRemoteDisconnected,SimpleRemoteWorkspaceChanged Changed()
+  autocmd User SimpleGitUpdate,SimpleGitHunksChanged,SimpleTreeSitterSymbolsChanged,SimpleResultsChanged,VimrcLargeFileChanged FileItemsChanged()
+  autocmd User SimpleRemoteConnected,SimpleRemoteDisconnected,SimpleRemoteWorkspaceChanged FileItemsChanged()
   autocmd User SimplePlugStateChanged Changed()
   autocmd VimLeavePre * Leaving()
 augroup END
