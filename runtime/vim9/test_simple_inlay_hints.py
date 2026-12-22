@@ -142,7 +142,9 @@ for line in sys.stdin:
     def test_empty_provider_reply_clears_without_edit_and_wrap_recovers(self):
         e = self.start()
         frame = self.enable()
-        e.ex('set wrap')
+        # Finish the option change without leaving the real narrow Vim PTY
+        # at a hit-enter prompt; the fallback assertion below still checks wrap.
+        e.ex('set wrap | redraw')
         fallback = e.gui_frame()
         self.assertFalse(fallback['supported'])
         self.assertTrue(self.capture(e, '&wrap'), 'fallback must preserve the user display option')
