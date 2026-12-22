@@ -1,0 +1,88 @@
+name: Verify Anvil X11 scrollback using numbered marker positions
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ghostty-modern-master.yml'
+permissions:
+  contents: read
+jobs:
+  parity:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Reproduce the native witness with actual row and pixel receipts
+        shell: bash
+        env:
+          EXACT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(git rev-parse HEAD)" = "$EXACT"
+          base=21abdf0b4b9d5dab54cb6b787f2d95c32f87bb04
+          git merge-base --is-ancestor "$base" HEAD
+          test "$(git diff --name-only "$base" HEAD)" = .github/workflows/ghostty-modern-master.yml
+          p="$RUNNER_TEMP/anvil-history-witness"
+          mkdir -p "$p/proof" "$p/anvil" "$p/cargo"
+          export CARGO_HOME="$p/cargo" JTERM_HISTORY_WITNESS="$p/proof"
+          sha=9a8811db99292144faf998ae97fc3276567e3b04
+          core=66080996d42cf3ef9ea005e9aa93e4ba47185434
+          git -C "$p/anvil" init -q
+          git -C "$p/anvil" -c protocol.file.allow=never fetch --depth 1 https://github.com/beamiter/anvil.git "$sha"
+          git -C "$p/anvil" checkout --detach FETCH_HEAD
+          test "$(git -C "$p/anvil" rev-parse HEAD)" = "$sha"
+          test -z "$(git -C "$p/anvil" status --porcelain)"
+          grep -F "https://github.com/beamiter/jterm_core.git?rev=$core#$core" "$p/anvil/Cargo.lock" | sort -u > "$p/proof/core-pin.txt"
+          test -s "$p/proof/core-pin.txt"
+          printf '%s\n' "$EXACT" "$sha" "$core" > "$p/proof/pins.txt"
+          rustc -Vv >> "$p/proof/pins.txt"
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            pkg-config libgtk-4-dev libadwaita-1-dev libpcre2-dev \
+            at-spi2-core gir1.2-atspi-2.0 python3-gi dbus-x11 xauth xvfb xdotool xclip x11-xserver-utils \
+            imagemagick tesseract-ocr vim neovim less htop tmux ncurses-term sway wtype wl-clipboard libwayland-dev libwayland-bin \
+            fonts-dejavu-core fonts-noto-color-emoji
+          cd "$p/anvil"
+          cargo build --locked --release --features shared-terminal --bin anvil 2>&1 | tee "$p/proof/build.log"
+          core_package="$(python3 scripts/shared-core-path.py)"
+          core_dir="$(git -C "$core_package" rev-parse --show-toplevel)"
+          actual="$(git -C "$core_dir" rev-parse HEAD)"
+          printf 'core package=%s checkout=%s revision=%s\n' "$core_package" "$core_dir" "$actual" | tee "$p/proof/core-checkout.txt"
+          test "$actual" = "$core"
+          git -C "$core_dir" diff --exit-code HEAD --
+          native="$core_dir/crates/jterm_gtk_view/tests/native.py"
+          sha256sum target/release/anvil "$native" | tee "$p/proof/binary-source.sha256"
+          cp -R "$(dirname "$native")" "$p/tests"
+          python3 - "$p/tests/native.py" <<'PY'
+          import pathlib,sys
+          path=pathlib.Path(sys.argv[1]);s=path.read_text()
+          expected="    def history_index(description, matches):\n        def check():\n            row = first_history_row()\n            return row if row is not None and matches(row) else None\n\n        return wait_for(description, check)\n\n"
+          replacement="    def history_index(description, matches):\n        transcript=[]\n        began=time.monotonic()\n        witness=Path(os.environ[\"JTERM_HISTORY_WITNESS\"])\n        def check():\n            values=re.findall(r\"(?m)^scroll-row-(\\d+)\", read_screen())\n            row=int(values[0]) if values else None\n            received=dict(elapsed_ms=round((time.monotonic()-began)*1000),\n                          first=row,visible_markers=values[:8])\n            if not transcript or any(received[k]!=transcript[-1][k] for k in (\"first\",\"visible_markers\")):\n                transcript.append(received)\n            return row if row is not None and matches(row) else None\n\n        stem=description.replace(\" \",\"-\")\n        outcome=None\n        try:\n            outcome=wait_for(description,check)\n            return outcome\n        finally:\n            trace=dict(stage=description,accepted=outcome,transitions=transcript)\n            print(\"SCROLLBACK-WITNESS\",json.dumps(trace),flush=True)\n            (witness/(stem+\".json\")).write_text(json.dumps(trace,indent=2)+\"\\n\")\n            if description in (\"oldest retained page\",\"next scrollback page\"):\n                shot=witness/(stem+\".png\")\n                subprocess.run([\"import\",\"-window\",window,str(shot)],timeout=5,check=False)\n                if shot.is_file():\n                    ocr=subprocess.run([\"tesseract\",str(shot),\"stdout\",\"--psm\",\"11\",\"tsv\"],\n                                       timeout=8,text=True,capture_output=True)\n                    (witness/(stem+\".tsv\")).write_text(ocr.stdout)\n                focus=subprocess.run([\"xdotool\",\"getwindowfocus\"],timeout=5,text=True,capture_output=True)\n                (witness/(stem+\"-focus.txt\")).write_text(f\"target={window} focus={focus.stdout.strip()}\\n\")\n\n"
+          assert s.count(expected)==1
+          original_page_test="    live = first_history_row()\n    assert live > 1, live\n    command(\"key\", \"shift+Home\")\n    oldest = history_index(\"oldest retained page\", lambda row: row == 1)\n    command(\"key\", \"shift+Page_Down\")\n    page = history_index(\"next scrollback page\", lambda row: oldest < row < live)\n    command(\"key\", \"shift+Page_Up\")\n    history_index(\"previous scrollback page\", lambda row: row == oldest)\n    bounds = wait_for(\"terminal screen coordinates\", screen_extents)\n    command(\"key\", \"shift+Page_Down\")\n    history_index(\"wheel starting page\", lambda row: row == page)\n    command(\"mousemove\", \"--window\", window, str(bounds.x + bounds.width // 2),\n            str(bounds.y + bounds.height // 2), \"click\", \"5\")\n    history_index(\"wheel down moved scrollback\", lambda row: page < row < live)\n    command(\"click\", \"4\")\n    history_index(\"wheel up returned to original scrollback\", lambda row: row == page)\n"
+          position_page_test="    def physical_origin():\n        positions = [(i, int(m[1])) for i, line in enumerate(read_screen().splitlines())\n                     if (m := re.match(r\"^scroll-row-(\\d{3})\\b\", line))]\n        if not positions:\n            return None\n        row_index, marker = positions[0]\n        # Marker 001 alone is ambiguous: there may be pre-fixture shell lines\n        # above it. The marker's position within the viewport resolves that.\n        return marker - row_index, marker, row_index\n\n    def position(description, accepts):\n        def check():\n            receipt = physical_origin()\n            return receipt if receipt is not None and accepts(receipt[0]) else None\n        receipt = wait_for(description, check)\n        print(\"PAGE-ORIGIN\", json.dumps(dict(stage=description, origin=receipt[0],\n              first_marker=receipt[1], marker_row=receipt[2])), flush=True)\n        return receipt[0]\n\n    live = position(\"live numbered viewport\", lambda row: row > 1)\n    command(\"key\", \"shift+Home\")\n    oldest = history_index(\"oldest retained page\", lambda row: row == 1)\n    oldest_origin = position(\"oldest viewport origin\", lambda row: row <= 1)\n    command(\"key\", \"shift+Page_Down\")\n    page = position(\"next scrollback page origin\", lambda row: oldest_origin < row < live)\n    command(\"key\", \"shift+Page_Up\")\n    position(\"previous scrollback page origin\", lambda row: row == oldest_origin)\n    bounds = wait_for(\"terminal screen coordinates\", screen_extents)\n    command(\"key\", \"shift+Page_Down\")\n    position(\"wheel starting page origin\", lambda row: row == page)\n    command(\"mousemove\", \"--window\", window, str(bounds.x + bounds.width // 2),\n            str(bounds.y + bounds.height // 2), \"click\", \"5\")\n    position(\"wheel down moved scrollback origin\", lambda row: page < row < live)\n    command(\"click\", \"4\")\n    position(\"wheel up returned to original scrollback origin\", lambda row: row == page)\n"
+          assert s.count(original_page_test)==1
+          s=s.replace(original_page_test,position_page_test)
+          path.write_text(s.replace(expected,replacement))
+          PY
+          python3 -m py_compile "$p/tests/native.py"
+          dbus-run-session -- xvfb-run -a --server-args='-screen 0 1440x1100x24 -nolisten tcp' \
+            /usr/bin/python3 -B "$p/tests/native.py" \
+            anvil target/release/anvil --shared-runtime --underline-colors --osc8-links 2>&1 | tee "$p/proof/native.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: anvil-x11-scrollback-witness
+          path: ${{ runner.temp }}/anvil-history-witness/proof
+          if-no-files-found: error
+          retention-days: 5
