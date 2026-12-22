@@ -1,0 +1,98 @@
+name: Real Vim inlay wrap hit-enter comparison
+on:
+  push:
+    branches: [diag/vim9-inlay-wrap-dec22]
+permissions:
+  contents: read
+concurrency:
+  group: vim9-pixel-input-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  source-input:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VIM9_SIMPLECC_ROOT: ${{ github.workspace }}/.providers/simplecc
+      VIM9_SIMPLEGIT_ROOT: ${{ github.workspace }}/.providers/simplegit
+      VIM9_TEST_SIMPLE_ROOT: ${{ github.workspace }}/.providers
+      VIM9_TEST_VIMRC: ${{ github.workspace }}/.providers/vimrc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 3
+      - name: Check out audited SimpleCC popup provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplecc
+          ref: 51f0dde41ba2e84eea4dda1b853a158570b5592a
+          path: .providers/simplecc
+          persist-credentials: false
+      - name: Check out audited SimpleGit popup provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplegit
+          ref: af06c595809241c0e403c4f988bd90818af4602b
+          path: .providers/simplegit
+          persist-credentials: false
+      - name: Check out audited Vim workbench configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/vimrc
+          ref: 8aea12c553590224fd12bf3dc12767621fbfe1ca
+          path: .providers/vimrc
+          persist-credentials: false
+      - name: Check out audited SimpleWhichKey provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simplewhichkey
+          ref: 365c9c34a68dded6c65ca0163f2443e880306b8a
+          path: .providers/simplewhichkey
+          persist-credentials: false
+      - name: Check out audited SimplePlug workbench provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpleplug
+          ref: 8f1b16113b45e075e6636faff82cd7aa1ccc7327
+          path: .providers/simpleplug
+          persist-credentials: false
+      - name: Check out audited SimpleTree provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpletree
+          ref: 9e1556c4a653649a0382d13f0f6ea8579d2bd4fc
+          path: .providers/simpletree
+          persist-credentials: false
+      - name: Check out audited SimpleLine provider
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: beamiter/simpleline
+          ref: e7ab08e8bb71a2f48e815278a436f850e459ad16
+          path: .providers/simpleline
+          persist-credentials: false
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq vim-nox ripgrep
+      - name: Match baseline and redraw treatment on the real narrow Vim PTY
+        env:
+          BASE: 'c0a38469a519fb4d11fd28e66373c2ae95b42b8a'
+        run: |
+          set -euo pipefail
+          file=runtime/vim9/test_simple_inlay_hints.py
+          cp "$file" "$RUNNER_TEMP/inlay-candidate.py"
+          git show "$BASE:$file" > "$RUNNER_TEMP/inlay-control.py"
+          trap 'cp "$RUNNER_TEMP/inlay-candidate.py" "$file"' EXIT
+          trial=0
+          failures=0
+          for arm in control candidate candidate control; do
+            trial=$((trial + 1))
+            cp "$RUNNER_TEMP/inlay-$arm.py" "$file"
+            log="$RUNNER_TEMP/inlay-$trial.log"
+            code=0
+            timeout 90s python3 "$file" -v SimpleInlayHintsTests.test_empty_provider_reply_clears_without_edit_and_wrap_recovers > "$log" 2>&1 || code=$?
+            printf 'VIM_INLAY_WRAP_OUTCOME trial=%s arm=%s exit=%s\n' "$trial" "$arm" "$code"
+            grep -aE '^Ran 1 test|^OK$|^FAILED|^FAIL:|^AssertionError:' "$log" | cut -c 1-260 || true
+            if [ "$arm" = candidate ] && { [ "$code" -ne 0 ] || ! grep -q '^Ran 1 test' "$log"; }; then
+              failures=$((failures+1))
+            fi
+          done
+          printf 'VIM_INLAY_WRAP_DONE trials=%s candidate_failures=%s\n' "$trial" "$failures"
+          test "$failures" -eq 0
