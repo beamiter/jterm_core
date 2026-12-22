@@ -24,4 +24,5 @@ jobs:
         run: |
           cargo test --locked --manifest-path crates/jterm_engine/Cargo.toml --lib diagnostic_displacement_seam -- --nocapture | tee "$RUNNER_TEMP/jterm-reflow-seam.log"
           grep -Fx 'TRIAL_PTY_PIXELS invalid_no_callback=true refusal_preserves_old=true accepted_once=true' "$RUNNER_TEMP/jterm-reflow-seam.log"
+          grep -Fx 'TRIAL_RICH_FRAME complete_cells=true wide=true underline=true row_annotations=true untracked_transfer=true actual_archive_before_callback=true' "$RUNNER_TEMP/jterm-reflow-seam.log"
           grep -F 'test result: ok. 5 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/jterm-reflow-seam.log"

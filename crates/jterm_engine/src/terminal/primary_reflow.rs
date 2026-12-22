@@ -745,10 +745,6 @@ mod diagnostic_displacement_seam {
             assert!(pristine.iter().all(|row| !row.1.is_empty()));
             assert!(pristine.iter().all(|row| !row.0[0].hyperlink_id.is_none()));
             assert!(pristine.iter().all(|row| row.0[2].flags.wide_continuation()));
-            let original_cursor = Cursor { row: 3, column: 6, pending_wrap: false, autowrap: true };
-            let (mut archive_probe, protected) = primary_rows(&t.vt.screen.grid, original_cursor, None, 20);
-            assert!(protected.is_empty());
-            archive_probe.truncate(2);
             t.resize(4, 20).unwrap();
             assert_eq!(t.history_rows(), 5);
             let previous = t.history_extent();
@@ -762,8 +758,8 @@ mod diagnostic_displacement_seam {
             // First bounded experiment does not retire published transcript IDs.
             let admitted = t.row_sources.is_none();
             assert_eq!(admitted, !tracked);
-            t.resize(4, 40).unwrap();
             if !admitted {
+                t.resize(4, 40).unwrap();
                 assert_eq!(t.history_extent(), previous);
                 assert_eq!(t.history_page(t.history_rows() - 1, 1).unwrap().text, oldest);
                 for (before, id) in saved {
@@ -780,11 +776,19 @@ mod diagnostic_displacement_seam {
             };
             let (live, protected) = primary_rows(&t.vt.screen.grid, cursor, None, 40);
             assert!(protected.is_empty());
-            assert_eq!(live.len(), 2);
+            assert_eq!(live.len(), 4);
+            // Prepare solely from the current retained archive and live grid.
+            // The pre-shrink frame is only the independent equality oracle.
+            let take = 4;
+            let seam = t.history.len() - take;
+            assert!(!t.history[seam - 1].is_wrapped);
+            assert!(!t.history[t.history.len() - 1].is_wrapped);
+            let mut archive_probe: VecDeque<_> =
+                t.history.range(seam..t.history.len()).cloned().collect();
             archive_probe.extend(live);
             let layout = HistoryLayout::new(&archive_probe, 0..archive_probe.len() as u64, 40);
             let mut reader = HistoryReader::new(&archive_probe, &layout);
-            let cursor = Cursor { row: cursor.row + 2, ..cursor };
+            let cursor = Cursor { row: cursor.row + take, ..cursor };
             assert_eq!(cursor.project(&archive_probe, &layout), (3, 6));
             let mut frame = TerminalGrid::new(4, 40);
             assert_eq!(layout.len(), 4);
@@ -795,7 +799,16 @@ mod diagnostic_displacement_seam {
             }
             assert_eq!(owned_frame(&frame), pristine);
             assert!(saved.iter().all(|(_, id)| id.is_none()));
-            assert_eq!(t.history.take_suffix(4).len(), 4);
+            assert_eq!(t.history_extent(), previous);
+            assert_eq!(t.vt.screen.grid.cols(), 20);
+            let mut callbacks = 0;
+            t.resize_with(4, 40, || {
+                callbacks += 1;
+                Ok(())
+            }).unwrap();
+            assert_eq!(callbacks, 1);
+            assert_eq!(t.history_extent(), previous);
+            assert_eq!(t.history.take_suffix(take).len(), take);
             // Retire numerical coordinates even in the no-source variant.
             t.history_end = previous.end.checked_add(4 + t.history.len() as u64).unwrap();
             t.history_hints.clear();
@@ -807,7 +820,7 @@ mod diagnostic_displacement_seam {
             assert_eq!(owned_frame(&t.vt.screen.grid), pristine);
             assert_eq!(t.history_rows(), 1);
             assert_eq!(t.history_page(0, 1).unwrap().text, oldest);
-            println!("TRIAL_RICH_FRAME complete_cells=true wide=true underline=true row_annotations=true untracked_transfer=true");
+            println!("TRIAL_RICH_FRAME complete_cells=true wide=true underline=true row_annotations=true untracked_transfer=true actual_archive_before_callback=true");
         }
     }
 }
