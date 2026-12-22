@@ -28,8 +28,8 @@ endfunction
 function! VimrcWorkbenchDiagnostics() abort
   return get(g:, 'workbench_diagnostics', {})
 endfunction
-autocmd User JTermVim9Ready call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(g:jterm_vim9_quick_results), string(exists('$JTERM_VIM9_TOKEN'))], 'workbench-ready.marker')
-autocmd User JTermVim9Disconnected call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(g:jterm_vim9_quick_results)], 'workbench-disconnected.marker', 'a')
+autocmd User JTermVim9Ready call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(g:jterm_vim9_quick_results), string(g:jterm_vim9_quickfix_results), string(exists('$JTERM_VIM9_TOKEN'))], 'workbench-ready.marker')
+autocmd User JTermVim9Disconnected call writefile([string(g:jterm_vim9_connected), string(g:jterm_vim9_render_protocol), string(g:jterm_vim9_quick_results), string(g:jterm_vim9_quickfix_results)], 'workbench-disconnected.marker', 'a')
 """
 
 
@@ -67,7 +67,7 @@ endfunction
         e = self.editor(authenticate=False)
         self.assertFalse((self.root / "workbench-ready.marker").exists())
         e.authenticate()
-        self.assertEqual((self.root / "workbench-ready.marker").read_text(), "v:true\n1\n1\n0\n")
+        self.assertEqual((self.root / "workbench-ready.marker").read_text(), "v:true\n1\n1\nv:true\n0\n")
         state = e.snapshot()
         self.assertIs(state["workbench"]["native"], True)
         for name in ("window", "buffer", "changedtick"):
@@ -79,10 +79,10 @@ endfunction
         # writefile() creates the file before writing its contents. Waiting
         # for existence alone races the real callback under parallel builds.
         while time.monotonic() < deadline:
-            if marker.exists() and marker.read_text() == "v:false\n0\n0\n":
+            if marker.exists() and marker.read_text() == "v:false\n0\n0\nv:false\n":
                 break
             e.pump(0.02)
-        self.assertEqual(marker.read_text(), "v:false\n0\n0\n")
+        self.assertEqual(marker.read_text(), "v:false\n0\n0\nv:false\n")
         self.assertIsNone(e.process.poll(), "a lost provider bridge must leave Vim alive")
 
     def test_capabilities_are_closed_bounded_and_rechecked(self):
@@ -120,7 +120,9 @@ endfunction
             'simple_task_rerun_failed', 'simple_task_quickfix', 'simple_task_locations',
             'simple_git_project_hunks', 'simple_project_diagnostics', 'simple_treesitter_pick',
             'simple_remote', 'simple_remote_recent', 'simple_markdown_project_tasks',
-            'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed']
+            'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed',
+            'simple_test_nearest', 'simple_test_file', 'simple_test_project', 'simple_test_last',
+            'simple_test_results', 'simple_test_next', 'simple_test_prev']
         # Unknown IDs and duplicates still occupy slots in the bounded input.
         e.ex(f"let g:workbench_actions = repeat(['unknown'], {127 - len(actions)}) + ['simple_files'] + "
              + str(actions) + " + ['simple_recent']")
@@ -220,6 +222,166 @@ endfunction
         target = next(b for b in state["buffers"] if b["name"] == str(e.other))
         return dict(self.source(state), query="%other", target_buffer=target["id"],
                     target_name=target["name"], target_modified=target["modified"])
+
+    def quickfix_editor(self):
+        e = self.query_editor()
+        e.other.write_text("A界é🙂Z\n", encoding="utf-8")
+        e.ex("let g:workbench_actions += ['simple_finder_quickfix', 'simple_buffers', 'simple_problems']")
+        e.ex("function! VimrcWorkbenchQueryV2(q) abort\nreturn VimrcWorkbenchQuery(a:q)\nendfunction")
+        e.ex("function! VimrcWorkbenchResultsV2() abort\nreturn get(g:, 'results', v:true)\nendfunction")
+        e.ex("let g:items = [{'bufnr':bufnr(),'lnum':2,'text':'first'},"
+             "{'filename':'other.txt','lnum':1,'col':7,'type':'W','text':'needle 编辑',"
+             "'user_data':{'token':'secret-payload'}}]")
+        e.ex("call setqflist([], ' ', {'items':g:items,'context':{'key':'secret-context'}}) | clearjumps")
+        return e
+
+    def quickfix_pick(self, state, row=1):
+        current = state["quickfix"]
+        item = current["items"][row]
+        return dict(self.source(state), query="&needle", quickfix={
+            "index": item["index"], "fingerprint": item["fingerprint"],
+            "list_id": current["list_id"], "changedtick": current["changedtick"]})
+
+    def test_quickfix_direct_jump_preserves_index_byte_column_and_jump_history(self):
+        e = self.quickfix_editor()
+        state = e.snapshot()
+        self.assertIn("simple_quickfix_results", state["capabilities"])
+        self.assertNotIn("secret-", json.dumps(state))
+        rows = state["quickfix"]["items"]
+        self.assertEqual(rows[0]["column"], 1)
+        self.assertRegex(rows[1]["fingerprint"], "^[0-9a-f]{64}$")
+        self.assertEqual({k: v for k, v in rows[1].items() if k != "fingerprint"},
+                         dict(index=2, file=str(e.other), line=1, column=7, text="needle 编辑", kind="warning"))
+        e.request("workbench_pick", **self.quickfix_pick(state))
+        jumped = e.snapshot()
+        self.assertEqual((jumped["file"], jumped["line"], jumped["column"]), (str(e.other), 1, 7))
+        self.assertEqual(jumped["quickfix"]["index"], 2)
+        e.keys(b"\x0f")
+        e.state_where(lambda s: s["file"] == str(e.file))
+        self.assertFalse((self.root / "queries.marker").exists())
+
+    def test_quickfix_requires_explicit_opt_in_and_local_source_at_dispatch(self):
+        e = self.quickfix_editor()
+        pick = self.quickfix_pick(e.snapshot())
+        e.request("workbench", command="simple_quickfix_results", ok=False, **self.source(e.snapshot()))
+        for change, restore in [
+            ("let g:results = 1", "unlet g:results"),
+            ("let g:results = v:false", "unlet g:results"),
+            ("let g:workbench_state = {'remote':{'connected':v:true}}", "unlet g:workbench_state"),
+            ("let g:workbench_state = {'root':'/outside'}", "unlet g:workbench_state"),
+            ("let g:simpleremote_workspace = {'kind':'connecting'}", "unlet g:simpleremote_workspace"),
+            ("let g:simpleremote_status = 'connecting server'", "unlet g:simpleremote_status"),
+            ("let g:vimrc_remote_workspace = {'root':'/remote'}", "unlet g:vimrc_remote_workspace"),
+            ("let b:simpleremote_path = '/remote/main.txt'", "unlet b:simpleremote_path"),
+            ("let b:vimrc_remote_read = {'pending':1}", "unlet b:vimrc_remote_read"),
+            ("setlocal buftype=nofile", "setlocal buftype="),
+            ("let g:workbench_actions = ['simple_quick_open', 'simple_quickfix_results']",
+             "let g:workbench_actions += ['simple_finder_quickfix']"),
+            ("delfunction VimrcWorkbenchResultsV2", None),
+        ]:
+            with self.subTest(change=change):
+                e.ex(change)
+                state = e.snapshot()
+                self.assertNotIn("simple_quickfix_results", state["capabilities"])
+                self.assertEqual(set(state["quickfix"]), {"count", "index", "source", "title"})
+                e.request("workbench_pick", ok=False, **pick)
+                if restore:
+                    e.ex(restore)
+        # The V2 picker still works without direct results.
+        e.request("workbench_query", query="&needle", **self.source(e.snapshot()))
+        self.assertEqual((self.root / "queries.marker").read_text().strip(), '"&needle"')
+
+    def test_quickfix_target_projection_and_disk_change_reject_the_original_row(self):
+        e = self.quickfix_editor()
+        pick = self.quickfix_pick(e.snapshot())
+        e.other.write_text("longer contents")
+        e.request("workbench_pick", ok=False, **pick)
+        pick = self.quickfix_pick(e.snapshot())
+        e.ex("call setbufvar('other.txt','simpleremote_workspace_id',3)")
+        e.request("workbench_pick", ok=False, **pick)
+        projected = e.snapshot()
+        self.assertEqual([r['index'] for r in projected["quickfix"]["items"]], [1])
+        self.assertNotIn("needle", json.dumps(projected["diagnostics"]))
+        e.ex("call setbufvar('other.txt','simpleremote_workspace_id',0)")
+        e.ex("function! VimrcProjectBuffer(buf) abort\nreturn a:buf == bufnr() ? v:true : v:false\nendfunction")
+        e.request("workbench_pick", ok=False, **pick)
+        self.assertEqual([r['index'] for r in e.snapshot()["quickfix"]["items"]], [1])
+        self.assertEqual(e.snapshot()["file"], str(e.file))
+
+    def test_quickfix_rejects_malformed_mixed_and_stale_identities(self):
+        e = self.quickfix_editor()
+        state = e.snapshot()
+        pick = self.quickfix_pick(state)
+        target = pick["quickfix"]
+        for field in target:
+            e.request("workbench_pick", ok=False, **dict(pick, quickfix={
+                k: v for k, v in target.items() if k != field}))
+        for change in [dict(index=1), dict(index=True), dict(index=65), dict(list_id=0),
+                       dict(changedtick=False), dict(changedtick=-1), dict(fingerprint="a" * 64),
+                       dict(fingerprint=target["fingerprint"] + "a"), dict(path=str(e.other))]:
+            e.request("workbench_pick", ok=False, **dict(pick, quickfix=dict(target, **change)))
+        for change in [dict(query="&　 "), dict(query="%needle"), dict(query="=needle"), dict(column=2),
+                       dict(diagnostic={}), dict(target_buffer=2), dict(target_modified=False), dict(target_name="")]:
+            e.request("workbench_pick", ok=False, **dict(pick, **change))
+        # The list and source do not change when a target is loaded or edited.
+        e.ex("call bufload('other.txt')")
+        e.request("workbench_pick", ok=False, **pick)
+        loaded = self.quickfix_pick(e.snapshot())
+        e.ex("call setbufline('other.txt', 1, 'edited target')")
+        e.request("workbench_pick", ok=False, **loaded)
+        edited = self.quickfix_pick(e.snapshot())
+        self.assertEqual(edited["quickfix"]["changedtick"], target["changedtick"])
+        self.assertNotEqual(edited["quickfix"]["fingerprint"], loaded["quickfix"]["fingerprint"])
+        e.ex("call setqflist(g:items, 'r')")
+        replaced = self.quickfix_pick(e.snapshot())
+        self.assertEqual(replaced["quickfix"]["list_id"], target["list_id"])
+        self.assertNotEqual(replaced["quickfix"]["changedtick"], target["changedtick"])
+        e.request("workbench_pick", ok=False, **edited)
+        e.ex("call setqflist(g:items)")
+        self.assertNotEqual(self.quickfix_pick(e.snapshot())["quickfix"]["list_id"], target["list_id"])
+        e.request("workbench_pick", ok=False, **pick)
+        self.assertEqual(self.source(e.snapshot()), self.source(state))
+        self.assertEqual(e.snapshot()["quickfix"]["index"], 1)
+
+    def test_quickfix_never_autowrites_or_discards_the_source(self):
+        e = self.quickfix_editor()
+        original = e.file.read_bytes()
+        e.ex("set nohidden autowrite | call setline(1, 'unsaved')")
+        pick = self.quickfix_pick(e.snapshot())
+        e.request("workbench_pick", ok=False, **pick)
+        e.ex("set hidden | setlocal bufhidden=wipe")
+        e.request("workbench_pick", ok=False, **pick)
+        self.assertEqual(e.file.read_bytes(), original)
+        self.assertTrue(e.snapshot()["modified"])
+        self.assertEqual(e.snapshot()["quickfix"]["index"], 1)
+
+    def test_quickfix_limits_private_data_paths_and_positions(self):
+        e = self.quickfix_editor()
+        with tempfile.TemporaryDirectory(prefix=self.root.name + "-sibling-") as outside:
+            secret = Path(outside, "secret.txt")
+            secret.write_text("private\n")
+            (self.root / "link").symlink_to(secret)
+            e.ex("call setqflist([{'filename':'link','lnum':1,'text':'outside-link'},"
+                 f"{{'filename':'{secret}','lnum':1,'text':'outside-sibling'}},"
+                 "{'filename':'other.txt','lnum':1,'valid':0,'text':'invalid'},"
+                 "{'filename':'main.txt','lnum':99,'text':'stale-line'},"
+                 "{'filename':'other.txt','pattern':'/unsafe/','text':'pattern'},"
+                 "{'filename':'other.txt','lnum':1,'text':'inside'}])")
+            state = e.snapshot()
+            self.assertNotIn("outside-", json.dumps(state["diagnostics"]))
+            self.assertNotIn("outside-", json.dumps(state["quickfix"]))
+            self.assertEqual([r["index"] for r in state["quickfix"]["items"]], [6])
+            e.ex("call setqflist(repeat([g:items[0]], 80))")
+            current = e.snapshot()["quickfix"]
+            self.assertEqual(current["count"], 80)
+            self.assertEqual([item["index"] for item in current["items"]], list(range(1, 65)))
+            # A wide message hits the byte budget before the position cap.
+            e.ex("call setqflist(repeat([{'bufnr':bufnr(),'lnum':1,'text':repeat('界',3000)}], 65))")
+            current = e.snapshot()["quickfix"]
+            self.assertLess(len(current["items"]), 64)
+            self.assertEqual(len(current["items"][0]["text"]), 2048)
+            data = {k: current[k] for k in ("list_id", "changedtick", "items")}
+            self.assertLessEqual(len(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode()), 65536)
 
     def test_direct_buffer_requires_live_source_and_target_even_after_reload(self):
         e = self.query_editor()
@@ -523,7 +685,7 @@ endfunction
         e.ex("autocmd User JTermVim9Disconnected throw 'optional shutdown observer failed'")
         e.request("quit")
         e.process.wait(timeout=3)
-        self.assertEqual((self.root / "workbench-disconnected.marker").read_text(), "v:false\n0\n0\n")
+        self.assertEqual((self.root / "workbench-disconnected.marker").read_text(), "v:false\n0\n0\nv:false\n")
 
 
 if __name__ == "__main__":

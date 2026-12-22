@@ -345,6 +345,15 @@ Use **Ctrl+O** to return. A `[+]` marks unsaved edits. Search terms are
 case-insensitive and can include the buffer directory or the diagnostic's
 severity and location. For example, `=warning unused` narrows the list.
 
+With Vimrc v17, `&error` selects a quickfix match directly in the same
+list. Search by file, message or location. Only the first 64 list slots
+are considered and the preview has a 64 KiB budget. The selected index
+remains the original Vim list position, even when preceding entries are
+hidden. The full SimpleFinder picker remains available via the last row
+or a bare `&`. Set `let g:vimrc_native_quickfix = 0` in your own Vimrc to
+disable this additional preview. Vim rechecks the source, list identity
+and target before a native selection can jump.
+
 The last row opens the full Vim picker, useful for workspace diagnostics,
 more matches or searches such as `=@ruff #F401`. Bare prefixes and remote
 sessions keep the Vim picker. A changed source or a vanished target requires
@@ -568,6 +577,7 @@ send locations to quickfix, where `&src` filters them. The provider publishes
 the run number, name and phase on transitions. The host does not receive
 task arguments or log text in this summary.
 
+The exact filter `>tests` offers seven test actions for configured projects.
 Other exact filters include `>simpleterminal` (find sessions, return to this
 project or import diagnostics), `>simplefinder`, `>simpletreesitter`,
 `>simpleremote`, `>simplewhichkey` and `>simplemarkdown`.
@@ -621,6 +631,29 @@ bridge. Deterministic daemon fixtures supply replies without network installs
 or remote hosts. They cover silent snapshot reads, tree and statusline state,
 Git source/dirty guards, discard cancellation and source changes while the
 confirmation is open, and plugin progress/duplicate-operation handling.
+
+### Run a focused test
+
+Configure the trusted project root and base command in your personal
+`~/.vimrc.local`. Start with one runner and use its usual non-watch mode.
+
+```vim
+let g:vimrc_tests = get(g:, 'vimrc_tests', {})
+let g:vimrc_tests[resolve(expand('~/src/demo'))] = {'pytest': ['python3', '-m', 'pytest', '-q']}
+```
+
+Save a test, put the cursor in its body and choose **Run nearest test**
+from `>tests`. While the job runs, stop it via `>tasks`. View results to
+publish failure locations to quickfix and use `&test` to jump. A run without
+failure locations opens its log instead. The job itself leaves the current
+quickfix list alone. After fixing and saving the code, repeat the last
+selection from any file in the same project.
+
+In terminal Vim, **Space Tn**, **Tf** and **Tp** with the same leader run
+the enclosing test, file and project. **Space Tl** repeats a selection,
+**Space Tr** shows results and **Space Tj** / **Space Tk** cycle failure
+locations. The [Vimrc guide](https://github.com/beamiter/vimrc/blob/master/README.org)
+also covers Go, Cargo, Jest and Vitest, and the limits of static discovery.
 
 ## Closing and lifetime
 

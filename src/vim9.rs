@@ -32,7 +32,7 @@ pub use navigation::{parse_vim9_location, Vim9QuickOpenQuery, Vim9SimpleQuery};
 
 #[path = "vim9_picks.rs"]
 mod picks;
-pub use picks::Vim9WorkbenchPick;
+pub use picks::{Vim9QuickfixPick, Vim9WorkbenchPick};
 
 #[path = "vim9_palette.rs"]
 mod palette;
@@ -247,6 +247,27 @@ pub struct Vim9Quickfix {
     /// One-based position in the actual quickfix list, zero when it is empty.
     pub index: usize,
     pub count: usize,
+    // Keep the optional native picker data out of the serialized summary.
+    #[serde(skip_serializing)]
+    pub list_id: u64,
+    #[serde(skip_serializing)]
+    pub changedtick: u64,
+    #[serde(skip_serializing)]
+    pub items: Vec<Vim9QuickfixItem>,
+}
+
+/// One local quickfix result. Index is one-based in the original Vim list,
+/// including any rows the bridge excluded from its bounded projection.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Vim9QuickfixItem {
+    pub index: usize,
+    pub file: String,
+    pub line: u64,
+    pub column: u64,
+    pub kind: String,
+    pub text: String,
+    pub fingerprint: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1263,16 +1284,25 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                         | "reopen_buffer"
                         | Vim9SimpleQuery::CAPABILITY
                         | Vim9SimpleQuery::EXTENDED
+                        | Vim9SimpleQuery::QUICKFIX_RESULTS
                 ) || Vim9WorkbenchAction::ALL
                     .iter()
                     .any(|action| action.capability() == capability)
             });
             snapshot.capabilities.sort();
             snapshot.capabilities.dedup();
+            snapshot.connected = true;
+            // Observe the original remote flag before expiring any workbench
+            // context that belongs to a different source.
+            let allow_results = Vim9SimpleQuery::quickfix_results(&snapshot);
+            if !allow_results {
+                snapshot
+                    .capabilities
+                    .retain(|id| id != Vim9SimpleQuery::QUICKFIX_RESULTS);
+            }
             snapshot
                 .workbench
                 .bound(snapshot.buffer, snapshot.window, snapshot.changedtick);
-            snapshot.connected = true;
             snapshot.pending = shared.pending.len();
             snapshot.error = shared.snapshot.error.take();
             snapshot.render = shared.snapshot.render.take();
@@ -1289,6 +1319,9 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
             if snapshot.root.is_empty() {
                 snapshot.root.clone_from(&shared.snapshot.root);
             }
+            snapshot
+                .quickfix
+                .bound_results(&snapshot.root, allow_results);
             shared.snapshot = snapshot;
         }
         Some("render") => {
@@ -2414,6 +2447,44 @@ mod tests {
         assert_eq!(snapshot.search.exit_code, 2);
         assert_eq!(snapshot.search.truncated, 3);
         assert_eq!(snapshot.search.errors.len(), 8);
+    }
+
+    #[test]
+    fn quickfix_state_requires_local_capabilities_and_clears_old_results() {
+        let scratch = Scratch::new();
+        let session = session(&scratch);
+        let mut state = json!({
+            "event":"state", "buffer":7, "window":1001, "changedtick":9,
+            "line":1, "column":1, "mode":"n", "root":scratch.0,
+            "capabilities":["simple_quick_query","simple_quick_query_v2","simple_finder_quickfix"],
+            "quickfix":{"title":"test run","count":3, "index":1, "list_id":4, "changedtick":5,
+                "items":[{"index":2, "file":scratch.0.join("src/test.rs"),
+                    "kind":"error", "line":6, "column":1, "text":"failed",
+                    "fingerprint":"a".repeat(64)}]}
+        });
+        apply_event(state.clone(), &session.0.shared).unwrap();
+        assert!(session.snapshot().quickfix.items.is_empty());
+        state["capabilities"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("simple_quickfix_results"));
+        apply_event(state.clone(), &session.0.shared).unwrap();
+        let snapshot = session.snapshot();
+        assert_eq!(snapshot.quickfix.items.len(), 1);
+        let selected = &Vim9SimpleQuery::parse("&failed", &snapshot)
+            .unwrap()
+            .rows(&snapshot, 2)[0];
+        assert!(matches!(
+            selected.command(&snapshot),
+            Ok(Vim9Command::WorkbenchPick { .. })
+        ));
+        state["workbench"] = json!({"remote":{"connected":true}});
+        apply_event(state, &session.0.shared).unwrap();
+        let remote = session.snapshot();
+        assert_eq!(remote.quickfix.count, 3);
+        assert!(!Vim9SimpleQuery::quickfix_results(&remote));
+        assert!(remote.quickfix.items.is_empty());
+        assert!(selected.command(&remote).is_err());
     }
 
     #[test]

@@ -300,6 +300,17 @@ fn workbench_unavailable_reason(
             return "Configure g:vimrc_tasks for this local project and finish any running task"
         }
         SimpleTaskStop => return "Return to the project with a running task",
+        SimpleTestNearest | SimpleTestFile | SimpleTestProject | SimpleTestLast
+            if snapshot.modified =>
+        {
+            return "Save this buffer before running tests"
+        }
+        SimpleTestNearest | SimpleTestFile | SimpleTestProject => {
+            return "Configure g:vimrc_tests for this local project and wait for any active task"
+        }
+        SimpleTestLast => return "Run a test in this project first",
+        SimpleTestResults => return "No test results for this project",
+        SimpleTestNext | SimpleTestPrev => return "No test failures to navigate in this project",
         SimpleTaskRerunFailed => {
             return "Requires a failed task with unchanged local configuration"
         }
@@ -542,6 +553,7 @@ mod tests {
             "simplemarkdown",
             "simplewhichkey",
             "tasks",
+            "tests",
         ] {
             let matches = matches_with_recent(group, 256, &[]);
             assert!(!matches.is_empty(), "{group}");
@@ -1008,6 +1020,13 @@ mod tests {
             ("simplefinder quickfix", SimpleFinderQuickfix),
             ("simplewhichkey 搜索快捷键", SimpleKeySearch),
             ("simplegit 搜索 Git 改动文件", SimpleGitGrepChanged),
+            ("tests 运行最近的测试", SimpleTestNearest),
+            ("tests 运行当前文件测试", SimpleTestFile),
+            ("tests 运行项目测试", SimpleTestProject),
+            ("tests 重跑上次测试", SimpleTestLast),
+            ("tests 查看测试结果", SimpleTestResults),
+            ("tests 下一条测试失败", SimpleTestNext),
+            ("tests 上一条测试失败", SimpleTestPrev),
         ] {
             let command = Vim9PaletteCommand::Workbench(action);
             assert_eq!(matches_with_recent(query, 1, &[]), [command], "{query}");

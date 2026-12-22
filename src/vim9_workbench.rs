@@ -121,6 +121,13 @@ pub enum Vim9WorkbenchAction {
     SimpleFinderQuickfix,
     SimpleKeySearch,
     SimpleGitGrepChanged,
+    SimpleTestNearest,
+    SimpleTestFile,
+    SimpleTestProject,
+    SimpleTestLast,
+    SimpleTestResults,
+    SimpleTestNext,
+    SimpleTestPrev,
 }
 
 impl Vim9WorkbenchAction {
@@ -134,7 +141,7 @@ impl Vim9WorkbenchAction {
         (Self::SimpleChanges, "Changes"),
     ];
 
-    pub const ALL: [Self; 114] = [
+    pub const ALL: [Self; 121] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -249,6 +256,13 @@ impl Vim9WorkbenchAction {
         Self::SimpleFinderQuickfix,
         Self::SimpleKeySearch,
         Self::SimpleGitGrepChanged,
+        Self::SimpleTestNearest,
+        Self::SimpleTestFile,
+        Self::SimpleTestProject,
+        Self::SimpleTestLast,
+        Self::SimpleTestResults,
+        Self::SimpleTestNext,
+        Self::SimpleTestPrev,
     ];
 
     pub fn capability(self) -> &'static str {
@@ -367,6 +381,13 @@ impl Vim9WorkbenchAction {
             Self::SimpleFinderQuickfix => "simple_finder_quickfix",
             Self::SimpleKeySearch => "simple_key_search",
             Self::SimpleGitGrepChanged => "simple_git_grep_changed",
+            Self::SimpleTestNearest => "simple_test_nearest",
+            Self::SimpleTestFile => "simple_test_file",
+            Self::SimpleTestProject => "simple_test_project",
+            Self::SimpleTestLast => "simple_test_last",
+            Self::SimpleTestResults => "simple_test_results",
+            Self::SimpleTestNext => "simple_test_next",
+            Self::SimpleTestPrev => "simple_test_prev",
         }
     }
 
@@ -486,6 +507,13 @@ impl Vim9WorkbenchAction {
             Self::SimpleFinderQuickfix => "Simple: Filter quickfix results",
             Self::SimpleKeySearch => "Simple: Search mappings and plugin actions",
             Self::SimpleGitGrepChanged => "Simple: Search changed and untracked files",
+            Self::SimpleTestNearest => "Simple: Run nearest test",
+            Self::SimpleTestFile => "Simple: Run tests in current file",
+            Self::SimpleTestProject => "Simple: Run project tests",
+            Self::SimpleTestLast => "Simple: Rerun last test selection",
+            Self::SimpleTestResults => "Simple: Show test results",
+            Self::SimpleTestNext => "Simple: Go to next test failure",
+            Self::SimpleTestPrev => "Simple: Go to previous test failure",
         }
     }
 
@@ -634,6 +662,21 @@ impl Vim9WorkbenchAction {
             Self::SimpleFinderQuickfix => &["filter quickfix problems", "筛选快速修复列表"],
             Self::SimpleKeySearch => &["search keyboard shortcuts", "搜索快捷键与插件动作"],
             Self::SimpleGitGrepChanged => &["grep changed files", "搜索 Git 改动文件"],
+            Self::SimpleTestNearest => &[
+                "run test under cursor",
+                "运行最近的测试",
+                "运行光标所在的测试",
+            ],
+            Self::SimpleTestFile => &[
+                "test current file",
+                "运行当前文件测试",
+                "运行当前文件的测试",
+            ],
+            Self::SimpleTestProject => &["test all project", "运行项目测试"],
+            Self::SimpleTestLast => &["repeat last test", "重跑上次测试", "重跑本项目上次测试"],
+            Self::SimpleTestResults => &["view test report", "查看测试结果与失败位置"],
+            Self::SimpleTestNext => &["next test failure", "下一条测试失败", "跳至下一处测试失败"],
+            Self::SimpleTestPrev => &["prev test failure", "上一条测试失败", "跳至上一处测试失败"],
         }
     }
 
@@ -722,6 +765,13 @@ impl Vim9WorkbenchAction {
             | Self::SimpleTaskHistory
             | Self::SimpleTaskLog
             | Self::SimpleTaskFind => Some("tasks"),
+            Self::SimpleTestNearest
+            | Self::SimpleTestFile
+            | Self::SimpleTestProject
+            | Self::SimpleTestLast
+            | Self::SimpleTestResults
+            | Self::SimpleTestNext
+            | Self::SimpleTestPrev => Some("tests"),
             Self::SimpleFiles
             | Self::SimpleRecent
             | Self::SimpleBuffers

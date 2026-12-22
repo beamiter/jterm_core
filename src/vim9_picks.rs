@@ -1,12 +1,32 @@
 //! Native Quick Open results use only metadata already published by Vim.
 //! Keep a copy of each selected identity, never a live buffer/quickfix index.
 
-use super::{Vim9Diagnostic, Vim9SimpleQuery, Vim9Snapshot, Vim9WorkbenchAction, MAX_ITEMS};
+use super::{
+    Vim9Diagnostic, Vim9Quickfix, Vim9QuickfixItem, Vim9SimpleQuery, Vim9Snapshot,
+    Vim9WorkbenchAction, MAX_ITEMS,
+};
 use serde::Serialize;
+use std::path::{Component, Path};
 
 const MAX_PICKS: usize = 8;
+const MAX_QUICKFIX_ITEMS: usize = 64;
+const MAX_QUICKFIX_BYTES: usize = 64 * 1024;
 
-/// The exact identity to recheck in Vim. Neither kind opens a path from the
+/// The bridge resolves an opaque list entry, never a host-provided path.
+/// Keep the full observation locally to reject even a stale display label.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Vim9QuickfixPick {
+    list_id: u64,
+    changedtick: u64,
+    index: usize,
+    fingerprint: String,
+    #[serde(skip)]
+    root: String,
+    #[serde(skip)]
+    item: Vim9QuickfixItem,
+}
+
+/// The exact identity to recheck in Vim. No pick opens a path from the
 /// query or executes text from the snapshot.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
@@ -18,6 +38,9 @@ pub enum Vim9WorkbenchPick {
     },
     Diagnostic {
         diagnostic: Vim9Diagnostic,
+    },
+    Quickfix {
+        quickfix: Box<Vim9QuickfixPick>,
     },
 }
 
@@ -32,7 +55,7 @@ fn direct_filter(query: &str) -> Option<(&str, &str)> {
         return None;
     }
     match prefix {
-        "%" => Some((prefix, term)),
+        "%" | "&" => Some((prefix, term)),
         "=" if !term
             .split_whitespace()
             .any(|word| word == "%" || (word.len() > 1 && word.starts_with(['@', '#']))) =>
@@ -61,6 +84,65 @@ fn valid_diagnostic(d: &Vim9Diagnostic) -> bool {
         && d.text.len() <= 4 * 2048
         && d.text.chars().count() <= 2048
         && !d.text.contains('\0')
+}
+
+impl Vim9QuickfixItem {
+    fn valid(&self, root: &str, count: usize) -> bool {
+        let file = Path::new(&self.file);
+        (1..=count.min(MAX_QUICKFIX_ITEMS)).contains(&self.index)
+            && self.fingerprint.len() == 64
+            && self
+                .fingerprint
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+            && local_file(&self.file)
+            && file != Path::new(root)
+            && file.starts_with(root)
+            && !file.components().any(|part| part == Component::ParentDir)
+            && (1..=i32::MAX as u64).contains(&self.line)
+            && (1..=i32::MAX as u64).contains(&self.column)
+            && self.kind.len() <= 4 * 32
+            && self.kind.chars().count() <= 32
+            && !self.kind.contains(char::is_control)
+            && self.text.len() <= 4 * 2048
+            && self.text.chars().count() <= 2048
+            && !self.text.contains('\0')
+    }
+}
+
+impl Vim9Quickfix {
+    fn valid_list(&self, root: &str) -> bool {
+        (1..=i32::MAX as u64).contains(&self.list_id)
+            && self.changedtick <= i64::MAX as u64
+            && root.starts_with('/')
+            && root.len() <= 4 * 4096
+            && !root.contains(char::is_control)
+            && Path::new(root).file_name().is_some()
+    }
+
+    pub(super) fn bound_results(&mut self, root: &str, enabled: bool) {
+        if !enabled || !self.valid_list(root) {
+            self.list_id = 0;
+            self.changedtick = 0;
+            self.items = Vec::new();
+            return;
+        }
+        let mut remaining = MAX_QUICKFIX_BYTES;
+        let mut seen = std::collections::HashSet::new();
+        self.items.truncate(MAX_QUICKFIX_ITEMS);
+        self.items.shrink_to(MAX_QUICKFIX_ITEMS);
+        self.items.retain(|row| {
+            if !row.valid(root, self.count) || !seen.insert(row.index) {
+                return false;
+            }
+            let size = row.file.len() + row.text.len() + row.kind.len() + row.fingerprint.len();
+            let Some(left) = remaining.checked_sub(size) else {
+                return false;
+            };
+            remaining = left;
+            true
+        });
+    }
 }
 
 fn supported(snapshot: &Vim9Snapshot, action: Vim9WorkbenchAction) -> bool {
@@ -164,6 +246,38 @@ impl Vim9WorkbenchPick {
                 })
                 .collect()
             }
+            "&" if Vim9SimpleQuery::quickfix_results(snapshot)
+                && snapshot.quickfix.valid_list(&snapshot.root) =>
+            {
+                let list = &snapshot.quickfix;
+                let rows = &list.items[..list.items.len().min(MAX_QUICKFIX_ITEMS)];
+                ranked(rows, limit, |row| {
+                    if !row.valid(&snapshot.root, list.count) {
+                        return None;
+                    }
+                    let kind = row.kind.to_lowercase();
+                    let context = format!(
+                        "{} {}:{}:{}",
+                        severity(&kind),
+                        row.file.to_lowercase(),
+                        row.line,
+                        row.column
+                    );
+                    score(&term, &words, &row.text.to_lowercase(), &context)
+                })
+                .into_iter()
+                .map(|row| Self::Quickfix {
+                    quickfix: Box::new(Vim9QuickfixPick {
+                        list_id: list.list_id,
+                        changedtick: list.changedtick,
+                        index: row.index,
+                        fingerprint: row.fingerprint.clone(),
+                        root: snapshot.root.clone(),
+                        item: row.clone(),
+                    }),
+                })
+                .collect()
+            }
             _ => Vec::new(),
         }
     }
@@ -186,6 +300,11 @@ impl Vim9WorkbenchPick {
                     && local_file(target_name)
             }
             (Self::Diagnostic { diagnostic }, Some(("=", _))) => valid_diagnostic(diagnostic),
+            (Self::Quickfix { quickfix }, Some(("&", _))) => {
+                quickfix.item.valid(&quickfix.root, MAX_QUICKFIX_ITEMS)
+                    && quickfix.index == quickfix.item.index
+                    && quickfix.fingerprint == quickfix.item.fingerprint
+            }
             _ => false,
         }
     }
@@ -214,6 +333,19 @@ impl Vim9WorkbenchPick {
                         .take(MAX_ITEMS)
                         .any(|d| d == diagnostic)
             }
+            Self::Quickfix { quickfix } => {
+                let list = &snapshot.quickfix;
+                Vim9SimpleQuery::quickfix_results(snapshot)
+                    && snapshot.root == quickfix.root
+                    && list.list_id == quickfix.list_id
+                    && list.changedtick == quickfix.changedtick
+                    && quickfix.index <= list.count
+                    && list
+                        .items
+                        .iter()
+                        .take(MAX_QUICKFIX_ITEMS)
+                        .any(|row| row == &quickfix.item)
+            }
         }
     }
 
@@ -236,6 +368,20 @@ impl Vim9WorkbenchPick {
                     &d.kind
                 };
                 format!("{kind} {}:{} · {}", d.line, d.column, d.text)
+            }
+            Self::Quickfix { quickfix } => {
+                let row = &quickfix.item;
+                let file = Path::new(&row.file)
+                    .strip_prefix(&quickfix.root)
+                    .unwrap_or_else(|_| Path::new(&row.file));
+                format!(
+                    "{}:{}:{} · {} {}",
+                    file.display(),
+                    row.line,
+                    row.column,
+                    row.kind,
+                    row.text
+                )
             }
         };
         // Sanitize only presentation. The diagnostic on the wire must still
@@ -316,6 +462,147 @@ mod tests {
     fn wire(row: &Vim9SimpleQuery, state: &Vim9Snapshot) -> Value {
         let bytes = row.command(state).unwrap().frame(42).unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    fn project() -> Vim9Snapshot {
+        let mut state = editor();
+        state.root = "/src".into();
+        state.capabilities.extend([
+            "simple_quick_query_v2".into(),
+            "simple_finder_quickfix".into(),
+            "simple_quickfix_results".into(),
+        ]);
+        state.quickfix = Vim9Quickfix {
+            list_id: 13,
+            changedtick: 8,
+            index: 1,
+            count: 12,
+            items: vec![
+                Vim9QuickfixItem {
+                    index: 3,
+                    file: "/src/lib/example.rs".into(),
+                    line: 12,
+                    column: 4,
+                    text: "First failure".into(),
+                    kind: "E".into(),
+                    fingerprint: "1".repeat(64),
+                },
+                Vim9QuickfixItem {
+                    index: 9,
+                    file: "/src/tests/测试.rs".into(),
+                    line: 7,
+                    column: 8,
+                    text: "Failure\nprivate details".into(),
+                    kind: "error".into(),
+                    fingerprint: "a".repeat(64),
+                },
+            ],
+            ..Default::default()
+        };
+        state
+    }
+
+    #[test]
+    fn quickfix_uses_original_indices_and_sends_only_the_selected_identity() {
+        let state = project();
+        let choices = rows("&FAILURE", &state, 9);
+        assert_eq!(choices.len(), 3);
+        assert_eq!(
+            choices[0].title(),
+            "tests/测试.rs:7:8 · error Failure private details"
+        );
+        assert_eq!(choices[1].title(), "lib/example.rs:12:4 · E First failure");
+        assert_eq!(
+            wire(&choices[0], &state),
+            json!({
+                "id":42, "action":"workbench_pick", "query":"&FAILURE",
+                "window":1001, "buffer":4, "changedtick":7, "line":1, "column":3,
+                "quickfix":{"list_id":13,"changedtick":8,"index":9,"fingerprint":"a".repeat(64)}
+            })
+        );
+        assert_eq!(wire(&choices[2], &state)["action"], "workbench_query");
+        assert_eq!(rows("&error 7:8 测试", &state, 9).len(), 2);
+        assert_eq!(rows("&   ", &state, 9).len(), 1);
+        assert_eq!(rows("&unused", &state, 9).len(), 1);
+        assert!(!rows("&failure", &state, 1)[0].is_direct());
+        assert_eq!(
+            serde_json::to_value(&state.quickfix).unwrap(),
+            json!({"source":"", "title":"", "index":1, "count":12})
+        );
+        let mut pick = choices[0].command(&state).unwrap();
+        if let Vim9Command::WorkbenchPick { query, .. } = &mut pick {
+            *query = "=failure".into();
+        }
+        assert!(pick.frame(1).is_err());
+    }
+
+    #[test]
+    fn quickfix_stale_selection_cannot_fall_through_to_a_different_match() {
+        let state = project();
+        let selected = &rows("&failure", &state, 9)[0];
+        let mut reordered = state.clone();
+        reordered.quickfix.items.reverse();
+        reordered.quickfix.index = 3;
+        assert_eq!(wire(selected, &state), wire(selected, &reordered));
+        for change in [
+            (|s: &mut Vim9Snapshot| s.quickfix.list_id += 1) as fn(&mut Vim9Snapshot),
+            |s| s.quickfix.changedtick += 1,
+            |s| s.quickfix.items[1].fingerprint = "b".repeat(64),
+            |s| s.quickfix.items[1].index = 10,
+            |s| s.quickfix.items[1].text.clear(),
+            |s| s.quickfix.items.truncate(1),
+            |s| s.quickfix.count = 1,
+            |s| s.root = "/src/tests".into(),
+            |s| s.changedtick += 1,
+            |s| s.workbench.remote.connected = true,
+        ] {
+            let mut changed = state.clone();
+            change(&mut changed);
+            assert!(selected.command(&changed).is_err());
+        }
+        for capability in ["simple_finder_quickfix", "simple_quickfix_results"] {
+            let mut older = state.clone();
+            older.capabilities.retain(|id| id != capability);
+            assert!(selected.command(&older).is_err());
+            let fallback = rows("&failure", &older, 9);
+            assert_eq!(fallback.len(), 1);
+            assert_eq!(wire(&fallback[0], &older)["action"], "workbench_query");
+        }
+    }
+
+    #[test]
+    fn quickfix_receiver_limits_rows_bytes_and_scope_without_renumbering() {
+        let mut state = project();
+        let list = &mut state.quickfix;
+        list.count = 128;
+        let valid = list.items[0].clone();
+        list.items = (1..=128)
+            .map(|index| Vim9QuickfixItem {
+                index,
+                ..valid.clone()
+            })
+            .collect();
+        list.items[0].index = 65;
+        list.items[1].file = "/src-copy/file".into();
+        list.items[2].file = "/src/../secret".into();
+        list.items[3].fingerprint = "F".repeat(64);
+        list.items[4].line = 0;
+        list.items[5].text = "a".repeat(2049);
+        list.items[6].index = 8;
+        list.bound_results(&state.root, true);
+        assert_eq!(list.items.first().unwrap().index, 8);
+        assert_eq!(list.items.last().unwrap().index, MAX_QUICKFIX_ITEMS);
+        assert_eq!(list.items.len(), 57);
+        for row in &mut list.items {
+            row.text = "中".repeat(2048);
+        }
+        list.bound_results(&state.root, true);
+        assert_eq!(list.items.len(), 10);
+        assert_eq!(rows("&中", &state, usize::MAX).len(), MAX_PICKS + 1);
+        state.quickfix.bound_results(&state.root, false);
+        assert_eq!(state.quickfix.count, 128);
+        assert!(state.quickfix.items.is_empty());
+        assert_eq!(state.quickfix.list_id, 0);
     }
 
     #[test]

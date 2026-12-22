@@ -23,6 +23,7 @@ if empty(address) || empty(authToken)
 endif
 g:jterm_vim9_bridge_loaded = true
 g:jterm_vim9_connected = false
+g:jterm_vim9_quickfix_results = false
 g:jterm_vim9_popup_cards = false
 g:jterm_vim9_render_protocol = 0
 g:jterm_vim9_virtual_text_after = false
@@ -47,6 +48,8 @@ var inputWakeNegotiation = false
 var previousState = ''
 var diagnosticsKey = ''
 var diagnosticsCache: dict<any> = {items: [], total: 0}
+var quickfixKey = ''
+var quickfixCache: dict<any> = {}
 var lspDiagnosticsTick = 0
 var bufferViews: dict<dict<any>> = {}
 var buildJob: job
@@ -271,7 +274,9 @@ const WORKBENCH_ACTIONS = LEGACY_WORKBENCH_ACTIONS + [
   'simple_task_rerun_failed', 'simple_task_quickfix', 'simple_task_locations',
   'simple_git_project_hunks', 'simple_project_diagnostics', 'simple_treesitter_pick',
   'simple_remote', 'simple_remote_recent', 'simple_markdown_project_tasks',
-  'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed']
+  'simple_finder_quickfix', 'simple_key_search', 'simple_git_grep_changed',
+  'simple_test_nearest', 'simple_test_file', 'simple_test_project', 'simple_test_last',
+  'simple_test_results', 'simple_test_next', 'simple_test_prev']
 const WORKBENCH_SEMANTICS = ['definition', 'hover', 'references', 'format']
 
 def WorkbenchCapabilities(): list<string>
@@ -386,6 +391,7 @@ def WorkbenchLifecycle(connected: bool)
   workbenchConnected = connected
   g:jterm_vim9_connected = connected
   g:jterm_vim9_quick_results = connected ? 1 : 0
+  g:jterm_vim9_quickfix_results = connected && exists('*sha256')
   g:jterm_vim9_popup_cards = connected && renderProtocol >= 7
   g:jterm_vim9_render_protocol = connected ? renderProtocol : 0
   # This producer capability is independent of the wire version: older
@@ -3614,10 +3620,169 @@ def WorkbenchDiagnostics(): dict<any>
   return result
 enddef
 
-def Diagnostics(refresh: bool = false): dict<any>
+def LocalPickName(name: string): bool
+  return name =~# '^/.*[^/]$' && name !~# '[\x00-\x1f\x7f-\x9f]' && strchars(name) <= 4096
+enddef
+
+# Restrict results to the intersection of the native project and the
+# vimrc's local workspace. Both the displayed and resolved names must stay
+# inside it. A slash suffix prevents a sibling such as /work2 matching /work.
+def ProjectFile(name: string, root: string): string
+  if empty(root) || !LocalPickName(name) || stridx(name, root) != 0
+    return ''
+  endif
+  try
+    var resolved = resolve(name)
+    return stridx(resolved, root) == 0 ? resolved : ''
+  catch
+    return ''
+  endtry
+enddef
+
+def ProjectBuffer(number: number): bool
+  if number <= 0 || getbufvar(number, '&buftype') !=# ''
+    return false
+  endif
+  # A SimpleRemote projection may look like an ordinary project file.
+  if exists('*g:VimrcProjectBuffer')
+    try
+      var local: any = call('g:VimrcProjectBuffer', [number])
+      return type(local) == v:t_bool && local
+    catch
+      return false
+    endtry
+  endif
+  return !getbufvar(number, '&binary') && !getbufvar(number, 'vimrc_large_file', 0)
+    && empty(getbufvar(number, 'simpleremote_path', ''))
+    && empty(getbufvar(number, 'simpleremote_workspace_id', 0))
+    && empty(getbufvar(number, 'vimrc_remote', {}))
+    && empty(getbufvar(number, 'vimrc_remote_read', {}))
+    && empty(getbufvar(number, 'vimrc_remote_deferred', {}))
+enddef
+
+def QuickfixRoot(state: dict<any>): string
+  var status: any = get(g:, 'simpleremote_status', '')
+  if empty(state) || !ProjectBuffer(bufnr()) || WorkbenchBool(WorkbenchDict(state, 'remote'), 'connected')
+      || !empty(get(g:, 'simpleremote_workspace', {}))
+      || !empty(get(g:, 'vimrc_remote_workspace', {}))
+      || type(status) != v:t_string || status =~# '^connecting '
+      || projectRoot !~# '^/'
+    return ''
+  endif
+  try
+    var root = resolve(projectRoot) .. '/'
+    var local: string = get(state, 'root', '')
+    if !empty(local)
+      if local !~# '^/'
+        return ''
+      endif
+      local = resolve(local) .. '/'
+      if stridx(local, root) == 0
+        root = local
+      elseif stridx(root, local) != 0
+        return ''
+      endif
+    endif
+    return empty(ProjectFile(expand('%:p'), root)) ? '' : root
+  catch
+    return ''
+  endtry
+enddef
+
+def QuickfixEnabled(capabilities: list<string>, root: string): bool
+  if empty(root) || !g:jterm_vim9_quickfix_results
+      || index(capabilities, 'simple_quick_query_v2') < 0
+      || index(capabilities, 'simple_finder_quickfix') < 0
+      || !exists('*g:VimrcWorkbenchResultsV2')
+    return false
+  endif
+  try
+    var enabled: any = call('g:VimrcWorkbenchResultsV2', [])
+    return type(enabled) == v:t_bool && enabled
+  catch
+    return false
+  endtry
+enddef
+
+def QuickfixRow(root: string, position: number): dict<any>
+  # Read one original list position, never the entire list or its context.
+  var page = getqflist({items: 0, idx: position})
+  if page.idx != position || len(page.items) != 1
+    return {}
+  endif
+  var entry: dict<any> = page.items[0]
+  if !entry.valid || entry.lnum <= 0 || !empty(entry.pattern) || !ProjectBuffer(entry.bufnr)
+    return {}
+  endif
+  var info = getbufinfo(entry.bufnr)
+  if empty(info)
+    return {}
+  endif
+  var file: string = info[0].name
+  var resolved = ProjectFile(file, root)
+  if empty(resolved) || getftype(resolved) !=# 'file' || (info[0].loaded && entry.lnum > info[0].linecount)
+    return {}
+  endif
+  var column: number = max([1, entry.col])
+  if entry.vcol && entry.col > 0
+    var windows = win_findbuf(entry.bufnr)
+    if empty(windows)
+      return {}
+    endif
+    column = virtcol2col(windows[0], entry.lnum, column)
+    if column <= 0
+      return {}
+    endif
+  endif
+  var text = WorkbenchText(entry, 'text', 2048)
+  var kind = empty(entry.type) ? 'info' : Kind(entry.type)
+  # Renames, target edits and retargeted symlinks need not change the list's
+  # changedtick. Never publish user_data, patterns or callback dictionaries.
+  var fingerprint = sha256(json_encode([position, entry.bufnr, info[0].changedtick,
+    info[0].loaded, file, resolved, getftime(resolved), getfsize(resolved),
+    entry.lnum, entry.col, entry.vcol, column, text, kind]))
+  return {index: position, file: file, line: entry.lnum, column: column,
+    text: text, kind: kind, fingerprint: fingerprint}
+enddef
+
+def QuickfixRows(root: string, current: dict<any>): dict<any>
+  if current.id <= 0 || current.size <= 0
+    return {}
+  endif
+  var result: dict<any> = {list_id: current.id, changedtick: current.changedtick, items: []}
+  var bytes = strlen(json_encode(result))
+  for position in range(1, min([64, current.size]))
+    var item = QuickfixRow(root, position)
+    if empty(item)
+      continue
+    endif
+    bytes += strlen(json_encode(item)) + 1
+    if bytes > 65536
+      break
+    endif
+    add(result.items, item)
+  endfor
+  return result
+enddef
+
+def QuickfixSnapshot(root: string, current: dict<any>, refresh: bool): dict<any>
+  # Cursor and mode notifications can be frequent. Rebuild on a list/source
+  # change, an explicit snapshot or the 750 ms poll. Confirmation always
+  # bypasses the cache, including when a file changed outside Vim.
+  var key = string([root, bufnr(), current.id, current.changedtick, current.size])
+  if refresh || key !=# quickfixKey
+    quickfixCache = QuickfixRows(root, current)
+    quickfixKey = key
+  endif
+  return quickfixCache
+enddef
+
+def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
   var workbench = WorkbenchDiagnostics()
+  var scoped = exists('*g:VimrcWorkbenchResultsV2')
   var keyNow = string([getqflist({id: 0, changedtick: 0}),
-    getloclist(0, {id: 0, changedtick: 0}), bufnr(), b:changedtick, lspDiagnosticsTick, workbench])
+    getloclist(0, {id: 0, changedtick: 0}), bufnr(), b:changedtick, lspDiagnosticsTick, workbench,
+    scoped, root])
   if !refresh && keyNow ==# diagnosticsKey
     return diagnosticsCache
   endif
@@ -3625,15 +3790,29 @@ def Diagnostics(refresh: bool = false): dict<any>
   var seen: dict<bool> = {}
   var total = 0
   var entries: list<dict<any>> = getqflist()
+  var remaining = scoped ? len(entries) : 0
+  var projectBuffers: dict<bool> = {}
   # A Vim LSP or other plugin may use the current window's location list.
   extend(entries, getloclist(0))
   for entry in entries
+    remaining -= 1
     if !get(entry, 'valid', 0)
       continue
     endif
     var number: number = get(entry, 'bufnr', 0)
     var bufferInfo = number > 0 ? getbufinfo(number) : []
     var filename: string = empty(bufferInfo) ? '' : bufferInfo[0].name
+    # The legacy diagnostics feed also consumes quickfix. Keep out-of-project
+    # quickfix messages out of both channels when the new hook is installed.
+    if remaining >= 0 && len(result) < 256
+      var key = string(number)
+      if !has_key(projectBuffers, key)
+        projectBuffers[key] = ProjectBuffer(number) && !empty(ProjectFile(filename, root))
+      endif
+      if !projectBuffers[key]
+        continue
+      endif
+    endif
     var lineNumber: number = max([1, get(entry, 'lnum', 1)])
     var column: number = max([1, get(entry, 'col', 1)])
     if get(entry, 'vcol', 0)
@@ -3723,7 +3902,7 @@ def Navigation(): dict<bool>
   return {can_go_back: back, can_go_forward: forward}
 enddef
 
-def State(): dict<any>
+def State(refresh: bool): dict<any>
   var infos = getbufinfo({buflisted: 1})
   # Keep the selected tab discoverable even when the list reaches its cap.
   # Preserve Vim's buffer ordering, replacing only the final retained entry.
@@ -3743,8 +3922,12 @@ def State(): dict<any>
     add(buffers, {id: info.bufnr, name: info.name, modified: info.changed != 0,
       current: info.bufnr == bufnr()})
   endfor
-  var diagnostics = Diagnostics()
-  var quickfix = getqflist({context: 0, title: 0, idx: 0, size: 0})
+  var capabilities = Capabilities()
+  var workbench = WorkbenchState()
+  var root = exists('*g:VimrcWorkbenchResultsV2') ? QuickfixRoot(workbench) : ''
+  var direct = QuickfixEnabled(capabilities, root)
+  var diagnostics = Diagnostics(refresh && !empty(root), root)
+  var quickfix = getqflist({context: 0, title: 0, idx: 0, size: 0, id: 0, changedtick: 0})
   var context: any = get(quickfix, 'context', {})
   var source = 'quickfix'
   var searchOmitted = 0
@@ -3773,14 +3956,21 @@ def State(): dict<any>
     navigation: Navigation(),
     quickfix: {source: source, title: strcharpart(get(quickfix, 'title', ''), 0, 2048),
       index: get(quickfix, 'idx', 0), count: get(quickfix, 'size', 0)},
-    capabilities: Capabilities(),
-    workbench: WorkbenchState(),
+    capabilities: capabilities,
+    workbench: workbench,
     build: {running: buildRunning, command: buildCommand, exit_code: buildExit,
       cancelled: buildCancelled, output: copy(buildTail),
       truncated: len(buildLines) + buildDropped - len(buildTail)},
     search: {running: searchRunning, query: searchQuery, count: len(searchRows),
       truncated: searchDropped, exit_code: searchExit, errors: searchErrors,
       options: searchOptions, cancelled: searchCancelled}}
+  if direct
+    add(state.capabilities, 'simple_quickfix_results')
+    extend(state.quickfix, QuickfixSnapshot(root, quickfix, refresh))
+  else
+    quickfixKey = ''
+    quickfixCache = {}
+  endif
   # Leave headroom inside the host's 1 MiB framing limit even for pathological
   # path names or error messages that require substantial JSON escaping.
   while strlen(json_encode(state)) > 900000
@@ -3813,7 +4003,7 @@ def EmitState(force: bool = false)
   endif
   sending = true
   try
-    var snapshot = State()
+    var snapshot = State(force)
     var encoded = json_encode(snapshot)
     if force || encoded !=# previousState
       previousState = encoded
@@ -3899,6 +4089,7 @@ enddef
 def Poll(_: number)
   # setqflist() itself has no QuickFixCmdPost event.  This bounded, low-rate
   # reconciliation also observes plugin capabilities loaded after VimEnter.
+  quickfixKey = ''
   EmitState()
   RefreshRenderTheme()
   EmitRender()
@@ -4429,8 +4620,12 @@ def JumpTo(lineNumber: number, column: number)
   endif
 enddef
 
-def LocalPickName(name: string): bool
-  return name =~# '^/.*[^/]$' && name !~# '[\x00-\x1f\x7f-\x9f]' && strchars(name) <= 4096
+def CheckLeaveBuffer()
+  # Do not let autowrite or a destructive 'bufhidden' save or discard edits.
+  if &modified && len(win_findbuf(bufnr())) == 1 && &bufhidden !=# 'hide'
+      && (!&hidden || !empty(&bufhidden))
+    throw 'Save changes before leaving this buffer or enable hidden buffers'
+  endif
 enddef
 
 def PickBuffer(request: dict<any>)
@@ -4444,12 +4639,47 @@ def PickBuffer(request: dict<any>)
       || (info[0].changed != 0) != modified
     throw 'This Quick Open buffer is no longer available'
   endif
-  # Do not let autowrite or a destructive 'bufhidden' save or discard edits.
-  if &modified && len(win_findbuf(bufnr())) == 1 && &bufhidden !=# 'hide'
-      && (!&hidden || !empty(&bufhidden))
-    throw 'Save changes before leaving this buffer or enable hidden buffers'
-  endif
+  CheckLeaveBuffer()
   SelectBuffer(number)
+enddef
+
+def PickQuickfix(request: dict<any>, root: string)
+  var target = WorkbenchDict(request, 'quickfix')
+  var position = PositiveNumber(target, 'index', 0)
+  var listId = PositiveNumber(target, 'list_id', 0)
+  var tick: any = get(target, 'changedtick', -1)
+  var fingerprint = RequiredString(target, 'fingerprint', 64)
+  if len(target) != 4 || type(tick) != v:t_number || tick < 0
+      || position > 64 || fingerprint !~# '^[0-9a-f]\{64}$'
+      || has_key(request, 'diagnostic') || has_key(request, 'target_buffer')
+      || has_key(request, 'target_name') || has_key(request, 'target_modified')
+    throw 'Invalid Quick Open quickfix identity'
+  endif
+  var current = getqflist({id: 0, changedtick: 0, size: 0})
+  if current.id != listId || current.changedtick != tick || position > current.size
+    throw 'The quickfix list changed; reopen Quick Open'
+  endif
+  # Reapply the entire publication budget, including rows preceding this one.
+  # Only a numeric, freshly matched index reaches Vim's own :cc command.
+  for row in QuickfixRows(root, current).items
+    if row.index == position && row.fingerprint ==# fingerprint
+      # ProjectBuffer can be supplied by the vimrc. Recheck after its last
+      # invocation so a reload cannot redirect the jump to another list.
+      SafeToChange()
+      CheckQuickInput(true)
+      CheckWorkbenchSource(request, 'simple_quick_query_v2')
+      if getqflist({id: 0, changedtick: 0, size: 0}) != current
+        throw 'The quickfix list changed; reopen Quick Open'
+      endif
+      if row.file !=# expand('%:p')
+        CheckLeaveBuffer()
+      endif
+      execute 'silent cc ' .. position
+      normal! zv
+      return
+    endif
+  endfor
+  throw 'This quickfix result is no longer available'
 enddef
 
 def PickDiagnostic(request: dict<any>, items: list<dict<any>>)
@@ -4485,7 +4715,7 @@ def DirectFilter(query: string): bool
   if empty(words)
     return false
   endif
-  if query[0] ==# '%'
+  if query[0] ==# '%' || query[0] ==# '&'
     return true
   endif
   return query[0] ==# '=' && empty(filter(words, (_, word) => word ==# '%' || word =~# '^[@#].'))
@@ -4509,7 +4739,7 @@ def RunWorkbench(request: dict<any>, action: string)
       throw 'Invalid Quick Open query'
     endif
     if pick && !DirectFilter(query)
-      throw 'A buffer or problem filter is required'
+      throw 'A buffer, problem or quickfix filter is required'
     endif
     CheckQuickInput(pick)
   elseif index(WORKBENCH_ACTIONS, command) < 0
@@ -4526,17 +4756,24 @@ def RunWorkbench(request: dict<any>, action: string)
     return
   endif
   var bufferPick = query[0] ==# '%'
-  if index(capabilities, bufferPick ? 'simple_buffers' : 'simple_problems') < 0
-      || WorkbenchBool(WorkbenchDict(WorkbenchState(), 'remote'), 'connected')
+  var quickfixPick = query[0] ==# '&'
+  var workbench = WorkbenchState()
+  var root = exists('*g:VimrcWorkbenchResultsV2') ? QuickfixRoot(workbench) : ''
+  if (quickfixPick ? !QuickfixEnabled(capabilities, root)
+      : index(capabilities, bufferPick ? 'simple_buffers' : 'simple_problems') < 0)
+      || !!has_key(request, 'quickfix') != quickfixPick
+      || WorkbenchBool(WorkbenchDict(workbench, 'remote'), 'connected')
     throw 'This Quick Open provider is unavailable for the current buffer'
   endif
   # Read through the cache even for a provider that missed its change event.
   # Recheck the source after all optional user hooks have returned.
-  var items: list<dict<any>> = bufferPick ? [] : Diagnostics(true).items
+  var items: list<dict<any>> = bufferPick || quickfixPick ? [] : Diagnostics(true, root).items
   SafeToChange()
   CheckQuickInput(true)
   CheckWorkbenchSource(request, command)
-  if bufferPick
+  if quickfixPick
+    PickQuickfix(request, root)
+  elseif bufferPick
     PickBuffer(request)
   else
     PickDiagnostic(request, items)

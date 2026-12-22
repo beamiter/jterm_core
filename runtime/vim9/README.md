@@ -189,7 +189,7 @@ in subsequent state. Events include an increasing `seq` and `protocol: 1`.
 | `format` | None | Advertised workbench provider, then `:LspFormat` |
 | `workbench` | Fixed `command`; current `window`, `buffer`, `changedtick`, `line`, `column` (legacy exception below) | Invoke an available Simple action in the user's vimrc; reject a changed source/cursor or removed capability |
 | `workbench_query` | Prefixed `query` and all five source fields | Open a Vimrc picker with a prefilled search in Normal mode |
-| `workbench_pick` | Filtered `%` or `=` query, all five source fields and one exact target | Select a listed buffer or a current-file diagnostic in a local session |
+| `workbench_pick` | Filtered `%`, `=` or `&` query, all five source fields and one exact target | Select a listed buffer, a current-file diagnostic or a project quickfix position in a local session |
 | `next_diagnostic` | None | Native `:cnext` |
 | `previous_diagnostic` | None | Native `:cprevious` |
 | `set_render` | Boolean `enabled` | Subscribe/unsubscribe to native GUI buffer paint frames after the session is connected |
@@ -340,7 +340,9 @@ current window's bounded native jumplist. `quickfix` contains `source`
 (`search`, `build` or `quickfix`), `title`, one-based `index` and `count` of the
 actual current quickfix list. This metadata does not label every item in the
 combined diagnostics, which can additionally include location-list and LSP
-results. A user-created quickfix list has source `quickfix`.
+results. A user-created quickfix list has source `quickfix`. The optional
+`simple_quickfix_results` capability adds bounded project results to this
+object as described in [Simple plugin workbench](#simple-plugin-workbench).
 
 Buffers contain `id`, absolute `name`, Boolean `modified` and Boolean `current`.
 The runtime constructs these fields explicitly; it never serializes complete
@@ -440,12 +442,13 @@ def g:VimrcWorkbenchCapabilities(): list<string>
 def g:VimrcWorkbenchAction(action: string)
 def g:VimrcWorkbenchQuery(query: string): bool
 def g:VimrcWorkbenchQueryV2(query: string): bool
+def g:VimrcWorkbenchResultsV2(): bool
 def g:VimrcWorkbenchState(): dict<any>
 def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the 114 fixed
+accepts only `definition`, `hover`, `references`, `format` and the 121 fixed
 `simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
 IDs first. The bridge reads the first 128 entries before filtering and
 deduplicating, so unknown IDs and duplicates use input slots. Existing typed
@@ -485,7 +488,7 @@ does not claim to consume the existing `rename` request's `name` argument.
 | `simple_keys` | SimpleWhichKey hints |
 | `simple_workbench` | Vimrc workbench report |
 
-Vimrc v13 adds the following 32 actions. The first five form
+Vimrc v13 through v17 add the following 57 actions. The first five form
 `Vim9WorkbenchAction::QUICK_ACTIONS`. Native controls share their order and
 captions and use `Vim9PaletteCommand::Workbench(action).command(snapshot)` to
 filter unavailable actions and capture the current source. Check the live
@@ -519,6 +522,15 @@ all text input, item selection and confirmation.
 | `simple_project_diagnostics`, `simple_treesitter_pick` | Collect project diagnostics or pick a syntax symbol |
 | `simple_remote`, `simple_remote_recent` | Choose a remote host or reopen a workspace |
 | `simple_markdown_project_tasks`, `simple_key_search` | Find Markdown tasks or key bindings |
+| `simple_test_nearest`, `simple_test_file`, `simple_test_project` | Run the nearest test, the current test file or project tests with Vimrc |
+| `simple_test_last`, `simple_test_results` | Repeat the last test run or open its results |
+| `simple_test_next`, `simple_test_prev` | Jump to the next or previous test result |
+
+The seven v17 test actions correspond to `:VimrcTestNearest`,
+`:VimrcTestFile`, `:VimrcTestProject`, `:VimrcTestLast`, `:VimrcTestResults`,
+`:VimrcTestNext` and `:VimrcTestPrev`. Vimrc owns the runner, project
+configuration and result navigation. The terminal sends the action ID and
+source coordinates. Each action depends on the live Vimrc capabilities.
 
 The optional `task` summary contains a run ID (0–1,000,000), name (48
 characters) and phase (`idle`, `running`, `done`, `failed`, `timeout` or
@@ -545,7 +557,7 @@ A cursor move before dispatch therefore rejects the action even when the
 buffer's changedtick has not changed. Both coordinates must be positive
 integers and match the current cursor. Supplying only one is invalid. For
 the 64 pre-v13 actions, older hosts may omit both fields and retain the
-earlier source-identity checks. The 50 newer actions require both fields.
+earlier source-identity checks. The 57 newer actions require both fields.
 
 When `simple_quick_open` is available and the optional query hook exists, the
 bridge also advertises `simple_quick_query`. The hook receives one string
@@ -561,8 +573,8 @@ The optional `VimrcWorkbenchQueryV2` hook adds `simple_quick_query_v2`
 only alongside `simple_quick_query`. The same source-bound request routes
 `]`, `$`, `+`, `&`, `'` and `?` through V2. The original ten prefixes continue
 to use the original hook. Both capabilities are checked again at dispatch.
-Neither capability can be passed as a bare action, and the extra prefixes
-cannot be used as direct `workbench_pick` targets.
+Neither capability can be passed as a bare action. Of the six V2 prefixes,
+only `&` supports direct results, with a separate opt-in.
 
 Expand the `Vim9SimpleQuery` returned by `parse` using `rows(snapshot, 9)`.
 Keep each returned query with its displayed result and call `command`
@@ -588,11 +600,47 @@ query fields as `workbench_query` plus exactly one target.
   `filename`, `line`, `column`, `text` and `kind`. The entry must still
   match a current-file diagnostic when Vim refreshes the providers. The
   location uses one-based Vim byte columns.
+* `&timeout` with `simple_finder_quickfix` and `simple_quickfix_results`
+  uses a nested `quickfix` object containing exactly `list_id`, `changedtick`,
+  `index` and `fingerprint`. The host copies these values from the selected
+  result. Vim rechecks the current list and target, then runs its own
+  numeric `:cc` jump. This updates the real quickfix index for `:cnext`
+  and `:cprevious`. The full picker remains available with a bare `&`.
 
 Direct picks also reject visible popups, mixed targets and stale source
 positions. They preserve Vim's jumplist. Keep the last row available
 for the full Vim picker, including advanced Problems filters and entries
 beyond the snapshot limit.
+
+The bridge sets the Boolean `g:jterm_vim9_quickfix_results` at authenticated
+startup when Vim supports SHA-256 and clears it on disconnect. The Vimrc
+hook `g:VimrcWorkbenchResultsV2()` must explicitly return `true`. The
+bridge also requires V2 queries, the quickfix picker, a local source file
+and a local workspace. In beamiter/vimrc, set `g:vimrc_native_quickfix`
+to `false` to turn off direct results. Missing hooks, disabled providers and remote sessions
+keep the original quickfix summary. Older Vimrc versions with V2 queries
+can continue to route `&text` directly to SimpleFinder.
+
+For an eligible, nonempty list, `state.quickfix` adds `list_id`,
+`changedtick` and `items`. Each row contains its original one-based `index`,
+absolute `file`, `line`, byte `column`, `text`, `kind` and a 64-character
+lowercase hexadecimal `fingerprint`. Vim inspects only the first 64 list
+positions. The added JSON is limited to 64 KiB. A row can include up to
+4,096 filename characters and 2,048 message characters. Both the path and
+its resolved destination must belong to the current native project and
+Vimrc workspace. SimpleRemote projections, pattern-only entries, non-file buffers and visual columns
+without an available display conversion stay in Vim. When the V2 results
+hook is installed, the diagnostic feed also excludes out-of-project
+quickfix rows.
+
+The fingerprint binds the result position to the target buffer, its edit
+version, file path, resolved destination, size, modification time and row
+metadata. File checks use metadata only. Neither plugin `user_data`
+nor the quickfix context crosses the channel. Changes to the list identity,
+list version or target invalidate the selection, even if the source cursor
+has stayed still. Cursor moves reuse the current list preview. Vim refreshes
+it on a source or list change, a forced snapshot and the regular 750 ms poll.
+Confirmation always checks the live data.
 
 Plugin prompts, complex popup windows, diff views and other unsupported displays
 still use the live compatibility renderer, returning to native paint when

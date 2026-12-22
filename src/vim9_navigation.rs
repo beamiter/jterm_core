@@ -24,6 +24,22 @@ impl Vim9SimpleQuery {
     pub(super) const CAPABILITY: &'static str = "simple_quick_query";
 
     pub(super) const EXTENDED: &'static str = "simple_quick_query_v2";
+    pub(super) const QUICKFIX_RESULTS: &'static str = "simple_quickfix_results";
+
+    /// Older bridges may support the & picker without publishing local rows.
+    pub fn quickfix_results(snapshot: &Vim9Snapshot) -> bool {
+        snapshot.connected
+            && !snapshot.workbench.remote.connected
+            && Self::extended(snapshot)
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == Self::QUICKFIX_RESULTS)
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == super::Vim9WorkbenchAction::SimpleFinderQuickfix.capability())
+    }
 
     /// Older Vimrc sessions retain literal filename syntax for the new prefixes.
     pub fn extended(snapshot: &Vim9Snapshot) -> bool {
