@@ -18,60 +18,20 @@ jobs:
       VIM9_SIMPLECC_ROOT: ${{ github.workspace }}/.providers/simplecc
       VIM9_SIMPLEGIT_ROOT: ${{ github.workspace }}/.providers/simplegit
       VIM9_TEST_SIMPLE_ROOT: ${{ github.workspace }}/.providers
-      VIM9_TEST_VIMRC: ${{ github.workspace }}/.providers/vimrc
+      VIM9_TEST_VIMRC: ${{ github.workspace }}/.providers/JVide
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check out audited SimpleCC popup provider
+      - name: Check out the bundled JVide workbench and providers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          repository: beamiter/simplecc
-          ref: 51f0dde41ba2e84eea4dda1b853a158570b5592a
-          path: .providers/simplecc
+          repository: beamiter/JVide
+          ref: 0d2e74b0eff77368240d56b37f13a2fe40c4dfdf
+          path: .providers/JVide
           persist-credentials: false
-      - name: Check out audited SimpleGit popup provider
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: beamiter/simplegit
-          ref: af06c595809241c0e403c4f988bd90818af4602b
-          path: .providers/simplegit
-          persist-credentials: false
-      - name: Check out audited Vim workbench configuration
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: beamiter/vimrc
-          ref: 8aea12c553590224fd12bf3dc12767621fbfe1ca
-          path: .providers/vimrc
-          persist-credentials: false
-      - name: Check out audited SimpleWhichKey provider
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: beamiter/simplewhichkey
-          ref: 365c9c34a68dded6c65ca0163f2443e880306b8a
-          path: .providers/simplewhichkey
-          persist-credentials: false
-      - name: Check out audited SimplePlug workbench provider
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: beamiter/simpleplug
-          ref: 8f1b16113b45e075e6636faff82cd7aa1ccc7327
-          path: .providers/simpleplug
-          persist-credentials: false
-      - name: Check out audited SimpleTree provider
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: beamiter/simpletree
-          ref: 9e1556c4a653649a0382d13f0f6ea8579d2bd4fc
-          path: .providers/simpletree
-          persist-credentials: false
-      - name: Check out audited SimpleLine provider
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          repository: beamiter/simpleline
-          ref: e7ab08e8bb71a2f48e815278a436f850e459ad16
-          path: .providers/simpleline
-          persist-credentials: false
+      - name: Isolate only the Vim plugins used by each fixture
+        run: python3 -B runtime/vim9/bundled_providers.py "$VIM9_TEST_VIMRC" "$VIM9_TEST_SIMPLE_ROOT"
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq vim-nox ripgrep
       - run: |
           python3 runtime/vim9/test_capture_diagnostics.py

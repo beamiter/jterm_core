@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Cross-repository integration with beamiter/vimrc and real simple* plugins.
+"""Cross-repository integration with JVide and real simple* plugins.
 
-Place vimrc, simplecc, simplegit and simplewhichkey beside jterm_core, or set
-VIM9_TEST_VIMRC to the vimrc checkout and VIM9_TEST_SIMPLE_ROOT to their parent.
+Use bundled_providers.py to isolate individual plugin entry points, or put
+the legacy simple* checkouts alongside vimrc. VIM9_TEST_VIMRC selects the
+configuration checkout and VIM9_TEST_SIMPLE_ROOT is the provider parent.
 The test never installs plugins, starts a language server or contacts a remote
 machine. SimpleCC's own deterministic daemon fixture supplies its replies;
 the Vim configuration, plugin runtime, commands and authenticated bridge are
@@ -24,6 +25,7 @@ from capture_diagnostics import capture_failure_metadata
 
 CHECKOUT_PARENT = Path(__file__).resolve().parents[3]
 VIMRC_ROOT = Path(os.environ.get("VIM9_TEST_VIMRC", CHECKOUT_PARENT / "vimrc")).resolve()
+BUNDLED = (VIMRC_ROOT / "runtime/plugin/simplecc.vim").is_file()
 PLUGIN_ROOT = Path(os.environ.get("VIM9_TEST_SIMPLE_ROOT", CHECKOUT_PARENT)).resolve()
 PLUGINS = ("simplecc", "simplegit", "simplewhichkey")
 AVAILABLE = VIM and (VIMRC_ROOT / ".vimrc").is_file() and all(
@@ -200,7 +202,8 @@ for line in sys.stdin:
         self.assertTrue(any("authenticated native Vim bridge" in line for line in report), report)
         frame = e.gui_frame()
         self.assertTrue(frame["supported"], frame["fallback_reason"])
-        self.assertTrue(any("Simple Workbench" in run["text"] for run in frame["runs"]))
+        title = "JVide Workbench" if BUNDLED else "Simple Workbench"
+        self.assertTrue(any(title in run["text"] for run in frame["runs"]))
         e.keys("q")
         e.state_where(lambda s: s.get("buffer") == state["buffer"])
         self.assertEqual(self.capture(e, "getline(1)"), "original line")

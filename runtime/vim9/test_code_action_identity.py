@@ -137,7 +137,8 @@ for line in sys.stdin:
         e = self.start(legacy=True)
         harness.VimrcWorkbenchTests.workbench(self, e, 'simple_code_action')
         # The following Ex command observes completion of the native action.
-        self.assertIn('update simplecc-daemon for safe code actions', self.capture(e, 'execute("messages")'))
+        backend = 'jvide-daemon' if harness.BUNDLED else 'simplecc-daemon'
+        self.assertIn(f'update {backend} for safe code actions', self.capture(e, 'execute("messages")'))
         self.assertFalse(self.requests('textDocument/codeAction'))
         self.assertFalse(self.requests('textDocument/executeAction'))
         self.assertTrue(e.gui_frame()['supported'])
