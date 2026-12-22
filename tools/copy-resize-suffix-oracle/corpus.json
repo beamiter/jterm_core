@@ -1,0 +1,1079 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "selection-hard-newline",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "abc\r\ndef"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          1
+        ],
+        "end": [
+          1,
+          2
+        ]
+      },
+      "categories": [
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "selection-suffix-only",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "suffix-only-current-row",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          0,
+          10
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-9-from-7-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            9
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-9-from-7-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            9
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          0,
+          9
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-9-from-8-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            9
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-9-from-8-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            9
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          0,
+          9
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-10-from-7-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-10-from-7-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          0,
+          10
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-10-from-8-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-10-from-8-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          0,
+          10
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-10-from-9-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-10-from-9-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            10
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          0,
+          10
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-7-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-7-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          0,
+          11
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-8-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-8-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          0,
+          11
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-9-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-9-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          0,
+          11
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-10-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          10
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-11-from-10-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            11
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          10
+        ],
+        "end": [
+          0,
+          11
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-7-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-7-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          7
+        ],
+        "end": [
+          0,
+          12
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-8-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-8-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          8
+        ],
+        "end": [
+          0,
+          12
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-9-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-9-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          9
+        ],
+        "end": [
+          0,
+          12
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-10-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          10
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-10-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          10
+        ],
+        "end": [
+          0,
+          12
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-11-cross",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          11
+        ],
+        "end": [
+          1,
+          1
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    },
+    {
+      "id": "grow8-to-12-from-11-to-edge",
+      "rows": 4,
+      "cols": 8,
+      "operations": [
+        {
+          "write": "\u001b[?1049hABCDEFGH"
+        },
+        {
+          "resize": [
+            4,
+            12
+          ]
+        },
+        {
+          "write": "X"
+        }
+      ],
+      "selection": {
+        "start": [
+          0,
+          11
+        ],
+        "end": [
+          0,
+          12
+        ]
+      },
+      "categories": [
+        "alternate",
+        "resize",
+        "selection"
+      ],
+      "comparison": "xterm398"
+    }
+  ]
+}
