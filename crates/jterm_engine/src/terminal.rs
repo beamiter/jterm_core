@@ -986,6 +986,8 @@ pub struct Terminal {
     retained_layout: Mutex<HistoryLayoutCache>,
     history_hints: crate::history_search::WindowHints,
     primary_resize: PrimaryResize,
+    #[cfg(test)]
+    width_archive_ticket: Option<primary_reflow::WidthArchiveTicket>,
     command_blocks: Option<CommandBlocks>,
     capture_sync_end: bool,
     completed_sync_frame: Option<CellFrame>,
@@ -1679,6 +1681,8 @@ impl Terminal {
             retained_layout: Mutex::default(),
             history_hints: Default::default(),
             primary_resize: PrimaryResize::Physical,
+            #[cfg(test)]
+            width_archive_ticket: None,
             command_blocks: None,
             capture_sync_end: false,
             completed_sync_frame: None,
@@ -7121,6 +7125,8 @@ impl Terminal {
         } else {
             None
         };
+        #[cfg(test)]
+        let width_backfill = self.prepare_width_archive_backfill(rows, cols, revision);
         resize_pty()?;
         self.window_pixels = pixels;
         if cols != self.vt.screen.grid.cols() || backfill.is_some() {
@@ -7131,6 +7137,16 @@ impl Terminal {
             blocks.resized();
         }
         self.begin_revision(revision);
+        #[cfg(test)]
+        {
+            self.width_archive_ticket = None;
+            if let Some(prepared) = width_backfill {
+                self.commit_width_archive_backfill(prepared);
+                self.layout = layout;
+                self.retire_mouse_reports();
+                return Ok(());
+            }
+        }
         if self.primary_resize == PrimaryResize::Reflow && self.reflow_primary(rows, cols) {
             self.layout = layout;
             self.retire_mouse_reports();

@@ -357,9 +357,185 @@ fn restore_wide_glyph(
     Some([lead, continuation])
 }
 
+
+#[cfg(test)]
+pub(super) struct WidthArchiveTicket {
+    start: u64,
+    end: u64,
+    original_cols: usize,
+    narrow_cols: usize,
+    rows: usize,
+    revision: u64,
+    cursor: (usize, usize),
+}
+
+#[cfg(test)]
+pub(super) struct PreparedWidthArchive {
+    frame: TerminalGrid,
+    cursor: (usize, usize),
+    history_end: u64,
+    take: usize,
+}
+
+#[cfg(test)]
+impl Terminal {
+    // This is a private, test-only opt-in; there is no automatic ticket producer.
+    pub(super) fn prepare_width_archive_backfill(
+        &self, rows: usize, cols: usize, revision: u64,
+    ) -> Option<PreparedWidthArchive> {
+        use super::PrimaryResize;
+        let ticket = self.width_archive_ticket.as_ref()?;
+        let screen = &self.vt.screen;
+        let grid = &screen.grid;
+        let extent = self.history_extent();
+        let take = usize::try_from(ticket.end.checked_sub(ticket.start)?).ok()?;
+        if self.primary_resize != PrimaryResize::Reflow
+            || self.row_sources.is_some() || self.command_blocks.is_some()
+            || self.inline_graphics.is_some() || screen.use_alt_buffer || screen.origin_mode
+            || screen.scroll_region_top != 0 || screen.scroll_region_bottom + 1 != rows
+            || screen.primary_hosted_cursor_save().is_some() || screen.pending_wrap
+            || !self.vt.protocol.modes().contains(&7)
+            || (screen.cursor_row, screen.cursor_col) != ticket.cursor
+            || (rows, cols) != (ticket.rows, ticket.original_cols)
+            || (grid.rows(), grid.cols()) != (ticket.rows, ticket.narrow_cols)
+            || cols <= grid.cols() || cols > 256 || rows > 128
+            || !(1..=128).contains(&take) || extent.end != ticket.end
+            || ticket.start < extent.start || take > self.history.len()
+            || !grid.captured_rows_unchanged_after(ticket.revision)
+            || grid.separate_hosted_cursor_wraps().iter().any(|&wrapped| wrapped)
+        {
+            return None;
+        }
+        let retained = self.history.len().checked_sub(take)?;
+        // Reserve coordinates beyond every old archive and live coordinate,
+        // not just beyond the rows this experiment removes.
+        let history_end = extent.end.checked_add(rows as u64)?.checked_add(retained as u64)?;
+        if (retained != 0 && self.history[retained - 1].is_wrapped)
+            || self.history[self.history.len() - 1].is_wrapped
+        {
+            return None;
+        }
+        let mut raw: VecDeque<_> = self.history.range(retained..self.history.len()).cloned().collect();
+        if raw.iter().any(|line| line.columns() != ticket.narrow_cols) {
+            return None;
+        }
+        let cursor = Cursor { row: ticket.cursor.0, column: ticket.cursor.1, pending_wrap: false, autowrap: true };
+        let (live, protected) = primary_rows(grid, cursor, None, cols);
+        if !protected.is_empty() {
+            return None;
+        }
+        raw.extend(live);
+        let layout = HistoryLayout::new(&raw, 0..raw.len() as u64, cols);
+        if layout.len() != rows {
+            return None;
+        }
+        let cursor = Cursor { row: cursor.row.checked_add(take)?, ..cursor };
+        let position = cursor.project(&raw, &layout);
+        if position.0 >= rows || position.1 >= cols {
+            return None;
+        }
+        let mut frame = TerminalGrid::new(rows, cols);
+        frame.begin_capture_revision(revision);
+        frame.track_printed_spaces = grid.track_printed_spaces;
+        let mut reader = HistoryReader::new(&raw, &layout);
+        for index in 0..rows {
+            let projected = layout.projected_row(index)?;
+            let row = reader.project(projected);
+            // Reject any projected soft wrap or one-cell synthetic margins
+            // in this first complete-hard-line-only trial.
+            if projected.wrapped {
+                return None;
+            }
+            frame.install_projected_row(
+                index, row.cells, false, false, &row.underline, row.annotations,
+            );
+        }
+        Some(PreparedWidthArchive { frame, cursor: position, history_end, take })
+    }
+
+    pub(super) fn commit_width_archive_backfill(&mut self, plan: PreparedWidthArchive) {
+        let PreparedWidthArchive { frame, cursor: (row, col), history_end, take } = plan;
+        let rows = frame.rows();
+        let cols = frame.cols();
+        drop(self.history.take_suffix(take));
+        self.history_end = history_end;
+        self.history_hints.clear();
+        self.discard_history_viewport();
+        self.vt.screen.resize_geometry(rows, cols, 0, || RowSources::allocate(&mut self.row_sources));
+        self.vt.screen.grid = frame;
+        self.vt.screen.cursor_row = row;
+        self.vt.screen.cursor_col = col;
+        self.vt.screen.pending_wrap = false;
+    }
+}
+
 #[cfg(test)]
 mod diagnostic_displacement_seam {
     use super::*;
+
+
+    #[test]
+    fn diagnostic_width_archive_resize_commits_only_on_pty_acceptance() {
+        for case in ["accept", "edited", "trimmed", "tracked"] {
+            let mut t = Terminal::new(4, 40).unwrap();
+            t.enable_primary_reflow();
+            t.set_history_row_limit(16);
+            if case == "tracked" {
+                t.track_transcript_rows();
+            }
+            t.feed(b"\x1b[1;1HOLDER-HISTORY\x1b[4;1H\r\n").unwrap();
+            let start = t.history_extent().end;
+            for (row, glyph) in ["A", "B", "C", "D"].into_iter().enumerate() {
+                t.feed(format!("\x1b[{};1H{}", row + 1, glyph.repeat(30)).as_bytes()).unwrap();
+            }
+            t.feed(b"\x1b[4;7H").unwrap();
+            let expected = t.visible_text();
+            t.resize(4, 20).unwrap();
+            let narrow = t.history_extent();
+            let before = t.visible_text();
+            let old = t.history_page(t.history_rows() - 1, 1).unwrap().text;
+            let cursor = (t.vt.screen.cursor_row, t.vt.screen.cursor_col);
+            assert_eq!(narrow.end - start, 4);
+            t.width_archive_ticket = Some(WidthArchiveTicket {
+                start, end: narrow.end, original_cols: 40, narrow_cols: 20, rows: 4,
+                revision: t.revision, cursor,
+            });
+            if case == "edited" {
+                t.feed(format!("\x1b[1;1HZ\x1b[{};{}H", cursor.0 + 1, cursor.1 + 1).as_bytes()).unwrap();
+            } else if case == "trimmed" {
+                t.set_history_row_limit(3);
+            }
+            let extent = t.history_extent();
+            if case == "accept" {
+                let mut attempts = 0;
+                let denied = t.resize_with(4, 40, || {
+                    attempts += 1;
+                    Err("test PTY refusal".to_owned())
+                });
+                assert!(denied.is_err());
+                assert_eq!(attempts, 1);
+                assert_eq!(t.history_extent(), narrow);
+                assert_eq!(t.visible_text(), before);
+                assert!(t.width_archive_ticket.is_some());
+            }
+            t.resize(4, 40).unwrap();
+            assert!(t.width_archive_ticket.is_none());
+            if case == "accept" {
+                assert_eq!(t.visible_text(), expected);
+                assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col), (3, 6));
+                assert_eq!(t.history_rows(), 1);
+                assert!(t.history_extent().start >= narrow.end + 4);
+                assert_eq!(t.history_page(0, 1).unwrap().text, old);
+            } else {
+                assert_eq!(t.history_extent(), extent);
+                assert_ne!(t.visible_text(), expected);
+                if case == "edited" {
+                    assert!(t.visible_text().contains('Z'));
+                }
+            }
+            println!("TRIAL_WIDTH_RESIZE_PIPELINE case={case} committed={}", case == "accept");
+        }
+    }
 
     #[test]
     fn diagnostic_full_logical_line_seam_is_not_just_a_projected_row_boundary() {
