@@ -1,0 +1,102 @@
+name: JTerm exact-master hot-row instruction profile
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/jterm-hot-row-instructions.yml'
+permissions:
+  contents: read
+jobs:
+  callgrind:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c
+      - name: Compare instruction cost across exact revisions
+        shell: bash
+        env:
+          EXACT: ${{ github.event.pull_request.head.sha }}
+          BASELINE: ebc55324bd042ec29b31894d1528f6ca2a3477a1
+          CURRENT: 7012bef0a4ec66827f62b1167c6b5c3a9b8c0a60
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXACT"
+          test "$(git rev-parse HEAD^)" = "$CURRENT"
+          test "$(git diff --name-only "$CURRENT" "$EXACT")" = "$(printf '%s\n' .github/workflows/jterm-hot-row-instructions.yml crates/jterm_engine/examples/crossed_instruction_profile.rs)"
+          git merge-base --is-ancestor "$BASELINE" "$CURRENT"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valgrind
+          work="$RUNNER_TEMP/hot-row-cost"
+          receipt="$work/receipt"
+          mkdir -p "$receipt"
+          { printf '%s\n' "$EXACT" "$BASELINE" "$CURRENT"; rustc -Vv; valgrind --version; lscpu; } > "$receipt/provenance.txt"
+          python3 - "$work/corpus.bin" <<'PY'
+          import pathlib, sys
+          pathlib.Path(sys.argv[1]).write_bytes(b"".join(
+              f"jterm-bench-{i:05} ASCII 0123456789 abcdefghijklmnopqrstuvwxyz\r\n".encode("ascii")
+              for i in range(2048)
+          ))
+          PY
+          printf '%s  %s\n' 341514f286f9eaf326339d58fe3f7b24c735d5424b171084c0c28873bdb55fe2 "$work/corpus.bin" | tee "$receipt/corpus.sha256" | sha256sum -c -
+          for arm in baseline current; do
+            if [[ "$arm" == baseline ]]; then sha="$BASELINE"; else sha="$CURRENT"; fi
+            src="$work/$arm-source"
+            mkdir "$src"
+            git archive "$sha" | tar -x -C "$src"
+            example=crates/jterm_engine/examples/crossed_instruction_profile.rs
+            mkdir -p "$(dirname "$src/$example")"
+            test ! -e "$src/$example"
+            cp "$example" "$src/$example"
+            CARGO_PROFILE_RELEASE_DEBUG=1 cargo build --locked --release \
+              --manifest-path "$src/crates/jterm_engine/Cargo.toml" --target-dir "$work/$arm-target" \
+              --example crossed_instruction_profile
+            exe="$work/$arm-target/release/examples/crossed_instruction_profile"
+            sha256sum "$exe" >> "$receipt/binary.sha256"
+            for layout in ascii-plain ascii-bold unicode-plain unicode-bold; do
+              size=139264
+              if [[ "$layout" == unicode-* ]]; then size=$((size + 6144)); fi
+              if [[ "$layout" == *-bold ]]; then size=$((size + 16384)); fi
+              for count in 1 16; do
+                stem="$receipt/$arm-$layout-$count"
+                valgrind --tool=callgrind --error-exitcode=9 --callgrind-out-file="$stem.raw" \
+                  "$exe" "$work/corpus.bin" hot "$count" "$layout" | tee "$stem.checked"
+                grep -Fx "verified layout=$layout mode=hot samples=$count bytes=$size history=0" "$stem.checked"
+                callgrind_annotate --inclusive=no --threshold=99 "$stem.raw" > "$stem.self.txt"
+                callgrind_annotate --inclusive=yes --threshold=99 "$stem.raw" > "$stem.inclusive.txt"
+                grep -qx 'events: Ir' "$stem.raw"
+                grep -qE '^summary: [1-9][0-9]*$' "$stem.raw"
+                gzip -n "$stem.raw"
+              done
+            done
+          done
+          python3 - "$receipt" <<'PY'
+          import gzip, json, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          groups = {}
+          for arm in ("baseline", "current"):
+              for layout in ("ascii-plain", "ascii-bold", "unicode-plain", "unicode-bold"):
+                  values = {}
+                  for count in (1, 16):
+                      text = gzip.decompress((root / f"{arm}-{layout}-{count}.raw.gz").read_bytes())
+                      hit = re.search(rb"^summary: ([0-9]+)$", text, re.M)
+                      assert hit, (arm, layout, count)
+                      values[count] = int(hit[1])
+                  assert values[16] > values[1]
+                  groups[f"{arm}-{layout}"] = {"registered_ir": values,
+                      "incremental_instructions_per_2048_rows": (values[16] - values[1]) / 15}
+          summary = {"scope": "same-host Callgrind instruction counts; not wall time, includes per-iteration oracle", "groups": groups}
+          rendered = json.dumps(summary, indent=2) + "\n"
+          (root / "summary.json").write_text(rendered)
+          print(rendered)
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: jterm-exact-hot-row-profile
+          path: ${{ runner.temp }}/hot-row-cost/receipt
+          if-no-files-found: warn
