@@ -595,6 +595,69 @@ mod diagnostic_displacement_seam {
         }
     }
 
+
+    #[test]
+    #[ignore = "opt-in same-process release benchmark; not a GUI measurement"]
+    fn diagnostic_width_resize_benchmark_paired() {
+        use std::time::Instant;
+        fn replay(target: usize, active: bool) -> (u128, u128) {
+            let mut t = Terminal::new(29, 120).unwrap();
+            t.enable_primary_reflow();
+            t.set_history_row_limit(target + 128);
+            t.experimental_width_archive = active;
+            let line = b"OLDER archived diagnostic line\r\n";
+            let chunk = line.repeat(200);
+            for _ in 0..(target / 200) {
+                t.feed(&chunk).unwrap();
+            }
+            for _ in 0..28 {
+                t.feed(line).unwrap();
+            }
+            assert_eq!(t.history_rows(), target);
+            for row in 0..29 {
+                let suffix = if row < 20 { 87 } else { 32 };
+                t.feed(format!("\x1b[{};1HW{:02}{}", row + 1, row, "w".repeat(suffix)).as_bytes()).unwrap();
+            }
+            t.feed(b"\x1b[29;7H").unwrap();
+            let before = t.history_extent();
+            let expected = t.visible_text();
+            let shrink = Instant::now();
+            t.resize(29, 80).unwrap();
+            let shrink_ns = shrink.elapsed().as_nanos();
+            assert_eq!(t.history_extent().end - before.end, 20);
+            assert_eq!(t.width_archive_ticket.is_some(), active);
+            let wide = Instant::now();
+            t.resize(29, 120).unwrap();
+            let wide_ns = wide.elapsed().as_nanos();
+            if active {
+                assert_eq!(t.visible_text(), expected);
+                assert_eq!(t.history_rows(), target);
+                assert_eq!((t.vt.screen.cursor_row, t.vt.screen.cursor_col), (28, 6));
+            } else {
+                assert_eq!(t.history_rows(), target + 20);
+                assert!(!t.visible_text().contains("W00"));
+            }
+            assert!(t.history_page(t.history_rows()-1, 1).unwrap().text.starts_with("OLDER"));
+            std::hint::black_box(&t);
+            (shrink_ns, wide_ns)
+        }
+        for target in [400, 20_000] {
+            for active in [false, true] {
+                let _ = replay(target, active);
+            }
+            for trial in 0..32 {
+                let mut runs = [(0, 0); 2];
+                for active in [trial % 2 != 0, trial % 2 == 0] {
+                    runs[usize::from(active)] = replay(target, active);
+                }
+                println!(
+                    "WIDTH_BENCH rows={target} trial={trial} baseline_shrink_ns={} candidate_shrink_ns={} baseline_wide_ns={} candidate_wide_ns={}",
+                    runs[0].0, runs[1].0, runs[0].1, runs[1].1,
+                );
+            }
+        }
+    }
+
     #[test]
     fn diagnostic_full_logical_line_seam_is_not_just_a_projected_row_boundary() {
         for (lengths, widened_cols, expected, protected) in [

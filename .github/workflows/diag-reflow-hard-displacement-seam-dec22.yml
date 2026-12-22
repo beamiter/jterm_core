@@ -29,3 +29,12 @@ jobs:
           grep -Fx 'TRIAL_WIDTH_RESIZE_PIPELINE case=rich committed=true automatic_ticket=true' "$RUNNER_TEMP/jterm-reflow-seam.log"
           grep -Fx 'TRIAL_WIDTH_RESIZE_PIPELINE case=tracked committed=false automatic_ticket=true' "$RUNNER_TEMP/jterm-reflow-seam.log"
           grep -F 'test result: ok. 6 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/jterm-reflow-seam.log"
+      - name: Paired release resize latency and alternative semantics
+        if: matrix.toolchain == 'stable'
+        shell: bash
+        run: |
+          rustc --version
+          lscpu | sed -n '/Model name:/p'
+          cargo test --release --locked --manifest-path crates/jterm_engine/Cargo.toml --lib terminal::primary_reflow::diagnostic_displacement_seam::diagnostic_width_resize_benchmark_paired -- --exact --ignored --nocapture | tee "$RUNNER_TEMP/jterm-width-bench.log"
+          test "$(grep -c '^WIDTH_BENCH ' "$RUNNER_TEMP/jterm-width-bench.log")" -eq 64
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$RUNNER_TEMP/jterm-width-bench.log"
