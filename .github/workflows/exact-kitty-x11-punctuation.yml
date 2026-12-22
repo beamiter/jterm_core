@@ -1,0 +1,45 @@
+name: Native X11 Kitty punctuation observation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/exact-kitty-x11-punctuation.yml'
+      - 'tools/kitty-x11-punctuation/**'
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      EXACT_HEAD: ${{ github.event.pull_request.head.sha }}
+      KITTY_PACKAGE: 0.32.2-1ubuntu0.4
+      LIBGL_ALWAYS_SOFTWARE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Install authenticated Ubuntu Kitty and Xvfb
+        shell: bash
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "kitty=$KITTY_PACKAGE" xauth xvfb xdotool x11-xkb-utils x11-xserver-utils libgl1-mesa-dri libglx-mesa0 libxtst6 fonts-dejavu-core
+      - name: Measure actual Kitty press and release PTY bytes
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXACT_HEAD"
+          out="$RUNNER_TEMP/kitty-x11-punctuation"
+          mkdir "$out"
+          dpkg-query -W kitty | tee "$out/package.txt"
+          test "$(dpkg-query -W -f='${Version}' kitty)" = "$KITTY_PACKAGE"
+          kitty --version | tee "$out/version.txt"
+          sha256sum "$(type -P kitty)" > "$out/kitty-binary.sha256"
+          xvfb-run -a -s '-screen 0 1024x768x24 +extension GLX' /usr/bin/python3 tools/kitty-x11-punctuation/capture.py "$out"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-kitty-x11-punctuation
+          path: ${{ runner.temp }}/kitty-x11-punctuation
+          if-no-files-found: warn
