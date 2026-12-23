@@ -91,6 +91,72 @@ class RenderCompletionTests(unittest.TestCase):
         recovered = e.painted(lambda f: f["supported"] and f.get("completion") is None)
         self.assertTrue(recovered["mode"].startswith("i"))
 
+    def page_editor(self):
+        self.editor.close()
+
+        class PageEditor(CompletionEditor):
+            render_protocol = 9
+
+        self.editor = PageEditor(self.root)
+        self.configure(self.editor)
+        self.editor.ex("set pumheight=5 pumwidth=22")
+        self.editor.ex("highlight PmenuSbar guibg=#223344 | highlight PmenuThumb guibg=#facade")
+        return self.editor
+
+    def test_scroll_tracks_the_actual_page_even_after_selection_wraps(self):
+        e = self.page_editor()
+        e.keys("A\x12=[complete(col('.'), map(range(1,20), "
+               "{_,i -> {'word':'alpha'..i, 'kind':'f','menu':'函数'}})), ''][1]\r")
+
+        def page(first, selected, thumb):
+            words = [f"alpha{i}" for i in range(first, first + 5)]
+            frame = e.painted(lambda f: f.get("completion") and
+                              [r["text"] for r in f["completion"]["runs"]
+                               if r["text"].startswith("alpha")] == words and
+                              [r["text"] for r in f["completion"]["runs"]
+                               if r["text"].startswith("alpha") and
+                               r["style"]["background"] == 0xa34172] == selected)
+            self.assertTrue(frame["supported"])
+            menu = frame["completion"]
+            view = menu["view"]
+            self.assertEqual(view["rows"], 5)
+            self.assertEqual([r["row"] - view["row"] for r in menu["runs"]
+                              if r["style"]["background"] == 0xfacade], [thumb])
+            self.assertFalse(any(w["native_pointer"] or w["native_scroll"] for w in frame["windows"]))
+            self.assertEqual(canonical(frame), canonical(e.gui_frame()))
+
+        page(1, [], 0)
+        e.keys("\x0e" * 20)
+        page(16, ["alpha20"], 4)
+        e.keys("\x0e")
+        page(16, [], 4)
+        e.keys("\x10\x19\x1b")
+        e.painted(lambda f: f["mode"] == "n" and not f.get("completion"))
+        e.ex("update")
+        self.assertEqual(e.file.read_text().splitlines()[0], "alpha20")
+
+    def test_filter_uses_the_matched_index_not_the_unfiltered_index(self):
+        e = self.page_editor()
+        e.keys("A\x12=[complete(col('.'), ['ignore','test','text']), ''][1]\r")
+        e.painted(lambda f: f.get("completion"))
+        e.keys("te\x0e")
+        frame = e.painted(lambda f: f.get("completion") and f["completion"]["view"]["rows"] == 2
+                          and any(r["text"] == "test" and r["style"]["background"] == 0xa34172
+                                  for r in f["completion"]["runs"]))
+        self.assertFalse(any("ignore" in r["text"] for r in frame["completion"]["runs"]))
+        e.keys("\x05\x1b")
+        e.painted(lambda f: f["mode"] == "n" and not f.get("completion"))
+        e.ex("update")
+        self.assertEqual(e.file.read_text().splitlines()[0], "te")
+
+    def test_repeated_identical_pages_remain_in_vim(self):
+        e = self.page_editor()
+        e.keys("A\x12=[complete(col('.'), repeat([{'word':'same','dup':1}], 12)), ''][1]\r")
+        frame = e.painted(lambda f: not f["supported"] and "Ambiguous" in f["fallback_reason"])
+        self.assertIsNone(frame.get("completion"))
+        e.keys("\x05")
+        e.painted(lambda f: f["supported"] and not f.get("completion"))
+
     def test_legacy_protocol_keeps_live_compatibility_menu(self):
         self.editor.close()
         class LegacyEditor(CompletionEditor):

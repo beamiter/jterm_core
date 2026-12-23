@@ -85,7 +85,7 @@ This is an incremental GUI buffer renderer, not a complete external Vim UI
 protocol. Terminal and prompt buffers, wrapped continuation rows for hosts
 older than render protocol 9 (and the wrapped cases listed in
 [native soft wrap](vim9-native-wrap.md)), closed folds for hosts older than
-render protocol 8, blockwise selections over closed folds, general popup windows and complex/scrolling completion menus,
+render protocol 8, blockwise selections over closed folds, general popup windows and unsupported completion layouts,
 multiple/image sign columns, fold columns, inline hints with `wrap`,
 above/below/right or wrapping virtual text, Visual selections with virtual labels,
 multiline/positional/zero-width search and match patterns, conceal matches, virtual-space cursors,
@@ -853,13 +853,19 @@ engine. Menu appearance retires old native scroll/pointer transforms.
 and close updates can be row deltas, and `completion: null` clears old paint.
 The receiver validates menu geometry, GUI colors, budgets and source-free runs.
 
-The supported list must fit completely without a scrollbar and use default
-column order, fully visible ordinary labels, and non-fuzzy ordering. Scrolling,
-filtered, clipped, bordered, translucent, custom `pumopt`, unregistered info/popup
-windows and distinct `PmenuMatch[Sel]` highlights retain explicit compatibility
-reasons. Public Vim APIs do not expose the first visible candidate or original
-match leader; this implementation does not guess them. Protocols 1–4 always
-retain the existing compatibility behavior while a completion menu is visible.
+Protocol 9 also paints filtered results and scrolling lists with up to 256
+matches. The bridge maps the selection through Vim's match flags. It compares
+the actual visible screen cells with candidate labels, kinds and menu text
+to find a unique page, including when no item is selected. The last column
+carries Vim's scroll indicator. Duplicate or obscured pages with no unique
+match, scrolling menus larger than 4096 visible cells and clipped labels
+use the compatibility view. Vim keeps every candidate and its original index.
+
+Default column order and non-fuzzy ordering are required. Bordered, translucent
+or custom `pumopt` menus, unregistered info windows and distinct
+`PmenuMatch[Sel]` highlights retain explicit compatibility reasons. Protocols
+5–8 require the complete list to fit without filtering or scrolling.
+Protocols 1–4 use Vim's compatibility view while a completion menu is visible.
 
 ## Native Simple text popups (render protocol 6)
 

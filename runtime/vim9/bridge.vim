@@ -2926,10 +2926,17 @@ def SampleRenderWindow()
   endtry
 enddef
 
-# Completion remains Vim-owned. Public APIs do not expose pum_first, so never
-# guess which candidates a scrolling/fuzzy menu is showing. Render only a
-# complete, unclipped ordinary list with exact Vim row/column geometry.
+# Completion remains Vim-owned. Backgrounds and labels are display-only:
+# neither the menu nor its scroll indicator can become source hit targets.
 def CompletionText(runs: list<dict<any>>, text: string, row: number, column: number, style: dict<any>)
+  # Menu backgrounds and most labels already form one ASCII run. Avoid
+  # rescanning the growing string once per cell for every selection change.
+  if strlen(text) > 1 && text =~# '^[ -~]*$'
+      && (empty(runs) || runs[-1].row != row || runs[-1].column + runs[-1].cells != column)
+    add(runs, {window: 0, row: row, column: column, text: text, cells: strlen(text),
+      line: 0, byte_start: 0, byte_end: 0, style: style})
+    return
+  endif
   var col = column
   for index in range(strchars(text, true))
     var cluster = strcharpart(text, index, 1, true)
@@ -2951,10 +2958,56 @@ def CompletionText(runs: list<dict<any>>, text: string, row: number, column: num
   endfor
 enddef
 
+# Vim exposes the size and selection, but not the first visible result. Even
+# selected == -1 can mean the last page. Match Vim's actual screen cells to a
+# unique contiguous slice, including kind and menu, before publishing a page.
+# Never infer its offset from mouse/keyboard input or a previous frame.
+def CompletionPage(position: dict<any>, labels: list<list<string>>,
+    starts: list<number>, selected: number): number
+  var height = position.height
+  if height == len(labels)
+    return 0
+  endif
+  if position.width * height > 4096
+    throw 'Oversized Vim completion surface uses the compatibility view'
+  endif
+  var first = selected < 0 ? 0 : max([0, selected - height + 1])
+  var last = min([len(labels) - height, selected < 0 ? len(labels) : selected])
+  var offsets = range(first, last)
+  var expected: list<string> = []
+  for fields in labels[first : last + height - 1]
+    var text = fields[0]
+    for part in [1, 2]
+      if !empty(fields[part])
+        text ..= repeat(' ', starts[part] - position.col - strdisplaywidth(text)) .. fields[part]
+      endif
+    endfor
+    add(expected, trim(text, ' ', 2))
+  endfor
+  for i in range(height)
+    var row = position.row + i + 1
+    var visible = ''
+    for col in range(position.col + 1, position.col + position.width)
+      visible ..= screenstring(row, col)
+    endfor
+    visible = trim(visible, ' ', 2)
+    filter(offsets, (_, offset) => expected[offset - first + i] ==# visible)
+    if empty(offsets)
+      break
+    endif
+  endfor
+  if len(offsets) != 1
+    throw 'Ambiguous or obscured Vim completion page uses the compatibility view'
+  endif
+  return offsets[0]
+enddef
+
 def RenderCompletion(): dict<any>
   var position = pum_getpos()
-  if mode(1) !~# '^i' || empty(position) || position.size != position.height
-      || position.scrollbar || position.height <= 0 || position.height > 64
+  if mode(1) !~# '^i' || empty(position) || position.size < position.height
+      || position.size > 256 || (position.scrollbar && renderProtocol < 9)
+      || (position.size > position.height) != !!position.scrollbar
+      || position.height <= 0 || position.height > 64
       || position.width <= 0 || position.width > 511
     throw 'Scrolling Vim completion menus use the compatibility view'
   endif
@@ -2974,9 +3027,19 @@ def RenderCompletion(): dict<any>
       throw 'Vim completion match highlighting uses the compatibility view'
     endif
   endfor
-  var info = complete_info(['items', 'selected'])
+  var info = complete_info(renderProtocol >= 9 ? ['items', 'matches', 'selected'] : ['items', 'selected'])
   var candidates = get(info, 'items', [])
-  if len(candidates) != position.size || info.selected < -1 || info.selected >= len(candidates)
+  # complete_info().selected indexes all entries, including hidden ones.
+  var selection = info.selected
+  if len(candidates) != position.size && renderProtocol >= 9 && len(candidates) <= 512
+    var matched = filter(range(len(candidates)), (_, idx) => get(candidates[idx], 'match', false))
+    selection = index(matched, info.selected)
+    if info.selected >= 0 && selection < 0
+      throw 'Hidden Vim completion selection uses the compatibility view'
+    endif
+    candidates = mapnew(matched, (_, idx) => candidates[idx])
+  endif
+  if len(candidates) != position.size || selection < -1 || selection >= len(candidates)
     throw 'Filtered Vim completion menus use the compatibility view'
   endif
   var widths = [0, 0, 0]
@@ -3003,7 +3066,7 @@ def RenderCompletion(): dict<any>
   endfor
   var left = position.col > 0 ? 1 : 0
   var view = {row: position.row, column: position.col - left,
-    rows: position.height, columns: position.width + left}
+    rows: position.height, columns: position.width + left + (position.scrollbar ? 1 : 0)}
   if view.row < 0 || view.column < 0 || view.row + view.rows > &lines
       || view.column + view.columns > &columns
     throw 'Vim completion geometry uses the compatibility view'
@@ -3011,10 +3074,11 @@ def RenderCompletion(): dict<any>
   var windowNormal = WindowNormalStyle()
   var normal = MergeRenderStyle(windowNormal, RenderStyle(hlID('Pmenu')))
   var runs: list<dict<any>> = []
-  for index in range(len(candidates))
-    var selected = index == info.selected
+  var first = CompletionPage(position, labels, starts, selection)
+  for index in range(first, first + position.height - 1)
+    var selected = index == selection
     var rowStyle = selected ? MergeRenderStyle(windowNormal, RenderStyle(hlID('PmenuSel'))) : normal
-    var row = position.row + index
+    var row = position.row + index - first
     CompletionText(runs, repeat(' ', view.columns), row, view.column, rowStyle)
     for field in range(3)
       var label = labels[index][field]
@@ -3031,6 +3095,18 @@ def RenderCompletion(): dict<any>
       CompletionText(runs, label, row, starts[field], style)
     endfor
   endfor
+  if position.scrollbar
+    var height = position.height
+    var size = position.size
+    var grip = max([1, height * height / size])
+    var top = (first * (height - grip) + (size - height) / 2) / (size - height)
+    var track = MergeRenderStyle(normal, RenderStyle(hlID('PmenuSbar')))
+    var thumb = MergeRenderStyle(normal, RenderStyle(hlID('PmenuThumb')))
+    for offset in range(height)
+      CompletionText(runs, ' ', position.row + offset, position.col + position.width,
+        offset >= top && offset < top + grip ? thumb : track)
+    endfor
+  endif
   if len(runs) > 4096
     throw 'Vim completion exceeds the native paint budget'
   endif
