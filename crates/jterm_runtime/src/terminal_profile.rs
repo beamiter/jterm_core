@@ -24,7 +24,7 @@ pub fn environment() -> [(&'static str, &'static str); 4] {
     [
         ("TERM", NAME),
         ("TERMINFO", database),
-        ("COLORTERM", ""),
+        ("COLORTERM", "truecolor"),
         ("VTE_VERSION", ""),
     ]
 }
@@ -59,6 +59,13 @@ mod tests {
     use super::*;
     use jterm_engine::{frame::Screen, terminal::Terminal, Color};
     use std::{fs, path::Path, process::Command};
+
+    #[test]
+    fn hosted_shell_advertises_truecolor_alongside_its_indexed_profile() {
+        let env = environment();
+        assert!(env.contains(&("TERM", NAME)));
+        assert!(env.contains(&("COLORTERM", "truecolor")));
+    }
 
     #[test]
     #[ignore = "requires the ncurses tic, infocmp and tput tools"]
@@ -109,6 +116,19 @@ mod tests {
             result.stdout
         };
         assert_eq!(cap(&["colors"]), b"256\n");
+        assert!(cap(&["Tc"]).is_empty());
+        let mut rgb = Terminal::new(2, 8).unwrap();
+        rgb.feed(&cap(&["setrgbf", "255", "1", "0"])).unwrap();
+        rgb.feed(&cap(&["setrgbb", "42", "0", "127"])).unwrap();
+        rgb.feed(b"x").unwrap();
+        rgb.feed(&cap(&["op"])).unwrap();
+        rgb.feed(b"y").unwrap();
+        let frame = rgb.frame().unwrap();
+        let cells = &frame.rows()[0].cells;
+        assert_eq!(cells[0].foreground, Color::Rgb(255, 1, 0));
+        assert_eq!(cells[0].background, Color::Rgb(42, 0, 127));
+        assert_eq!(cells[1].foreground, Color::Default);
+        assert_eq!(cells[1].background, Color::Default);
         assert!(cap(&["rep", "88", "0"]).is_empty());
         assert_eq!(cap(&["rep", "88", "1"]), b"X");
         let repeat = cap(&["rep", "88", "25"]);

@@ -1,4 +1,4 @@
-//! Bounded direct Kitty images at the active screen's cursor.
+//! Bounded direct Kitty and SIXEL images at the active screen's cursor.
 
 use super::{
     parse_hosted_command, Action, Assembled, Assembler, Caps, Command, Error, Format, Step,
@@ -27,11 +27,14 @@ pub(crate) struct InlineGraphics {
     assembler: Assembler,
     pending: Option<Transfer>,
     retained: Vec<RetainedImage>,
-    decode_png: PngDecoder,
+    decode_png: Option<PngDecoder>,
     cell_pixels: (u16, u16),
 }
 
 struct RetainedImage {
+    // SIXEL shares retention and placement limits, but Kitty deletion
+    // commands must only select images created with Kitty APC packets.
+    sixel: bool,
     client_id: Option<u32>,
     number: Option<u32>,
     generation: u64,
@@ -139,6 +142,11 @@ enum EditOutcome {
     MissingImage,
 }
 
+enum Source<'a> {
+    Kitty(Assembled),
+    Sixel(crate::sixel::Sixel<'a>, crate::colors::Rgb),
+}
+
 struct Transfer {
     reply: Reply,
     action: Action,
@@ -244,14 +252,22 @@ impl Placement {
 }
 
 impl InlineGraphics {
-    pub(crate) fn new(cell_pixels: (u16, u16), decode_png: PngDecoder) -> Self {
+    pub(crate) fn new(cell_pixels: (u16, u16)) -> Self {
         Self {
             assembler: Assembler::new(CAPS),
             pending: None,
             retained: Vec::new(),
-            decode_png,
+            decode_png: None,
             cell_pixels: (cell_pixels.0.max(1), cell_pixels.1.max(1)),
         }
+    }
+
+    pub(crate) fn enable_kitty(&mut self, decode_png: PngDecoder) {
+        self.decode_png.get_or_insert(decode_png);
+    }
+
+    pub(crate) fn kitty_enabled(&self) -> bool {
+        self.decode_png.is_some()
     }
 
     pub(crate) fn cancel(&mut self) {
@@ -404,12 +420,43 @@ impl InlineGraphics {
                 self.pending = Some(transfer);
                 None
             }
-            Ok(Step::Ready(assembled)) => transfer
-                .reply
-                .send(self.complete(terminal, cursor, transfer, assembled)),
+            Ok(Step::Ready(assembled)) => transfer.reply.send(self.complete(
+                terminal,
+                cursor,
+                transfer,
+                Source::Kitty(assembled),
+            )),
             Err(error) => transfer.reply.send(Err(error)),
             Ok(_) => unreachable!("the transfer either buffers or completes"),
         }
+    }
+
+    pub(crate) fn cell_pixels(&self, terminal: &Terminal) -> (u16, u16) {
+        terminal.measured_cell_pixels().unwrap_or(self.cell_pixels)
+    }
+
+    pub(crate) fn display_sixel(
+        &mut self,
+        terminal: &mut Terminal,
+        cursor: (usize, usize),
+        payload: &[u8],
+        background: crate::colors::Rgb,
+    ) -> Result<(), Error> {
+        let image = crate::sixel::Sixel::parse(payload).ok_or(Error::Invalid("SIXEL data"))?;
+        // An anonymous placement has no client id or reply. It participates
+        // in the same viewport checks and retained-frame budget as Kitty.
+        let transfer = Transfer {
+            reply: Reply::default(),
+            action: Action::Display,
+            placement: Some(Placement {
+                columns: None,
+                rows: None,
+                moves_cursor: true,
+                crop: (0, 0, 0, 0),
+                cell_offset: (0, 0),
+            }),
+        };
+        self.complete(terminal, cursor, transfer, Source::Sixel(image, background))
     }
 
     fn complete(
@@ -417,9 +464,17 @@ impl InlineGraphics {
         terminal: &mut Terminal,
         cursor: (usize, usize),
         transfer: Transfer,
-        assembled: Assembled,
+        source: Source<'_>,
     ) -> Result<(), Error> {
-        let (width, height) = assembled.declared.ok_or(Error::Invalid("dimensions"))?;
+        let sixel = matches!(source, Source::Sixel(..));
+        let ((width, height), pid, png) = match &source {
+            Source::Kitty(assembled) => (
+                assembled.declared.ok_or(Error::Invalid("dimensions"))?,
+                assembled.placement.filter(|&id| id != 0),
+                assembled.format == Format::Png,
+            ),
+            Source::Sixel(image, _) => (image.dimensions(), None, false),
+        };
         let bytes = width as usize * height as usize * 4;
         let client_id = transfer.reply.id.filter(|&id| id != 0);
         let alternate = terminal.alternate_screen_active();
@@ -435,7 +490,6 @@ impl InlineGraphics {
             .placement
             .map(|placement| self.reserve(terminal, cursor, (width, height), &placement))
             .transpose()?;
-        let pid = assembled.placement.filter(|&id| id != 0);
         let previous_index = replacing.and_then(|(id, plane)| self.find(id, plane));
         if let Some(ticket) = reservation.take() {
             let removed = previous_index.map_or(0, |i| self.retained[i].placement_count());
@@ -462,16 +516,21 @@ impl InlineGraphics {
                 && image.raster.strong_count() != 0
         };
         let compare = transfer.action == Action::Display
-            && assembled.format == Format::Png
+            && png
             && client_id.is_some()
             && self.retained.iter().any(retired);
         if transfer.action != Action::Query && !compare {
             self.admit(bytes, replacing)?;
         }
-        let rgba = match assembled.format {
-            Format::Png => (self.decode_png)(&assembled.bytes, width, height)
-                .ok_or(Error::Invalid("PNG data"))?,
-            _ => assembled.into_rgba8()?.0,
+        let rgba = match source {
+            Source::Sixel(image, background) => {
+                image.into_rgba8(background).ok_or(Error::TooLarge)?
+            }
+            Source::Kitty(assembled) if png => {
+                let decode = self.decode_png.ok_or(Error::NotSupported("PNG"))?;
+                decode(&assembled.bytes, width, height).ok_or(Error::Invalid("PNG data"))?
+            }
+            Source::Kitty(assembled) => assembled.into_rgba8()?.0,
         };
         let raster = InlineRaster::new(width, height, rgba).ok_or(Error::Invalid("RGBA size"))?;
         if transfer.action == Action::Query {
@@ -546,6 +605,7 @@ impl InlineGraphics {
             (_, placement) => (placement, Vec::new()),
         };
         let image = RetainedImage {
+            sixel,
             client_id,
             number,
             generation,
@@ -571,7 +631,7 @@ impl InlineGraphics {
         pixels: (u32, u32),
         placement: &Placement,
     ) -> Result<PreparedInlineImage, Error> {
-        let cell_pixels = terminal.measured_cell_pixels().unwrap_or(self.cell_pixels);
+        let cell_pixels = self.cell_pixels(terminal);
         let (_, _, width, height) = placement.source_rect(pixels)?;
         let (columns, rows) = placement.dimension((width, height), cell_pixels)?;
         terminal
@@ -622,7 +682,7 @@ impl InlineGraphics {
         (1..=MAX_RESOURCES as u32 + 1).find(|&id| self.find(id, alternate).is_none())
     }
 
-    fn named_ids(&self) -> Vec<InlineImageId> {
+    pub(crate) fn named_ids(&self) -> Vec<InlineImageId> {
         self.retained
             .iter()
             .flat_map(|image| image.named.iter().map(|p| p.placement.id()))
@@ -679,7 +739,7 @@ impl InlineGraphics {
                 .iter()
                 .enumerate()
                 .filter_map(|(index, image)| {
-                    if image.alternate != terminal.alternate_screen_active() {
+                    if image.sixel || image.alternate != terminal.alternate_screen_active() {
                         return None;
                     }
                     let ids: Vec<_> = image
@@ -876,8 +936,9 @@ mod tests {
     #[test]
     fn expired_positive_put_is_missing_without_mutating_the_frame() {
         let mut terminal = terminal();
-        let mut graphics = InlineGraphics::new((8, 16), |_, _, _| None);
+        let mut graphics = InlineGraphics::new((8, 16));
         graphics.retained.push(RetainedImage {
+            sixel: false,
             number: None,
             generation: 0,
             named: Vec::new(),

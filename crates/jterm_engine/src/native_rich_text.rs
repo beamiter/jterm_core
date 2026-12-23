@@ -73,6 +73,14 @@ impl<'a> NativeRichRow<'a> {
     pub fn wrapped(&self) -> bool {
         self.wrapped
     }
+    /// Physical text spans in paint order, including padding and synthetic gaps.
+    pub fn graphemes(&self) -> impl Iterator<Item = crate::frame::CellGrapheme<'_>> {
+        let clusters = self
+            .annotations
+            .map_or_else(Default::default, RowAnnotations::texts);
+        crate::frame::row_graphemes(&self.cells, clusters)
+    }
+
     /// Half-open physical columns, clipped to the row's original geometry.
     /// Selecting a head emits its complete cluster; selecting only its tail
     /// emits nothing, matching existing native wide-cell copy semantics.

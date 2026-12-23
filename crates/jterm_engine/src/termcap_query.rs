@@ -17,11 +17,22 @@ const MAX_HEX_NAME_BYTES: usize = 64;
 const MAX_REPLY_BYTES: usize = 4096;
 pub(crate) const NEGATIVE_TERMCAP_REPLY: &[u8] = b"\x1bP0+r\x1b\\";
 
-fn color_value(hex_name: &[u8]) -> Option<&'static [u8]> {
+// Return unexpanded terminfo values. A present boolean has no value.
+fn profile_value(hex_name: &[u8], hosted: bool) -> Option<&'static [u8]> {
     if hex_name.eq_ignore_ascii_case(b"436F") || hex_name.eq_ignore_ascii_case(b"636F6C6F7273") {
-        Some(b"323536") // Co or colors, 256 indexed colors.
+        Some(b"256") // Co or colors, 256 indexed colors.
     } else if hex_name == b"524742" {
-        Some(b"38") // RGB, 8 bits per channel.
+        Some(b"8") // RGB, 8 bits per channel.
+    } else if !hosted {
+        None
+    } else if hex_name.eq_ignore_ascii_case(b"544e") || hex_name.eq_ignore_ascii_case(b"6e616d65") {
+        Some(crate::HOSTED_TERMINFO_NAME.as_bytes()) // TN or name
+    } else if hex_name == b"5463" {
+        Some(b"") // Tc
+    } else if hex_name == b"73657472676266" {
+        Some(b"\x1b[38;2;%p1%d;%p2%d;%p3%dm") // setrgbf
+    } else if hex_name == b"73657472676262" {
+        Some(b"\x1b[48;2;%p1%d;%p2%d;%p3%dm") // setrgbb
     } else {
         None
     }
@@ -138,12 +149,9 @@ fn query_with_key_profile(
     }
     let mut reply = Vec::new();
     for name in names.split(|&byte| byte == b';') {
-        let color = color_value(name);
+        let profile = profile_value(name, hosted);
         let key = keyboard_key(name, protocol, hosted);
-        let terminal_name = (hosted
-            && (name.eq_ignore_ascii_case(b"544e") || name.eq_ignore_ascii_case(b"6e616d65")))
-        .then_some(crate::HOSTED_TERMINFO_NAME.as_bytes());
-        if color.is_none() && key.is_none() && terminal_name.is_none() {
+        if profile.is_none() && key.is_none() {
             break;
         }
         if reply.is_empty() {
@@ -153,11 +161,12 @@ fn query_with_key_profile(
             reply.push(b';');
         }
         reply.extend_from_slice(name);
+        if profile == Some(b"") {
+            continue;
+        }
         reply.push(b'=');
-        if let Some(value) = terminal_name {
+        if let Some(value) = profile {
             append_hex(&mut reply, value);
-        } else if let Some(value) = color {
-            reply.extend_from_slice(value);
         } else if let Some(key) = key {
             match key {
                 Key::Backspace => append_hex(
@@ -208,7 +217,9 @@ mod tests {
         );
         // Names themselves are case sensitive, irrespective of hex spelling.
         assert_eq!(reply(b"+q636f"), NEGATIVE_TERMCAP_REPLY);
-        assert_eq!(reply(b"+q5463"), NEGATIVE_TERMCAP_REPLY); // Tc is not advertised.
+        assert_eq!(reply(b"+q5463"), NEGATIVE_TERMCAP_REPLY); // Hosted-only Tc
+        assert_eq!(reply(b"+q73657472676266"), NEGATIVE_TERMCAP_REPLY);
+        assert_eq!(reply(b"+q73657472676262"), NEGATIVE_TERMCAP_REPLY);
         assert_eq!(reply(b"+q544e"), NEGATIVE_TERMCAP_REPLY); // No invented terminal name.
         assert_eq!(reply(b"+q6B42;6B636274"), NEGATIVE_TERMCAP_REPLY); // Hosted-only Shift+Tab.
     }

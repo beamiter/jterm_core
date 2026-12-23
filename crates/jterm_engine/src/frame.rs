@@ -112,6 +112,72 @@ pub struct RowText<'a> {
     pub synthetic_copy_suffix: Option<usize>,
 }
 
+impl<'a> RowText<'a> {
+    /// Visit physical grapheme spans, including padding and synthetic gaps.
+    pub fn into_graphemes(self) -> impl Iterator<Item = CellGrapheme<'a>> {
+        row_graphemes(self.cells, self.clusters)
+    }
+}
+
+/// One text span to shape and draw at a physical column. The head is
+/// `cells[0]`, and `cells.len()` is the actual terminal advance (one or two).
+/// Use this advance even if the font or a Unicode width table disagrees.
+#[derive(Clone, Copy, Debug)]
+pub struct CellGrapheme<'a> {
+    pub column: usize,
+    pub cells: &'a [TerminalCell],
+    text: GraphemeText<'a>,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum GraphemeText<'a> {
+    Scalar([u8; 4], u8),
+    Cluster(&'a str),
+}
+
+impl CellGrapheme<'_> {
+    /// Complete UTF-8 text, including retained variation selectors and joiners.
+    pub fn text(&self) -> &str {
+        match &self.text {
+            GraphemeText::Scalar(bytes, len) => {
+                std::str::from_utf8(&bytes[..usize::from(*len)]).expect("encoded scalar")
+            }
+            GraphemeText::Cluster(text) => text,
+        }
+    }
+}
+
+// Merge ordered annotations with the physical cells once. No row string,
+// annotation copies, per-cell binary searches, or new segmentation pass.
+pub(crate) fn row_graphemes<'a>(
+    cells: &'a [TerminalCell],
+    clusters: RowClusters<'a>,
+) -> impl Iterator<Item = CellGrapheme<'a>> {
+    let mut clusters = clusters.peekable();
+    cells.iter().enumerate().filter_map(move |(column, cell)| {
+        if cell.flags.wide_continuation() {
+            return None;
+        }
+        while clusters.next_if(|&(at, _)| at < column).is_some() {}
+        let text = if let Some((_, text)) = clusters.next_if(|&(at, _)| at == column) {
+            GraphemeText::Cluster(text)
+        } else {
+            let mut bytes = [0; 4];
+            let len = cell.character.encode_utf8(&mut bytes).len();
+            GraphemeText::Scalar(bytes, len as u8)
+        };
+        let wide = cell.flags.wide()
+            && cells
+                .get(column + 1)
+                .is_some_and(|tail| tail.flags.wide_continuation());
+        Some(CellGrapheme {
+            column,
+            cells: &cells[column..=column + usize::from(wide)],
+            text,
+        })
+    })
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct WrapProvenance {
     pub(crate) synthetic_gaps: u128,
@@ -753,6 +819,23 @@ impl CellFrame {
         self.paint_colors.as_deref()
     }
 
+    /// Resolve RGB ink, paper and underline at a physical cell. Includes
+    /// reverse video, inverse and conceal, with engine defaults for an
+    /// unthemed frame. Out-of-bounds coordinates return `None`.
+    pub fn resolved_colors(
+        &self,
+        row: usize,
+        col: usize,
+    ) -> Option<crate::colors::ResolvedCellColors> {
+        crate::colors::resolve_cell_colors(
+            self.paint_colors(),
+            self.reverse_video(),
+            &self.rows.get(row)?.cells,
+            col,
+            self.underline_color(row, col),
+        )
+    }
+
     pub(crate) fn with_paint_colors(mut self, colors: Option<Arc<ColorState>>) -> Self {
         self.paint_colors = colors;
         self
@@ -826,6 +909,26 @@ impl CellFrame {
     pub fn row_clusters(&self, row: usize) -> RowClusters<'_> {
         self.row_annotations(row)
             .map_or_else(RowClusters::default, |row| row.texts())
+    }
+
+    /// All text heads in paint order, including spaces. Wide continuations
+    /// belong to their lead. An out-of-bounds row yields an empty iterator.
+    ///
+    /// ```
+    /// use jterm_engine::terminal::Terminal;
+    /// let mut term = Terminal::new(1, 4).unwrap();
+    /// term.enable_grapheme_clusters();
+    /// term.feed("A👩🏽‍💻B".as_bytes()).unwrap();
+    /// let frame = term.frame().unwrap();
+    /// let emoji = frame.row_graphemes(0).nth(1).unwrap();
+    /// assert_eq!((emoji.column, emoji.cells.len(), emoji.text()), (1, 2, "👩🏽‍💻"));
+    /// ```
+    pub fn row_graphemes(&self, row: usize) -> impl Iterator<Item = CellGrapheme<'_>> {
+        let cells = self
+            .rows
+            .get(row)
+            .map_or(&[][..], |line| line.cells.as_ref());
+        row_graphemes(cells, self.row_clusters(row))
     }
 
     /// Whether the publication has any per-cell resource annotations.

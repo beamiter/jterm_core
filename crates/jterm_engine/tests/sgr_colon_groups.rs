@@ -344,3 +344,54 @@ fn hosted_accepts_color_boundaries_and_later_valid_color_after_rejection() {
         }
     }
 }
+
+#[test]
+fn hosted_underline_colors_own_their_operands_even_when_disabled() {
+    use Color::{Indexed, Rgb};
+    let unchanged = Indexed(19);
+    for (sgr, expected) in [
+        ("58;2;256;1;2", unchanged),
+        ("58;2;1;65535;2", unchanged),
+        ("58;2;1;2;256", unchanged),
+        ("58;2;1;2;256:7", unchanged),
+        ("58;2;1;2;3:8", Rgb(1, 2, 3)),
+        ("58;5;22:1", Indexed(22)),
+        ("58;5;256", unchanged),
+        ("58;5;", unchanged),
+        ("58;2;1;;3", unchanged),
+        ("58;0", unchanged),
+        ("58;7", unchanged),
+        ("58;5", Indexed(0)),
+        ("58;2;1;3", Rgb(1, 3, 0)),
+        ("58;2;255;0;254", Rgb(255, 0, 254)),
+        ("58;5;255", Indexed(255)),
+        ("58;2;256;1;2;58;5;22", Indexed(22)),
+    ] {
+        let sequence = format!("\x1b[31;44;4:3;58;5;19m\x1b[{sgr}mX");
+        for split in 0..=sequence.len() {
+            for enabled in [false, true] {
+                let mut terminal = Terminal::new(2, 8).unwrap();
+                if enabled {
+                    terminal.enable_underline_colors();
+                }
+                let (left, right) = sequence.as_bytes().split_at(split);
+                terminal.feed(left).unwrap();
+                terminal.feed(right).unwrap();
+                let frame = terminal.frame().unwrap();
+                let cell = frame.rows()[0].cells[0];
+                let mut flags = StyleFlags::default();
+                flags.set_underline(UnderlineStyle::Curly);
+                assert_eq!(
+                    (
+                        cell.foreground,
+                        cell.background,
+                        cell.flags,
+                        frame.underline_color(0, 0)
+                    ),
+                    (Color::Red, Color::Blue, flags, enabled.then_some(expected)),
+                    "{sgr} split {split} enabled {enabled}"
+                );
+            }
+        }
+    }
+}

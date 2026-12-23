@@ -1002,6 +1002,22 @@ impl Session {
             .enable_inline_graphics(cell_pixels, decode_png);
     }
 
+    /// Admit inline files with a host-selected, bounded in-memory decoder.
+    pub fn enable_inline_media(
+        &mut self,
+        cell_pixels: (u16, u16),
+        decode: jterm_engine::terminal::MediaDecoder,
+    ) {
+        self.terminal
+            .engine
+            .enable_inline_media(cell_pixels, decode);
+    }
+
+    /// Admit SIXEL images in the PTY stream, sharing the Kitty raster budget.
+    pub fn enable_sixel(&mut self, cell_pixels: (u16, u16)) {
+        self.terminal.engine.enable_sixel(cell_pixels);
+    }
+
     /// An owner-mode writer may need to retry after EAGAIN without new output.
     pub fn needs_write_retry(&self) -> bool {
         !self.closed

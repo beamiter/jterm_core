@@ -1,11 +1,72 @@
 //! Profiled dynamic color ownership, independent of UI and PTY.
 //! Replies are returned in operation order for immediate host delivery.
-use crate::semantics::{Effect, Effects};
+use crate::{
+    semantics::{Effect, Effects},
+    Color, TerminalCell,
+};
+use std::sync::LazyLock;
 
 mod named;
 
 pub type Rgb = (u8, u8, u8);
 pub type DynamicColorPalette = [Option<Rgb>; 256];
+
+/// Paint for a physical cell in an immutable frame or history page.
+/// The underline ink defaults to the displayed foreground. Its style,
+/// font weight, dimming and blink timing remain separate style decisions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResolvedCellColors {
+    pub foreground: Rgb,
+    pub background: Rgb,
+    pub underline: Rgb,
+}
+
+pub(crate) fn paint_color_state(colors: Option<&ColorState>, reverse_video: bool) -> &ColorState {
+    // A captured theme already reflects DECSCNM. Only fallback palettes
+    // need reversal, and neither palette is built on the per-cell path.
+    static DEFAULT: LazyLock<ColorState> = LazyLock::new(ColorState::default);
+    static REVERSED: LazyLock<ColorState> =
+        LazyLock::new(|| ColorState::new(TerminalDefaultColors::default().reversed_screen()));
+    match colors {
+        Some(colors) => colors,
+        None if reverse_video => &REVERSED,
+        None => &DEFAULT,
+    }
+}
+
+pub(crate) fn resolve_cell_colors(
+    colors: Option<&ColorState>,
+    reverse_video: bool,
+    cells: &[TerminalCell],
+    col: usize,
+    underline: Option<Color>,
+) -> Option<ResolvedCellColors> {
+    let cell = cells.get(col)?;
+    let colors = paint_color_state(colors, reverse_video);
+    let mut flags = cell.flags;
+    if col > 0 && flags.wide_continuation() && !flags.wide() {
+        let lead = cells[col - 1].flags;
+        if lead.wide() && !lead.wide_continuation() {
+            flags = flags.resolve_wide_tail_paint(lead);
+        }
+    }
+    let mut foreground = colors.resolve_color(cell.foreground, colors.effective_foreground());
+    let mut background = colors.resolve_color(cell.background, colors.effective_background());
+    if flags.inverse() {
+        std::mem::swap(&mut foreground, &mut background);
+    }
+    let underline = if flags.concealed() {
+        foreground = background;
+        background
+    } else {
+        colors.resolve_color(underline.unwrap_or(Color::Default), foreground)
+    };
+    Some(ResolvedCellColors {
+        foreground,
+        background,
+        underline,
+    })
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalDefaultColors {
@@ -373,6 +434,16 @@ impl ColorState {
     }
     pub fn palette_color(&self, idx: u8) -> Rgb {
         self.palette_color_with_defaults(idx, self.default_colors)
+    }
+    /// Resolve a raw color against this palette and a plane-specific default.
+    /// This preserves every direct RGB byte independently of palette changes.
+    #[inline]
+    pub fn resolve_color(&self, color: Color, default: Rgb) -> Rgb {
+        match color {
+            Color::Default => default,
+            Color::Rgb(r, g, b) => (r, g, b),
+            _ => self.palette_color(color.palette_index().expect("palette color")),
+        }
     }
     /// Only a host theme update emits a subscribed color-scheme change.
     pub fn set_theme(&mut self, colors: TerminalDefaultColors, subscribed_2031: bool) -> Effects {

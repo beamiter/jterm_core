@@ -11,6 +11,22 @@ The crate deliberately has no GUI-toolkit dependency. Frontends own widgets,
 rendering, and event-loop integration; this crate owns byte-level protocols,
 bounds, validation, and operating-system primitives.
 
+## Modern terminal rendering
+
+Enable grapheme clusters and use `row_graphemes` and `resolved_colors` on
+frames and history pages to render complete emoji, physical cell spans and
+24-bit foreground, background and underline colors. The shared Linux PTY
+advertises truecolor while retaining its indexed palette.
+See the [engine guide](crates/jterm_engine/README.md) and
+[profile details](docs/terminal-plan/profiles.md).
+
+The optional [inline media guide and runnable example](crates/jterm_media/README.md)
+cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, APNG,
+WebP and short VP8 WebM/IVF clips. Use the `inline-media` Cargo feature
+for the shared decoders. Views own playback time, font fallback and painting.
+
+## Agent integration
+
 Version 0.2 adopts jagent 0.7's protocol-aware request boundary. Agent system
 prompt, Text/NativeTools schema, delivery mode, redaction report, response
 decoder, and session ingestion can travel as one bound path, while historical

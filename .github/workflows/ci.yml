@@ -128,6 +128,8 @@ jobs:
       - name: Check independent engine and family tooling
         run: |
           cargo fmt --manifest-path crates/jterm_engine/Cargo.toml -- --check
+          cargo fmt --manifest-path crates/jterm_media/Cargo.toml -- --check
+          cargo clippy --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets -- -D warnings
           cargo clippy --manifest-path crates/jterm_engine/Cargo.toml --locked --all-targets -- -D warnings
           RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path crates/jterm_engine/Cargo.toml --locked --no-deps
           python3 crates/jterm_engine/scripts/check_boundary.py --engine-only
@@ -169,6 +171,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y curl minisign vim-nox ripgrep
       - name: Test independent engine with its own lockfile
         run: cargo test --manifest-path crates/jterm_engine/Cargo.toml --locked --all-targets
+      - name: Test inline media codecs and terminal playback
+        run: cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets
       - name: Test the JWM helper client with its own lockfile
         run: cargo test --manifest-path crates/jterm_remote_client/Cargo.toml --locked --all-targets
       - name: Test terminal wire contracts with their own lockfile

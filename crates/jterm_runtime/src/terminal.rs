@@ -297,6 +297,28 @@ impl<P: Pty> TerminalHandle<P> {
             .enable_inline_graphics(cell_pixels, decode_png);
     }
 
+    /// Admit inline files with a host-selected, bounded in-memory decoder.
+    pub fn enable_inline_media(
+        &self,
+        cell_pixels: (u16, u16),
+        decode: jterm_engine::terminal::MediaDecoder,
+    ) {
+        self.state
+            .emulator
+            .borrow_mut()
+            .engine
+            .enable_inline_media(cell_pixels, decode);
+    }
+
+    /// Admit SIXEL on this terminal without enabling Kitty APC packets.
+    pub fn enable_sixel(&self, cell_pixels: (u16, u16)) {
+        self.state
+            .emulator
+            .borrow_mut()
+            .engine
+            .enable_sixel(cell_pixels);
+    }
+
     pub fn set_history_row_limit(&self, rows: usize) {
         self.state
             .emulator
