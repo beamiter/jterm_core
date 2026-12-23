@@ -1095,7 +1095,7 @@ def ScrollSourceWindow(request: dict<any>, id: number)
   endtry
 enddef
 
-def SourcePointer(request: dict<any>)
+def SourcePointer(request: dict<any>, id: number)
   const previous = pointerGesture
   pointerGesture = {}
   SafeToChange()
@@ -1144,12 +1144,25 @@ def SourcePointer(request: dict<any>)
     normal! v
   endif
   cursor(lineNumber, byte + 1)
+  # Commit scrolling before the native sampler freezes winsaveview().
+  redraw
   if phase !=# 'release'
     pointerGesture = {gesture: gesture, window: window, buffer: bufnr(),
       tick: b:changedtick, mode: mode(1), cursor: getcurpos()[1 : 2], target: [lineNumber, byte]}
   endif
   Changed()
-  EmitRender()
+  # As for scroll_view, send the visual endpoint and acknowledgement in
+  # one write so a held edge drag need not wait for a delayed TCP ACK.
+  sendBatchDepth += 1
+  try
+    EmitRender()
+    Reply(id, true)
+  finally
+    sendBatchDepth -= 1
+    if sendBatchDepth == 0
+      FlushSendBatch()
+    endif
+  endtry
 enddef
 
 def AfterPropertyOrder(left: dict<any>, right: dict<any>): number
@@ -5358,7 +5371,8 @@ def Dispatch(request: dict<any>, id: number)
     ScrollSourceWindow(request, id)
     return  # The ordered response was included with the semantic ack.
   elseif action ==# 'pointer'
-    SourcePointer(request)
+    SourcePointer(request, id)
+    return
   elseif action ==# 'completion_input'
     CompletionInput(request)
   elseif action ==# 'build'

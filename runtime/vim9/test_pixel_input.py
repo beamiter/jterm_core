@@ -91,6 +91,28 @@ class PixelInputTests(unittest.TestCase):
         self.assertEqual((state['line'], state['column'], state['mode']), (31, 5, 'n'))
         self.assertEqual(state['changedtick'], source['changedtick'])
 
+    def test_drag_outside_view_keeps_visual_frame_before_each_ack(self):
+        e = self.editor
+        e.ex('set scrolloff=5')
+        window = self.window()
+        source = self.source(window)
+        self.pointer('press', 40, source=source)
+        for target in [window['botline'] + 1, window['botline'] + 4,
+                       window['topline'] - 1, window['topline'] - 3]:
+            e.messages.clear()
+            reply = self.pointer('drag', target, byte=1, source=source)
+            changes = [m for m in e.messages if m.get('event') in ('render', 'render_delta')]
+            self.assertTrue(changes)
+            for change in changes:
+                self.assertTrue(change['supported'], change.get('fallback_reason'))
+            frame = changes[-1]
+            self.assertLess(frame['seq'], reply['seq'])
+            self.assertEqual(frame['mode'], 'v')
+            self.assertEqual(frame['cursor']['line'], target)
+            self.assertTrue(frame['cursor']['visible'])
+        self.pointer('release', target, byte=1, source=source)
+        self.assertEqual(e.snapshot()['mode'], 'v')
+
     def test_drag_is_real_vim_visual_selection_and_yank_keeps_unicode(self):
         source = self.source()
         self.pointer('press', 31, 0, source=source)
