@@ -334,6 +334,17 @@ unchanged and a later `w` should still find an empty collection.
 zero means no intentional gap. The log records the observed send spacing.
 Clipboard timing includes the cost of reading back through xclip.
 
+Use `--guards-only` to check a stale file next to a live file and to
+compare typed digits with pasted digits in search and the composer. The
+driver checks that a missing or substituted final digit fails the comparison.
+Use `--short-only` for just the ten short sequences at each selected gap.
+
+For a separate comparison of PTY input, sampled pixel changes and exact
+Codex submissions across terminals, run the
+[local X11 benchmark](../scripts/terminal-performance/codex-cli/README.md).
+It uses a local Responses fixture and records each executable's digest.
+Run it with compilation and other desktop workloads stopped.
+
 The reader may still display the path after accepting its second toggle.
 Queued collection commands wait for a focused file preview on the same
 foreground job and attachment. The adapters never infer an editor or

@@ -102,8 +102,8 @@ class Keyboard:
         return stamps
 
 
-def field_pixels(output, field, sample="burst"):
-    """Compare a rapid digit burst with a paste of the same nine digits."""
+def field_pixels(output, field, sample="burst", *, reference_name="paste", baseline="cleared"):
+    """Locate a changed field and optionally compare a sample with the reference."""
     def crop(suffix):
         with Image.open(output / f"{field}-{suffix}.png") as raw:
             w, h = raw.size
@@ -115,10 +115,11 @@ def field_pixels(output, field, sample="burst"):
     def delta(a, b):
         return ImageChops.difference(a, b).point(lambda v: 255 if v > 40 else 0)
 
-    reference = crop("paste")
+    reference = crop(reference_name)
     pasted = reference.convert("L")
     # The empty field must genuinely differ, or two blank shots could pass.
-    ink = delta(crop("cleared").convert("L"), pasted)
+    ink = delta(crop(baseline).convert("L"), pasted)
+    different = 0
     if ink.getbbox():
         # Only the input line. The row below can be covered by a toast on
         # Ember or Frost while it changes from instructions to match counts.
@@ -129,10 +130,9 @@ def field_pixels(output, field, sample="burst"):
         red, _, blue = reference.split()
         caret = ImageChops.subtract(blue, red).point(lambda v: 255 if v >= 65 else 0)
         ink = ImageChops.subtract(ink, caret).crop(focus)
-        mismatch = ImageChops.multiply(ink, delta(crop(sample).convert("L"), pasted).crop(focus))
-        different = mismatch.histogram()[-1]
-    else:
-        different = 0
+        if sample is not None:
+            mismatch = ImageChops.multiply(ink, delta(crop(sample).convert("L"), pasted).crop(focus))
+            different = mismatch.histogram()[-1]
     changed = ink.histogram()[-1]
     return {"changed_pixels": changed, "different_pixels": different,
             "ok": changed > 240 and different < 4}
@@ -317,7 +317,7 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         # Exercise both a final export and a final clear behind a long run
         # of read-only checks. Do not pool these into the short-burst timings.
         long = []
-        if not short_only:
+        if intervals and not short_only:
             long.append(trial("a" + "i" * 62 + "0", 0, None, portable, True))
             long.append(trial("a" + "i" * 61 + "zw", 0, None, SENTINEL, False))
         result = {
@@ -370,27 +370,40 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         for field, shortcuts in (("search", ["F3"]), ("composer", ["Escape", "ctrl+x", "c"])):
             for shortcut in shortcuts:
                 idle_key(shortcut)
+
+            def changed_frame(previous, current, minimum):
+                # An X11 window can still present its pre-key frame after a
+                # fixed delay. Wait for visible input before sending another
+                # key. Do not retry the key or include this in latency.
+                def changed():
+                    desktop.screenshot(field + "-" + current)
+                    change = field_pixels(output, field, sample=None,
+                                          reference_name=current, baseline=previous)
+                    return change["changed_pixels"] >= minimum
+
+                sidebar.wait_for(changed, f"{field} {current} frame", app, timeout=5)
+
             digits = "012345678"
             desktop.screenshot(field + "-start")
             reset_clipboard()
             board.send(digits, 0)
             time.sleep(1.2)
-            desktop.screenshot(field + "-burst")
+            changed_frame("start", "burst", 241)
             if read() != SENTINEL:
                 raise RuntimeError(f"Typing digits in {field} triggered copy")
             # Negative controls must differ from the pasted reference even
             # when only one digit is missing or the last digit is wrong.
             idle_key("BackSpace", .6)
-            desktop.screenshot(field + "-missing")
+            changed_frame("burst", "missing", 4)
             board.send("7", 0)
             time.sleep(.6)
-            desktop.screenshot(field + "-wrong")
+            changed_frame("missing", "wrong", 4)
             desktop.command("xdotool", "key", "--repeat", "9", "--delay", "65", "BackSpace")
             time.sleep(.6)
-            desktop.screenshot(field + "-cleared")
+            changed_frame("wrong", "cleared", 241)
             reset_clipboard(digits)
             idle_key("ctrl+shift+v", 1.2)
-            desktop.screenshot(field + "-paste")
+            changed_frame("cleared", "paste", 241)
             pixels = field_pixels(output, field)
             for control in ("missing", "wrong"):
                 negative = field_pixels(output, field, control)
@@ -413,8 +426,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--intervals", default="0,5,30", help="comma-separated key spacings in milliseconds")
     parser.add_argument("--rounds", type=int, default=3)
-    parser.add_argument("--short-only", action="store_true",
-                        help="skip 64-key sequences and stale/input checks for a quick comparison")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--short-only", action="store_true",
+                       help="skip 64-key sequences and stale/input checks for a quick comparison")
+    scope.add_argument("--guards-only", action="store_true",
+                       help="only exercise stale file and search/composer input controls")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--responses-fixture", type=Path)
@@ -428,6 +444,9 @@ def main():
         parser.error("--intervals must contain integers")
     if options.rounds < 1 or min(intervals) < 0 or len(set(intervals)) != len(intervals):
         parser.error("provide positive rounds and distinct non-negative intervals")
+
+    if options.guards_only:
+        intervals = []
 
     def check(*args):
         return exercise(*args, intervals=intervals, rounds=options.rounds, short_only=options.short_only)
