@@ -9,7 +9,7 @@ import termios
 import tty
 from time import monotonic_ns as now
 
-root, codex, count = sys.argv[1:]
+root, codex, count, *cli_args = sys.argv[1:]
 os.chdir(root + "/work")
 sock = socket.socket(socket.AF_UNIX)
 sock.connect(root + "/probe.sock")
@@ -63,6 +63,6 @@ os.environ.update(
     no_proxy="127.0.0.1",
     GIT_ALLOW_PROTOCOL="file",
 )
-note(exec_ns=now())
+note(exec_ns=now(), cli_args=cli_args)
 sock.close()
-os.execl(codex, "codex", "--no-daemon", "benchmark")
+os.execl(codex, "codex", *cli_args)

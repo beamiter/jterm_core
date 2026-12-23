@@ -338,12 +338,29 @@ Use `--guards-only` to check a stale file next to a live file and to
 compare typed digits with pasted digits in search and the composer. The
 driver checks that a missing or substituted final digit fails the comparison.
 Use `--short-only` for just the ten short sequences at each selected gap.
+Use `--repeat-add` to also exercise three 64-key runs of repeated Adds,
+including Clear followed by a fresh Add and Clear followed by an empty
+copy. Use `--repeat-add-only` to isolate these three cases.
+
+To check delivery independently of the CLI, run
+`python3 scripts/native-pty-burst-smoke.py --output /tmp/pty-check anvil=/path/to/anvil`
+with a fresh output directory. This fixture uses a raw PTY and an isolated
+X11 desktop. It compares the actual bytes with the expected stream for
+rapid text, cursor movement, Backspace, repeated taps and a held key.
+The byte check can catch a missing Return even if a later screen redraw
+would hide the error.
 
 For a separate comparison of PTY input, sampled pixel changes and exact
 Codex submissions across terminals, run the
 [local X11 benchmark](../scripts/terminal-performance/codex-cli/README.md).
 It uses a local Responses fixture and records each executable's digest.
 Run it with compilation and other desktop workloads stopped.
+With `--rapid`, separate windows compare immediate Return at the default
+CLI setting and with `-c disable_paste_burst=true`. Each attempt presses
+Return exactly once. Codex can treat a fast sequence as a paste and keep
+the newline in the draft, so a missing HTTP request alone cannot establish
+that a terminal dropped a key. Keep the timing heuristic enabled for
+unmarked multiline pastes to avoid submitting part of the input.
 
 The reader may still display the path after accepting its second toggle.
 Queued collection commands wait for a focused file preview on the same

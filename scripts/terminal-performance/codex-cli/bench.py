@@ -7,7 +7,6 @@ import hashlib
 import json
 import os
 import platform
-import random
 import shlex
 import shutil
 import socket
@@ -27,6 +26,20 @@ import numpy as np
 import PIL
 import psutil
 from PIL import ImageGrab
+
+from protocol import (
+    GUARD_MS,
+    MODES,
+    SCRIPTS,
+    SEED,
+    TIMEOUT_MS,
+    cases,
+    cli_args,
+    evaluate,
+    pause_modes,
+    schedule,
+    user_request,
+)
 
 ROOT = Path(__file__).resolve().parent
 
@@ -78,15 +91,8 @@ class HTTP(BaseHTTPRequestHandler):
         data = self.rfile.read(n)
         at = now()
         body = json.loads(data)
-        inputs = [
-            piece["text"]
-            for x in body["input"]
-            if x.get("role") == "user"
-            for piece in x["content"]
-            if piece.get("type") == "input_text"
-        ]
         index = len(self.server.seen)
-        self.server.seen.append((at, inputs[-1] if inputs else ""))
+        self.server.seen.append(user_request(body, at))
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
@@ -142,6 +148,7 @@ class X:
 
         self.d = reg(self.lib, "XOpenDisplay", [ct.c_char_p], p)(None)
         assert self.d
+        self.returns = []
         self.root = reg(self.lib, "XDefaultRootWindow", [p], l)(self.d)
         kc = reg(self.lib, "XKeysymToKeycode", [p, l], ct.c_ubyte)
         self.codes = {
@@ -159,9 +166,11 @@ class X:
     def key(self, c):
         code = self.codes[c]
         ts = now()
-        self.test(self.d, code, 1, 0)
-        self.test(self.d, code, 0, 0)
+        if not self.test(self.d, code, 1, 0) or not self.test(self.d, code, 0, 0):
+            raise RuntimeError("XTest key injection failed")
         self.flush(self.d)
+        if c == "\r":
+            self.returns.append(ts)
         return ts
 
     def pixel(self, x, y):
@@ -172,14 +181,15 @@ class X:
 
     def text(self, text, gap):
         """Absolute timing targets avoid drift. Zero means no intentional delay."""
-        start = time.monotonic()
+        start = now()
         for i, c in enumerate(text):
             if gap:
-                dt = start + gap * i / 1000 - time.monotonic()
-                if dt > 0:
-                    time.sleep(dt)
+                remaining = start + gap * i * 1_000_000 - now()
+                if remaining > 0:
+                    time.sleep(remaining / 1e9)
             self.key(c)
-        return round(1000 * (time.monotonic() - start), 3)
+        # Measure the pause after the last XFlush, independent of send drift.
+        return start, now()
 
 
 def shot():
@@ -195,7 +205,7 @@ def locate(r, g):
     return int(np.median(x)), int(np.median(y))
 
 
-def launch(app, binary, home, url, count):
+def launch(app, binary, home, url, count, mode):
     """Create a private profile and a PTY child. Only local test settings are inherited."""
     for n in [
         "home",
@@ -236,6 +246,7 @@ def launch(app, binary, home, url, count):
                 str(home),
                 str(CODEX),
                 str(count),
+                *cli_args(mode),
             ]
         )
         + "\n"
@@ -425,75 +436,53 @@ def overlap():
     }
 
 
-RAPID_WAIT_MS = (0, 100, 550)
-
-
-def explore_rapid_return(x, http, wait_ms, screenshot):
-    """An extra burst after all baseline measurements. Never count a retry as the first key."""
-    text = "abcdefghijklmnopqrstuv0123456789" * 4
-    span = x.text(text, 0)
-    end = now()
-    if wait_ms:
-        time.sleep(wait_ms / 1000)
-    first = x.key("\r")
-    result = dict(
-        delay_ms=wait_ms,
-        send_ms=span,
-        settle_ms=round((first - end) / 1e6, 3),
-        text=text,
-        first={"result": "timeout"},
-        second={"result": "not_sent"},
-    )
-
-    def find(start, deadline):
-        while True:
-            hit = next(((t, v) for t, v in http.seen if t >= start), None)
-            if hit or now() >= deadline:
-                return hit
-            time.sleep(0.005)
-
-    def response(start, hit):
-        if not hit:
-            return {"result": "timeout"}
-        t, value = hit
-        return dict(
-            result="exact" if value == text else "mismatch",
-            received_text=value,
-            enter_to_post_ms=round((t - start) / 1e6, 3),
-        )
-
-    hit = find(first, first + 1_800_000_000)
-    if hit:
-        result["first"] = response(first, hit)
-    else:
-        image = shot()
-        # A request could have arrived while the screenshot was taken.
-        late = find(first, now())
-        if late:
-            result["first"] = response(first, late)
+def submit(x, requests, gap, pause, text):
+    """One Enter, even on failure. Observe unconditionally for duplicates."""
+    start, flushed = x.text(text, gap)
+    if pause:
+        time.sleep(pause / 1000)
+    enter = x.key("\r")
+    deadline = enter + TIMEOUT_MS * 1_000_000
+    while True:
+        first = next((p for p in requests if p["ns"] >= enter), None)
+        if first:
+            # Keep watching even if the first response missed its deadline.
+            end = first["ns"] + GUARD_MS * 1_000_000
         else:
-            second = x.key("\r")
-            result["between_enters_ms"] = round((second - first) / 1e6, 3)
-            hit = find(second, second + 4_000_000_000)
-            prior = next(((t, v) for t, v in http.seen if first <= t < second), None)
-            result["first"] = response(first, prior)
-            result["second"] = response(second, hit)
-        image.save(screenshot)
-        result["screenshot"] = screenshot.name
-    return result
+            end = deadline
+        left = end - now()
+        if left <= 0:
+            break
+        time.sleep(min(0.01, left / 1e9))
+    attempt = dict(
+        gap_ms=gap,
+        pause_ms=pause,
+        sent=len(text),
+        text=text,
+        start_ns=start,
+        flushed_ns=flushed,
+        enter_ns=enter,
+        stop_ns=now(),
+        send_ms=round((flushed - start) / 1e6, 3),
+        settle_ms=round((enter - flushed) / 1e6, 3),
+    )
+    attempt.update(evaluate(attempt, requests))
+    return attempt
 
 
-def run(app, index, count, x, logs, snapshot, rapid):
+def run(app, index, count, x, logs, snapshot, mode):
     bin = binary(app)
     row = dict(
         app=app,
         round=index,
+        mode=mode,
         other_processes_start=overlap(),
         sha256=digest(bin),
         binary=str(bin),
         start_utc=time.strftime("%FT%TZ", time.gmtime()),
     )
-    label = f"{index:02}-{app}"
+    label = f"{index:02}-{app}-{mode}"
+    x.returns.clear()
     http = HTTPServer(("127.0.0.1", 0), HTTP)
     http.seen = []
     threading.Thread(
@@ -508,7 +497,7 @@ def run(app, index, count, x, logs, snapshot, rapid):
         listener.listen()
         listener.settimeout(25)
         env, command = launch(
-            app, bin, home, f"http://127.0.0.1:{http.server_port}/v1", count
+            app, bin, home, f"http://127.0.0.1:{http.server_port}/v1", count, mode
         )
         log = (logs / f"{label}.log").open("wb")
         proc = None
@@ -592,72 +581,33 @@ def run(app, index, count, x, logs, snapshot, rapid):
                             raise TimeoutError(f"paint {i}")
                         time.sleep(0.0005)
                     row["paint_ms"].append(round((now() - t) / 1e6, 3))
-                before = step()["exec_ns"]
+                execution = step()
+                row["cli_args"] = execution["cli_args"]
+                row["exec_ns"] = execution["exec_ns"]
 
-            def request(since, timeout=12):
-                # Codex can send an auxiliary request between the startup prompt
-                # and the first Return. Never reuse a POST from before the key.
-                deadline = time.monotonic() + timeout
-                while not any(ts >= since for ts, _ in http.seen):
-                    if time.monotonic() > deadline:
-                        raise TimeoutError("Codex POST timeout")
-                    time.sleep(0.01)
-                return next((ts, txt) for ts, txt in http.seen if ts >= since)
-
-            ts, prompt = request(before)
-            assert prompt == "benchmark"
-            row["codex_ms"] = round((ts - before) / 1e6, 3)
+            deadline = now() + 30_000_000_000
+            while not http.seen:
+                if now() > deadline:
+                    raise TimeoutError("No initial Codex request")
+                time.sleep(0.01)
+            first = http.seen[0]
+            if first["text"] != "benchmark":
+                raise ValueError("Unexpected initial Codex prompt")
+            row["codex_ms"] = round((first["ns"] - row["exec_ns"]) / 1e6, 3)
             time.sleep(0.90)
             row["terminal_pss_mib"], row["pss_processes"] = memory(
                 proc.pid, data["pid"]
             )
             row["bursts"] = []
-            for i, gap in enumerate((5, 0)):
-                base = "0123456789abcdefghijklmnopqrstuv"
-                text = (base if i == 0 else base[::-1]) * 4
-                span = x.text(text, gap)
-                sent_at = now()
-                time.sleep(1.8)
-                if snapshot:
-                    shot().save(logs / f"{label}-{gap}ms.png")
-                entered = x.key("\r")
-                row["bursts"].append(
-                    dict(
-                        gap_ms=gap,
-                        send_ms=span,
-                        settle_ms=round((entered - sent_at) / 1e6, 3),
-                        sent=len(text),
-                        text=text,
-                        match=False,
-                    )
-                )
-                ts, prompt = request(entered, 8)
-                row["bursts"][-1].update(
-                    dict(
-                        enter_to_post_ms=round((ts - entered) / 1e6, 3),
-                        received=len(prompt),
-                        received_text=prompt,
-                        match=prompt == text,
-                        expected_sha256=hashlib.sha256(text.encode()).hexdigest(),
-                        received_sha256=hashlib.sha256(prompt.encode()).hexdigest(),
-                    )
-                )
-                time.sleep(0.65)
-            row["status"] = (
-                "ok" if all(v["match"] for v in row["bursts"]) else "mismatch"
-            )
-            if rapid and row["status"] == "ok":
-                # Keep the exploratory result independent of all baseline metrics.
-                try:
-                    row["rapid"] = explore_rapid_return(
-                        x,
-                        http,
-                        RAPID_WAIT_MS[(index - 1) % 3],
-                        logs / f"{label}-rapid.png",
-                    )
-                except Exception as rapid_error:
-                    row["rapid_error"] = str(rapid_error)
-                    traceback.print_exc()
+            for gap, pause, text in cases(mode):
+                trial = submit(x, http.seen, gap, pause, text)
+                row["bursts"].append(trial)
+                if not trial["match"]:
+                    # A second payload could change an unsent draft.
+                    break
+            row["status"] = "ok" if trial["match"] else trial["result"]
+            if snapshot or row["status"] != "ok":
+                shot().save(logs / f"{label}.png")
         except Exception as exc:
             row["status"] = "error"
             row["error"] = str(exc)
@@ -665,7 +615,8 @@ def run(app, index, count, x, logs, snapshot, rapid):
             traceback.print_exc()
         finally:
             row["other_processes_end"] = overlap()
-            row["post_lengths"] = [len(content) for _, content in http.seen]
+            row["enters_ns"] = x.returns.copy()
+            row["requests"] = list(http.seen)
             row["wall_s"] = round((now() - start) / 1e9, 3)
             if proc:
                 try:
@@ -697,13 +648,28 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--count", type=int, default=20)
     parser.add_argument("--snapshot", action="store_true")
-    parser.add_argument(
+    pick = parser.add_mutually_exclusive_group()
+    pick.add_argument(
+        "--modes", default="standard", help="Comma-separated standard,immediate,fast"
+    )
+    pick.add_argument(
         "--rapid",
         action="store_true",
-        help="Add a separate short-delay Return probe after each completed trial",
+        help="Run all three modes in separate fresh windows",
+    )
+    pick.add_argument(
+        "--pauses-ms",
+        type=pause_modes,
+        metavar="MS,...",
+        help="Isolate default CLI submissions at these post-flush pauses",
     )
     parser.add_argument("apps", nargs="*")
     args = parser.parse_args()
+    modes = list(MODES) if args.rapid else args.modes.split(",")
+    if len(set(modes)) != len(modes) or set(modes) - set(MODES):
+        parser.error("Each of standard,immediate,fast may be selected once")
+    if args.pauses_ms:
+        modes = args.pauses_ms
     if not os.environ.get("BENCH_XVFB"):
         parser.error("Use bash run.sh to start an isolated Xvfb session.")
     if args.count < 1 or args.rounds < 1:
@@ -750,6 +716,8 @@ if __name__ == "__main__":
         json.dumps(
             dict(
                 apps=apps,
+                modes=modes,
+                format_version=2,
                 rounds=args.rounds,
                 count=args.count,
                 codex_version=subprocess.check_output(
@@ -775,54 +743,50 @@ if __name__ == "__main__":
                     pillow=PIL.__version__,
                 ),
                 frontend_version={a: version(a) for a in apps},
-                scripts={
-                    file: digest(ROOT / file)
-                    for file in ("bench.py", "probe.py", "run.sh", "runner.sh")
-                },
+                scripts={file: digest(ROOT / file) for file in SCRIPTS},
                 settings={
                     "width": 1440,
                     "height": 880,
                     "backend": "X11",
                     "xvfb": "1600x1000x24",
-                    "wait_before_enter_ms": 1800,
+                    "initial_request_timeout_ms": 30000,
+                    "cases": {
+                        mode: [
+                            {"gap_ms": gap, "pause_ms": wait, "length": len(text)}
+                            for gap, wait, text in cases(mode)
+                        ]
+                        for mode in modes
+                    },
                     "pulse_gap_ms": 25,
-                    "gap_ms": [5, 0],
-                    "rapid_wait_ms": RAPID_WAIT_MS if args.rapid else None,
+                    "request_timeout_ms": TIMEOUT_MS,
+                    "duplicate_guard_ms": GUARD_MS,
+                    "pulse_mode": "standard",
+                    "cli_args": {mode: cli_args(mode) for mode in modes},
                 },
                 display=os.environ["DISPLAY"],
-                order_seed=731,
+                order_seed=SEED,
             ),
             indent=2,
         )
         + "\n"
     )
     failed = False
-    rng = random.Random(731)
     with (out / "raw.jsonl").open("w") as f:
-        for i in range(args.rounds):
-            order = apps.copy()
-            if args.rounds > 1:
-                rng.shuffle(order)
-            for app in order:
-                row = run(app, i + 1, args.count, x, logs, args.snapshot, args.rapid)
-                failed |= row["status"] != "ok"
-                print(json.dumps(row), file=f, flush=True)
-                print(
-                    row["round"],
-                    row["app"],
-                    row["status"],
-                    row.get("error", ""),
-                    row.get("ready_ms"),
-                    row.get("codex_ms"),
-                    round(statistics.median(row.get("paint_ms") or [0]), 2),
-                    [v["match"] for v in row.get("bursts", [])],
-                    [
-                        row.get("rapid", {}).get(k, {}).get("result")
-                        for k in ("first", "second")
-                    ]
-                    if args.rapid
-                    else "",
-                    flush=True,
-                )
-                time.sleep(0.2)
+        for app, index, mode in schedule(apps, modes, args.rounds):
+            count = args.count if mode == "standard" else 0
+            row = run(app, index, count, x, logs, args.snapshot, mode)
+            failed |= row["status"] != "ok"
+            print(json.dumps(row), file=f, flush=True)
+            print(
+                index,
+                app,
+                mode,
+                row["status"],
+                row.get("error", ""),
+                "paint",
+                statistics.median(row["paint_ms"]) if row.get("paint_ms") else "-",
+                [(b["result"], b["enter_to_post_ms"]) for b in row.get("bursts", [])],
+                flush=True,
+            )
+            time.sleep(0.1)
     raise SystemExit(1 if failed else 0)

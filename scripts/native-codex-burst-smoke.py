@@ -8,7 +8,8 @@ Requires the sibling sidebar smoke test's Xvfb, xclip and fixture dependencies
 plus libXtst. Use a fresh output directory. No text is submitted to a model.
 
 Trials are interleaved, each starting from verified empty state or a seeded
-single selection. Two 64-key checks are reported separately. Timings include
+single selection. Two 64-key checks are reported separately. --repeat-add
+also tests repeated collection, clearing and adding again. Timings include
 X11 and polling. A completed copy requires exact UTF-8
 text and a delayed state check. Negative assertions do not yield latency.
 """
@@ -167,7 +168,8 @@ def summary(trials):
     }
 
 
-def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, rounds, short_only):
+def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, rounds, short_only,
+             repeat_add=False, repeat_add_only=False):
     app, output = desktop.app, desktop.output
     board = Keyboard(desktop)
     reference = f"[{source.name}:42-45]({link})"
@@ -320,6 +322,13 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         if intervals and not short_only:
             long.append(trial("a" + "i" * 62 + "0", 0, None, portable, True))
             long.append(trial("a" + "i" * 61 + "zw", 0, None, SENTINEL, False))
+        if repeat_add or repeat_add_only:
+            for _ in range(rounds if repeat_add_only else 1):
+                long.append(trial("a" * 63 + "0", 0, None, portable, True))
+                long.append(trial("a" * 30 + "z" + "a" * 32 + "w", 0, None, quote, True))
+                # Re-adding the same source can hide a lost clear. Check a
+                # second sequence where clearing is visible to both probes.
+                long.append(trial("a" * 62 + "zw", 0, None, SENTINEL, False))
         result = {
             **summary(rows),
             "long_64": summary(long),
@@ -333,10 +342,11 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
             "sequences": {key: summary([r for r in rows if r["keys"] == key]) for key, *_ in cases},
         }
         (output / "burst.json").write_text(json.dumps(result, indent=2) + "\n")
-        print(output.name, json.dumps(summary(rows)), flush=True)
-        if short_only:
-            if vim.exists() or system.exists() or result["passed"] != result["trials"]:
-                raise RuntimeError("Short bursts failed, see trials.jsonl")
+        print(output.name, json.dumps(summary(long if repeat_add_only else rows)), flush=True)
+        if short_only or repeat_add_only:
+            if (vim.exists() or system.exists() or result["passed"] != result["trials"]
+                    or not all(r["ok"] for r in long)):
+                raise RuntimeError("Burst failed, see trials.jsonl or long.jsonl")
             return {"burst": result}
 
         # Keep a live second slot next to a stale first slot.
@@ -431,6 +441,10 @@ def main():
                        help="skip 64-key sequences and stale/input checks for a quick comparison")
     scope.add_argument("--guards-only", action="store_true",
                        help="only exercise stale file and search/composer input controls")
+    scope.add_argument("--repeat-add", action="store_true",
+                       help="include three extra 64-key sequences with repeated collection")
+    scope.add_argument("--repeat-add-only", action="store_true",
+                       help="run just the three repeated-collection sequences per round")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--responses-fixture", type=Path)
@@ -445,11 +459,12 @@ def main():
     if options.rounds < 1 or min(intervals) < 0 or len(set(intervals)) != len(intervals):
         parser.error("provide positive rounds and distinct non-negative intervals")
 
-    if options.guards_only:
+    if options.guards_only or options.repeat_add_only:
         intervals = []
 
     def check(*args):
-        return exercise(*args, intervals=intervals, rounds=options.rounds, short_only=options.short_only)
+        return exercise(*args, intervals=intervals, rounds=options.rounds, short_only=options.short_only,
+                        repeat_add=options.repeat_add, repeat_add_only=options.repeat_add_only)
 
     sidebar.check_collection = check
     # Preserve these options while starting a private Xvfb. The sidebar smoke
