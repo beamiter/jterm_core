@@ -251,6 +251,48 @@ impl<'a> Vim9Viewport<'a> {
             .or_else(|| self.empty_anchor_at(x, y))
     }
 
+    /// Continue a captured drag within its original split. A press must
+    /// still use anchor_at. Beyond a split boundary use its nearest painted
+    /// row, including the sliver of a partly exposed overscan row. Past EOF
+    /// use the last real row. Never turn a gutter or virtual label into bytes.
+    pub fn drag_anchor_at(&self, x: f32, y: f32) -> Option<Vim9ViewportAnchor> {
+        if !x.is_finite() || !y.is_finite() {
+            return None;
+        }
+        let distance =
+            |p: f32, origin: f32, size: f32| (origin - p).max(p - (origin + size)).max(0.0);
+        let (_, row) = self
+            .window
+            .display_rows()
+            .filter_map(|item| {
+                let rect = self.row_rect(item.row, self.window.view.column, 1)?;
+                let clip = intersect(rect, self.clip)?;
+                Some((distance(y, clip.y, clip.height), clip))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| b.1.y.total_cmp(&a.1.y)))?;
+        let y = row.y + row.height * 0.5;
+        let x = x.clamp(
+            self.clip.x,
+            (self.clip.x + self.clip.width).next_down().max(self.clip.x),
+        );
+        if let Some(hit) = self.anchor_at(x, y) {
+            return Some(hit);
+        }
+        // A drag into the number column, the indent before a wrapped line
+        // or past the end of a continuation lands on real source ink.
+        let nearest = self
+            .projected_runs(|run| run.line > 0 && run.byte_start < run.byte_end)
+            .rev()
+            .filter(|p| y >= p.clip.y && y < p.clip.y + p.clip.height)
+            .min_by(|a, b| {
+                distance(x, a.clip.x, a.clip.width).total_cmp(&distance(x, b.clip.x, b.clip.width))
+            });
+        match nearest {
+            Some(p) => self.anchor(p, if x < p.rect.x { 0 } else { p.run.cells - 1 }),
+            None => self.empty_anchor_at(self.clip.x + self.clip.width, y),
+        }
+    }
+
     /// Empty-line and EOL targets. Closed fold rows show display-only fold
     /// text and never expose an editable source endpoint; a wrapped line ends
     /// on its last continuation row only.
@@ -397,6 +439,35 @@ mod tests {
             cell_width: 8.0,
             line_height: 20.0,
         }
+    }
+
+    #[test]
+    fn drag_clamps_to_the_captured_split_including_partial_and_empty_rows() {
+        let mut frame = frame();
+        frame.windows[0].line_lengths = vec![2, 3, 1, 0];
+        let view = Vim9Viewport::new(&frame, 10, metrics(), -0.25).unwrap();
+        for (x, y, line, byte) in [
+            (16.0, 300.0, 14, 2),  // quarter-pixel edge
+            (600.0, 80.0, 14, 4),  // EOL inside the margin
+            (-100.0, 60.0, 13, 0), // empty line
+            (-1.0, 25.0, 11, 0),   // before a wide character
+            (9.0, -80.0, 10, 1),
+            (600.0, 0.0, 10, 2),
+        ] {
+            let target = view.drag_anchor_at(x, y).unwrap().position;
+            assert_eq!(
+                (target.window, target.line, target.byte_column),
+                (10, line, byte)
+            );
+        }
+        assert!(view.anchor_at(16.0, 300.0).is_none());
+        assert!(view.drag_anchor_at(f32::NAN, 10.0).is_none());
+        assert!(view.drag_anchor_at(0.0, f32::INFINITY).is_none());
+        frame.windows[0].overscan.clear();
+        frame.windows[0].botline = 11;
+        frame.windows[0].line_lengths.truncate(2);
+        let eof = Vim9Viewport::new(&frame, 10, metrics(), 0.0).unwrap();
+        assert_eq!(eof.drag_anchor_at(9.0, 90.0).unwrap().position.line, 11);
     }
 
     #[test]

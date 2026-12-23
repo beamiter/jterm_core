@@ -151,6 +151,21 @@ soft-wrapped continuation rows natively, adding `wrap_parts`/`wrap_rows`, margin
 Older hosts continue using the live compatibility displays. Existing command and metadata
 messages continue to use `protocol: 1`.
 
+A protocol 9 completion with a nonzero `menu_id` accepts native input.
+Use `Vim9RenderFrame::completion_input` on the displayed frame. Its
+`completion_input` command carries the list ID, a zero-based index in the
+filtered list and one of `select`, `accept`, `previous` or `next`. The first
+painted item has index `first`. The final column of a menu with `scrollbar`
+accepts wheel movement only. A covering popup takes precedence. A new list,
+changed prefix, different source window or dismissal invalidates old clicks.
+Vim processes rapid events together, navigates without insertion and retains
+ownership of acceptance, additional edits and undo.
+
+For an already captured drag, `Vim9Viewport::drag_anchor_at` clamps to the
+originating split's painted rows, including visible fractions and empty
+lines. Press hit testing remains strict. An edge extension must use actual
+overscan and wait for updated Vim geometry before advancing further.
+
 Protocol-3 and newer window metadata also has an optional `native_scroll`
 capability, independent of `native_pointer`. It permits source-bound scrolling
 in idle Normal and Insert mode, without requiring mouse input, standard click

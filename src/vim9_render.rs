@@ -388,6 +388,11 @@ fn margin_display_row(edge: &Vim9RenderMarginRow) -> Vim9DisplayRow {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Vim9RenderCompletion {
+    /// Zero for older, paint-only menus. IDs are local to a Vim session.
+    pub menu_id: u64,
+    /// Absolute index of the first displayed match in Vim's filtered list.
+    pub first: usize,
+    pub scrollbar: bool,
     /// Vim's exact popup rectangle, independent of buffer/split ownership.
     pub view: Vim9RenderRect,
     pub default_style: Vim9RenderStyle,
@@ -454,6 +459,38 @@ pub struct Vim9RenderFrame {
 }
 
 impl Vim9RenderFrame {
+    /// Resolve against the submitted image, including any higher popup.
+    /// A scrollbar accepts wheel navigation, never a click on the label.
+    pub fn completion_input(
+        &self,
+        row: usize,
+        column: usize,
+        motion: super::Vim9CompletionAction,
+    ) -> Option<super::Vim9Command> {
+        use super::Vim9CompletionAction::{Accept, Select};
+        let menu = self.completion.as_ref()?;
+        if !self.supported
+            || !self.mode.starts_with('i')
+            || !(1..=i32::MAX as u64).contains(&menu.menu_id)
+            || !menu.view.contains(row, column)
+            || (matches!(motion, Select | Accept)
+                && menu.scrollbar
+                && column - menu.view.column == menu.view.columns - 1)
+            || self
+                .popups
+                .iter()
+                .any(|p| p.zindex >= 100 && p.view.contains(row, column))
+        {
+            return None;
+        }
+        let index = menu.first.checked_add(row - menu.view.row)?;
+        (index < 256).then_some(super::Vim9Command::CompletionInput {
+            menu_id: menu.menu_id,
+            index,
+            motion,
+        })
+    }
+
     /// Overlay input belongs to Vim. Hosts must retire native pointer/scroll
     /// transforms while these surfaces are visible, including outside them.
     pub fn has_overlays(&self) -> bool {
@@ -527,6 +564,11 @@ impl Vim9RenderFrame {
             && style_valid(&self.default_style)
             && self.completion.as_ref().is_none_or(|menu| {
                 self.mode.starts_with('i')
+                    && menu.menu_id <= i32::MAX as u64
+                    && menu
+                        .first
+                        .checked_add(menu.view.rows)
+                        .is_some_and(|n| n <= 256)
                     && overlay_valid(&menu.view, &menu.default_style, &menu.runs)
             })
             && self.popups.len() <= 8
@@ -973,6 +1015,36 @@ mod tests {
             .unwrap();
         assert!(!closed.has_overlays());
         assert_eq!(closed.runs, first.runs);
+    }
+
+    #[test]
+    fn completion_hits_are_bound_to_painted_menu_and_absolute_match() {
+        use super::super::Vim9CompletionAction::*;
+        let mut value = split_frame();
+        value["mode"] = json!("ic");
+        value["completion"] = json!({"menu_id": 9,"first": 12,"scrollbar": true,
+            "view":{"row":2,"column":35,"rows":4,"columns":20}});
+        let mut frame: Vim9RenderFrame = serde_json::from_value(value).unwrap();
+        assert!(frame.valid());
+        let action = frame.completion_input(4, 40, Accept).unwrap();
+        let packet: Value = serde_json::from_slice(&action.frame(1).unwrap()).unwrap();
+        assert_eq!(
+            packet,
+            json!({"id":1,"action":"completion_input","menu_id":9,
+            "index":14,"motion":"accept"})
+        );
+        assert!(frame.completion_input(6, 40, Next).is_none());
+        assert!(frame.completion_input(4, 54, Select).is_none());
+        assert!(frame.completion_input(4, 54, Previous).is_some());
+        frame
+            .popups
+            .push(serde_json::from_value(popup(42, 110)).unwrap());
+        assert!(frame.completion_input(4, 40, Select).is_none());
+        frame.popups.clear();
+        frame.completion.as_mut().unwrap().menu_id = 0;
+        assert!(frame.completion_input(4, 40, Accept).is_none());
+        frame.completion.as_mut().unwrap().first = 255;
+        assert!(!frame.valid());
     }
 
     #[test]

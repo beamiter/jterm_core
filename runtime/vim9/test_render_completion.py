@@ -149,6 +149,78 @@ class RenderCompletionTests(unittest.TestCase):
         e.ex("update")
         self.assertEqual(e.file.read_text().splitlines()[0], "te")
 
+    def test_native_menu_click_wheel_and_accept_preserve_insert_point(self):
+        e = self.page_editor()
+        e.keys("A\x12=[complete(col('.'), map(range(1,20), {_,i -> 'alpha'..i})), ''][1]\r")
+        frame = e.painted(lambda f: f.get('completion'))
+        menu = frame['completion']
+        token = menu['menu_id']
+        self.assertTrue(menu['scrollbar'])
+        self.assertEqual(menu['first'], 0)
+
+        def navigate(motion, index, expected):
+            e.request('completion_input', menu_id=token, index=index, motion=motion)
+            f = e.painted(lambda f: f.get('completion') and any(
+                r['text'] == expected and r['style']['background'] == 0xa34172
+                for r in f['completion']['runs']))
+            self.assertEqual(f['cursor'], frame['cursor'])
+            self.assertEqual(f['completion']['menu_id'], token)
+            return f['completion']['first']
+
+        for change in (dict(index=-1), dict(index=20), dict(menu_id=token+1), dict(motion='bogus')):
+            e.request('completion_input', ok=False, **dict(dict(index=0, motion='select', menu_id=token), **change))
+        navigate('select', 3, 'alpha4')
+        navigate('previous', 0, 'alpha3')
+        navigate('next', 0, 'alpha4')
+        navigate('next', 0, 'alpha5')
+        self.assertGreater(navigate('next', 0, 'alpha6'), 0)
+        e.request('completion_input', menu_id=token, index=5, motion='accept')
+        e.painted(lambda f: not f.get('completion') and f['cursor']['byte_column'] == 6)
+        e.request('completion_input', ok=False, menu_id=token, index=0, motion='accept')
+        e.keys("\x1b")
+        e.state_where(lambda s: s['mode'] == 'n')
+        e.ex('update')
+        self.assertEqual(e.file.read_text().splitlines()[0], 'alpha6')
+
+    def test_native_menu_burst_leaves_no_direction_keys_after_accept(self):
+        e = self.page_editor()
+        e.keys("A\x12=[complete(col('.'), map(range(1,20), {_,i -> 'alpha'..i})), ''][1]\r")
+        menu = e.painted(lambda f: f.get('completion'))['completion']
+        motions = ['next', 'next', 'select', 'accept']
+        e.connection.sendall(b''.join(
+            json.dumps(dict(action='completion_input', id=501+i, menu_id=menu['menu_id'],
+                            index=3, motion=m)).encode() + b'\n' for i, m in enumerate(motions)))
+        for idx in range(len(motions)):
+            reply = e.wait(lambda m: m.get('event') == 'response' and m['id'] == 501 + idx)
+            self.assertTrue(reply['ok'], reply)
+        e.painted(lambda f: not f.get('completion') and f['cursor']['byte_column'] == 6)
+        e.keys("!\x1b")
+        state = e.state_where(lambda s: s['mode'] == 'n')
+        self.assertEqual(state['line'], 1)
+        e.ex('update')
+        self.assertEqual(e.file.read_text().splitlines()[0], 'alpha4!')
+
+    def test_native_menu_rejects_old_filter_or_session(self):
+        e = self.page_editor()
+        def start():
+            e.keys("A\x12=[complete(col('.'), ['ignore','test','text']), ''][1]\r")
+            return e.painted(lambda f: f.get('completion'))['completion']['menu_id']
+        old = start()
+        e.keys("\x05\x1b")
+        e.painted(lambda f: f['mode'] == 'n' and not f.get('completion'))
+        new = start()
+        self.assertNotEqual(old, new)
+        e.request('completion_input', ok=False, menu_id=old, index=1, motion='accept')
+        e.keys('te')
+        narrowed = e.painted(lambda f: f.get('completion') and f['completion']['view']['rows'] == 2)
+        e.request('completion_input', ok=False, menu_id=new, index=1, motion='accept')
+        e.request('completion_input', menu_id=narrowed['completion']['menu_id'], index=1, motion='accept')
+        e.painted(lambda f: not f.get('completion') and f['cursor']['byte_column'] == 4)
+        e.keys("\x1b")
+        e.state_where(lambda s: s['mode'] == 'n')
+        e.ex('update')
+        self.assertEqual(e.file.read_text().splitlines()[0], 'text')
+
     def test_repeated_identical_pages_remain_in_vim(self):
         e = self.page_editor()
         e.keys("A\x12=[complete(col('.'), repeat([{'word':'same','dup':1}], 12)), ''][1]\r")

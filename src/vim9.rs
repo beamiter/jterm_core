@@ -116,6 +116,16 @@ pub enum Vim9PointerPhase {
     Release,
 }
 
+/// Only these actions can be directed to a Vim-owned completion list.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Vim9CompletionAction {
+    Select,
+    Accept,
+    Previous,
+    Next,
+}
+
 const PROTOCOL: u64 = 1;
 /// Native paint negotiated at authentication. Version 8 adds closed-fold
 /// display rows and version 9 wrapped continuation rows; the bridge keeps
@@ -482,6 +492,13 @@ pub enum Vim9Command {
         gesture: u64,
         phase: Vim9PointerPhase,
     },
+    /// The index is in the filtered list, never a source byte or a row in
+    /// a subsequently rendered page. Vim validates the live list again.
+    CompletionInput {
+        menu_id: u64,
+        index: usize,
+        motion: Vim9CompletionAction,
+    },
     Snapshot,
     Quit,
 }
@@ -619,6 +636,11 @@ impl Vim9Command {
                 || lines.unsigned_abs() > 120 =>
             {
                 return Err(invalid("Invalid source-bound precision-scroll transaction"));
+            }
+            Self::CompletionInput { menu_id, index, .. }
+                if *menu_id == 0 || *menu_id > i32::MAX as u64 || *index >= 256 =>
+            {
+                return Err(invalid("Invalid native completion target"));
             }
             Self::Pointer {
                 window,

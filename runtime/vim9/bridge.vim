@@ -3002,6 +3002,118 @@ def CompletionPage(position: dict<any>, labels: list<list<string>>,
   return offsets[0]
 enddef
 
+# A menu ID names an ordered *filtered* list, not a page or an individual
+# render revision. Selection and documentation refreshes can change the page
+# between the two clicks of a double click. A new completion never reuses it.
+var menuSerial = 0
+var menuSource: list<any> = []
+var pendingMenu: dict<any> = {}
+var menuTimer = -1
+
+def EndMenu()
+  menuSource = []
+  pendingMenu = {}
+  if menuTimer >= 0
+    timer_stop(menuTimer)
+    menuTimer = -1
+  endif
+enddef
+
+def CompletionMatches(position: dict<any>): dict<any>
+  var info = complete_info(renderProtocol >= 9 ? ['items', 'matches', 'selected'] : ['items', 'selected'])
+  var candidates = get(info, 'items', [])
+  # complete_info().selected indexes all entries, including hidden ones.
+  var selection = info.selected
+  if len(candidates) != position.size && renderProtocol >= 9 && len(candidates) <= 512
+    var matched = filter(range(len(candidates)), (_, idx) => get(candidates[idx], 'match', false))
+    selection = index(matched, info.selected)
+    if info.selected >= 0 && selection < 0
+      throw 'Hidden Vim completion selection uses the compatibility view'
+    endif
+    candidates = mapnew(matched, (_, idx) => candidates[idx])
+  endif
+  if len(candidates) != position.size || selection < -1 || selection >= len(candidates)
+    throw 'Filtered Vim completion menus use the compatibility view'
+  endif
+  return {items: candidates, selected: selection}
+enddef
+
+def MenuSource(candidates: list<any>, position: dict<any>): list<any>
+  return [win_getid(), bufnr(), b:changedtick, line('.'), col('.'),
+    position.row, position.col, position.width, position.height,
+    mapnew(candidates, (_, item) => [item.word, get(item, 'abbr', ''),
+      get(item, 'kind', ''), get(item, 'menu', '')])]
+enddef
+
+def CompletionInput(request: dict<any>)
+  if !renderEnabled || renderProtocol < 9 || empty(menuSource)
+      || PositiveNumber(request, 'menu_id', 0) != menuSerial
+      || !pumvisible() || mode(1) !~# '^i' || !empty(deferredSave)
+    throw 'The native completion is no longer active'
+  endif
+  var motion = RequiredString(request, 'motion', 16)
+  var target: any = get(request, 'index', -1)
+  var position = pum_getpos()
+  var matches = CompletionMatches(position)
+  if type(target) != v:t_number || target < 0 || target >= len(matches.items)
+      || menuSource !=# MenuSource(matches.items, position)
+    throw 'The native completion list changed'
+  endif
+  if get(pendingMenu, 'accept', false)
+    throw 'The native completion is already closing'
+  endif
+  var selected = get(pendingMenu, 'target', matches.selected)
+  if motion ==# 'previous'
+    target = selected < 0 ? len(matches.items) - 1 : max([0, selected - 1])
+  elseif motion ==# 'next'
+    target = min([len(matches.items) - 1, selected + 1])
+  elseif motion !=# 'select' && motion !=# 'accept'
+    throw 'Unknown native completion motion'
+  endif
+  # Vim may dispatch an entire channel batch before reading typeahead.
+  # Reduce it to one target. Otherwise a queued second click could leave
+  # unconsumed Down keys moving the source cursor *after* acceptance.
+  pendingMenu = {target: target, accept: motion ==# 'accept'}
+  if menuTimer < 0
+    menuTimer = timer_start(0, FlushMenuInput)
+  endif
+enddef
+
+def FlushMenuInput(timer: number)
+  if timer != menuTimer
+    return
+  endif
+  menuTimer = -1
+  var input = pendingMenu
+  pendingMenu = {}
+  if empty(input) || empty(menuSource) || !pumvisible() || mode(1) !~# '^i'
+    return
+  endif
+  var position = pum_getpos()
+  var matches: dict<any>
+  try
+    matches = CompletionMatches(position)
+  catch
+    return
+  endtry
+  if menuSource !=# MenuSource(matches.items, position)
+    return
+  endif
+  var target = input.target
+  var selected = matches.selected
+  # Use Vim's non-inserting popup navigation. No host text, mappings or
+  # generated source edits cross the channel. CTRL-Y keeps CompleteDone,
+  # snippet expansion, undo and additional LSP edits in their usual order.
+  var keys = repeat(target > selected ? "\<Down>" : "\<Up>", abs(target - selected))
+  if input.accept
+    EndMenu()
+    keys ..= "\<C-Y>"
+  endif
+  if !empty(keys)
+    feedkeys(keys, 'in')
+  endif
+enddef
+
 def RenderCompletion(): dict<any>
   var position = pum_getpos()
   if mode(1) !~# '^i' || empty(position) || position.size < position.height
@@ -3027,21 +3139,9 @@ def RenderCompletion(): dict<any>
       throw 'Vim completion match highlighting uses the compatibility view'
     endif
   endfor
-  var info = complete_info(renderProtocol >= 9 ? ['items', 'matches', 'selected'] : ['items', 'selected'])
-  var candidates = get(info, 'items', [])
-  # complete_info().selected indexes all entries, including hidden ones.
-  var selection = info.selected
-  if len(candidates) != position.size && renderProtocol >= 9 && len(candidates) <= 512
-    var matched = filter(range(len(candidates)), (_, idx) => get(candidates[idx], 'match', false))
-    selection = index(matched, info.selected)
-    if info.selected >= 0 && selection < 0
-      throw 'Hidden Vim completion selection uses the compatibility view'
-    endif
-    candidates = mapnew(matched, (_, idx) => candidates[idx])
-  endif
-  if len(candidates) != position.size || selection < -1 || selection >= len(candidates)
-    throw 'Filtered Vim completion menus use the compatibility view'
-  endif
+  var matches = CompletionMatches(position)
+  var candidates = matches.items
+  var selection = matches.selected
   var widths = [0, 0, 0]
   var labels: list<list<string>> = []
   for item in candidates
@@ -3110,7 +3210,19 @@ def RenderCompletion(): dict<any>
   if len(runs) > 4096
     throw 'Vim completion exceeds the native paint budget'
   endif
-  return {view: view, default_style: normal, runs: runs}
+  var menu: dict<any> = {view: view, default_style: normal, runs: runs}
+  if renderProtocol >= 9
+    var identity = MenuSource(candidates, position)
+    if menuSource !=# identity
+      EndMenu()
+      menuSerial = menuSerial >= 2147483647 ? 1 : menuSerial + 1
+      menuSource = identity
+    endif
+    menu.menu_id = menuSerial
+    menu.first = first
+    menu.scrollbar = !!position.scrollbar
+  endif
+  return menu
 enddef
 
 # Vim does not expose popup masks through popup_getoptions(). Only a provider
@@ -3516,6 +3628,7 @@ def RenderFrame(): dict<any>
       endif
     catch
       frame.supported = false
+      EndMenu()
       frame.fallback_reason = v:exception
       frame.runs = []
       frame.windows = []
@@ -5218,6 +5331,7 @@ def Dispatch(request: dict<any>, id: number)
       RefreshRenderTheme()
       EmitRender(true)
     else
+      EndMenu()
       previousRender = ''
       previousRenderLayout = ''
       previousRenderRows = {}
@@ -5245,6 +5359,8 @@ def Dispatch(request: dict<any>, id: number)
     return  # The ordered response was included with the semantic ack.
   elseif action ==# 'pointer'
     SourcePointer(request)
+  elseif action ==# 'completion_input'
+    CompletionInput(request)
   elseif action ==# 'build'
     StartBuild(request)
   elseif action ==# 'cancel_build'
@@ -5525,6 +5641,7 @@ augroup JTermVim9Bridge
   autocmd User JTermVim9PopupChanged RenderChanged()
   autocmd User SimpleCCDecorationsChanged RenderChanged()
   autocmd WinScrolled,VimResized,OptionSet * RenderChanged()
+  autocmd CompleteDone,InsertLeave,BufLeave * EndMenu()
   autocmd CompleteChanged,CompleteDone * RenderChanged()
   autocmd QuickFixCmdPost * Changed()
   autocmd User LspDiagsUpdated,LspAttached,LspDetached,SimpleCCDiagnosticsChanged,VimrcWorkbenchChanged LspDiagnosticsChanged()
