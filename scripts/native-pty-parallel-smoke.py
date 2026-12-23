@@ -21,8 +21,13 @@ import sys
 import time
 
 APPS = ("anvil", "forge", "ember", "frost", "aether")
+CASES = ("type-128", "navigation", "repeat-taps", "type-513", "hold")
 READY_TIMEOUT = 100
 LEAD_NS = 250_000_000
+# Declared before the run, not adjusted to observed scheduling jitter.
+MAX_START_LAG_NS = 150_000_000
+MIN_HOLD_OVERLAP_NS = 100_000_000
+MIN_HOLD_NS = 650_000_000
 clock = time.monotonic_ns
 
 
@@ -62,7 +67,8 @@ def worker(app, binary, script, root):
             self.case_index += 1
             stamps, codes, observed = super().inject(keys, hold)
             self.sync = dict(ready_ns=ready, target_ns=target, first_ns=stamps[0],
-                             last_ns=stamps[-1], injected_ns=clock(), display=os.environ["DISPLAY"])
+                             last_ns=stamps[-1], injected_ns=clock(), display=os.environ["DISPLAY"],
+                             hold_dispatch=self.hold_dispatch)
             return stamps, codes, observed
 
     def record(board, *args, **kwargs):
@@ -89,6 +95,46 @@ def worker(app, binary, script, root):
         signal.setitimer(signal.ITIMER_REAL, 0)
 
 
+def assess_timing(group, name):
+    """Common-start dispatch evidence; not server or physical key timing."""
+    if (len(group) != len(APPS) or {r["app"] for r in group} != set(APPS)
+            or len({r["display"] for r in group}) != len(APPS)
+            or len({r["target_ns"] for r in group}) != 1):
+        raise RuntimeError(f"Invalid five-display start for {name}")
+    target = group[0]["target_ns"]
+    if (max(r["ready_ns"] for r in group) + LEAD_NS != target
+            or any(not (0 <= r["ready_ns"] <= target <= r["first_ns"]
+                        <= r["last_ns"] <= r["injected_ns"]) for r in group)):
+        raise RuntimeError(f"Invalid five-display start for {name}")
+    first = [r["first_ns"] for r in group]
+    report = dict(case=name, scope="common-start dispatch (not physical input)",
+                  first_key_spread_ns=max(first) - min(first),
+                  maximum_start_lag_ns=max(first) - target,
+                  max_allowed_start_lag_ns=MAX_START_LAG_NS)
+    common = report["maximum_start_lag_ns"] <= MAX_START_LAG_NS
+    report["common_start_proven"] = common
+    if name == "hold":
+        holds = [r.get("hold_dispatch") for r in group]
+        if any(h is None for h in holds):
+            report.update(hold_overlap_proven=False, timing_proven=False,
+                          reason="Missing explicit hold dispatch boundaries")
+            return report
+        for r, h in zip(group, holds):
+            if not (r["first_ns"] == r["last_ns"] <= h["down_flushed_ns"]
+                    <= h["up_started_ns"] <= h["up_flushed_ns"] <= r["injected_ns"]):
+                raise RuntimeError(f"Invalid hold dispatch interval for {r['app']}")
+        overlap = min(h["up_started_ns"] for h in holds) - max(h["down_flushed_ns"] for h in holds)
+        shortest = min(h["up_started_ns"] - h["down_flushed_ns"] for h in holds)
+        held = overlap >= MIN_HOLD_OVERLAP_NS and shortest >= MIN_HOLD_NS
+        report.update(scope="overlap of client hold dispatch intervals (not server or physical input)",
+                      hold_overlap_ns=overlap, min_required_overlap_ns=MIN_HOLD_OVERLAP_NS,
+                      shortest_hold_ns=shortest, min_required_hold_ns=MIN_HOLD_NS,
+                      hold_overlap_proven=held, timing_proven=common and held)
+    else:
+        report["timing_proven"] = common
+    return report
+
+
 def collect(root):
     summary, rows = {}, []
     for app in APPS:
@@ -100,26 +146,26 @@ def collect(root):
                        for line in (work / "rx.jsonl").read_text().splitlines())
         if raw != b"q" + b"".join(bytes.fromhex(r["actual_hex"]) for r in trials):
             raise RuntimeError(f"Unaccounted input bytes for {app}")
-        if (len(trials) != 5 or len({r["case"] for r in trials}) != 5
-                or info["total"] != 5 or info["passed"] != sum(r["ok"] for r in trials)):
+        if (tuple(r["case"] for r in trials) != CASES
+                or info["total"] != len(CASES) or info["passed"] != sum(r["ok"] for r in trials)):
             raise RuntimeError(f"Incomplete trial set for {app}")
         info["status"] = "pass" if all(r["ok"] for r in trials) else "fail"
         summary[app] = info
         rows.extend(dict(app=app, **r) for r in trials)
+    timing = []
     for name in dict.fromkeys(r["case"] for r in rows):
         group = [r for r in rows if r["case"] == name]
-        if (len(group) != len(APPS) or {r["app"] for r in group} != set(APPS)
-                or len({r["display"] for r in group}) != len(APPS)
-                or len({r["target_ns"] for r in group}) != 1
-                or max(r["ready_ns"] for r in group) + LEAD_NS != group[0]["target_ns"]
-                or min(r["first_ns"] for r in group) < group[0]["target_ns"]):
-            raise RuntimeError(f"Invalid five-display start for {name}")
-        times = [r["first_ns"] for r in group]
-        print(f'{name}: first-key spread {(max(times)-min(times))/1e6:.3f} ms')
+        receipt = assess_timing(group, name)
+        timing.append(receipt)
+        print(f'{name}: first-key spread {receipt["first_key_spread_ns"]/1e6:.3f} ms; '
+              f'timing {"proven" if receipt["timing_proven"] else "inconclusive"}')
+    (root / "pty-parallel-timing.json").write_text(json.dumps(timing, indent=2) + "\n")
     (root / "pty-parallel.json").write_text(json.dumps(summary, indent=2) + "\n")
     (root / "pty-parallel.jsonl").write_text("".join(
         json.dumps(r, separators=(",", ":")) + "\n" for r in rows))
-    return all(r["ok"] for r in rows)
+    # Keep byte integrity and timing evidence separately inspectable, even
+    # when a late participant prevents the parallel claim.
+    return all(r["ok"] for r in rows) and all(r["timing_proven"] for r in timing)
 
 
 def entries(values):

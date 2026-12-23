@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+"""Pure receipt validation regressions; does not launch a terminal or X11."""
+import ast
+import ctypes
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+spec = importlib.util.spec_from_file_location(
+    "parallel", Path(__file__).with_name("native-pty-parallel-smoke.py"))
+parallel = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(parallel)
+
+MS = 1_000_000
+TARGET = 1_000 * MS
+
+
+def rows(name="hold", offsets=(0, 1, 2, 3, 4), hold_ms=650):
+    result = []
+    for app, offset, display in zip(parallel.APPS, offsets, range(5)):
+        first = TARGET + offset * MS
+        row = dict(app=app, display=f":{203 + display}", case=name,
+                   ready_ns=TARGET - parallel.LEAD_NS, target_ns=TARGET,
+                   first_ns=first, last_ns=first, injected_ns=first + (hold_ms + 3) * MS,
+                   ok=True, actual_hex="68")
+        row["hold_dispatch"] = dict(down_flushed_ns=first + MS,
+                                    up_started_ns=first + (1 + hold_ms) * MS,
+                                    up_flushed_ns=first + (2 + hold_ms) * MS) if name == "hold" else None
+        result.append(row)
+    return result
+
+
+class TimingTests(unittest.TestCase):
+    def test_overlap(self):
+        result = parallel.assess_timing(rows(), "hold")
+        self.assertTrue(result["timing_proven"])
+        self.assertEqual(result["hold_overlap_ns"], 646 * MS)
+
+    def test_serialized_bytes_are_not_parallel(self):
+        result = parallel.assess_timing(rows(offsets=(0, 700, 1400, 2100, 2800)), "hold")
+        self.assertFalse(result["timing_proven"])
+        self.assertLess(result["hold_overlap_ns"], 0)
+
+    def test_late_even_with_overlap(self):
+        result = parallel.assess_timing(rows(offsets=(151, 152, 153, 154, 155)), "hold")
+        self.assertTrue(result["hold_overlap_proven"])
+        self.assertFalse(result["timing_proven"])
+
+    def test_short_hold(self):
+        self.assertFalse(parallel.assess_timing(rows(hold_ms=649), "hold")["timing_proven"])
+
+    def test_flush_delay_leaves_no_overlap(self):
+        data = rows()
+        last = data[-1]
+        last["injected_ns"] += 800 * MS
+        for key in last["hold_dispatch"]:
+            last["hold_dispatch"][key] += 800 * MS
+        result = parallel.assess_timing(data, "hold")
+        self.assertTrue(result["common_start_proven"])
+        self.assertFalse(result["hold_overlap_proven"])
+
+    def test_missing_hold_is_inconclusive(self):
+        data = rows()
+        data[-1].pop("hold_dispatch")
+        self.assertFalse(parallel.assess_timing(data, "hold")["timing_proven"])
+
+    def test_short_case_only_common_start(self):
+        result = parallel.assess_timing(rows("type-128"), "type-128")
+        self.assertTrue(result["timing_proven"])
+        self.assertNotIn("hold_overlap_proven", result)
+
+    def test_threshold_inclusive(self):
+        self.assertTrue(parallel.assess_timing(rows("type-128", offsets=(0, 1, 2, 3, 150)), "type-128")["timing_proven"])
+        self.assertFalse(parallel.assess_timing(rows("type-128", offsets=(0, 1, 2, 3, 151)), "type-128")["timing_proven"])
+
+    def test_invalid_receipts(self):
+        for key, value in [("display", ":203"), ("target_ns", TARGET + MS),
+                           ("first_ns", TARGET - MS), ("ready_ns", TARGET),
+                           ("injected_ns", TARGET - MS), ("app", parallel.APPS[0])]:
+            with self.subTest(key=key):
+                data = rows()
+                data[-1][key] = value
+                with self.assertRaises(RuntimeError):
+                    parallel.assess_timing(data, "hold")
+        data = rows()
+        data[-1]["hold_dispatch"]["up_flushed_ns"] = TARGET - MS
+        with self.assertRaises(RuntimeError):
+            parallel.assess_timing(data, "hold")
+
+
+class CollectorTests(unittest.TestCase):
+    def make_receipts(self, root, hold_offsets):
+        fixture = {app: [] for app in parallel.APPS}
+        for name in ("type-128", "navigation", "repeat-taps", "type-513", "hold"):
+            for r in rows(name, hold_offsets if name == "hold" else (0, 1, 2, 3, 4)):
+                fixture[r["app"]].append({k: v for k, v in r.items() if k != "app"})
+        for app, trials in fixture.items():
+            path = root / app
+            work = path / app
+            work.mkdir(parents=True)
+            (path / "summary.json").write_text(json.dumps({app: dict(total=5, passed=5)}))
+            (work / "trials.jsonl").write_text("".join(json.dumps(r) + "\n" for r in trials))
+            (work / "rx.jsonl").write_text(json.dumps([1, "71" + "68" * 5]) + "\n")
+
+    def test_accepted_receipts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_receipts(root, (0, 1, 2, 3, 4))
+            self.assertTrue(parallel.collect(root))
+            self.assertEqual(len(json.loads((root / "pty-parallel-timing.json").read_text())), 5)
+
+    def test_failed_overlap_keeps_byte_receipts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_receipts(root, (0, 700, 1400, 2100, 2800))
+            self.assertFalse(parallel.collect(root))
+            timing = json.loads((root / "pty-parallel-timing.json").read_text())
+            self.assertFalse(timing[-1]["timing_proven"])
+            self.assertEqual(len((root / "pty-parallel.jsonl").read_text().splitlines()), 25)
+            self.assertTrue(all(x["status"] == "pass" for x in json.loads((root / "pty-parallel.json").read_text()).values()))
+
+    def test_missing_hold_cannot_pass_as_another_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_receipts(root, (0, 1, 2, 3, 4))
+            for app in parallel.APPS:
+                path = root / app / app / "trials.jsonl"
+                trials = [json.loads(line) for line in path.read_text().splitlines()]
+                trials[-1]["case"] = "other"
+                path.write_text("".join(json.dumps(r) + "\n" for r in trials))
+            with self.assertRaisesRegex(RuntimeError, "Incomplete trial set"):
+                parallel.collect(root)
+
+    def test_unaccounted_bytes_still_fail(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_receipts(root, (0, 1, 2, 3, 4))
+            with (root / "anvil" / "anvil" / "rx.jsonl").open("a") as stream:
+                stream.write(json.dumps([2, "68"]) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "Unaccounted input bytes"):
+                parallel.collect(root)
+
+
+class InjectionBoundaryTests(unittest.TestCase):
+    def test_inject_records_dispatch_boundaries_and_resets_between_cases(self):
+        # Exercise the exact method with a fake X client and monotonic clock;
+        # no native key events or real sleep.
+        tree = ast.parse(Path(__file__).with_name("native-pty-burst-smoke.py").read_text())
+        native = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "NativeKeys")
+        method = next(n for n in native.body if isinstance(n, ast.FunctionDef) and n.name == "inject")
+        elapsed = 0
+        events = []
+
+        def clock():
+            nonlocal elapsed
+            elapsed += MS
+            return elapsed
+
+        def sleep(seconds):
+            nonlocal elapsed
+            self.assertEqual(seconds, .65)
+            events.append("sleep")
+            elapsed += 650 * MS
+
+        env = dict(c=ctypes, clock=clock, time=SimpleNamespace(sleep=sleep))
+        exec(compile(ast.Module(body=[method], type_ignores=[]), "<inject>", "exec"), env)
+        board = SimpleNamespace(focused=lambda: 7, focus=7, keycode=lambda _: 42, display=1,
+                                x=SimpleNamespace(XFlush=lambda *_: events.append("flush"),
+                                                  XSync=lambda *_: events.append("sync"),
+                                                  XCheckTypedEvent=lambda *_: 0),
+                                xt=SimpleNamespace(XTestFakeKeyEvent=lambda _, code, pressed, delay:
+                                                   events.append((code, pressed)) or True))
+        stamps, codes, _ = env["inject"](board, ["h"], True)
+        self.assertEqual(codes, [42])
+        self.assertEqual(events, [(42, 1), "flush", "sleep", (42, 0), "flush", "sync"])
+        h = board.hold_dispatch
+        self.assertLess(stamps[0], h["down_flushed_ns"])
+        self.assertGreaterEqual(h["up_started_ns"] - h["down_flushed_ns"], 650 * MS)
+        self.assertGreater(h["up_flushed_ns"], h["up_started_ns"])
+        env["inject"](board, ["q"], False)
+        self.assertIsNone(board.hold_dispatch)
+
+
+if __name__ == "__main__":
+    unittest.main()

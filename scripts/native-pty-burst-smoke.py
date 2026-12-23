@@ -157,15 +157,25 @@ class NativeKeys(burst.Keyboard):
             raise RuntimeError("Native window lost keyboard focus")
         codes = [self.keycode(k) for k in keys]
         stamps = []
+        self.hold_dispatch = None
+        if hold and len(codes) != 1:
+            raise ValueError("Hold timing requires one key")
         for code in codes:
             stamps.append(clock())
             for pressed in (1, 0):
+                if hold and not pressed:
+                    up_started = clock()
                 if not self.xt.XTestFakeKeyEvent(self.display, code, pressed, 0):
                     raise RuntimeError("XTEST key injection failed")
                 if hold and pressed:
                     self.x.XFlush(self.display)
+                    down_flushed = clock()
                     time.sleep(.65)
             self.x.XFlush(self.display)
+            if hold:
+                self.hold_dispatch = dict(down_flushed_ns=down_flushed,
+                                          up_started_ns=up_started,
+                                          up_flushed_ns=clock())
         self.x.XSync(self.display, 0)
         observed = []
         event = (c.c_long * 24)()

@@ -208,6 +208,7 @@ jobs:
         shell: bash
         run: |
           python3 scripts/test-terminal-family-evidence.py
+          python3 scripts/test-native-pty-parallel-smoke.py
           evidence="$RUNNER_TEMP/terminal-family-evidence"
           python3 scripts/terminal-family-evidence.py --offline --expected-core "$GITHUB_SHA" --output "$evidence"
           {
