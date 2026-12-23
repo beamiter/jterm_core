@@ -323,6 +323,22 @@ clearing, and typing in search and the composer. Screenshots record the
 count and first invalid position reported by `i`. The local checks never
 send a path toggle, paste text or submit a prompt.
 
+To test type-ahead, use the same executables and fixture with
+`scripts/native-codex-burst-smoke.py --intervals 0,5,30 --rounds 3`,
+omitting `--collection`. It needs libXtst and a new output directory.
+The X11 driver sends individual key presses and releases. After each
+sequence it checks both the clipboard and the retained collection with
+a separate copy command. For example, `azl` should leave the clipboard
+unchanged and a later `w` should still find an empty collection.
+`a0` should immediately include the new selection. A requested delay of
+zero means no intentional gap. The log records the observed send spacing.
+Clipboard timing includes the cost of reading back through xclip.
+
+The reader may still display the path after accepting its second toggle.
+Queued collection commands wait for a focused file preview on the same
+foreground job and attachment. The adapters never infer an editor or
+viewer request from a queued text payload.
+
 The `0` export groups files in first-seen order, sorts their ranges and
 merges overlapping or adjacent lines. Gaps are never included. The original
 slots remain available with `1`–`8`. Numeric exports omit parent directories
