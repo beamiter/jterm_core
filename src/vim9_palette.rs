@@ -1086,6 +1086,10 @@ mod tests {
         snapshot.line = 7;
         snapshot.column = 12;
         for (query, action) in [
+            ("peek", SimplePeekText),
+            ("Peek project text", SimplePeekText),
+            ("项目文本预览", SimplePeekText),
+            ("预览光标词", SimplePeekText),
             ("simpleterminal 返回本项目终端", SimpleTerminalProject),
             ("simpleterminal 选择本项目终端", SimpleTerminalProjectPick),
             ("simpleterminal 搜索终端会话", SimpleTerminalPick),

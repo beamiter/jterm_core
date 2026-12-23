@@ -485,7 +485,7 @@ def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the 137 fixed
+accepts only `definition`, `hover`, `references`, `format` and the 138 fixed
 `simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
 IDs first. The bridge reads the first 144 entries before filtering and
 deduplicating, so unknown IDs and duplicates use input slots. Existing typed
@@ -548,6 +548,7 @@ all text input, item selection and confirmation.
 | `simple_git_review`, `simple_git_review_staged` | Review Git changes by layer or staged changes only |
 | `simple_timeline`, `simple_timeline_undo` | Inspect file history and undo branches |
 | `simple_next_project_diagnostic`, `simple_prev_project_diagnostic` | Navigate project diagnostics |
+| `simple_peek_text` | Peek project text at the cursor without a language server (`>peek` or `>项目文本预览`) |
 | `simple_peek_definition`, `simple_peek_references` | Peek at definitions and references |
 | `simple_rename_preview`, `simple_format_preview`, `simple_imports_preview`, `simple_fix_preview` | Preview language edits |
 | `simple_task_history`, `simple_task_log`, `simple_task_find` | Browse task history, inspect logs or search output |
@@ -595,7 +596,7 @@ A cursor move before dispatch therefore rejects the action even when the
 buffer's changedtick has not changed. Both coordinates must be positive
 integers and match the current cursor. Supplying only one is invalid. For
 the 64 pre-v13 actions, older hosts may omit both fields and retain the
-earlier source-identity checks. The 57 newer actions require both fields.
+earlier source-identity checks. All newer actions require both fields.
 
 When `simple_quick_open` is available and the optional query hook exists, the
 bridge also advertises `simple_quick_query`. The hook receives one string
@@ -606,6 +607,13 @@ The synthetic capability occupies no action slot and cannot be invoked as a
 ```json
 {"id":43,"action":"workbench_query","query":"@handle_event","window":1001,"buffer":3,"changedtick":7,"line":12,"column":5}
 ```
+
+With both `simple_quick_query` and `simple_peek_text`, Quick Open shows
+`!!price` as “Peek project text · price”. The bridge sends the original query
+to Vim, which searches local files and unsaved buffers. An empty `!!` uses
+the word at the source cursor. Use `! !price` to search for a leading bang.
+If the preview capability changes while the picker is open, reopen it to
+select the new operation. Older sessions keep their single-prefix behavior.
 
 The optional `VimrcWorkbenchQueryV2` hook adds `simple_quick_query_v2`
 only alongside `simple_quick_query`. The same source-bound request routes

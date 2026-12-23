@@ -140,7 +140,8 @@ endfunction
             'simple_disk_diff', 'simple_git_pick_diff', 'simple_git_pick_log',
             'simple_git_pick_file_log', 'simple_git_review', 'simple_git_review_staged',
             'simple_timeline', 'simple_timeline_undo', 'simple_next_project_diagnostic',
-            'simple_prev_project_diagnostic', 'simple_peek_definition', 'simple_peek_references',
+            'simple_prev_project_diagnostic', 'simple_peek_text',
+            'simple_peek_definition', 'simple_peek_references',
             'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
             'simple_fix_preview', 'simple_task_history', 'simple_task_log',
             'simple_task_find', 'simple_replace',
@@ -173,6 +174,24 @@ endfunction
         e.request("workbench", command="simple_actions", ok=False, **self.source(e.snapshot()))
         self.assertEqual((self.root / "workbench-actions.marker").read_text().splitlines(),
                          ["simple_files", *actions])
+
+    def test_peek_text_requires_a_live_provider_and_the_original_cursor(self):
+        e = self.editor()
+        e.ex("call setline(1, '中 price cost') | call cursor(1, 5)")
+        old = e.snapshot()
+        self.assertNotIn("simple_peek_text", old["capabilities"])
+        e.request("workbench", command="simple_peek_text", ok=False, **self.source(old))
+        # Text Peek can be the only provider, even without a language server.
+        e.ex("let g:workbench_actions = ['simple_peek_text']")
+        state = e.snapshot()
+        self.assertIn("simple_peek_text", state["capabilities"])
+        e.ex("call cursor(1, 11)")
+        e.request("workbench", command="simple_peek_text", ok=False, **self.source(state))
+        current = self.source(e.snapshot())
+        e.request("workbench", command="simple_peek_text", **current)
+        e.ex("let g:workbench_actions = []")
+        e.request("workbench", command="simple_peek_text", ok=False, **current)
+        self.assertEqual((self.root / "workbench-actions.marker").read_text(), "simple_peek_text\n")
 
     def test_quick_query_is_a_negotiated_data_request(self):
         e = self.query_editor()

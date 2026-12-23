@@ -16,11 +16,17 @@ enum Activation {
     File(Vim9FileAction),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PickerRoute {
+    SinglePrefix(&'static str),
+    PeekText,
+}
+
 /// A Vimrc picker or direct result. Cache this object with the row until the
 /// input changes, so a background snapshot cannot retarget an activation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Vim9SimpleQuery {
-    label: &'static str,
+    route: PickerRoute,
     query: Option<String>,
     window: i64,
     buffer: i64,
@@ -122,6 +128,20 @@ impl Vim9SimpleQuery {
         })
     }
 
+    // Older Vim sessions interpret "!!word" as a search for "!word".
+    // Keep "! !word" available for that literal search in either session.
+    fn picker_route(input: &str, snapshot: &Vim9Snapshot) -> Option<PickerRoute> {
+        if input.starts_with("!!")
+            && snapshot
+                .capabilities
+                .iter()
+                .any(|id| id == super::Vim9WorkbenchAction::SimplePeekText.capability())
+        {
+            return Some(PickerRoute::PeekText);
+        }
+        Self::route(input).map(PickerRoute::SinglePrefix)
+    }
+
     pub(super) fn valid_text(input: &str) -> bool {
         input.len() <= MAX_QUERY_CHARS * 4
             && input.chars().count() <= MAX_QUERY_CHARS
@@ -132,7 +152,7 @@ impl Vim9SimpleQuery {
     /// `None` leaves the existing file/command picker in control. A recognized
     /// but invalid query stays a disabled result and cannot open a file.
     pub fn parse(input: &str, snapshot: &Vim9Snapshot) -> Option<Self> {
-        let label = Self::route(input)?;
+        let route = Self::picker_route(input, snapshot)?;
         if input.starts_with('[') && !Self::file_picker(snapshot) {
             return None;
         }
@@ -140,7 +160,7 @@ impl Vim9SimpleQuery {
             return None;
         }
         Self::supported(snapshot).then(|| Self {
-            label,
+            route,
             query: Self::valid_text(input).then(|| input.to_owned()),
             window: snapshot.window,
             buffer: snapshot.buffer,
@@ -244,16 +264,20 @@ impl Vim9SimpleQuery {
         if let Some(target) = &self.target {
             return target.title();
         }
-        // Prefixes are single ASCII bytes. Control characters and excessive
-        // input are never copied to the result row.
+        let (label, prefix_len) = match self.route {
+            PickerRoute::SinglePrefix(label) => (label, 1),
+            PickerRoute::PeekText => ("Peek project text", 2),
+        };
+        // Strip only the negotiated ASCII prefix from the display text.
+        // The command keeps the original query intact.
         let text = self
             .query
             .as_deref()
-            .map_or("", |s| s[1..].trim_start_matches(' '));
+            .map_or("", |s| s[prefix_len..].trim_start_matches(' '));
         if text.is_empty() {
-            self.label.to_owned()
+            label.to_owned()
         } else {
-            format!("{} · {text}", self.label)
+            format!("{label} · {text}")
         }
     }
 
@@ -281,6 +305,9 @@ impl Vim9SimpleQuery {
             .query
             .as_deref()
             .ok_or("Enter up to 256 characters without control characters")?;
+        if Self::picker_route(query, snapshot) != Some(self.route) {
+            return Err("The Vim picker changed. Reopen Quick Open");
+        }
         if self.activation == Activation::Peek && !Self::can_peek(snapshot) {
             return Err("The JVide preview is no longer available");
         }
@@ -577,6 +604,51 @@ mod tests {
         state.capabilities = vec!["simple_quick_open".into()];
         assert!(Vim9SimpleQuery::parse(input, &state).is_none());
         assert!(row.command(&state).is_err());
+    }
+
+    #[test]
+    fn project_text_preview_strips_only_the_display_prefix() {
+        let mut state = editor();
+        state.capabilities.push("simple_peek_text".into());
+        for (input, title) in [
+            ("!!", "Peek project text"),
+            ("!!价格🦀", "Peek project text · 价格🦀"),
+            ("!!  中文 | quit  ", "Peek project text · 中文 | quit  "),
+            ("!!!foo", "Peek project text · !foo"),
+            ("! !foo", "Search text · !foo"),
+            ("!词", "Search text · 词"),
+        ] {
+            let row = Vim9SimpleQuery::parse(input, &state).unwrap();
+            let rows = row.rows(&state, 8);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].title(), title);
+            let frame = rows[0].command(&state).unwrap().frame(1).unwrap();
+            let data = serde_json::from_slice::<Value>(&frame).unwrap();
+            assert_eq!(data["action"], "workbench_query");
+            assert_eq!(data["query"], input);
+        }
+        let invalid = Vim9SimpleQuery::parse("!!词\n", &state).unwrap();
+        assert_eq!(invalid.title(), "Peek project text");
+        assert!(invalid.command(&state).is_err());
+        state.capabilities.remove(0);
+        assert!(Vim9SimpleQuery::parse("!!", &state).is_none());
+    }
+
+    #[test]
+    fn cached_double_bang_queries_never_switch_between_search_and_preview() {
+        let old = editor();
+        let mut new = old.clone();
+        new.capabilities.push("simple_peek_text".into());
+        let search = Vim9SimpleQuery::parse("!!价格", &old).unwrap();
+        assert_eq!(search.title(), "Search text · !价格");
+        assert!(search.command(&old).is_ok());
+        assert!(search.command(&new).is_err());
+        let preview = Vim9SimpleQuery::parse("!!价格", &new).unwrap();
+        assert!(preview.unavailable_reason(&old).is_some());
+        assert!(preview.command(&old).is_err());
+        let literal = Vim9SimpleQuery::parse("! !价格", &new).unwrap();
+        assert_eq!(literal.title(), "Search text · !价格");
+        assert!(literal.command(&old).is_ok());
     }
 
     #[test]

@@ -227,6 +227,34 @@ for line in sys.stdin:
         self.assertIn("cursor changed", stale["error"])
         self.assertEqual(self.capture(e, "len(popup_list())"), 0)
 
+    @unittest.skipUnless((VIMRC_ROOT / "config/lsp/peek_text.vim").is_file(), "Needs JVide text Peek")
+    def test_native_peek_text_uses_unsaved_matches_without_a_language_server(self):
+        from test_render_popups import PopupEditor
+
+        class PickerEditor(PopupEditor):
+            render_protocol = 7
+
+        (self.root / ".git").mkdir()
+        e = self.editor(editor_class=PickerEditor)
+        e.ex("call setline(1, '中 price cost price') | call cursor(1, 5)")
+        source = e.snapshot()
+        self.assertIn("simple_peek_text", source["capabilities"])
+        self.assertTrue(e.gui_frame()["supported"])
+        e.screen.clear()
+        self.workbench(e, "simple_peek_text", state=source)
+        self.assert_pty_text(e, b"1/2")
+        frame = e.gui_frame()
+        self.assertTrue(frame["supported"], frame["fallback_reason"])
+        self.assertEqual(len(frame["popups"]), 1)
+        text = "".join(run["text"] for run in frame["popups"][0]["runs"])
+        self.assertIn("项目文本", text)
+        self.assertIn("price", text)
+        self.assertIn("1/2", text)
+        e.keys("\x1b")
+        self.assertEqual(self.capture(e, "[len(popup_list()), getline(1), col('.')]"),
+                         [0, "中 price cost price", 5])
+        self.assertEqual(e.file.read_text(encoding="utf-8"), "original line\nsecond line\n")
+
     def test_simplecc_definition_and_diagnostics_use_real_plugin_runtime(self):
         e = self.editor(start_cc=True)
         e.state_where(lambda s: s.get("workbench", {}).get("diagnostics", {}).get("error") == 1)

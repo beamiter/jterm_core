@@ -93,6 +93,7 @@ pub enum Vim9WorkbenchAction {
     SimpleTimelineUndo,
     SimpleNextProjectDiagnostic,
     SimplePrevProjectDiagnostic,
+    SimplePeekText,
     SimplePeekDefinition,
     SimplePeekReferences,
     SimpleRenamePreview,
@@ -158,7 +159,7 @@ impl Vim9WorkbenchAction {
         (Self::SimpleFileItems, "This file"),
     ];
 
-    pub const ALL: [Self; 137] = [
+    pub const ALL: [Self; 138] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -245,6 +246,7 @@ impl Vim9WorkbenchAction {
         Self::SimpleTimelineUndo,
         Self::SimpleNextProjectDiagnostic,
         Self::SimplePrevProjectDiagnostic,
+        Self::SimplePeekText,
         Self::SimplePeekDefinition,
         Self::SimplePeekReferences,
         Self::SimpleRenamePreview,
@@ -386,6 +388,7 @@ impl Vim9WorkbenchAction {
             Self::SimpleTimelineUndo => "simple_timeline_undo",
             Self::SimpleNextProjectDiagnostic => "simple_next_project_diagnostic",
             Self::SimplePrevProjectDiagnostic => "simple_prev_project_diagnostic",
+            Self::SimplePeekText => "simple_peek_text",
             Self::SimplePeekDefinition => "simple_peek_definition",
             Self::SimplePeekReferences => "simple_peek_references",
             Self::SimpleRenamePreview => "simple_rename_preview",
@@ -528,6 +531,7 @@ impl Vim9WorkbenchAction {
             Self::SimpleTimelineUndo => "Simple: Browse undo history and restore text",
             Self::SimpleNextProjectDiagnostic => "Simple: Next diagnostic in project",
             Self::SimplePrevProjectDiagnostic => "Simple: Previous diagnostic in project",
+            Self::SimplePeekText => "Simple: Peek project text",
             Self::SimplePeekDefinition => "Simple: Peek definition",
             Self::SimplePeekReferences => "Simple: Peek references",
             Self::SimpleRenamePreview => "Simple: Preview symbol rename",
@@ -746,6 +750,12 @@ impl Vim9WorkbenchAction {
             Self::SimplePrevProjectDiagnostic => {
                 &["simplecc previous project diagnostic", "跳到上一条项目诊断"]
             }
+            Self::SimplePeekText => &[
+                "peek project text at cursor",
+                "JVidePeek",
+                "预览光标词在项目中的文本匹配",
+                "项目文本预览",
+            ],
             Self::SimplePeekDefinition => &["simplecc peek definition", "预览符号定义"],
             Self::SimplePeekReferences => &["simplecc peek references", "预览符号引用"],
             Self::SimpleRenamePreview => &["simplecc rename preview", "预览符号重命名"],
