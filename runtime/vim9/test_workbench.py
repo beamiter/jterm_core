@@ -215,6 +215,33 @@ endfunction
         e.request("workbench", command=command, ok=False, **self.source(current))
         self.assertEqual((self.root / "workbench-actions.marker").read_text(), command + "\n")
 
+    def test_call_hierarchy_rechecks_direction_source_and_active_picker(self):
+        e = self.editor()
+        incoming, outgoing = "simple_incoming_calls", "simple_outgoing_calls"
+        e.ex(f"let g:workbench_actions = ['{incoming}', '{outgoing}']")
+        e.ex("call setline(1, '中 caller()') | call cursor(1, 5)")
+        source = self.source(e.snapshot())
+        self.assertEqual(source["column"], 5)
+        e.request("workbench", command=incoming, **source)
+        e.ex("call cursor(1, 1)")
+        stale = e.request("workbench", command=outgoing, ok=False, **source)
+        self.assertIn("cursor changed", stale["error"])
+        e.ex("call setline(1, '中 callee()') | call cursor(1, 5)")
+        stale = e.request("workbench", command=incoming, ok=False, **source)
+        self.assertIn("source changed", stale["error"])
+        current = self.source(e.snapshot())
+        e.ex(f"let g:workbench_actions = ['{outgoing}']")
+        refused = e.request("workbench", command=incoming, ok=False, **current)
+        self.assertIn("unavailable", refused["error"])
+        e.ex("let g:picker = popup_create(['callee'], {}) | "
+             "call setwinvar(g:picker, 'jterm_native_popup_keys', 1)")
+        busy = e.request("workbench", command=outgoing, ok=False, **current)
+        self.assertIn("picker", busy["error"])
+        e.ex("call popup_close(g:picker)")
+        e.request("workbench", command=outgoing, **current)
+        self.assertEqual((self.root / "workbench-actions.marker").read_text().splitlines(),
+                         [incoming, outgoing])
+
     def test_quick_query_is_a_negotiated_data_request(self):
         e = self.query_editor()
         state = e.snapshot()

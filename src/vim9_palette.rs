@@ -401,6 +401,9 @@ fn workbench_unavailable_reason(
         {
             "Language actions are paused by large-file protection"
         }
+        Some("simplecc") if matches!(action, SimpleIncomingCalls | SimpleOutgoingCalls) => {
+            "Open a code buffer with language server support for call hierarchy"
+        }
         Some("simpletree") if !state.tree.available => {
             "Requires SimpleTree or the remote tree provider"
         }
@@ -1018,6 +1021,77 @@ mod tests {
             snapshot.mode = "n".into();
             snapshot.capabilities.clear();
             assert!(command.command(&snapshot).is_err());
+        }
+    }
+
+    #[test]
+    fn call_hierarchy_aliases_keep_the_requested_direction_ahead_of_recent_commands() {
+        use Vim9WorkbenchAction::{SimpleIncomingCalls, SimpleOutgoingCalls};
+        let callers = Vim9PaletteCommand::Workbench(SimpleIncomingCalls);
+        let callees = Vim9PaletteCommand::Workbench(SimpleOutgoingCalls);
+        for (command, opposite, queries) in [
+            (
+                callers,
+                callees,
+                [
+                    ">callers",
+                    ">调用方",
+                    ">调用者",
+                    ">incoming calls",
+                    ">SimpleCC CALLERS",
+                ],
+            ),
+            (
+                callees,
+                callers,
+                [
+                    ">callees",
+                    ">被调用方",
+                    ">被调用者",
+                    ">outgoing calls",
+                    ">SimpleCC CALLEES",
+                ],
+            ),
+        ] {
+            let recent = [opposite.id().to_owned()];
+            for query in queries {
+                let filter = vim9_palette_query(query).unwrap();
+                assert_eq!(
+                    matches_with_recent(filter, 1, &recent),
+                    [command],
+                    "{query}"
+                );
+            }
+        }
+        for query in ["callers", "./>callees", "@调用方", "#被调用方"] {
+            assert_eq!(vim9_palette_query(query), None);
+        }
+        assert!(matches_with_recent("simplegit 调用方", 256, &[]).is_empty());
+    }
+
+    #[test]
+    fn call_hierarchy_requires_the_matching_live_capability() {
+        use Vim9WorkbenchAction::{SimpleIncomingCalls, SimpleOutgoingCalls};
+        let callers = Vim9PaletteCommand::Workbench(SimpleIncomingCalls);
+        let callees = Vim9PaletteCommand::Workbench(SimpleOutgoingCalls);
+        let mut snapshot = connected();
+        snapshot.window = 1001;
+        snapshot.buffer = 4;
+        snapshot.workbench.provider = "simple".into();
+        snapshot.workbench.lsp.available = true;
+        for (enabled, disabled) in [(callers, callees), (callees, callers)] {
+            snapshot.capabilities = vec![enabled.id().into()];
+            assert!(enabled.command(&snapshot).is_ok());
+            assert!(disabled
+                .command(&snapshot)
+                .unwrap_err()
+                .contains("call hierarchy"));
+            snapshot.workbench.large_file = true;
+            assert!(disabled
+                .command(&snapshot)
+                .unwrap_err()
+                .contains("large-file"));
+            snapshot.workbench.large_file = false;
         }
     }
 

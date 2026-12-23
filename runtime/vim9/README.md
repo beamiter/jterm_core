@@ -485,7 +485,7 @@ def g:VimrcWorkbenchDiagnostics(): dict<any>
 ```
 
 The first hook returns available actions for the **current** buffer. The bridge
-accepts only `definition`, `hover`, `references`, `format` and the 138 fixed
+accepts only `definition`, `hover`, `references`, `format` and the 139 fixed
 `simple_*` IDs in `Vim9WorkbenchAction::ALL`. The provider should put those
 IDs first. The bridge reads the first 144 entries before filtering and
 deduplicating, so unknown IDs and duplicates use input slots. Existing typed
@@ -777,7 +777,15 @@ lists and hierarchy selection. The live workspace-symbol picker uses its
 existing filtered popup on the compatibility surface; signature help uses
 the provider's opted-in native passive text popup when supported. Search
 `>simple implementation`, `>simple type definition`, `>workspace symbols`,
-`>incoming calls`, `>supertypes` or `>signature help` in any frontend.
+`>supertypes` or `>signature help` in any frontend.
+
+To browse the call hierarchy, put the cursor on a symbol and use Quick Open.
+`>callers`, `>调用方` and `>incoming calls` show who calls the symbol.
+`>callees`, `>被调用方` and `>outgoing calls` show what it calls. The older
+`>调用者` and `>被调用者` aliases also work. Each direction remains searchable
+when unavailable. On activation the bridge rechecks the requested direction,
+window, buffer, change tick and cursor byte position. Finish the current
+native Vim picker before starting another workbench action.
 
 Tree actions reuse the vimrc's remote-aware commands when present, so a remote
 workspace is not silently redirected to a local tree. Reveal requires a named

@@ -462,8 +462,8 @@ impl Vim9WorkbenchAction {
             Self::SimpleImplementation => "Simple: Go to implementation",
             Self::SimpleTypeDefinition => "Simple: Go to type definition",
             Self::SimpleWorkspaceSymbols => "Simple: Search workspace symbols",
-            Self::SimpleIncomingCalls => "Simple: Show incoming calls",
-            Self::SimpleOutgoingCalls => "Simple: Show outgoing calls",
+            Self::SimpleIncomingCalls => "Simple: Show incoming calls (callers)",
+            Self::SimpleOutgoingCalls => "Simple: Show outgoing calls (callees)",
             Self::SimpleSupertypes => "Simple: Show supertypes",
             Self::SimpleSubtypes => "Simple: Show subtypes",
             Self::SimpleSignatureHelp => "Simple: Show signature help",
@@ -608,8 +608,20 @@ impl Vim9WorkbenchAction {
             Self::SimpleWorkspaceSymbols => {
                 &["simplecc workspace symbols live search", "工作区符号"]
             }
-            Self::SimpleIncomingCalls => &["simplecc incoming calls callers hierarchy", "调用者"],
-            Self::SimpleOutgoingCalls => &["simplecc outgoing calls callees hierarchy", "被调用者"],
+            Self::SimpleIncomingCalls => &[
+                "simplecc incoming calls callers hierarchy",
+                "callers",
+                "调用方",
+                "查看调用方",
+                "调用者",
+            ],
+            Self::SimpleOutgoingCalls => &[
+                "simplecc outgoing calls callees hierarchy",
+                "callees",
+                "被调用方",
+                "查看被调用方",
+                "被调用者",
+            ],
             Self::SimpleSupertypes => &["simplecc supertypes parent type hierarchy", "父类型"],
             Self::SimpleSubtypes => &["simplecc subtypes child type hierarchy", "子类型"],
             Self::SimpleSignatureHelp => &["simplecc signature help parameters", "签名帮助"],
