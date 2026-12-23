@@ -1,5 +1,6 @@
 //! Bounded, direct precision scrolling over real semantic margin rows.
-//! Precision pixels are integrated once; the OS already supplies momentum.
+//! Precision pixels are integrated once. Only explicitly phased, unaccelerated
+//! finger input can start a local coast, on receipt of a real touchpad stop.
 //! Discrete notches follow a short transition driven by the GUI frame clock.
 //! One generation-checked request per split may be in flight. A render carries
 //! its request id before the response, so unrelated frames are never treated as
@@ -10,6 +11,10 @@ use super::{
     Vim9ScrollAnimation, Vim9Viewport,
 };
 use std::time::Instant;
+
+#[path = "vim9_kinetic.rs"]
+mod kinetic;
+use kinetic::Kinetic;
 
 #[derive(Clone, Debug)]
 pub struct Vim9PixelScroll {
@@ -36,6 +41,7 @@ pub struct Vim9PixelScroll {
     last_step: f64,
     sent: Option<(u64, i32, bool)>,
     clock: Instant,
+    touchpad: Kinetic,
     wheel_tail: Vim9ScrollAnimation,
     wheel_target: f64,
     wheel_applied: f64,
@@ -68,6 +74,7 @@ impl Vim9PixelScroll {
             last_step: 0.0,
             sent: None,
             clock: Instant::now(),
+            touchpad: Kinetic::Idle,
             wheel_tail: Vim9ScrollAnimation::default(),
             wheel_target: 0.0,
             wheel_applied: 0.0,
@@ -92,12 +99,49 @@ impl Vim9PixelScroll {
         if !delta_lines.is_finite() {
             return;
         }
+        self.cancel_touchpad();
         // A precision device already includes the OS's motion profile. Retire
         // an unfinished notch transition at its current position, then follow
         // the supplied pixels directly; never add a second momentum curve.
         self.advance(self.clock.elapsed().as_secs_f64());
         self.clear_wheel();
         self.integrate(delta_lines);
+    }
+
+    /// Feed only direct finger deltas from a backend with explicit lift-off
+    /// and no platform momentum. All other precision streams use `push`.
+    pub fn push_touchpad(&mut self, delta_lines: f64, now: Instant) {
+        if !delta_lines.is_finite() || delta_lines == 0.0 {
+            return;
+        }
+        let now = now.saturating_duration_since(self.clock).as_secs_f64();
+        if self.touchpad.active() {
+            self.stop_animation();
+        }
+        self.advance(now);
+        self.clear_wheel();
+        self.integrate(delta_lines);
+        self.touchpad.record(
+            delta_lines.clamp(-120.0, 120.0) * f64::from(self.metrics.line_height),
+            now,
+        );
+    }
+
+    /// Returns true when the host should request animation frames. Releasing
+    /// a slow gesture keeps the current sub-row position exactly as shown.
+    pub fn release_touchpad(&mut self, now: Instant) -> bool {
+        self.touchpad.release(
+            now.saturating_duration_since(self.clock).as_secs_f64(),
+            f64::from(self.metrics.line_height),
+        )
+    }
+
+    /// Invalidate velocity on renewed contact without resetting the viewport.
+    pub fn cancel_touchpad(&mut self) {
+        if self.touchpad.active() {
+            self.desired = self.presented;
+        }
+        self.touchpad = Kinetic::Idle;
     }
 
     fn integrate(&mut self, delta_lines: f64) {
@@ -186,6 +230,15 @@ impl Vim9PixelScroll {
             }
         }
         self.advance_wheel(now);
+        let coast = self.touchpad.advance(now);
+        if coast != 0.0 && self.desired == self.presented {
+            // A fling must not manufacture scroll debt behind a delayed Vim
+            // acknowledgement. Let real finger input catch up first and use
+            // only the rows available for this animation frame.
+            let next = self.presented + coast / f64::from(self.metrics.line_height);
+            self.presented = self.clamp_presentation(next);
+            self.desired = self.presented;
+        }
     }
 
     /// Discrete wheel notches become a short continuous input trajectory.
@@ -200,6 +253,7 @@ impl Vim9PixelScroll {
         if !delta_lines.is_finite() || delta_lines == 0.0 {
             return;
         }
+        self.cancel_touchpad();
         self.advance(now);
         let pending = self.wheel_target - self.wheel_applied;
         if pending != 0.0 && pending.signum() != delta_lines.signum() {
@@ -235,7 +289,8 @@ impl Vim9PixelScroll {
     /// Keep the GUI frame clock running until the final fractional step has
     /// actually been integrated, including when the timer passed its deadline.
     pub fn is_animating(&self) -> bool {
-        self.movable_debt() != 0.0
+        self.touchpad.active()
+            || self.movable_debt() != 0.0
             || self.wheel_target != self.wheel_applied
             || self
                 .wheel_tail
@@ -245,6 +300,7 @@ impl Vim9PixelScroll {
     /// A source-bound press freezes the image that supplied its byte target.
     /// Keep its existing fractional transform, but retire future wheel motion.
     pub fn stop_animation(&mut self) {
+        self.cancel_touchpad();
         self.clear_wheel();
         self.desired = self.presented;
     }
@@ -280,6 +336,9 @@ impl Vim9PixelScroll {
         if !self.matches(window, metrics) {
             return false;
         }
+        if !window.native_scroll {
+            self.stop_animation();
+        }
         self.advance(now);
         if let Some((id, lines, interpolated)) = self.sent {
             if window.scroll_ack == id {
@@ -302,6 +361,7 @@ impl Vim9PixelScroll {
                     // File edges and Vim constraints are authoritative. Never
                     // accumulate a debt against a viewport that cannot move,
                     // but retain a reverse gesture queued after this request.
+                    self.touchpad.blocked(lines);
                     let queued = self.desired - f64::from(lines);
                     self.desired = if queued * f64::from(lines) < 0.0 {
                         queued
@@ -732,6 +792,137 @@ mod tests {
             })
             .collect();
         frame
+    }
+
+    fn swipe(scroll: &mut Vim9PixelScroll, pixels: f64) -> Instant {
+        let end = scroll.clock + std::time::Duration::from_millis(30);
+        for age in [30, 20, 10, 0] {
+            scroll.push_touchpad(
+                pixels / f64::from(scroll.metrics.line_height),
+                end - std::time::Duration::from_millis(age),
+            );
+        }
+        end
+    }
+
+    #[test]
+    fn phased_touchpad_coasts_only_after_lift_and_preserves_logical_distance() {
+        for (hz, height) in [(60, 20.0), (120, 17.5), (240, 31.25)] {
+            let frame = wheel_frame(20, 0);
+            let m = Vim9RenderMetrics {
+                line_height: height,
+                ..metrics()
+            };
+            let mut scroll = Vim9PixelScroll::new(&frame.windows[0], m).unwrap();
+            let end = swipe(&mut scroll, -4.0);
+            assert_eq!(scroll.offset(&frame, m), 16.0);
+            assert!(!scroll.is_animating());
+            assert!(scroll.release_touchpad(end));
+            assert!(
+                !scroll.release_touchpad(end),
+                "a duplicate stop adds no impulse"
+            );
+            let mut previous = 16.0;
+            for tick in 1..=hz {
+                let now = 0.030 + f64::from(tick) / f64::from(hz);
+                assert!(scroll.reconcile_at(&frame.windows[0], m, false, now));
+                let offset = scroll.offset(&frame, m);
+                assert!(offset >= previous);
+                previous = offset;
+            }
+            assert!(!scroll.is_animating());
+            assert!((previous - (16.0 + (400.0 - 8.0) * 0.105)).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn precision_adjustment_pause_reversal_and_coalesced_packets_do_not_fling() {
+        let frame = wheel_frame(20, 0);
+        for case in ["slow", "pause", "brake", "reverse", "batch", "cancel"] {
+            let mut scroll = Vim9PixelScroll::new(&frame.windows[0], metrics()).unwrap();
+            let mut end = swipe(&mut scroll, if case == "slow" { 0.25 } else { 5.0 });
+            end += std::time::Duration::from_millis(10);
+            match case {
+                "pause" => end += std::time::Duration::from_millis(90),
+                "brake" => scroll.push_touchpad(0.005, end),
+                "reverse" => scroll.push_touchpad(-0.25, end),
+                "batch" => {
+                    scroll.cancel_touchpad();
+                    for _ in 0..10 {
+                        scroll.push_touchpad(0.1, end);
+                    }
+                }
+                "cancel" => scroll.stop_animation(),
+                _ => {}
+            }
+            let offset = scroll.offset(&frame, metrics());
+            assert!(!scroll.release_touchpad(end), "{case}");
+            assert!(scroll.reconcile_at(&frame.windows[0], metrics(), false, 0.2));
+            assert_eq!(scroll.offset(&frame, metrics()), offset, "{case}");
+            assert!(!scroll.is_animating());
+        }
+    }
+
+    #[test]
+    fn coast_rebases_through_ack_and_stops_at_last_presented_drag_pixel() {
+        let frame = wheel_frame(20, 0);
+        let mut scroll = Vim9PixelScroll::new(&frame.windows[0], metrics()).unwrap();
+        let end = swipe(&mut scroll, 5.0);
+        scroll.submitted(55);
+        assert!(scroll.release_touchpad(end));
+        assert!(scroll.reconcile_at(&frame.windows[0], metrics(), true, 0.055));
+        assert!(scroll.command().is_none());
+        let before = scroll.offset(&frame, metrics());
+        assert!(before < -20.0);
+        let moved = wheel_frame(21, 55);
+        assert!(scroll.reconcile_at(&moved.windows[0], metrics(), false, 0.055));
+        assert!((scroll.offset(&moved, metrics()) - (before + 20.0)).abs() < 0.001);
+        scroll.stop_animation();
+        let frozen = scroll.offset(&moved, metrics());
+        assert!(scroll.reconcile_at(&moved.windows[0], metrics(), false, 0.1));
+        assert_eq!(scroll.offset(&moved, metrics()), frozen);
+        assert!(!scroll.is_animating());
+    }
+
+    #[test]
+    fn inertia_cannot_build_up_behind_a_delayed_ack() {
+        let frame = wheel_frame(20, 0);
+        let mut scroll = Vim9PixelScroll::new(&frame.windows[0], metrics()).unwrap();
+        let end = swipe(&mut scroll, 40.0);
+        scroll.submitted(55);
+        assert!(scroll.release_touchpad(end));
+        let next = wheel_frame(28, 55);
+        assert!(scroll.reconcile_at(&next.windows[0], metrics(), false, 0.080));
+        assert_eq!(scroll.offset(&next, metrics()), 0.0);
+        assert!(scroll.reconcile_at(&next.windows[0], metrics(), false, 1.0));
+        assert_eq!(scroll.offset(&next, metrics()), 0.0);
+        assert!(scroll.command().is_none());
+        assert!(!scroll.is_animating());
+    }
+
+    #[test]
+    fn renewed_input_edge_and_stalled_frame_clock_interrupt_coasting() {
+        let frame = wheel_frame(20, 0);
+        let mut scroll = Vim9PixelScroll::new(&frame.windows[0], metrics()).unwrap();
+        let end = swipe(&mut scroll, 5.0);
+        assert!(scroll.release_touchpad(end));
+        let mut next = scroll.clone();
+        next.push_touchpad(-0.125, end + std::time::Duration::from_millis(10));
+        assert_eq!(next.offset(&frame, metrics()), -17.5);
+        assert!(!next.is_animating());
+        next = scroll.clone();
+        next.push(-0.125);
+        assert_eq!(next.offset(&frame, metrics()), -17.5);
+        assert!(!next.is_animating());
+        next = scroll.clone();
+        assert!(next.reconcile_at(&frame.windows[0], metrics(), false, 1.0));
+        assert_eq!(next.offset(&frame, metrics()), -20.0);
+        assert!(!next.is_animating());
+        scroll.submitted(77);
+        let edge = wheel_frame(20, 77);
+        assert!(scroll.reconcile_at(&edge.windows[0], metrics(), false, 0.04));
+        assert!(!scroll.is_animating());
+        assert!(scroll.command().is_none());
     }
 
     #[test]

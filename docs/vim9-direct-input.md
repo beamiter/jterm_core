@@ -14,6 +14,22 @@ presented offset instead of inventing text. Geometry/source changes invalidate
 old gestures. The host must cancel gestures before keyboard input, preedit,
 zoom, topology changes and loss of native rendering ownership.
 
+For a Wayland finger stream with explicit lift and no system momentum, feed
+`push_touchpad` the same signed logical line distances and a monotonic sample
+time. Call `release_touchpad` on the vertical finger stop only. Continue
+`reconcile` on the host frame clock while `is_animating` is true. Three or
+more timely samples in one direction can start an exponential coast. A slow
+adjustment, pause, direction change or coalesced batch alone cannot. The
+speed estimate uses logical pixels per second, independent of the backing
+scale. The integrated coast is bounded to 12.6 rows, stops at a refused
+viewport edge and does not replay missed time after a long frame stall.
+
+On renewed contact call `cancel_touchpad` to discard velocity without
+snapping the visible rows. Use `stop_animation` for a pointer press to
+freeze the submitted image before resolving the drag. For streams without a
+reliable stop, reduced motion, and devices already supplying momentum, keep
+using `push`. There is no timeout-based release or change to the Vim protocol.
+
 `Pointer` carries source UTF-8 bytes, not stale terminal cells. A primary press
 and characterwise drag select in the real Vim buffer: yank, registers and undo
 remain Vim-owned. Source generation, window focus, cursor and mode are checked
