@@ -363,6 +363,16 @@ struct FontGeometry {
 }
 
 impl FontGeometry {
+    fn fitted_column_width(self, aligned_overlay: bool) -> f64 {
+        // Embedded editors follow the actual GTK advance. Charging a rounded
+        // pixel for every column leaves a strip of unused space on the right.
+        if aligned_overlay {
+            self.space_advance
+        } else {
+            self.space_advance.max(f64::from(self.cell_width))
+        }
+    }
+
     fn text_height(self, cell_height: i32) -> i32 {
         self.text_height
             .saturating_add(cell_height - self.cell_height)
@@ -1417,7 +1427,7 @@ impl TerminalView {
         let (rows, columns) = fitted_grid(
             width,
             height,
-            font.space_advance.max(f64::from(font.cell_width)),
+            font.fitted_column_width(align_overlay_rows),
             font.fitted_row_height(cell_height, align_overlay_rows),
         );
         let pixels = self.grid_pixels(rows, columns);
@@ -7010,6 +7020,21 @@ fn fitted_grid(width: i32, height: i32, cell_width: f64, cell_height: i32) -> (u
     let columns =
         (f64::from(width.saturating_sub(MARGIN * 2)) / cell_width).clamp(1.0, 256.0) as usize;
     (rows, columns)
+}
+
+#[cfg(test)]
+#[test]
+fn an_embedded_overlay_fits_full_fractional_columns() {
+    let font = FontGeometry {
+        cell_width: 10,
+        cell_height: 21,
+        space_advance: 9.6328125,
+        text_height: 20,
+    };
+    let available = MARGIN * 2 + 1125;
+    let columns = |aligned| fitted_grid(available, 800, font.fitted_column_width(aligned), 20).1;
+    assert_eq!(columns(true), 116);
+    assert_eq!(columns(false), 112);
 }
 
 #[cfg(test)]
