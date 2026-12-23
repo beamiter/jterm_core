@@ -350,6 +350,24 @@ rapid text, cursor movement, Backspace, repeated taps and a held key.
 The byte check can catch a missing Return even if a later screen redraw
 would hide the error.
 
+For a simultaneous five-terminal check, supply all five executables to
+the following driver on a Linux desktop with the same X11 test dependencies.
+
+```bash
+out=$(mktemp -d)
+python3 scripts/native-pty-parallel-smoke.py --output "$out/parallel" \
+  "anvil=$ANVIL_BIN" "forge=$FORGE_BIN" "ember=$EMBER_BIN" \
+  "frost=$FROST_BIN" "aether=$AETHER_BIN"
+```
+
+Use a fresh directory, and select five unused X display numbers with
+`--display-start` (default 203). Each independent display must pass the
+visible marker and the one-byte input calibration before the first case.
+The driver synchronizes each case on a shared monotonic clock and reports
+the actual spread of the first key times. It verifies the raw bytes,
+including any trailing input, before exporting the data. This exercise
+measures concurrent PTY delivery. Run the latency benchmark separately.
+
 For a separate comparison of PTY input, sampled pixel changes and exact
 Codex submissions across terminals, run the
 [local X11 benchmark](../scripts/terminal-performance/codex-cli/README.md).
