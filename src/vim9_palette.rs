@@ -311,6 +311,7 @@ fn workbench_unavailable_reason(
         return "Requires a live current terminal for this exact source workspace and a nonempty line up to 4096 bytes";
     }
     match action {
+        SimpleResumePeek => return "Open a project text preview in this project first",
         SimpleTerminalProject | SimpleTerminalProjectPick => {
             return "Open a terminal for this project first"
         }
@@ -1090,6 +1091,10 @@ mod tests {
             ("Peek project text", SimplePeekText),
             ("项目文本预览", SimplePeekText),
             ("预览光标词", SimplePeekText),
+            ("resume peek", SimpleResumePeek),
+            ("Resume project Peek", SimpleResumePeek),
+            ("继续项目预览", SimpleResumePeek),
+            ("JVidePeek!", SimpleResumePeek),
             ("simpleterminal 返回本项目终端", SimpleTerminalProject),
             ("simpleterminal 选择本项目终端", SimpleTerminalProjectPick),
             ("simpleterminal 搜索终端会话", SimpleTerminalPick),
@@ -1134,6 +1139,31 @@ mod tests {
             snapshot.capabilities.clear();
             assert!(command.command(&snapshot).is_err());
         }
+    }
+
+    #[test]
+    fn resume_peek_requires_its_own_provider_and_preserves_the_peek_shortcut() {
+        use Vim9WorkbenchAction::{SimplePeekText, SimpleResumePeek};
+        let resume = Vim9PaletteCommand::Workbench(SimpleResumePeek);
+        let peek = Vim9PaletteCommand::Workbench(SimplePeekText);
+        let mut snapshot = connected();
+        snapshot.window = 1001;
+        snapshot.buffer = 4;
+        snapshot.workbench.provider = "simple".into();
+        snapshot.capabilities = vec![SimplePeekText.capability().into()];
+        let recent = [resume.id().to_owned()];
+        assert_eq!(matches_with_recent("peek", 1, &recent), [peek]);
+        for query in [">resume peek", ">继续项目预览"] {
+            let filter = vim9_palette_query(query).unwrap();
+            assert_eq!(matches_with_recent(filter, 1, &[]), [resume]);
+        }
+        assert!(resume.command(&snapshot).is_err());
+        assert!(peek.command(&snapshot).is_ok());
+        snapshot.capabilities = vec!["simple_resume_peek".into()];
+        assert!(peek.command(&snapshot).is_err());
+        assert!(resume.command(&snapshot).is_ok());
+        snapshot.waiting_for_input = true;
+        assert!(resume.command(&snapshot).is_err());
     }
 
     #[test]

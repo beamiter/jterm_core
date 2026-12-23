@@ -140,7 +140,7 @@ endfunction
             'simple_disk_diff', 'simple_git_pick_diff', 'simple_git_pick_log',
             'simple_git_pick_file_log', 'simple_git_review', 'simple_git_review_staged',
             'simple_timeline', 'simple_timeline_undo', 'simple_next_project_diagnostic',
-            'simple_prev_project_diagnostic', 'simple_peek_text',
+            'simple_prev_project_diagnostic', 'simple_peek_text', 'simple_resume_peek',
             'simple_peek_definition', 'simple_peek_references',
             'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
             'simple_fix_preview', 'simple_task_history', 'simple_task_log',
@@ -192,6 +192,28 @@ endfunction
         e.ex("let g:workbench_actions = []")
         e.request("workbench", command="simple_peek_text", ok=False, **current)
         self.assertEqual((self.root / "workbench-actions.marker").read_text(), "simple_peek_text\n")
+
+    def test_resume_peek_rechecks_source_and_session_availability(self):
+        e = self.editor()
+        e.ex("let g:workbench_actions = ['simple_peek_text']")
+        e.ex("call setline(1, '中 price') | call cursor(1, 5)")
+        state = e.snapshot()
+        command = "simple_resume_peek"
+        self.assertNotIn(command, state["capabilities"])
+        e.request("workbench", command=command, ok=False, **self.source(state))
+        e.ex("let g:workbench_actions = ['simple_resume_peek'] | "
+             "doautocmd <nomodeline> User JVidePeekHistoryChanged")
+        offered = lambda s: command in s["capabilities"]
+        live = e.state if offered(e.state) else e.state_where(offered)
+        self.assertEqual(self.source(state), self.source(live))
+        e.ex("call cursor(1, 1)")
+        e.request("workbench", command=command, ok=False, **self.source(state))
+        current = e.snapshot()
+        self.assertIn(command, current["capabilities"])
+        e.request("workbench", command=command, **self.source(current))
+        e.ex("let g:workbench_actions = []")
+        e.request("workbench", command=command, ok=False, **self.source(current))
+        self.assertEqual((self.root / "workbench-actions.marker").read_text(), command + "\n")
 
     def test_quick_query_is_a_negotiated_data_request(self):
         e = self.query_editor()
