@@ -610,6 +610,7 @@ mod tests {
     fn project_text_preview_strips_only_the_display_prefix() {
         let mut state = editor();
         state.capabilities.push("simple_peek_text".into());
+        state.capabilities.push("simple_resume_peek".into());
         for (input, title) in [
             ("!!", "Peek project text"),
             ("!!价格🦀", "Peek project text · 价格🦀"),

@@ -549,6 +549,7 @@ all text input, item selection and confirmation.
 | `simple_timeline`, `simple_timeline_undo` | Inspect file history and undo branches |
 | `simple_next_project_diagnostic`, `simple_prev_project_diagnostic` | Navigate project diagnostics |
 | `simple_peek_text` | Peek project text at the cursor without a language server (`>peek` or `>项目文本预览`) |
+| `simple_resume_peek` | Resume the last project text preview in this Vim session (`>resume peek` or `>继续项目预览`) |
 | `simple_peek_definition`, `simple_peek_references` | Peek at definitions and references |
 | `simple_rename_preview`, `simple_format_preview`, `simple_imports_preview`, `simple_fix_preview` | Preview language edits |
 | `simple_task_history`, `simple_task_log`, `simple_task_find` | Browse task history, inspect logs or search output |
@@ -614,6 +615,12 @@ to Vim, which searches local files and unsaved buffers. An empty `!!` uses
 the word at the source cursor. Use `! !price` to search for a leading bang.
 If the preview capability changes while the picker is open, reopen it to
 select the new operation. Older sessions keep their single-prefix behavior.
+
+With `simple_resume_peek`, the native palette can invoke `:JVidePeek!` through
+the same source-bound `workbench` request. Vim checks the current project,
+searches again and restores the saved filter, exclusions and selected match
+where possible. Only Vim holds this state. The host sends the fixed action ID
+and current source coordinates. The meanings of `!` and `!!` stay unchanged.
 
 The optional `VimrcWorkbenchQueryV2` hook adds `simple_quick_query_v2`
 only alongside `simple_quick_query`. The same source-bound request routes

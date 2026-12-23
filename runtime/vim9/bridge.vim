@@ -269,7 +269,7 @@ const WORKBENCH_ACTIONS = LEGACY_WORKBENCH_ACTIONS + [
   'simple_disk_diff', 'simple_git_pick_diff', 'simple_git_pick_log',
   'simple_git_pick_file_log', 'simple_git_review', 'simple_git_review_staged',
   'simple_timeline', 'simple_timeline_undo', 'simple_next_project_diagnostic',
-  'simple_prev_project_diagnostic', 'simple_peek_text',
+  'simple_prev_project_diagnostic', 'simple_peek_text', 'simple_resume_peek',
   'simple_peek_definition', 'simple_peek_references',
   'simple_rename_preview', 'simple_format_preview', 'simple_imports_preview',
   'simple_fix_preview', 'simple_task_history', 'simple_task_log',
@@ -5720,7 +5720,7 @@ augroup JTermVim9Bridge
   autocmd User LspDiagsUpdated,LspAttached,LspDetached,SimpleCCDiagnosticsChanged,VimrcWorkbenchChanged LspDiagnosticsChanged()
   autocmd User SimpleGitUpdate,SimpleGitHunksChanged,SimpleTreeSitterSymbolsChanged,SimpleResultsChanged,VimrcLargeFileChanged FileItemsChanged()
   autocmd User SimpleRemoteConnected,SimpleRemoteDisconnected,SimpleRemoteWorkspaceChanged FileItemsChanged()
-  autocmd User SimplePlugStateChanged Changed()
+  autocmd User SimplePlugStateChanged,JVidePeekHistoryChanged Changed()
   autocmd VimLeavePre * Leaving()
 augroup END
 

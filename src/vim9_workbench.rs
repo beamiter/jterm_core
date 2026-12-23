@@ -94,6 +94,7 @@ pub enum Vim9WorkbenchAction {
     SimpleNextProjectDiagnostic,
     SimplePrevProjectDiagnostic,
     SimplePeekText,
+    SimpleResumePeek,
     SimplePeekDefinition,
     SimplePeekReferences,
     SimpleRenamePreview,
@@ -159,7 +160,7 @@ impl Vim9WorkbenchAction {
         (Self::SimpleFileItems, "This file"),
     ];
 
-    pub const ALL: [Self; 138] = [
+    pub const ALL: [Self; 139] = [
         Self::SimpleFiles,
         Self::SimpleRecent,
         Self::SimpleTreeToggle,
@@ -247,6 +248,7 @@ impl Vim9WorkbenchAction {
         Self::SimpleNextProjectDiagnostic,
         Self::SimplePrevProjectDiagnostic,
         Self::SimplePeekText,
+        Self::SimpleResumePeek,
         Self::SimplePeekDefinition,
         Self::SimplePeekReferences,
         Self::SimpleRenamePreview,
@@ -389,6 +391,7 @@ impl Vim9WorkbenchAction {
             Self::SimpleNextProjectDiagnostic => "simple_next_project_diagnostic",
             Self::SimplePrevProjectDiagnostic => "simple_prev_project_diagnostic",
             Self::SimplePeekText => "simple_peek_text",
+            Self::SimpleResumePeek => "simple_resume_peek",
             Self::SimplePeekDefinition => "simple_peek_definition",
             Self::SimplePeekReferences => "simple_peek_references",
             Self::SimpleRenamePreview => "simple_rename_preview",
@@ -532,6 +535,7 @@ impl Vim9WorkbenchAction {
             Self::SimpleNextProjectDiagnostic => "Simple: Next diagnostic in project",
             Self::SimplePrevProjectDiagnostic => "Simple: Previous diagnostic in project",
             Self::SimplePeekText => "Simple: Peek project text",
+            Self::SimpleResumePeek => "Simple: Resume project Peek",
             Self::SimplePeekDefinition => "Simple: Peek definition",
             Self::SimplePeekReferences => "Simple: Peek references",
             Self::SimpleRenamePreview => "Simple: Preview symbol rename",
@@ -756,6 +760,7 @@ impl Vim9WorkbenchAction {
                 "预览光标词在项目中的文本匹配",
                 "项目文本预览",
             ],
+            Self::SimpleResumePeek => &["resume peek", "继续项目预览", "JVidePeek!"],
             Self::SimplePeekDefinition => &["simplecc peek definition", "预览符号定义"],
             Self::SimplePeekReferences => &["simplecc peek references", "预览符号引用"],
             Self::SimpleRenamePreview => &["simplecc rename preview", "预览符号重命名"],
