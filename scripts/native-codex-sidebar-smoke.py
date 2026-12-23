@@ -1490,7 +1490,8 @@ def check_sandbox_links(desktop, paths, opened, hover=False):
             "cursor_samples": hover_samples}
 
 
-def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None, hover=False):
+def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
+                hover=False, collection_helper=None):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / "文 档.rs"
@@ -1504,9 +1505,14 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
+        # Keep the real CLI in the foreground. An optional test helper can
+        # issue synchronized redraws on this fixture's own PTY.
+        prelude = ""
+        if collection and collection_helper:
+            prelude = shlex.join([*collection_helper, str(output)]) + " &\n"
         Path(env["SHELL"]).write_text(
             f"#!/bin/sh\ncd {shlex.quote(str(work))} || exit 1\n"
-            f"export SHELL=/bin/sh GIT_ALLOW_PROTOCOL=file\nexec {launch}\n")
+            f"export SHELL=/bin/sh GIT_ALLOW_PROTOCOL=file\n{prelude}exec {launch}\n")
         (output / "bin/xdg-open").write_text(
             '#!/bin/sh\nset -eu\ntest "$#" -eq 1\nprintf "%s\\n" "$1" >> "$HOME/system-open"\n')
         home = Path(env["HOME"])
@@ -1632,7 +1638,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
                     "double_click": True, "folder": True, "edit": page.name, "input_isolated": True}
 
 
-def main():
+def main(*, collection_helper=None):
     default_fixture = Path(__file__).resolve().parents[2] / "frost/scripts/native_codex_responses_fixture.py"
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="new evidence directory")
@@ -1728,7 +1734,7 @@ def main():
                                               args.ember_renderer, sandbox=paths, hover=args.sandbox_hover))
             elif args.open_files or args.collection:
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
-                                          collection=args.collection))
+                                          collection=args.collection, collection_helper=collection_helper))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,

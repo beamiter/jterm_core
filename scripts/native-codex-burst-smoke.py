@@ -12,6 +12,10 @@ single selection. Two 64-key checks are reported separately. --repeat-add
 also tests repeated collection, clearing and adding again. Timings include
 X11 and polling. A completed copy requires exact UTF-8
 text and a delayed state check. Negative assertions do not yield latency.
+
+--sync-clear-only starts with a verified excerpt. It sends z during a
+controlled synchronized redraw, then l or w once the redraw ends. These
+cases have a deliberate gap and are separate from ordinary zero-gap azl.
 """
 
 import argparse
@@ -48,6 +52,58 @@ COPY_TIMEOUT_MS = 2200
 QUIET_MS = 600
 EMPTY_PROBE_MS = 450
 LONG_WINDOW_MS = 8000
+
+
+def redraw_helper(output):
+    """Emit a bounded DEC 2026 pulse on the isolated fixture PTY only."""
+    if not os.isatty(1):
+        raise RuntimeError("The synchronized output fixture needs a PTY")
+    parent = os.getppid()
+    while parent > 1 and os.getppid() == parent:
+        request = output / "pulse.request"
+        if not request.exists():
+            time.sleep(.008)
+            continue
+        token = str(int(request.read_text()))
+        request.unlink()
+        release = output / f"{token}.release"
+        os.write(1, b"\x1b[?2026h")
+        try:
+            start = clock()
+            (output / f"{token}.held").touch()
+            while not release.exists() and clock() - start < 180_000_000:
+                time.sleep(.002)
+        finally:
+            end = clock()
+            os.write(1, b"\x1b[?2026l")
+        receipt = output / f"{token}.receipt"
+        receipt.write_text(json.dumps([start, end, clock()]))
+        receipt.replace(output / f"{token}.done")
+
+
+def clear_during_redraw(board, output, app, keys, row):
+    token = str(clock())
+    request = output / "pulse.new"
+    request.write_text(token)
+    request.replace(output / "pulse.request")
+    done = output / f"{token}.done"
+    try:
+        sidebar.wait_for((output / f"{token}.held").exists, "synchronized output", app, timeout=2)
+        first, = board.send("z", 0)
+        flushed = clock()
+        time.sleep(.045)
+    finally:
+        (output / f"{token}.release").touch()
+    sidebar.wait_for(done.exists, "end of redraw", app, timeout=2)
+    start, end, released = json.loads(done.read_text())
+    if not start <= first <= flushed < end <= released:
+        raise RuntimeError("Clear was not dispatched within the redraw pulse")
+    last, = board.send(keys[1], 0)
+    if last < released:
+        raise RuntimeError("Export was not dispatched after the redraw pulse")
+    row["redraw"] = dict(start_ns=start, clear_ns=first, flushed_ns=flushed,
+                         end_ns=end, released_ns=released, export_ns=last)
+    return [first, last]
 
 
 class Keyboard:
@@ -169,7 +225,7 @@ def summary(trials):
 
 
 def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, rounds, short_only,
-             repeat_add=False, repeat_add_only=False):
+             repeat_add=False, repeat_add_only=False, sync_clear_only=False):
     app, output = desktop.app, desktop.output
     board = Keyboard(desktop)
     reference = f"[{source.name}:42-45]({link})"
@@ -243,7 +299,10 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         row = {"round": number, "interval_ms": gap, "keys": keys, "seeded": seeded,
                "expect_copy": copied != SENTINEL, "expect_retained": retained}
         initial_owner = board.owner()
-        stamps = board.send(keys, gap)
+        if sync_clear_only:
+            stamps = clear_during_redraw(board, output, app, keys, row)
+        else:
+            stamps = board.send(keys, gap)
         row["key_span_ms"] = round((stamps[-1] - stamps[0]) / 1e6, 3)
         row["key_spacing_ms"] = [round((b - a) / 1e6, 3) for a, b in zip(stamps, stamps[1:])]
         wait_ms = COPY_TIMEOUT_MS if copied != SENTINEL else QUIET_MS
@@ -289,7 +348,8 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         with (output / path).open("a") as stream:
             print(json.dumps(row, ensure_ascii=False), file=stream)
         if not row["ok"]:
-            print(output.name, f"round={number} gap={gap}ms {keys} failed", flush=True)
+            spacing = "sync" if sync_clear_only else f"gap={gap}ms"
+            print(output.name, f"round={number} {spacing} {keys} failed", flush=True)
             failure = desktop.screenshot(f"failure-{len(rows)}-{keys}")
             if not source_visible(failure):
                 # The failed trial is already recorded. Reset the fixture
@@ -311,6 +371,9 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
             ("azaa", SENTINEL, True, False), ("aaw", quote, True, False),
             ("iwz", quote, False, True), ("izw", SENTINEL, False, True),
         ]
+        if sync_clear_only:
+            cases = [("zl", SENTINEL, False, True), ("zw", SENTINEL, False, True)]
+            intervals = [None]  # No nominal key interval. Use the measured gap.
         for number in range(1, rounds + 1):
             for index, gap in enumerate(intervals):
                 offset = (number - 1 + index) % len(cases)
@@ -445,6 +508,8 @@ def main():
                        help="include three extra 64-key sequences with repeated collection")
     scope.add_argument("--repeat-add-only", action="store_true",
                        help="run just the three repeated-collection sequences per round")
+    scope.add_argument("--sync-clear-only", action="store_true",
+                       help="clear a verified excerpt during a synchronized redraw, then probe l and w")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--responses-fixture", type=Path)
@@ -463,8 +528,10 @@ def main():
         intervals = []
 
     def check(*args):
-        return exercise(*args, intervals=intervals, rounds=options.rounds, short_only=options.short_only,
-                        repeat_add=options.repeat_add, repeat_add_only=options.repeat_add_only)
+        return exercise(*args, intervals=intervals, rounds=options.rounds,
+                        short_only=options.short_only or options.sync_clear_only,
+                        repeat_add=options.repeat_add, repeat_add_only=options.repeat_add_only,
+                        sync_clear_only=options.sync_clear_only)
 
     sidebar.check_collection = check
     # Preserve these options while starting a private Xvfb. The sidebar smoke
@@ -482,8 +549,12 @@ def main():
         if value is not None:
             sys.argv.extend(["--" + name.replace("_", "-"), str(value)])
     sys.argv.extend(options.frontends)
-    return sidebar.main()
+    helper = [sys.executable, str(Path(__file__).resolve()), "--redraw-helper"] if options.sync_clear_only else None
+    return sidebar.main(collection_helper=helper)
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--redraw-helper":
+        redraw_helper(Path(sys.argv[2]))
+        sys.exit(0)
     sys.exit(main())
