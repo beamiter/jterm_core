@@ -1685,6 +1685,37 @@ def RenderContinuationRows(runs: list<dict<any>>, context: dict<any>): string
   return ''
 enddef
 
+# Optional, display-only JVide metadata. Use the same display map and
+# overscan as source paint. No extra glyphs or native input capability.
+def IndentGuides(entries: list<list<number>>, top: number, folds: dict<number>,
+    virtual: dict<number>, frame: dict<any>): list<dict<any>>
+  if renderProtocol < 9 || !exists('*g:JVideIndentGuides')
+    return []
+  endif
+  try
+    var lines = mapnew(entries, (_, entry) => entry[1] != 0
+      || has_key(folds, string(entry[0])) || has_key(virtual, string(entry[0])) ? 0 : entry[0])
+    var result: list<dict<any>> = call('g:JVideIndentGuides',
+      [lines, top, win_getid() == renderSamplingWindow, frame.leftcol,
+       frame.view.column + frame.textoff, frame.view.columns - frame.textoff])
+    if empty(result) || len(result) > 256
+      return []
+    endif
+    var dim = RenderStyle(hlID('JVideIndentGuide')).foreground
+    var focus = RenderStyle(hlID('JVideActiveGuide')).foreground
+    if type(dim) != v:t_number || type(focus) != v:t_number
+      return []
+    endif
+    for stroke in result
+      stroke.color = stroke.active ? focus : dim
+    endfor
+    return result
+  catch
+    # A missing or incompatible decoration provider cannot disable editing.
+    return []
+  endtry
+enddef
+
 def RenderWindowFrame(margin: number = 0): dict<any>
   var windowNormal = WindowNormalStyle()
   var listChars = RenderListChars()
@@ -2846,6 +2877,10 @@ def RenderWindowFrame(margin: number = 0): dict<any>
       width: narrowCursor ? 1 : max([1, position.endcol - position.curscol + 1]), visible: true,
       line: line('.'), byte_column: col('.') - 1, appearance: RenderCursorAppearance()}
   endif
+  var strokes = IndentGuides(displayEntries, topIndex, foldEnds, virtualCounts, frame)
+  if !empty(strokes)
+    frame.indent_guides = strokes
+  endif
   return frame
 enddef
 
@@ -3354,6 +3389,9 @@ def RenderFrame(): dict<any>
       native_pointer: sample.native_pointer, native_scroll: sample.native_scroll,
       scroll_ack: sample.scroll_ack,
       line_lengths: sample.line_lengths}
+    if has_key(sample, 'indent_guides')
+      metadata.indent_guides = remove(sample, 'indent_guides')
+    endif
     if renderProtocol >= 8
       # Display rows actually moved by the acknowledged request. Without folds
       # this equals the topline delta; across a closed fold it is smaller.
@@ -3468,6 +3506,14 @@ def EmitRender(force: bool = false)
     var rowJson: dict<string> = {}
     var byRow = renderProtocol >= 2 && frame.supported
     var encoded = byRow ? EncodeRenderRows(frame, rowJson) : json_encode(frame)
+    if strlen(encoded) > 900000
+      for window in get(frame, 'windows', [])
+        if has_key(window, 'indent_guides')
+          remove(window, 'indent_guides')
+        endif
+      endfor
+      encoded = byRow ? EncodeRenderRows(frame, rowJson) : json_encode(frame)
+    endif
     if strlen(encoded) > 900000
       for window in get(frame, 'windows', [])
         window.overscan = []

@@ -57,8 +57,9 @@ pub use workbench::{
 #[path = "vim9_render.rs"]
 mod render;
 pub use render::{
-    Vim9DisplayRow, Vim9RenderCompletion, Vim9RenderCursor, Vim9RenderFrame, Vim9RenderMarginRow,
-    Vim9RenderPopup, Vim9RenderRect, Vim9RenderRun, Vim9RenderStyle, Vim9RenderWindow,
+    Vim9DisplayRow, Vim9IndentGuide, Vim9RenderCompletion, Vim9RenderCursor, Vim9RenderFrame,
+    Vim9RenderMarginRow, Vim9RenderPopup, Vim9RenderRect, Vim9RenderRun, Vim9RenderStyle,
+    Vim9RenderWindow,
 };
 
 #[path = "vim9_compatibility.rs"]

@@ -16,6 +16,16 @@ output remains the live compatibility surface for unsupported Vim displays.
 Vim continues to own editing, undo, registers, mappings, macros, windows,
 completion and plugins; there is no second copy of the document in this bridge.
 
+With render protocol 9, JVide may supply `indent_guides` on each window.
+These optional strokes use absolute zero-based columns and signed rows
+relative to the viewport, including up to eight margin rows on each side.
+Each carries a positive height in rows, an RGB color and a focus flag. The
+host replaces the entire list on every frame or delta. An omitted list
+clears previous guides. The receiver bounds each window to 256 strokes
+outside its gutter. Strokes never contribute text runs or source anchors.
+Use `Vim9RenderWindow::indent_guide_rects` with that split's scroll offset
+before painting the cursor. A missing provider leaves the grid intact.
+
 Paint publication reuses the JSON already computed for frame comparison and
 size limits, adding only the numeric revision/protocol/sequence envelope at
 send time. Legacy full-frame hosts skip row-delta indexing; delta-capable

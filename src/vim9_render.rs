@@ -110,6 +110,18 @@ pub struct Vim9RenderMarginRow {
     pub parts: u32,
 }
 
+/// A single continuous stroke in leading whitespace. Like margin rows, its
+/// start is relative to the window; its column is an absolute screen cell.
+/// Guides have no glyphs, source bytes or pointer targets.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Vim9IndentGuide {
+    pub row: i32,
+    pub rows: u32,
+    pub column: usize,
+    pub color: u32,
+    pub active: bool,
+}
+
 /// A visible Vim window, sampled in that window's own buffer/option context.
 /// Status lines and split separators are deliberately outside `view`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -156,6 +168,9 @@ pub struct Vim9RenderWindow {
     /// Protocol 9 smoothscroll offset: screen cells of the topline above the
     /// first visible row. With `topline` it identifies the viewport.
     pub skipcol: usize,
+    /// Optional JVide paint. Replaced atomically, even on cursor-only deltas.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub indent_guides: Vec<Vim9IndentGuide>,
 }
 
 /// One sampled display row of a split: an ordinary source line, one screen
@@ -555,6 +570,17 @@ impl Vim9RenderFrame {
                     && within(window.view.row, window.view.rows, self.rows)
                     && within(window.view.column, window.view.columns, self.columns)
                     && window.textoff <= window.view.columns
+                    && window.indent_guides.len() <= 256
+                    && window.indent_guides.iter().all(|guide| {
+                        guide.row >= -8
+                            && guide.rows > 0
+                            && i64::from(guide.row) + i64::from(guide.rows)
+                                <= window.view.rows as i64 + 8
+                            && guide.column >= window.view.column + window.textoff
+                            && guide.column < window.view.column + window.view.columns
+                            && guide.color <= 0xff_ffff
+                            && (!guide.active || window.window == self.window)
+                    })
                     && window.scroll_ack <= i64::MAX as u64
                     && window.line_lengths.len() <= window.view.rows
                     && window.line_lengths.iter().all(|length| *length <= 16384)
@@ -1538,6 +1564,61 @@ mod tests {
             layers,
             [(0, "中文"), (0, "peer"), (3, "x"), (5, "z"), (5, "a")]
         );
+    }
+
+    #[test]
+    fn guides_are_clipped_to_their_split_and_replaced_without_source_changes() {
+        use crate::vim9::Vim9RenderMetrics;
+        let original = split_frame();
+        let mut value = original.clone();
+        value["windows"][0]["textoff"] = json!(4);
+        value["windows"][0]["indent_guides"] = json!([
+            {"row":-1,"rows":3,"column":4,"color":0x698fbb,"active":true},
+            {"row":7,"rows":2,"column":8,"color":0x405060,"active":false}
+        ]);
+        let frame: Vim9RenderFrame = serde_json::from_value(value.clone()).unwrap();
+        assert!(frame.valid());
+        let metrics = Vim9RenderMetrics {
+            origin_x: 2.5,
+            origin_y: 3.0,
+            cell_width: 7.5,
+            line_height: 16.0,
+        };
+        let guides: Vec<_> = frame.windows[0]
+            .indent_guide_rects(metrics, 4.5, 2.0)
+            .collect();
+        assert_eq!(guides.len(), 2);
+        assert_eq!(guides[0].1, 0x698fbb);
+        let top = guides[0].0;
+        assert_eq!(
+            (top.x, top.y, top.width, top.height),
+            (35.5, 3.0, 1.5, 36.5)
+        );
+        let bottom = guides[1].0;
+        assert_eq!((bottom.y, bottom.width, bottom.height), (119.5, 0.5, 11.5));
+        let next = serde_json::from_value::<RenderDelta>(patch(&original, json!([])))
+            .unwrap()
+            .apply(&frame)
+            .unwrap();
+        assert!(next.windows[0].indent_guides.is_empty());
+        assert_eq!(next.runs, frame.runs);
+        for (field, invalid) in [
+            ("row", -9),
+            ("rows", 0),
+            ("rows", 18),
+            ("column", 3),
+            ("column", 39),
+            ("color", 0x1000000),
+        ] {
+            let mut bad = value.clone();
+            bad["windows"][0]["indent_guides"][0][field] = json!(invalid);
+            assert!(
+                !serde_json::from_value::<Vim9RenderFrame>(bad)
+                    .unwrap()
+                    .valid(),
+                "{field}"
+            );
+        }
     }
 
     #[test]

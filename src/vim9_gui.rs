@@ -5,7 +5,46 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Vim9RenderCursor, Vim9RenderFrame, Vim9RenderRect, Vim9RenderRun};
+use super::{Vim9RenderCursor, Vim9RenderFrame, Vim9RenderRect, Vim9RenderRun, Vim9RenderWindow};
+
+impl Vim9RenderWindow {
+    /// Project the same signed row offsets as the text, including overscan.
+    /// Only the stroke snaps to physical pixels. The split clip, fractional
+    /// cell advance, pointer grid and IME rectangle are unchanged.
+    pub fn indent_guide_rects(
+        &self,
+        metrics: Vim9RenderMetrics,
+        offset_y: f32,
+        scale: f32,
+    ) -> impl Iterator<Item = (Vim9PixelRect, u32)> + '_ {
+        let clip = metrics.rect(&self.view);
+        self.indent_guides.iter().filter_map(move |guide| {
+            let clip = clip?;
+            if !offset_y.is_finite() || !scale.is_finite() || scale <= 0.0 {
+                return None;
+            }
+            let width = if guide.active {
+                (1.5 * scale).round().max(1.0)
+            } else {
+                1.0
+            };
+            let center = metrics.origin_x + (guide.column as f32 + 0.5) * metrics.cell_width;
+            let x = (center * scale - width * 0.5).round() / scale;
+            let top = clip.y + guide.row as f32 * metrics.line_height + offset_y;
+            let bottom = (top + guide.rows as f32 * metrics.line_height).min(clip.y + clip.height);
+            let y = top.max(clip.y);
+            (bottom > y).then_some((
+                Vim9PixelRect {
+                    x,
+                    y,
+                    width: width / scale,
+                    height: bottom - y,
+                },
+                guide.color,
+            ))
+        })
+    }
+}
 
 /// The same `[vim9]` configuration in all four frontends. Optional workbench
 /// controls must never decide whether the native buffer itself is enabled.
