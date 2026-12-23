@@ -83,7 +83,9 @@ impl<'a> Sixel<'a> {
 // Only a valid, bounded DCS P1;P2;P3 q header may increase the normal DCS
 // limit. In particular, DECRQSS ($q), XTGETTCAP (+q) and partial headers
 // are never treated as SIXEL.
-pub(crate) fn is_sixel(payload: &[u8]) -> bool {
+/// Whether the payload starts with a complete SIXEL DCS header.
+/// This only identifies the protocol. Validate the body with [`Sixel::parse`].
+pub fn is_sixel(payload: &[u8]) -> bool {
     header(payload).is_some()
 }
 

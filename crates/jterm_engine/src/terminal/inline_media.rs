@@ -10,8 +10,8 @@ pub const MAX_MEDIA_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_MEDIA_FRAMES: usize = 256;
 pub const MAX_MEDIA_DIMENSION: u32 = 4096;
 pub const MAX_MEDIA_PIXELS_BYTES: usize = 32 * 1024 * 1024;
-pub(crate) const PACKET_LIMIT: usize =
-    PREFIX.len() + HEADER_LIMIT + 1 + MAX_MEDIA_BYTES.div_ceil(3) * 4;
+/// Largest complete OSC 1337 File payload including the header and encoded data.
+pub const PACKET_LIMIT: usize = PREFIX.len() + HEADER_LIMIT + 1 + MAX_MEDIA_BYTES.div_ceil(3) * 4;
 
 /// Receives untrusted file contents and the remaining RGBA budget. Decoders
 /// run synchronously. Check dimensions, frames and budget before allocating.
@@ -20,7 +20,22 @@ pub type MediaDecoder = fn(&[u8], usize) -> Option<InlineRaster>;
 pub(super) struct MediaState {
     cell: (u16, u16),
     decode: MediaDecoder,
+    store: InlineMediaStore,
+}
+
+/// Shared per-terminal budget for inline File payloads. Keep the same store
+/// across resets so revisions held by published frames stay accounted for.
+#[derive(Default)]
+pub struct InlineMediaStore {
     retained: Vec<(Weak<InlineRaster>, usize)>,
+}
+
+/// A complete decoded and measured inline File packet.
+pub struct InlineMediaPlacement {
+    pub raster: Arc<InlineRaster>,
+    pub cols: u16,
+    pub rows: u16,
+    pub axes: (bool, bool),
 }
 
 impl Terminal {
@@ -33,7 +48,7 @@ impl Terminal {
             Box::new(MediaState {
                 cell,
                 decode,
-                retained: Vec::new(),
+                store: InlineMediaStore::default(),
             })
         });
         state.cell = cell;
@@ -41,8 +56,34 @@ impl Terminal {
     }
 }
 
-impl MediaState {
-    pub(super) fn display(&mut self, terminal: &mut Terminal, file: &[u8]) -> Option<()> {
+impl InlineMediaStore {
+    /// Live RGBA and PCM payloads, including images held by published frames.
+    pub fn retained_bytes(&self) -> usize {
+        self.retained
+            .iter()
+            .filter(|(owner, _)| owner.strong_count() != 0)
+            .map(|(_, bytes)| *bytes)
+            .sum()
+    }
+
+    /// Decode the bytes after the `1337;File=` prefix. Cell dimensions are
+    /// in pixels. Viewport dimensions and cursor column are in cells.
+    pub fn decode_file(
+        &mut self,
+        file: &[u8],
+        cell: (u16, u16),
+        viewport: (usize, usize),
+        cursor_col: usize,
+        decode: MediaDecoder,
+    ) -> Option<InlineMediaPlacement> {
+        if cell.0 == 0
+            || cell.1 == 0
+            || viewport.0.max(viewport.1) > u16::MAX as usize
+            || cursor_col >= viewport.0
+            || viewport.1 == 0
+        {
+            return None;
+        }
         let colon = file
             .iter()
             .take(HEADER_LIMIT + 1)
@@ -52,18 +93,10 @@ impl MediaState {
         if body.is_empty() || body.len() > MAX_MEDIA_BYTES.div_ceil(3) * 4 {
             return None;
         }
-        let screen = &terminal.vt.screen;
-        if screen.pending_wrap {
-            return None;
-        }
-        let cursor = (screen.cursor_col, screen.cursor_row);
-        let cell = terminal.measured_cell_pixels().unwrap_or(self.cell);
-        let viewport = (screen.grid.cols(), screen.grid.rows());
         let cols = Metadata::axis(metadata.width, cell.0, viewport.0)?;
         let rows = Metadata::axis(metadata.height, cell.1, viewport.1)?;
         self.retained.retain(|(weak, _)| weak.strong_count() != 0);
-        let available =
-            MAX_MEDIA_PIXELS_BYTES - self.retained.iter().map(|(_, n)| *n).sum::<usize>();
+        let available = MAX_MEDIA_PIXELS_BYTES - self.retained_bytes();
         if self.retained.len() >= 32 || available < 4 {
             return None;
         }
@@ -71,13 +104,47 @@ impl MediaState {
         if bytes.is_empty() || metadata.size.is_some_and(|n| n != bytes.len()) {
             return None;
         }
-        let raster = (self.decode)(&bytes, available)?;
-        let charge = raster.pixel_bytes();
+        let raster = decode(&bytes, available)?;
+        let charge = raster.retained_bytes();
         if charge > available || raster.width().max(raster.height()) > MAX_MEDIA_DIMENSION {
             return None;
         }
-        let space = ((viewport.0 - cursor.0) as u64, viewport.1 as u64);
+        let space = (
+            (viewport.0.checked_sub(cursor_col)?) as u64,
+            viewport.1 as u64,
+        );
         let (cols, rows, axes) = metadata.layout(&raster, cell, space, cols, rows)?;
+        if u64::from(cols) > space.0 || u64::from(rows) > space.1 {
+            return None;
+        }
+        let raster = Arc::new(raster);
+        self.retained.push((Arc::downgrade(&raster), charge));
+        Some(InlineMediaPlacement {
+            raster,
+            cols,
+            rows,
+            axes,
+        })
+    }
+}
+
+impl MediaState {
+    pub(super) fn display(&mut self, terminal: &mut Terminal, file: &[u8]) -> Option<()> {
+        let screen = &terminal.vt.screen;
+        if screen.pending_wrap {
+            return None;
+        }
+        let cursor = (screen.cursor_col, screen.cursor_row);
+        let cell = terminal.measured_cell_pixels().unwrap_or(self.cell);
+        let viewport = (screen.grid.cols(), screen.grid.rows());
+        let InlineMediaPlacement {
+            raster,
+            cols,
+            rows,
+            axes,
+        } = self
+            .store
+            .decode_file(file, cell, viewport, cursor.0, self.decode)?;
         let mut ticket = terminal.prepare_graphics_placement(cursor, cols, rows, true)?;
         if let Some(graphics) = &terminal.inline_graphics {
             let protected = graphics.named_ids();
@@ -85,10 +152,8 @@ impl MediaState {
                 ticket = terminal.protect_graphics_placement(ticket, false, &[], &protected)?;
             }
         }
-        let raster = Arc::new(raster);
         let source = (0, 0, raster.width(), raster.height());
-        terminal.place_inline_raster(ticket, raster.clone(), Some(source), (0, 0), axes)?;
-        self.retained.push((Arc::downgrade(&raster), charge));
+        terminal.place_inline_raster(ticket, raster, Some(source), (0, 0), axes)?;
         Some(())
     }
 }
@@ -185,5 +250,31 @@ impl<'a> Metadata<'a> {
             _ => by_height(space.1),
         };
         Some((cols.try_into().ok()?, rows.try_into().ok()?, axes))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_store_charges_audio_and_releases_last_published_owner() {
+        fn decode(_: &[u8], _: usize) -> Option<InlineRaster> {
+            InlineRaster::new(1, 1, vec![0; 4])?.with_audio(vec![0; 32])
+        }
+        let mut store = InlineMediaStore::default();
+        let display = |store: &mut InlineMediaStore| {
+            store.decode_file(b"inline=1:AA==", (8, 16), (80, 24), 0, decode)
+        };
+        let first = display(&mut store).unwrap();
+        assert_eq!(store.retained_bytes(), 4 + 32 * 2);
+        let published = first.raster.clone();
+        drop(first);
+        let second = display(&mut store).unwrap();
+        assert_eq!(store.retained.len(), 2);
+        drop((published, second));
+        assert_eq!(store.retained_bytes(), 0);
+        assert!(display(&mut store).is_some());
+        assert_eq!(store.retained.len(), 1);
     }
 }

@@ -10,27 +10,15 @@ use jterm_engine::{
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    io::Cursor,
     rc::Rc,
-    sync::{Arc, OnceLock, Weak},
+    sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 
 const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
 const PROCESS_IMAGE_BYTES: usize = 8 * MAX_RETAINED_BYTES;
 const MAX_IMAGES: usize = 64;
 const IMAGE_BOOKKEEPING_BYTES: usize = 64 * 1024;
-
-pub(crate) fn decode_png(bytes: &[u8], width: u32, height: u32) -> Option<Vec<u8>> {
-    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Png);
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(width);
-    limits.max_image_height = Some(height);
-    // Allow transient decode buffers as well as the engine's retained RGBA8.
-    limits.max_alloc = Some(16 * 1024 * 1024);
-    reader.limits(limits);
-    let pixels = reader.decode().ok()?.into_rgba8();
-    (pixels.dimensions() == (width, height)).then(|| pixels.into_raw())
-}
 
 /// Keep application-owned graphics on the live screen while an embedding
 /// host continues to archive ordinary command-output images.
@@ -131,14 +119,22 @@ struct PaintSlice {
 #[derive(Clone)]
 enum PaintTexture {
     Archive(Rc<Image>),
-    Raster(gdk::Texture),
+    Raster(Rc<RasterPaint>),
 }
 
 impl PaintTexture {
-    fn texture(&self) -> &gdk::Texture {
+    #[cfg(target_os = "linux")]
+    fn id(&self) -> InlineImageId {
         match self {
-            Self::Archive(image) => &image.texture,
-            Self::Raster(texture) => texture,
+            Self::Archive(image) => image.source.id(),
+            Self::Raster(paint) => paint.id,
+        }
+    }
+
+    fn texture(&self) -> gdk::Texture {
+        match self {
+            Self::Archive(image) => image.texture.clone(),
+            Self::Raster(paint) => paint.texture.borrow().clone(),
         }
     }
 }
@@ -147,7 +143,7 @@ impl PartialEq for PaintTexture {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Archive(a), Self::Archive(b)) => Rc::ptr_eq(a, b),
-            (Self::Raster(a), Self::Raster(b)) => a == b,
+            (Self::Raster(a), Self::Raster(b)) => Rc::ptr_eq(a, b),
             _ => false,
         }
     }
@@ -170,6 +166,11 @@ mod imp {
     #[derive(Default)]
     pub struct Canvas {
         pub(super) slices: RefCell<Vec<PaintSlice>>,
+        pub(super) playback: RefCell<Vec<Rc<RasterPaint>>>,
+        pub(super) next_frame: RefCell<Option<glib::SourceId>>,
+        pub(super) owner_audio: Cell<bool>,
+        pub(super) history: Cell<bool>,
+        pub(super) latest_audio: Cell<u64>,
         #[cfg(target_os = "linux")]
         pub(super) viewer: Viewer,
     }
@@ -181,9 +182,23 @@ mod imp {
         type ParentType = gtk4::Widget;
     }
 
-    impl ObjectImpl for Canvas {}
+    impl ObjectImpl for Canvas {
+        fn dispose(&self) {
+            self.obj().stop_playback();
+        }
+    }
 
     impl WidgetImpl for Canvas {
+        fn map(&self) {
+            self.parent_map();
+            self.obj().advance_playback();
+        }
+
+        fn unmap(&self) {
+            self.obj().stop_playback();
+            self.parent_unmap();
+        }
+
         fn snapshot(&self, snapshot: &gtk4::Snapshot) {
             // Keep row-level hit testing and retention. Submit a continuous
             // image once so scaling never samples across internal clip edges.
@@ -198,7 +213,7 @@ mod imp {
                 if clipped {
                     snapshot.push_clip(&clip);
                 }
-                snapshot.append_texture(first.backing.texture(), &first.bounds);
+                snapshot.append_texture(&first.backing.texture(), &first.bounds);
                 if clipped {
                     snapshot.pop();
                 }
@@ -211,6 +226,101 @@ glib::wrapper! {
     pub struct Canvas(ObjectSubclass<imp::Canvas>)
         @extends gtk4::Widget,
         @implements gtk4::Accessible, gtk4::Buildable, gtk4::ConstraintTarget;
+}
+
+impl Canvas {
+    fn cancel_timer(&self) {
+        if let Some(id) = self.imp().next_frame.take() {
+            id.remove();
+        }
+    }
+
+    fn stop_playback(&self) {
+        self.cancel_timer();
+        for paint in self.imp().playback.borrow().iter() {
+            paint.audio.take();
+        }
+    }
+
+    // One deadline for the whole canvas, regardless of the number of clipped
+    // rows or images. Hidden panes and finished clips never poll the clock.
+    fn advance_playback(&self) {
+        self.cancel_timer();
+        if !self.is_mapped() {
+            return;
+        }
+        let now = Instant::now();
+        let mut delay: Option<Duration> = None;
+        for paint in self.imp().playback.borrow().iter() {
+            let origin = paint.origin.get().unwrap_or_else(|| {
+                paint.origin.set(Some(now));
+                if self.imp().owner_audio.get()
+                    && paint.source.audio().is_some()
+                    && paint.id.get() > self.imp().latest_audio.get()
+                {
+                    self.imp().latest_audio.set(paint.id.get());
+                    paint.audio.replace(jterm_media::play_audio(&paint.source));
+                }
+                now
+            });
+            let elapsed = now.duration_since(origin);
+            let sample = paint.source.sample(elapsed);
+            if paint.index.replace(sample.index) != sample.index {
+                paint.texture.replace(texture_at(&paint.source, elapsed));
+                self.queue_draw();
+            }
+            if let Some(next) = sample.next_in {
+                delay = Some(delay.map_or(next, |d| d.min(next)));
+            }
+        }
+        if let Some(delay) = delay {
+            // GLib timeout precision is one millisecond. Bound the conversion
+            // even for a clip with a very long dwell on a single frame.
+            let millis = delay
+                .as_nanos()
+                .div_ceil(1_000_000)
+                .clamp(1, u32::MAX as u128);
+            let weak = self.downgrade();
+            let id =
+                glib::timeout_add_local_once(Duration::from_millis(millis as u64), move || {
+                    if let Some(canvas) = weak.upgrade() {
+                        canvas.imp().next_frame.take();
+                        canvas.advance_playback();
+                    }
+                });
+            self.imp().next_frame.replace(Some(id));
+        }
+    }
+
+    fn refresh_playback(&self, history: bool) {
+        let mut active = Vec::new();
+        for slice in self.imp().slices.borrow().iter() {
+            if let PaintTexture::Raster(paint) = &slice.backing {
+                if (paint.source.frame_count() > 1 || paint.source.audio().is_some())
+                    && !active.iter().any(|p| Rc::ptr_eq(p, paint))
+                {
+                    if history {
+                        // Scrolling back to a clip must not start its audio.
+                        paint.audio.take();
+                        if paint.origin.get().is_none() {
+                            paint.origin.set(Some(Instant::now()));
+                        }
+                    }
+                    active.push(paint.clone());
+                }
+            }
+        }
+        // A later packet may place its image above an earlier one. Start
+        // sound in allocation order so the replay guard admits both.
+        active.sort_unstable_by_key(|paint| paint.id.get());
+        for previous in self.imp().playback.borrow().iter() {
+            if !active.iter().any(|paint| Rc::ptr_eq(paint, previous)) {
+                previous.audio.take();
+            }
+        }
+        self.imp().playback.replace(active);
+        self.advance_playback();
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -249,12 +359,17 @@ impl Drop for ImageCursor {
 
 #[cfg(target_os = "linux")]
 impl Canvas {
+    #[cfg(test)]
     fn hit(&self, x: f64, y: f64) -> Option<gdk::Texture> {
+        self.hit_backing(x, y).map(|backing| backing.texture())
+    }
+
+    fn hit_backing(&self, x: f64, y: f64) -> Option<PaintTexture> {
         let (x, y) = (x as f32, y as f32);
         self.imp().slices.borrow().iter().rev().find_map(|slice| {
             let r = slice.strip;
             (x >= r.x() && x < r.x() + r.width() && y >= r.y() && y < r.y() + r.height())
-                .then(|| slice.backing.texture().clone())
+                .then(|| slice.backing.clone())
         })
     }
 
@@ -263,9 +378,9 @@ impl Canvas {
         x: f64,
         y: f64,
         state: gdk::ModifierType,
-    ) -> Option<(ImageAction, gdk::Texture)> {
+    ) -> Option<(ImageAction, PaintTexture)> {
         use gdk::ModifierType as M;
-        let texture = self.hit(x, y)?;
+        let backing = self.hit_backing(x, y)?;
         let action = if crate::text_link::link_modifier(state) {
             if self
                 .imp()
@@ -289,7 +404,7 @@ impl Canvas {
         } else {
             return None;
         };
-        Some((action, texture))
+        Some((action, backing))
     }
 
     fn set_pointer(&self, point: Option<(f64, f64, gdk::ModifierType)>) {
@@ -345,7 +460,8 @@ impl Canvas {
                 .upgrade()
                 .filter(|_| count == 1)
                 .and_then(|canvas| canvas.action_at(x, y, gesture.current_event_state()))
-                .map(|(action, texture)| (x, y, action, texture.downgrade()));
+                // A clip may advance to a new GDK texture before release.
+                .map(|(action, backing)| (x, y, action, backing.id()));
         });
         let moved = pending.clone();
         let motion = gtk4::EventControllerMotion::new();
@@ -415,13 +531,14 @@ impl Canvas {
             let Some(canvas) = canvas.upgrade().filter(|c| c.is_mapped()) else {
                 return;
             };
-            let Some((current, texture)) = canvas.action_at(x, y, gesture.current_event_state())
+            let Some((current, backing)) = canvas.action_at(x, y, gesture.current_event_state())
             else {
                 return;
             };
-            if current != action || pressed.upgrade().as_ref() != Some(&texture) {
+            if current != action || pressed != backing.id() {
                 return;
             }
+            let texture = backing.texture();
             if action == ImageAction::Copy {
                 canvas.clipboard().set_texture(&texture);
                 return;
@@ -452,10 +569,18 @@ struct RasterGeometry {
     explicit_dimensions: (bool, bool),
 }
 
+struct RasterPaint {
+    id: InlineImageId,
+    source: Arc<InlineRaster>,
+    texture: RefCell<gdk::Texture>,
+    index: Cell<usize>,
+    origin: Cell<Option<Instant>>,
+    audio: RefCell<Option<jterm_media::AudioPlayback>>,
+}
+
 struct RasterTexture {
-    source: Weak<InlineRaster>,
     geometry: RasterGeometry,
-    texture: gdk::Texture,
+    paint: Rc<RasterPaint>,
     size: (u16, u16),
 }
 
@@ -464,44 +589,59 @@ impl RasterTexture {
         let raster = image.shared_raster()?;
         // Resizing can replace the placement without replacing its immutable
         // pixels. Match only that allocation in this pane, never the Kitty ID.
-        let source = Arc::downgrade(&raster);
-        let texture = if let Some(found) = resident.find(|old| old.source.ptr_eq(&source)) {
-            found.texture.clone()
-        } else {
-            let width = i32::try_from(raster.width()).ok()?;
-            let height = i32::try_from(raster.height()).ok()?;
-            let pixels = glib::Bytes::from_owned(SharedPixels(raster));
-            gdk::MemoryTexture::new(
-                width,
-                height,
-                gdk::MemoryFormat::R8g8b8a8,
-                &pixels,
-                usize::try_from(width).ok()?.checked_mul(4)?,
-            )
-            .upcast()
-        };
+        let paint =
+            if let Some(found) = resident.find(|old| Arc::ptr_eq(&old.paint.source, &raster)) {
+                found.paint.clone()
+            } else {
+                Rc::new(RasterPaint {
+                    id: image.id(),
+                    texture: RefCell::new(texture_at(&raster, Duration::ZERO)),
+                    source: raster,
+                    index: Cell::new(0),
+                    origin: Cell::new(None),
+                    audio: RefCell::new(None),
+                })
+            };
         Some(Self {
-            source,
+            paint,
             geometry: RasterGeometry {
                 source_rect: image.source_rect(),
                 cell_offset: image.cell_offset(),
                 explicit_dimensions: image.explicit_dimensions(),
             },
-            texture,
             size: (image.columns(), image.rows()),
         })
     }
 }
 
-struct SharedPixels(Arc<InlineRaster>);
+// The GDK bytes must keep pointing to the same immutable sample, even
+// after the live canvas has advanced to a later frame.
+struct SharedPixels(Arc<InlineRaster>, Duration);
 
 impl AsRef<[u8]> for SharedPixels {
     fn as_ref(&self) -> &[u8] {
-        self.0.rgba()
+        self.0.sample(self.1).rgba
     }
 }
 
+fn texture_at(raster: &Arc<InlineRaster>, elapsed: Duration) -> gdk::Texture {
+    let pixels = glib::Bytes::from_owned(SharedPixels(raster.clone(), elapsed));
+    gdk::MemoryTexture::new(
+        raster.width() as i32,
+        raster.height() as i32,
+        gdk::MemoryFormat::R8g8b8a8,
+        &pixels,
+        raster.width() as usize * 4,
+    )
+    .upcast()
+}
+
 impl InlineImages {
+    /// Only the owner plays sound. A read-only observer has a separate canvas.
+    pub(crate) fn enable_owner_audio(&self) {
+        self.canvas.imp().owner_audio.set(true);
+    }
+
     pub(crate) fn attach(viewport: &gtk4::Overlay) -> Self {
         Self::with_budget(viewport, Arc::clone(process_image_budget()))
     }
@@ -537,6 +677,33 @@ impl InlineImages {
             .viewer
             .link_at
             .get_or_init(|| Box::new(link_at));
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn animation_scheduled(&self) -> bool {
+        self.canvas.imp().next_frame.borrow().is_some()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn audio_handles(&self) -> usize {
+        self.canvas
+            .imp()
+            .playback
+            .borrow()
+            .iter()
+            .filter(|paint| paint.audio.borrow().is_some())
+            .count()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn audio_finished(&self) -> bool {
+        self.canvas.imp().playback.borrow().iter().all(|paint| {
+            paint
+                .audio
+                .borrow()
+                .as_ref()
+                .is_none_or(jterm_media::AudioPlayback::is_finished)
+        })
     }
 
     #[cfg(test)]
@@ -644,6 +811,8 @@ impl InlineImages {
         self.archived.clear();
         self.raster_textures.clear();
         self.canvas.imp().slices.borrow_mut().clear();
+        self.canvas.stop_playback();
+        self.canvas.imp().playback.borrow_mut().clear();
         self.canvas.set_visible(false);
         #[cfg(target_os = "linux")]
         self.canvas.refresh_cursor();
@@ -744,7 +913,7 @@ impl InlineImages {
                     } else {
                         let image = self.raster_textures.get(&source.image)?;
                         (
-                            PaintTexture::Raster(image.texture.clone()),
+                            PaintTexture::Raster(image.paint.clone()),
                             image.size,
                             image.geometry,
                         )
@@ -765,9 +934,12 @@ impl InlineImages {
         }
         let visible = !slices.is_empty();
         let mut painted = self.canvas.imp().slices.borrow_mut();
-        if *painted != slices {
+        let history_changed =
+            self.canvas.imp().history.replace(history.is_some()) != history.is_some();
+        if *painted != slices || history_changed {
             *painted = slices;
             drop(painted);
+            self.canvas.refresh_playback(history.is_some());
             self.canvas.set_visible(visible);
             #[cfg(target_os = "linux")]
             self.canvas.refresh_cursor();
@@ -905,7 +1077,7 @@ mod observer_tests {
 
         gtk4::init().unwrap();
         let mut terminal = Terminal::new(32, 48).unwrap();
-        terminal.enable_inline_graphics((8, 16), decode_png);
+        terminal.enable_inline_graphics((8, 16), jterm_media::decode_kitty_png);
         let mut images = InlineImages::attach(&gtk4::Overlay::new());
         assert!(!images.canvas.can_target());
         terminal
@@ -1059,7 +1231,7 @@ mod observer_tests {
         assert!(!hand());
 
         let mut terminal = Terminal::new(32, 48).unwrap();
-        terminal.enable_inline_graphics((8, 16), decode_png);
+        terminal.enable_inline_graphics((8, 16), jterm_media::decode_kitty_png);
         terminal.feed(b"\x1b[?1049h\x1b[2;13H\x1b_Ga=T,i=7,s=2,v=2,c=10,r=24,q=2,C=1;/wAA/wD/AP8AAP////8A/w==\x1b\\").unwrap();
         let frame = terminal.frame().unwrap();
         images.present(&frame, None, || (0, 0, 8, 16));

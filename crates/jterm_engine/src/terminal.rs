@@ -61,7 +61,8 @@ pub use inline_image::{
     InlineImage, InlineImageId, InlineImageRow, PlacedInlineImage, PreparedInlineImage,
 };
 pub use inline_media::{
-    MediaDecoder, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES, MAX_MEDIA_PIXELS_BYTES,
+    InlineMediaPlacement, InlineMediaStore, MediaDecoder, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION,
+    MAX_MEDIA_FRAMES, MAX_MEDIA_PIXELS_BYTES, PACKET_LIMIT as MAX_MEDIA_PACKET_BYTES,
 };
 pub use kitty_graphics::inline::PngDecoder;
 pub use raster::{InlineRaster, RasterSample};

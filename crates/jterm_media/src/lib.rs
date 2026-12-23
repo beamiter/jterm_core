@@ -19,6 +19,9 @@ mod webm;
 pub fn enable_graphics(terminal: &mut Terminal, cell: (u16, u16)) {
     terminal.enable_inline_graphics(cell, decode_kitty_png);
     terminal.enable_sixel(cell);
+    #[cfg(feature = "ffmpeg")]
+    terminal.enable_inline_media(cell, decode_extended);
+    #[cfg(not(feature = "ffmpeg"))]
     terminal.enable_inline_media(cell, decode);
 }
 
@@ -142,3 +145,16 @@ fn animation<'a>(
     }
     InlineRaster::from_frames(size.0, size.1, frames, plays)
 }
+
+#[cfg(feature = "ffmpeg")]
+mod ffmpeg;
+#[cfg(feature = "ffmpeg")]
+pub use ffmpeg::{decode_extended, decode_with_acceleration, Acceleration, Decoded};
+#[cfg(feature = "ffmpeg")]
+mod audio;
+#[cfg(feature = "ffmpeg")]
+pub use audio::{play_audio, AudioPlayback};
+#[cfg(feature = "ffmpeg")]
+mod playback;
+#[cfg(feature = "ffmpeg")]
+pub use playback::Playback;

@@ -485,7 +485,7 @@ impl Utf8Carry {
 
 // Apply the same extensions to complete, carried and byte-at-a-time
 // strings. A protocol prefix must fit the ordinary limit before it can
-// increase the cap. Only the Hosted parser enables these extensions.
+// increase the cap. Native media owners may also enable the File cap.
 #[derive(Debug, Default)]
 struct StringExtensions {
     kitty: bool,
@@ -702,7 +702,10 @@ impl Parser {
         self.extensions.kitty = true;
     }
 
-    pub(crate) fn enable_inline_media_packets(&mut self) {
+    /// Raise the bounded OSC payload limit only for inline File packets.
+    /// Native frontends should install an [InlineMediaStore](crate::terminal::InlineMediaStore)
+    /// to validate and account decoded bytes before displaying these packets.
+    pub fn enable_inline_media_packets(&mut self) {
         self.extensions.inline_media = true;
     }
 

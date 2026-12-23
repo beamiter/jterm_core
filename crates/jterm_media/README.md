@@ -1,8 +1,10 @@
 # Inline media
 
 `jterm_media` supplies optional in-memory codecs for
-[`jterm_engine`](../jterm_engine/README.md). It has no GUI, subprocess or
-system codec dependency. A host that already owns a decoder can use
+[`jterm_engine`](../jterm_engine/README.md). The default build has no GUI,
+subprocess or system codec dependency. On Linux the optional `ffmpeg` feature
+adds H.264, AV1, VP9, hardware decoding and stereo audio. A host that
+already owns a decoder can use
 `Terminal::enable_inline_media` directly and skip this crate.
 
 ## Try it
@@ -15,6 +17,8 @@ The example stops after five seconds or at the last frame.
 ```sh
 cargo run --locked --manifest-path crates/jterm_media/Cargo.toml --example play
 cargo run --locked --manifest-path crates/jterm_media/Cargo.toml --example play -- animation.gif
+JTERM_MEDIA_AUDIO=1 cargo run --locked --manifest-path crates/jterm_media/Cargo.toml \
+  --features ffmpeg --example play -- crates/jterm_media/tests/data/colors.mp4
 ```
 
 The [example](examples/play.rs) feeds a real OSC packet through the terminal.
@@ -23,7 +27,7 @@ Native views can upload the RGBA slices directly.
 
 ## Integration
 
-With the root crate's `inline-media` feature, use
+With the root crate's `inline-media` or `inline-media-ffmpeg` feature, use
 `jterm_core::inline_media` in place of `jterm_media` below.
 
 ```rust
@@ -52,7 +56,10 @@ physical pixels, width first. Call `set_window_pixels` when a real measurement
 is available. Use `TerminalHandle` or the Linux PTY `Session` methods
 `enable_sixel(cell)`, `enable_inline_graphics(cell, decode_kitty_png)` and
 `enable_inline_media(cell, decode)` for individual protocol selection.
-Send replies returned by the engine back through the session's normal writer.
+For extended support, use `decode_extended` as the last callback.
+`enable_graphics` selects it automatically in an FFmpeg build. The plain
+`decode` function always stays in process. Send replies returned by the
+engine back through the session's normal writer.
 
 Read `inline_images(row)` on a live frame or history page. For each image ID
 in the session, keep one monotonic playback origin for every visible row
@@ -67,9 +74,8 @@ A sender can wrap a trusted local image in a single packet. For example,
 inside an opted-in terminal on Linux, run the following from the repository root.
 
 ```sh
-printf '\033]1337;File=inline=1;width=24:'
-base64 -w 0 crates/jterm_media/tests/data/colors.gif
-printf '\007\n'
+python3 scripts/inline_media.py --width 24 crates/jterm_media/tests/data/colors.gif
+python3 scripts/inline_media.py --width 32 crates/jterm_media/tests/data/colors.mp4
 ```
 
 ## Protocol and limits
@@ -78,7 +84,8 @@ printf '\007\n'
 | --- | --- | --- |
 | Kitty APC | Direct raw RGB/RGBA, PNG | Existing engine placement and replies, static PNG |
 | DEC SIXEL DCS | RGB/HLS, repeats, transparency | Private palette, square pixels, shares 4 MiB of retained RGBA with Kitty |
-| OSC 1337 File | PNG, JPEG, GIF, APNG, WebP, VP8 WebM/IVF | Single inline file, 4 MiB of file bytes, 32 MiB of retained RGBA across 32 images |
+| OSC 1337 File | PNG, JPEG, GIF, APNG, WebP, VP8 WebM/IVF | Single inline file, 4 MiB of file bytes, 32 MiB of retained RGBA and PCM across 32 images |
+| OSC 1337 File with FFmpeg | H.264, AV1, VP9 and VP8 video, or audio with a waveform | Same shared limits, up to 30 seconds per track |
 
 The OSC subset accepts `ESC ] 1337;File=inline=1;width=24:<base64> BEL`
 or the same command terminated by ST. The optional `size` must equal the
@@ -99,29 +106,93 @@ and scrolling rules. Invalid or unrepresentable placements produce no image.
 The OSC decoder limits each axis to 4,096 pixels and each animation to
 256 composited frames. Each frame costs width × height × 4 bytes.
 Published frames, history, and shared raster handles retain the entire
-charge until released. These limits cover retained pixels. Codec scratch,
+charge until released. `retained_bytes()` includes any audio track. Codec scratch,
 packet buffers and view textures use additional memory. Decoding is
 synchronous on the feed owner. Enable it only where this work fits session
-policy. No external tools run on received content.
+policy. Use a PTY worker when a decoder might block a UI thread.
 
 GIF, APNG and animated WebP use composited frames with a 10 ms minimum
-delay. GIF repeat counts exclude the initial pass. Video uses a single
+delay. GIF repeat counts exclude the initial pass. In-process video uses a single
 fixed-size VP8 track, BT.601 studio-range YUV and increasing presentation
 timestamps. WebM requires finite elements and unlaced SimpleBlocks.
 Reference-only packets also consume the video work budget. Clips play
-once, silently, and hold their last frame. MP4, VP9, AV1, streaming WebM,
-audio and Kitty animation commands are outside this decoder's scope.
-Additional host decoders can return `InlineRaster::from_frames` with
-complete RGBA frames, durations and a finite or infinite play count.
+once, silently, and hold their last frame. Additional host decoders can
+return `InlineRaster::from_frames` with complete RGBA frames, durations and
+a finite or infinite play count.
+
+## Linux FFmpeg backend
+
+Install FFmpeg including `ffprobe` and `ffplay` under `/usr/bin` or set
+`JTERM_MEDIA_FFMPEG_DIR` to their trusted absolute directory before starting
+the terminal. Set it to an empty string to disable external codecs. Use a build
+with the `fd` protocol, for example Debian 13 FFmpeg 7.1. The engine stays
+independent of these programs. The extended decoder uses file signatures
+to choose a fixed demuxer. It writes the file to an anonymous, seekable
+Linux memory descriptor so MP4 sample tables at the end of a file work.
+FFmpeg input is restricted to the `fd` protocol, with a codec allowlist,
+a per-allocation limit of 64 MiB, capped pipe outputs, and a four-second
+deadline for each subprocess. No shell, filename or network URL comes
+from terminal input. The helper runs with the host user's privileges.
+Apply host isolation and update system codecs as appropriate. Without the
+two decoder programs the in-process formats remain available.
+
+| Source | Supported content |
+| --- | --- |
+| MP4/MOV and WebM/Matroska | One H.264, AV1, VP9 or VP8 video track and optionally one supported audio track |
+| IVF and Annex B | AV1, VP8 or VP9 IVF and H.264 byte streams with parameter sets |
+| Audio | AAC, Opus, MP3, Vorbis, FLAC and common WAV PCM formats, including audio-only input |
+
+The probe sorts packet presentation times for reordered frames. Adjacent
+timestamps set the dwell. Untimestamped streams can supply packet durations.
+Each packet must yield one displayed frame. Subtitles, extra streams, playlists,
+live streams, rotation metadata and adaptive playback are outside this profile.
+Source frames are limited to 8,388,608 pixels. Large clips are downscaled by
+a common integer factor before retaining RGBA. The same clip keeps its size
+as history fills up. If the remaining budget is insufficient the file is
+rejected as a unit. A single large clip can exhaust the session allowance.
+
+`JTERM_MEDIA_HWACCEL` accepts `auto`, `off`, `vaapi`, `cuda` or `qsv`. Auto
+checks for the first DRM render node and then NVIDIA device zero. Explicit
+device selection requests the corresponding FFmpeg hardware surface. Only
+a successful hardware download through NV12 counts as hardware decoding.
+Unsupported drivers, profiles and pixel formats fall back to software.
+`decode_with_acceleration` returns both the attempt and the actual device.
+Hardware decode still copies each displayed frame to CPU memory.
+
+The audio track is interleaved signed 16-bit stereo PCM at 48 kHz.
+The first visible video frame defines time zero. Audio samples before
+that point are trimmed. A later track starts with silence. Audio-only
+files display a waveform. Applications can use `audio()` to feed
+their own mixer. For the built-in output, start the frontend with
+`JTERM_MEDIA_AUDIO=1`. Keep one `Playback` per displayed raster or hold the
+handle returned by `play_audio` while it is visible. Dropping the handle
+cancels the player. Up to four ffplay workers can run at once. Device
+latency can offset audio from the monotonic frame clock. Sample-accurate
+synchronization and continuous streaming are outside this short-clip profile.
 
 ## Verification
 
+Run from the root of the core checkout. The probe checks the decoded colors
+and audio. In explicit device mode it exits unsuccessfully if either fixture
+used the software fallback.
+
 ```sh
 cargo test --locked --manifest-path crates/jterm_media/Cargo.toml --all-targets
+cargo test --locked --manifest-path crates/jterm_media/Cargo.toml --all-features --all-targets
 cargo test --locked --manifest-path crates/jterm_engine/Cargo.toml --test inline_media --test sixel
+cargo run --locked --manifest-path crates/jterm_media/Cargo.toml --features ffmpeg --example probe -- auto
+cargo run --locked --manifest-path crates/jterm_media/Cargo.toml --features ffmpeg --example probe -- vaapi
 ```
 
-The files under `tests/data` are synthetic 16×16 color fields generated
-with FFmpeg. Each has two frames at 2 fps. The WebM sample remuxes the
-IVF stream. Tests decode the pixels and check frame boundaries, damaged
-containers, size limits, split packets and archived raster sharing.
+The synthetic FFmpeg fixtures include 16×16 two-frame animations and VP8,
+32×24 H.264/AAC and AV1/Opus clips at 10 fps with a 440 Hz tone, their
+video-only streams, two MP4s with 500 ms track offsets, 320×240 hardware
+probes and a 1280×720 MP4 with a trailing sample table. The
+test suite exercises pixels, packet boundaries, retention, hardware fallback,
+device opt-in and real ffplay output using SDL's disk audio driver.
+
+For a full frontend run, install Xvfb, Xauth, Noto Color Emoji, NumPy and
+Pillow with XCB support. Run `python3 scripts/native-media-smoke.py BINARY
+--out evidence` with a built Anvil, Forge, Ember, Frost or Aether executable.
+Each run has a private temporary profile. The script captures real PTY
+output and checks the window pixels plus the frequency of the SDL output.

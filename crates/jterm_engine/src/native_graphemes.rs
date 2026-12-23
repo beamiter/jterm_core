@@ -1,6 +1,6 @@
-//! Inactive rich-grapheme admission for native consumers.
+//! Rich-grapheme admission and font selection for native consumers.
 //!
-//! This does not change NativeTerminal's scalar/NFC profile. A future consumer
+//! This does not change NativeTerminal's scalar/NFC profile. A consumer
 //! must opt in before scalar dispatch, supply its VT-owner incarnation, and
 //! invalidate on every non-graphic boundary (including REP,
 //! charset/control changes, reset, resize and alternate-screen transitions).
@@ -22,6 +22,33 @@ use std::{num::NonZeroU64, sync::Arc};
 use unicode_width::UnicodeWidthChar;
 
 pub const MAX_NATIVE_GRAPHEME_BYTES: usize = graphemes::MAX_CLUSTER_BYTES;
+
+/// Whether a native renderer should try a color emoji font before text
+/// fallback for this cell. `cluster` is the original, already segmented text
+/// for a single head. `wide` is its committed two-cell span. Font selection
+/// never changes that span or consumes a selector in an adjacent cell.
+#[inline]
+pub fn prefers_emoji_font(head: char, cluster: Option<&str>, wide: bool) -> bool {
+    if head.is_ascii() {
+        return matches!(head, '#' | '*' | '0'..='9')
+            && cluster.is_some_and(|s| s.contains('\u{20e3}') && !s.contains('\u{fe0e}'));
+    }
+    if cluster.is_some_and(|s| s.contains('\u{fe0e}')) {
+        return false;
+    }
+    if matches!(head, '\u{1f1e6}'..='\u{1f1ff}') {
+        return cluster
+            .is_some_and(|s| matches!(s.chars().nth(1), Some('\u{1f1e6}'..='\u{1f1ff}')));
+    }
+    if !(wide || cluster.is_some_and(|s| s.contains('\u{fe0f}')))
+        || graphemes::is_fixed_wide_ideograph(head)
+    {
+        return false;
+    }
+    graphemes::is_fixed_wide_emoticon(head)
+        || matches!(head, '\u{1f3fb}'..='\u{1f3ff}')
+        || graphemes::is_emoji_pictograph(head)
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FeedReport {
@@ -1681,5 +1708,39 @@ mod tests {
                 println!("JTERM_NATIVE_GRAPHEME_GAP profile={profile:?} corpus={name} original_hex={} legacy_copy_hex={} legacy_columns={} hosted_columns={} legacy_scalar_heads={native_heads} partitions=3 rich_needs_placement={}",hex(text.as_bytes()),hex(results[0].0.as_bytes()),results[0].1,frame.cursor().col,placement_flags[0]);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod font_preference_tests {
+    use super::prefers_emoji_font;
+
+    #[test]
+    fn selectors_stay_with_their_head_and_text_never_steals_emoji_fallback() {
+        for text in ["😀", "👩🏽‍💻", "🇨🇳", "🏳️‍🌈", "1️⃣", "#\u{20e3}", "⌚", "❤‍🔥"]
+        {
+            assert!(
+                prefers_emoji_font(text.chars().next().unwrap(), Some(text), true),
+                "{text}"
+            );
+        }
+        for text in [
+            "⌚\u{fe0e}",
+            "😀\u{fe0e}",
+            "中",
+            "क्‍ष",
+            "A\u{fe0f}",
+            "1",
+            "1\u{fe0e}\u{20e3}",
+        ] {
+            assert!(
+                !prefers_emoji_font(text.chars().next().unwrap(), Some(text), true),
+                "{text}"
+            );
+        }
+        assert!(prefers_emoji_font('♥', Some("♥\u{fe0f}"), false));
+        assert!(!prefers_emoji_font('♥', None, false));
+        assert!(!prefers_emoji_font('a', None, false));
+        assert!(prefers_emoji_font('😀', None, true));
     }
 }

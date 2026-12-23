@@ -5243,8 +5243,12 @@ impl Presentation {
     ) -> Self {
         let conceal_trust = conceal_linear::Trust::for_view(&buffer, dense_view);
         let empty_publication = conceal_trust.begin_empty_publication();
+        // Keep Pango's emoji-aware fallback on complete graphemes even
+        // when a host sets a monospace family without color glyphs. Fixed
+        // padding spaces override this in their higher-priority style tag.
         let font = gtk4::TextTag::builder()
             .font_desc(&theme.configured.font)
+            .fallback(true)
             .build();
         buffer.tag_table().add(&font);
         let paper = theme.background();

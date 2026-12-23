@@ -51,6 +51,15 @@ fn field(bytes: &[u8], wanted: u64) -> Option<&[u8]> {
     found
 }
 
+#[cfg(all(feature = "ffmpeg", target_os = "linux"))]
+pub(super) fn single_track(bytes: &[u8]) -> bool {
+    // field() rejects duplicates, including a second TrackEntry.
+    field(bytes, 0x18538067)
+        .and_then(|segment| field(segment, 0x1654ae6b))
+        .and_then(|tracks| field(tracks, 0xae))
+        .is_some()
+}
+
 pub(super) fn parse(bytes: &[u8]) -> Option<Clip<'_>> {
     if field(field(bytes, 0x1a45dfa3)?, 0x4282)? != b"webm" {
         return None;

@@ -13,6 +13,7 @@ categories = ["command-line-utilities", "development-tools"]
 [features]
 image-viewer = ["dep:png"]
 inline-media = ["dep:jterm_media"]
+inline-media-ffmpeg = ["inline-media", "jterm_media/ffmpeg"]
 # Opt-in shared fixture data for adapter dev-dependencies; no runtime reducer.
 session-parity-tests = []
 terminal-session-actor = ["jterm_runtime/session-actor"]

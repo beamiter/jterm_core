@@ -8,6 +8,7 @@ pub struct InlineRaster {
     height: u32,
     rgba: Box<[u8]>,
     animation: Option<Box<Timeline>>,
+    audio: Option<Box<[i16]>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -32,7 +33,7 @@ impl std::fmt::Debug for InlineRaster {
             .field("width", &self.width)
             .field("height", &self.height)
             .field("frames", &self.frame_count())
-            .field("byte_len", &self.pixel_bytes())
+            .field("byte_len", &self.retained_bytes())
             .finish()
     }
 }
@@ -49,6 +50,7 @@ impl InlineRaster {
             height,
             rgba: rgba.into_boxed_slice(),
             animation: None,
+            audio: None,
         })
     }
 
@@ -103,6 +105,56 @@ impl InlineRaster {
     }
     pub fn frame_count(&self) -> usize {
         self.animation.as_ref().map_or(1, |t| t.ends.len())
+    }
+
+    /// Borrow complete composited frames for a view or a transport adapter.
+    /// A still has zero delay. Use sample() for playback at an arbitrary time.
+    pub fn frames(&self) -> impl ExactSizeIterator<Item = (&[u8], Duration)> {
+        (0..self.frame_count()).map(|index| {
+            let Some(t) = &self.animation else {
+                return (self.rgba(), Duration::ZERO);
+            };
+            let (rgba, start) = if index == 0 {
+                (self.rgba(), 0)
+            } else {
+                (t.rest[index - 1].as_ref(), t.ends[index - 1])
+            };
+            (rgba, Duration::from_nanos(t.ends[index] - start))
+        })
+    }
+
+    /// Number of complete passes. None means repeat forever.
+    pub fn plays(&self) -> Option<NonZeroU32> {
+        self.animation
+            .as_ref()
+            .map_or(NonZeroU32::new(1), |t| t.plays)
+    }
+
+    /// Stereo signed PCM at 48 kHz, left sample first. Offset zero is the
+    /// start of the first visible frame. Playing it requires host consent.
+    pub fn audio(&self) -> Option<&[i16]> {
+        self.audio.as_deref()
+    }
+
+    /// Attach one bounded stereo track. Keep charge and lifetime coupled to
+    /// the immutable raster so copies into history cannot escape accounting.
+    pub fn with_audio(mut self, samples: Vec<i16>) -> Option<Self> {
+        if samples.is_empty()
+            || samples.len() % 2 != 0
+            || self
+                .pixel_bytes()
+                .checked_add(std::mem::size_of_val(samples.as_slice()))?
+                > super::MAX_MEDIA_PIXELS_BYTES
+        {
+            return None;
+        }
+        self.audio = Some(samples.into_boxed_slice());
+        Some(self)
+    }
+
+    /// Total decoded payload owned by this image in bytes.
+    pub fn retained_bytes(&self) -> usize {
+        self.pixel_bytes() + self.audio().map_or(0, std::mem::size_of_val)
     }
 
     pub(super) fn pixel_bytes(&self) -> usize {

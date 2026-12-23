@@ -23,7 +23,10 @@ See the [engine guide](crates/jterm_engine/README.md) and
 The optional [inline media guide and runnable example](crates/jterm_media/README.md)
 cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, APNG,
 WebP and short VP8 WebM/IVF clips. Use the `inline-media` Cargo feature
-for the shared decoders. Views own playback time, font fallback and painting.
+for the shared in-process decoders. On Linux, `inline-media-ffmpeg` adds
+H.264, AV1, VP9 and stereo audio, with hardware acceleration where available.
+Views own playback time, font fallback and painting. Device audio requires
+`JTERM_MEDIA_AUDIO=1` in the frontend environment.
 
 ## Agent integration
 

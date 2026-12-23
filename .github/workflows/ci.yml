@@ -129,7 +129,7 @@ jobs:
         run: |
           cargo fmt --manifest-path crates/jterm_engine/Cargo.toml -- --check
           cargo fmt --manifest-path crates/jterm_media/Cargo.toml -- --check
-          cargo clippy --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets -- -D warnings
+          cargo clippy --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets --all-features -- -D warnings
           cargo clippy --manifest-path crates/jterm_engine/Cargo.toml --locked --all-targets -- -D warnings
           RUSTDOCFLAGS="-D warnings" cargo doc --manifest-path crates/jterm_engine/Cargo.toml --locked --no-deps
           python3 crates/jterm_engine/scripts/check_boundary.py --engine-only
@@ -168,11 +168,14 @@ jobs:
         with:
           shared-key: test-${{ matrix.rust }}
       - name: Install test prerequisites
-        run: sudo apt-get update && sudo apt-get install -y curl minisign vim-nox ripgrep
+        run: sudo apt-get update && sudo apt-get install -y curl minisign vim-nox ripgrep ffmpeg
       - name: Test independent engine with its own lockfile
         run: cargo test --manifest-path crates/jterm_engine/Cargo.toml --locked --all-targets
       - name: Test inline media codecs and terminal playback
-        run: cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets
+        run: |
+          cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets
+          cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --all-targets --all-features
+          cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --all-features --doc
       - name: Test the JWM helper client with its own lockfile
         run: cargo test --manifest-path crates/jterm_remote_client/Cargo.toml --locked --all-targets
       - name: Test terminal wire contracts with their own lockfile
@@ -230,7 +233,7 @@ jobs:
       - name: Install X11 references and terminal applications
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libgtk-4-dev libgl1-mesa-dri libglx-mesa0 libpcre2-dev python3 libvte-2.91-0 xterm xvfb xauth fonts-dejavu-core fonts-noto-cjk vim neovim less htop tmux ncurses-term
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libgtk-4-dev libgl1-mesa-dri libglx-mesa0 libpcre2-dev python3 libvte-2.91-0 xterm xvfb xauth fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji ffmpeg vim neovim less htop tmux ncurses-term
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
@@ -273,6 +276,17 @@ jobs:
             -- --ignored --exact inline_images::observer_tests::sidebar_uses_contiguous_texture_spans_and_clears_on_delete \
             --test-threads=1 | tee "$output/gtk-sidebar-preview.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-sidebar-preview.log"
+          for probe in embedded_media_renders runtime_media_renders; do
+            log="$output/gtk-$probe.log"
+            pcm="$output/gtk-$probe.pcm"
+            xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo \
+              JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$pcm" \
+              JTERM_TEST_ARTIFACT_DIR="$output" \
+              cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+              "$probe" -- --ignored --nocapture --test-threads=1 | tee "$log"
+            grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+            python3 -c 'from pathlib import Path; import sys; assert any(Path(sys.argv[1]).read_bytes()), "silent terminal audio"' "$pcm"
+          done
           xvfb-run -a env GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes -- --ignored --test-threads=1 | tee "$output/gtk-glyph-admission.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-glyph-admission.log"
           for probe in \

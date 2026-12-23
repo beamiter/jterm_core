@@ -42,6 +42,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (width, height) = (raster.width() as usize, raster.height() as usize);
     let mut out = io::stdout().lock();
     writeln!(out, "{width}×{height}  •  {} frames", raster.frame_count())?;
+    #[cfg(feature = "ffmpeg")]
+    let audio = jterm_media::play_audio(&image.shared_raster().ok_or("no shared raster")?);
     let start = Instant::now();
     let limit = Duration::from_secs(5);
     loop {
@@ -69,6 +71,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         std::thread::sleep((elapsed + delay).saturating_sub(start.elapsed()));
         write!(out, "\x1b[{rows}A")?;
+    }
+    #[cfg(feature = "ffmpeg")]
+    if let Some(audio) = audio {
+        while start.elapsed() < limit && !audio.is_finished() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if audio.is_finished() && !audio.wait() {
+            return Err("audio player failed".into());
+        }
     }
     Ok(())
 }

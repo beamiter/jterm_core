@@ -67,7 +67,12 @@ For single-file OSC 1337 images, call `enable_inline_media` with a bounded
 decoder. The optional [media crate](../jterm_media/README.md) includes a
 ready-to-use decoder and software playback example. An immutable
 `InlineRaster` exposes a poster with `rgba()` and a timed frame with
-`sample(elapsed)`. The engine never starts a player or owns a clock.
+`sample(elapsed)`. A host can also borrow every composited frame with
+`frames()`, the loop count with `plays()` and optional interleaved stereo
+48 kHz signed 16-bit PCM with `audio()`. The combined pixel and audio
+charge follows shared handles through history. A native frontend can reuse
+`InlineMediaStore` for the same limits and placement rules. The engine
+never starts a player or owns a clock.
 
 Dependencies are `std`, `miniz_oxide` (Kitty zlib payloads), `simdutf8`,
 `smallvec`, `unicode-normalization`, `unicode-segmentation`, and `unicode-width`.

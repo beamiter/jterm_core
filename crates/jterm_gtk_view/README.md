@@ -7,6 +7,35 @@ action available in the local candidate build. A shared tab uses `TERM=dumb`
 and lasts for the current window. Candidate builds inject dependencies in a
 private manifest and preserve the published application pins.
 
+### Inline media and emoji
+
+Anvil and Forge share the GTK renderer for active blocks and PTY sessions.
+Both paths enable Kitty graphics, SIXEL and OSC 1337 `File=inline=1`.
+The OSC file limit is 4 MiB before base64 encoding. The
+[media decoder](../jterm_media/README.md) also limits decoded frames and
+retained memory. On Linux install `ffmpeg` and `ffprobe` for MP4 and AV1
+video. For color emoji install a font such as Noto Color Emoji. The view
+uses Pango font fallback for grapheme clusters.
+
+The canvas schedules one GTK timeout for the next visible frame change.
+Selection, text updates and resizing use the same immutable raster.
+Unmapping a pane cancels animation wakeups and stops audio. Sound is
+muted by default. Set `JTERM_MEDIA_AUDIO=1` before launching the application
+to let the live owner play decoded PCM with `ffplay`. History and read-only
+observers stay silent. Opening or copying an animation captures the
+current frame.
+
+On Linux, run each mapped pixel test in a fresh GTK process with the
+dependencies above. Set `JTERM_TEST_ARTIFACT_DIR` to retain PNG snapshots.
+
+```sh
+for test in embedded_media_renders runtime_media_renders
+do
+  GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a \
+    cargo test --locked --lib "$test" -- --ignored --test-threads=1
+done
+```
+
 ### Live paint and input feedback
 
 The runtime can notify a pane about output before the worker publishes its
