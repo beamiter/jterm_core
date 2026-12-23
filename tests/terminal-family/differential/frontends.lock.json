@@ -3,23 +3,23 @@
   "frontends": {
     "anvil": {
       "repository": "https://github.com/beamiter/anvil.git",
-      "commit": "67a54610e34173dcfd292d882a495e15a13ba54a"
+      "commit": "7bf54903cbafd22d4673911d24445f136e73ac4e"
     },
     "forge": {
       "repository": "https://github.com/beamiter/forge.git",
-      "commit": "a660123221027cfe485e0b56db79d2ce285b73fa"
+      "commit": "22cc4f27b72647c9d7da61acefeaeb7dc183f128"
     },
     "ember": {
       "repository": "https://github.com/beamiter/ember.git",
-      "commit": "2aac0156bac800ff8402d96fd6a80cc0abbe6463"
+      "commit": "bdc05d5e7839d0d4e286a1fc4f64aad9880d52ed"
     },
     "frost": {
       "repository": "https://github.com/beamiter/frost.git",
-      "commit": "cd0db22316e148f5049205cc54a7cae21e2f8572"
+      "commit": "1a5c71babce4240afb7b5cb14431e78821e05355"
     },
     "aether": {
       "repository": "https://github.com/beamiter/aether.git",
-      "commit": "53886d3a4005d690c8b60d566ac13e2ca065d874"
+      "commit": "f50cb94b72950041d96f94eaa4c52009fe66981a"
     }
   }
 }
