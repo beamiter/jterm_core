@@ -297,7 +297,10 @@ search or the conversation composer leaves the file and clipboard alone.
 The frontends capture the source position before requesting the path. A
 double-click on a dim line number takes precedence over a highlighted line
 or the first visible line after scrolling. When Codex hides the gutter, the
-viewer can resolve consecutive lines in a local UTF-8 file up to 512 KiB.
+viewer can resolve consecutive lines in a local UTF-8 file up to 1 MiB.
+With neither numbers nor a highlight, `x`, `r` and `a` require a unique
+match at the beginning of the file with at least two nonblank screen
+rows. A clipped last line leaves the clipboard and collection unchanged.
 Ambiguous text leaves Vim's own initial position intact. When a line is
 known, the editor receives a numeric `+line` and centers the source on
 `VimEnter` before any requested plugin splits the window. A temporary
@@ -310,17 +313,27 @@ launches keep their original arguments.
 
 Use `--collection` to check the focused sidebar with two files and a
 private clipboard. The test collects the highlighted Rust and TSX ranges,
-checks the full Markdown (`w`) and link-only (`l`) payloads, then edits the
-inactive Rust file. Both copy actions must preserve the clipboard until
-the range is refreshed or removed. The test drops invalid excerpts with
+checks full Markdown (`w`), links (`l`), merged Markdown (`0`) and an
+individual excerpt (`1`), then edits the inactive Rust file. A stale
+first excerpt blocks all three whole-collection formats and `1`.
+The test checks that `2` still copies the second excerpt and empty slots
+preserve the clipboard. It drops invalid excerpts with
 `g` and checks the remaining TSX link and quote, removal of the last item,
 clearing, and typing in search and the composer. Screenshots record the
 count and first invalid position reported by `i`. The local checks never
 send a path toggle, paste text or submit a prompt.
 
+The `0` export groups files in first-seen order, sorts their ranges and
+merges overlapping or adjacent lines. Gaps are never included. The original
+slots remain available with `1`–`8`. Numeric exports omit parent directories
+from headings. Filenames and code can still contain sensitive information.
+
 The local integration recognizes the focused sidebar in Codex CLI 0.179.0.
+The footer below the blank separator must show both `c copy path` and
+`p show path`. The CLI keeps its keys in search, selection, the composer
+and older previews without these hints.
 It reads the absolute path from the temporary `p` view and toggles it back
-without reading the clipboard. Only `y`, `x`, `r`, `l` and `w` write to it
+without reading the clipboard. Only `y`, `x`, `r`, `l`, `w` and `0`–`8` write to it
 among these file actions. A foreground change,
 inconsistent tab or clipped path cancels the open. Changes to Codex's
 path view or footer can require updating the recognizer. Use the same

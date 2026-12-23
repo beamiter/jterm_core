@@ -1232,31 +1232,43 @@ def file_links(desktop, name):
                 return [(x, y), (xx, yy)]
 
 
-def double_click_file_tab(desktop):
+def active_file_tab(desktop, name):
     # The selected tab in this dark test profile is the only broad inverse
     # or blue strip in the top of the right-hand terminal column.
-    with Image.open(desktop.screenshot("active-tab")) as source:
+    with Image.open(desktop.screenshot(name)) as source:
         image = source.convert("RGB")
     pixels = image.load()
     for y in range(70, 235):
         start = None
+        gaps = 0
         for x in range(image.width * 3 // 5, image.width):
             _, g, b = pixels[x, y]
             if g > 134 and b > 190:
                 if start is None:
                     start = x
+                    gaps = 0
             elif start is not None:
-                if x - start > 75:
-                    desktop.command("xdotool", "mousemove", "--window", desktop.window,
-                                    str(start + (x - start) // 3), str(y + 8))
-                    time.sleep(.15)
-                    desktop.command("xdotool", "click", "--repeat", "2", "--delay", "175", "1")
-                    return
+                # GTK may leave a one-pixel seam between adjacent runs of
+                # the same background. Keep the original bright-pixel minimum.
+                if gaps < 2 and x + 1 < image.width:
+                    _, next_g, next_b = pixels[x + 1, y]
+                    if next_g > 134 and next_b > 190:
+                        gaps += 1
+                        continue
+                if x - start - gaps > 75:
+                    return start + (x - start) // 3, y + 8
                 start = None
-    raise RuntimeError("Could not locate the active Codex file tab")
 
 
-def check_collection(desktop, source, page, link, vim, system):
+def double_click_file_tab(desktop):
+    x, y = wait_for(lambda: active_file_tab(desktop, "active-tab"),
+                    "the active Codex file tab", desktop.app, timeout=5)
+    desktop.command("xdotool", "mousemove", "--window", desktop.window, str(x), str(y))
+    time.sleep(.15)
+    desktop.command("xdotool", "click", "--repeat", "2", "--delay", "175", "1")
+
+
+def check_collection(desktop, source, page, link, vim, system, first_tab):
     """Start on the highlighted Rust preview with a private clipboard."""
     app, env = desktop.app, desktop.env
 
@@ -1289,6 +1301,8 @@ def check_collection(desktop, source, page, link, vim, system):
     rust_quote = rust_reference + "\n\n```rust\n" + "".join(
         f"fn example_{n:03}() {{}}\n" for n in range(42, 46)) + "```"
     page_quote = page_reference + "\n\n```tsx\n" + page.read_text() + "```"
+    rust_portable = f"` {source.name}:42-45 `" + rust_quote.removeprefix(rust_reference)
+    page_portable = f"` {page.name}:1 `" + page_quote.removeprefix(page_reference)
     sentinel()
     gesture("a")
     unchanged("Collecting Rust")
@@ -1297,10 +1311,24 @@ def check_collection(desktop, source, page, link, vim, system):
     _, second = wait_for(lambda: file_links(desktop, "collection-links"),
                          "second file link", app)
     desktop.click(*second)
-    time.sleep(.65)
+    # The second link opens a new tab to the right. On slower renderers
+    # the old frame can persist beyond the key delay. Never type into it.
+    def second_tab():
+        point = active_file_tab(desktop, "collection-second")
+        return point and point[0] > first_tab[0] + 60
+
+    wait_for(second_tab, "the second file tab to become active", app, timeout=6)
     gesture("a")
     gesture("i")
     unchanged("Inspecting collection")
+    gesture("8")
+    unchanged("Copying an empty slot")
+    gesture("0")
+    wait_for(lambda: clipboard() == f"File 1 · {rust_portable}\n\nFile 2 · {page_portable}",
+             "merged Markdown with no directory names", app, timeout=5)
+    gesture("1")
+    wait_for(lambda: clipboard() == rust_portable,
+             "first excerpt from the inactive file", app, timeout=5)
     gesture("w")
     wait_for(lambda: clipboard() == rust_quote + "\n\n" + page_quote,
              "two collected Markdown excerpts", app, timeout=5)
@@ -1330,6 +1358,14 @@ def check_collection(desktop, source, page, link, vim, system):
     unchanged("Stale Markdown bundle")
     gesture("l")
     unchanged("Stale link bundle")
+    gesture("0")
+    unchanged("Stale merged Markdown")
+    gesture("1")
+    unchanged("Stale first slot")
+    gesture("2")
+    wait_for(lambda: clipboard() == page_portable, "valid second slot beside a stale first slot",
+             app, timeout=5)
+    sentinel()
     gesture("g")
     unchanged("Removing stale excerpts")
     gesture("l")
@@ -1355,13 +1391,14 @@ def check_collection(desktop, source, page, link, vim, system):
         for key in keys:
             desktop.key(key)
             time.sleep(.2)
-        desktop.type("linwgauz", delay="100")
+        desktop.type("012345678linwgauz", delay="100")
         time.sleep(.4)
         desktop.screenshot("collection-" + field)
         unchanged("Typing in " + field)
     if vim.exists() or system.exists():
         raise RuntimeError("Collection gestures launched an editor or viewer")
     return {"collection": True, "markdown": True, "links": True,
+            "portable_markdown": True, "single_slot": True,
             "relocation": True, "stale_inactive_source": True, "remove_stale": True,
             "remove_last": True, "clear": True, "input_isolated": True}
 
@@ -1504,13 +1541,13 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             time.sleep(.5)
             first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
             desktop.click(*first)
-            time.sleep(.65)
-            desktop.screenshot("source")
+            first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
+                                 "the first file tab to become active", app, timeout=6)
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
 
             if collection:
-                return check_collection(desktop, source, page, link, vim, system)
+                return check_collection(desktop, source, page, link, vim, system, first_tab)
 
             def reference_copied():
                 return desktop.command("xclip", "-selection", "clipboard", "-o",
