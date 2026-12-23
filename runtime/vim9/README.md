@@ -160,6 +160,10 @@ accepts wheel movement only. A covering popup takes precedence. A new list,
 changed prefix, different source window or dismissal invalidates old clicks.
 Vim processes rapid events together, navigates without insertion and retains
 ownership of acceptance, additional edits and undo.
+Early Vim 9.1 can return the item list in reverse order without a match
+flag. The bridge checks visible rows to recover its direction. A filtered
+list on those versions must fit entirely on screen. Ambiguous matches
+remain in the terminal.
 
 For an already captured drag, `Vim9Viewport::drag_anchor_at` clamps to the
 originating split's painted rows, including visible fractions and empty

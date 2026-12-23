@@ -3032,12 +3032,70 @@ def EndMenu()
   endif
 enddef
 
+# Early Vim 9.1 has no complete_info() match flag. It may return items
+# backwards after Up or before the first selection, while 'selected' still
+# indexes the original order. Check two visible rows to establish direction.
+# A filtered list needs every visible index, so require it to fit on screen.
+def LegacyMatches(position: dict<any>, items: list<any>, selected: number): dict<any>
+  var filtered = len(items) != position.size
+  if len(items) > 512 || position.width * position.height > 4096
+      || (filtered && position.scrollbar) || (position.height == 1 && position.size > 1)
+    throw 'Ambiguous legacy Vim completion page uses the compatibility view'
+  endif
+  if len(items) == 1 && !filtered
+    return {items: items, selected: selected}
+  endif
+  var labels: dict<number> = {}
+  for i in range(len(items))
+    var item = items[i]
+    var name = empty(item.abbr) ? item.word : item.abbr
+    var label = substitute(trim(join([name, item.kind, item.menu])), ' \+', ' ', 'g')
+    labels[label] = has_key(labels, label) ? -1 : i
+  endfor
+  var rows: list<number> = []
+  for i in range(filtered ? position.height : 2)
+    var text = ''
+    for col in range(position.col + 1, position.col + position.width)
+      text ..= screenstring(position.row + i + 1, col)
+    endfor
+    var row = get(labels, substitute(trim(text), ' \+', ' ', 'g'), -1)
+    if row < 0
+      throw 'Ambiguous or obscured Vim completion page uses the compatibility view'
+    endif
+    add(rows, row)
+  endfor
+  if len(rows) > 1 && rows[0] > rows[1]
+    reverse(items)
+    map(rows, (_, i) => len(items) - 1 - i)
+  endif
+  for i in range(1, len(rows) - 1)
+    if rows[i] <= rows[i - 1] || (!filtered && rows[i] != rows[i - 1] + 1)
+      throw 'Ambiguous legacy Vim completion order uses the compatibility view'
+    endif
+  endfor
+  if !filtered && !position.scrollbar && rows[0] != 0
+    throw 'Obscured legacy Vim completion uses the compatibility view'
+  endif
+  if !filtered
+    return {items: items, selected: selected}
+  endif
+  var selection = index(rows, selected)
+  if selected >= 0 && selection < 0
+    throw 'Hidden Vim completion selection uses the compatibility view'
+  endif
+  return {items: mapnew(rows, (_, i) => items[i]), selected: selection}
+enddef
+
 def CompletionMatches(position: dict<any>): dict<any>
   var info = complete_info(renderProtocol >= 9 ? ['items', 'matches', 'selected'] : ['items', 'selected'])
   var candidates = get(info, 'items', [])
   # complete_info().selected indexes all entries, including hidden ones.
   var selection = info.selected
-  if len(candidates) != position.size && renderProtocol >= 9 && len(candidates) <= 512
+  if renderProtocol >= 9 && !empty(candidates) && !has_key(candidates[0], 'match')
+    var legacy = LegacyMatches(position, candidates, selection)
+    candidates = legacy.items
+    selection = legacy.selected
+  elseif len(candidates) != position.size && renderProtocol >= 9 && len(candidates) <= 512
     var matched = filter(range(len(candidates)), (_, idx) => get(candidates[idx], 'match', false))
     selection = index(matched, info.selected)
     if info.selected >= 0 && selection < 0
