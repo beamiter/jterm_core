@@ -2,6 +2,7 @@
 """Exercise the synchronized redraw probe on a private PTY without a GUI or Codex."""
 import contextlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 
 script = Path(__file__).with_name("native-codex-burst-smoke.py")
@@ -19,15 +21,51 @@ burst = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(burst)
 
 
-class RedrawTests(unittest.TestCase):
+class OptionsTests(unittest.TestCase):
     def setUp(self):
+        self.addCleanup(setattr, burst.sidebar, "check_collection", burst.sidebar.check_collection)
+
+    def test_hold_requires_sync_and_is_bounded(self):
+        for args in (["--sync-clear-hold-ms", "45"],
+                     ["--sync-clear-only", "--sync-clear-hold-ms", "0"],
+                     ["--sync-clear-only", "--sync-clear-hold-ms", "501"]):
+            argv = [str(script), "--output", "out", *args, "ember=/example"]
+            with (
+                self.subTest(args=args), mock.patch.object(sys, "argv", argv),
+                mock.patch.object(burst.subprocess, "call"), mock.patch.object(burst.sidebar, "main"),
+                contextlib.redirect_stderr(io.StringIO()) as stderr,
+            ):
+                with self.assertRaises(SystemExit) as error:
+                    burst.main()
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn("--sync-clear-hold-ms requires", stderr.getvalue())
+
+    def test_hold_reaches_both_driver_and_private_helper(self):
+        for extra, hold in (([], 45), (["--sync-clear-hold-ms", "450"], 450)):
+            argv = [str(script), "--output", "out", "--sync-clear-only", *extra, "ember=/example"]
+            with (
+                mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, JTERM_PRIVATE_CLIPBOARD_TEST=""),
+                mock.patch.object(burst.subprocess, "call") as xvfb,
+                mock.patch.object(burst.sidebar, "main") as sidebar, mock.patch.object(burst, "exercise") as run,
+            ):
+                burst.main()
+                self.assertEqual(xvfb.call_args.args[0][-len(argv):], argv)
+                os.environ.update(xvfb.call_args.kwargs["env"])
+                burst.main()
+                burst.sidebar.check_collection()
+                self.assertEqual(run.call_args.kwargs["hold_ms"], hold)
+                self.assertEqual(sidebar.call_args.kwargs["collection_helper"][-2:], ["--redraw-helper", str(hold)])
+
+
+class RedrawTests(unittest.TestCase):
+    def start_helper(self, hold_ms=45):
         self.root = Path(self.enter_tempdir())
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
         self.master = master
         with contextlib.closing(os.fdopen(slave, "wb")) as output:
             self.helper = subprocess.Popen(
-                [sys.executable, "-B", str(script), "--redraw-helper", str(self.root)],
+                [sys.executable, "-B", str(script), "--redraw-helper", str(hold_ms), str(self.root)],
                 stdout=output, stdin=subprocess.DEVNULL)
         self.addCleanup(self.helper.wait, timeout=3)
         self.addCleanup(self.helper.terminate)
@@ -52,6 +90,7 @@ class RedrawTests(unittest.TestCase):
         return [burst.clock()]
 
     def test_export_follows_each_release(self):
+        self.start_helper()
         for keys in ("zl", "zw"):
             row = {}
             stamps = burst.clear_during_redraw(self, self.root, self.helper, keys, row)
@@ -60,20 +99,40 @@ class RedrawTests(unittest.TestCase):
             times = [proof[name + "_ns"] for name in
                      ("start", "clear", "flushed", "end", "released", "export")]
             self.assertEqual(times, sorted(times))
-            self.assertLess(times[2], times[3])
+            self.assertEqual(proof["hold_ms"], 45)
+            self.assertGreaterEqual(times[3] - times[2], 45_000_000)
             self.assertEqual(stamps, [times[1], times[-1]])
         self.assertEqual("".join(self.keys), "zlzw")
 
-    def test_watchdog_ends_abandoned_pulse(self):
-        (self.root / "pulse.request").write_text("42")
+    def test_slow_redraw_holds_until_release(self):
+        self.start_helper(450)
+        row = {}
+        burst.clear_during_redraw(self, self.root, self.helper, "zw", row, hold_ms=450)
         self.read_exact(b"\x1b[?2026h\x1b[?2026l")
-        path = self.root / "42.done"
-        burst.sidebar.wait_for(path.exists, "receipt", self.helper, timeout=1)
-        start, end, released = json.loads(path.read_text())
-        self.assertGreaterEqual(end - start, 180_000_000)
-        self.assertGreaterEqual(released, end)
+        proof = row["redraw"]
+        self.assertEqual(proof["hold_ms"], 450)
+        self.assertGreaterEqual(proof["end_ns"] - proof["flushed_ns"], 450_000_000)
+        self.assertGreaterEqual(proof["export_ns"], proof["released_ns"])
+
+    def test_premature_release_cannot_count_as_a_long_hold(self):
+        self.start_helper()
+        with self.assertRaisesRegex(RuntimeError, "requested hold"):
+            burst.clear_during_redraw(self, self.root, self.helper, "zl", {}, hold_ms=450)
+        self.assertEqual(self.keys, ["z"])
+
+    def test_watchdog_ends_abandoned_pulse(self):
+        for hold_ms, timeout_ms in ((45, 180), (450, 800)):
+            self.start_helper(hold_ms)
+            (self.root / "pulse.request").write_text("42")
+            self.read_exact(b"\x1b[?2026h\x1b[?2026l")
+            path = self.root / "42.done"
+            burst.sidebar.wait_for(path.exists, "receipt", self.helper, timeout=1)
+            start, end, released = json.loads(path.read_text())
+            self.assertGreaterEqual(end - start, timeout_ms * 1_000_000)
+            self.assertGreaterEqual(released, end)
 
     def test_late_clear_cannot_count_as_success(self):
+        self.start_helper()
         def late_send(key, gap):
             self.keys.append(key)
             time.sleep(.3)

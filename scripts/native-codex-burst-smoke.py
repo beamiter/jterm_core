@@ -16,6 +16,8 @@ text and a delayed state check. Negative assertions do not yield latency.
 --sync-clear-only starts with a verified excerpt. It sends z during a
 controlled synchronized redraw, then l or w once the redraw ends. These
 cases have a deliberate gap and are separate from ordinary zero-gap azl.
+The default holds the redraw for 45 ms after dispatch. To exercise Ember's
+longer redraws, use --sync-clear-only --sync-clear-hold-ms 450.
 """
 
 import argparse
@@ -52,12 +54,16 @@ COPY_TIMEOUT_MS = 2200
 QUIET_MS = 600
 EMPTY_PROBE_MS = 450
 LONG_WINDOW_MS = 8000
+DEFAULT_HOLD_MS = 45
 
 
-def redraw_helper(output):
+def redraw_helper(output, hold_ms=DEFAULT_HOLD_MS):
     """Emit a bounded DEC 2026 pulse on the isolated fixture PTY only."""
     if not os.isatty(1):
         raise RuntimeError("The synchronized output fixture needs a PTY")
+    # Allow for the driver's wakeup and dispatch, keeping abandoned pulses
+    # below the native one-second watchdog even for the 450 ms regression.
+    timeout_ns = max(180, min(800, 2 * hold_ms)) * 1_000_000
     parent = os.getppid()
     while parent > 1 and os.getppid() == parent:
         request = output / "pulse.request"
@@ -71,7 +77,7 @@ def redraw_helper(output):
         try:
             start = clock()
             (output / f"{token}.held").touch()
-            while not release.exists() and clock() - start < 180_000_000:
+            while not release.exists() and clock() - start < timeout_ns:
                 time.sleep(.002)
         finally:
             end = clock()
@@ -81,7 +87,7 @@ def redraw_helper(output):
         receipt.replace(output / f"{token}.done")
 
 
-def clear_during_redraw(board, output, app, keys, row):
+def clear_during_redraw(board, output, app, keys, row, hold_ms=DEFAULT_HOLD_MS):
     token = str(clock())
     request = output / "pulse.new"
     request.write_text(token)
@@ -91,17 +97,19 @@ def clear_during_redraw(board, output, app, keys, row):
         sidebar.wait_for((output / f"{token}.held").exists, "synchronized output", app, timeout=2)
         first, = board.send("z", 0)
         flushed = clock()
-        time.sleep(.045)
+        time.sleep(hold_ms / 1000)
     finally:
         (output / f"{token}.release").touch()
     sidebar.wait_for(done.exists, "end of redraw", app, timeout=2)
     start, end, released = json.loads(done.read_text())
     if not start <= first <= flushed < end <= released:
         raise RuntimeError("Clear was not dispatched within the redraw pulse")
+    if end - flushed < hold_ms * 1_000_000:
+        raise RuntimeError("Redraw ended before the requested hold elapsed")
     last, = board.send(keys[1], 0)
     if last < released:
         raise RuntimeError("Export was not dispatched after the redraw pulse")
-    row["redraw"] = dict(start_ns=start, clear_ns=first, flushed_ns=flushed,
+    row["redraw"] = dict(hold_ms=hold_ms, start_ns=start, clear_ns=first, flushed_ns=flushed,
                          end_ns=end, released_ns=released, export_ns=last)
     return [first, last]
 
@@ -225,7 +233,7 @@ def summary(trials):
 
 
 def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, rounds, short_only,
-             repeat_add=False, repeat_add_only=False, sync_clear_only=False):
+             repeat_add=False, repeat_add_only=False, sync_clear_only=False, hold_ms=DEFAULT_HOLD_MS):
     app, output = desktop.app, desktop.output
     board = Keyboard(desktop)
     reference = f"[{source.name}:42-45]({link})"
@@ -300,7 +308,7 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
                "expect_copy": copied != SENTINEL, "expect_retained": retained}
         initial_owner = board.owner()
         if sync_clear_only:
-            stamps = clear_during_redraw(board, output, app, keys, row)
+            stamps = clear_during_redraw(board, output, app, keys, row, hold_ms)
         else:
             stamps = board.send(keys, gap)
         row["key_span_ms"] = round((stamps[-1] - stamps[0]) / 1e6, 3)
@@ -510,6 +518,8 @@ def main():
                        help="run just the three repeated-collection sequences per round")
     scope.add_argument("--sync-clear-only", action="store_true",
                        help="clear a verified excerpt during a synchronized redraw, then probe l and w")
+    parser.add_argument("--sync-clear-hold-ms", type=int, metavar="MS",
+                        help="hold the redraw after z for 1–500 ms (default 45, requires --sync-clear-only)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--responses-fixture", type=Path)
@@ -517,6 +527,10 @@ def main():
     parser.add_argument("--ember-renderer", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     options = parser.parse_args()
+    if options.sync_clear_hold_ms is not None:
+        if not options.sync_clear_only or not 1 <= options.sync_clear_hold_ms <= 500:
+            parser.error("--sync-clear-hold-ms requires --sync-clear-only and a value from 1 to 500")
+    hold_ms = options.sync_clear_hold_ms or DEFAULT_HOLD_MS
     try:
         intervals = list(map(int, options.intervals.split(",")))
     except ValueError:
@@ -531,7 +545,7 @@ def main():
         return exercise(*args, intervals=intervals, rounds=options.rounds,
                         short_only=options.short_only or options.sync_clear_only,
                         repeat_add=options.repeat_add, repeat_add_only=options.repeat_add_only,
-                        sync_clear_only=options.sync_clear_only)
+                        sync_clear_only=options.sync_clear_only, hold_ms=hold_ms)
 
     sidebar.check_collection = check
     # Preserve these options while starting a private Xvfb. The sidebar smoke
@@ -549,12 +563,15 @@ def main():
         if value is not None:
             sys.argv.extend(["--" + name.replace("_", "-"), str(value)])
     sys.argv.extend(options.frontends)
-    helper = [sys.executable, str(Path(__file__).resolve()), "--redraw-helper"] if options.sync_clear_only else None
+    helper = None
+    if options.sync_clear_only:
+        # The sidebar appends the private output directory to this command.
+        helper = [sys.executable, str(Path(__file__).resolve()), "--redraw-helper", str(hold_ms)]
     return sidebar.main(collection_helper=helper)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--redraw-helper":
-        redraw_helper(Path(sys.argv[2]))
+    if len(sys.argv) in (3, 4) and sys.argv[1] == "--redraw-helper":
+        redraw_helper(Path(sys.argv[-1]), int(sys.argv[2]) if len(sys.argv) == 4 else DEFAULT_HOLD_MS)
         sys.exit(0)
     sys.exit(main())
