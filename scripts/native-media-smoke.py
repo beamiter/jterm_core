@@ -7,6 +7,8 @@ FFmpeg and ffplay. Run once per binary, for example:
   python3 scripts/native-media-smoke.py ../ember/target/debug/ember --out evidence --wgpu
 """
 import argparse
+from contextlib import contextmanager
+import ctypes as ct
 import json
 import os
 from pathlib import Path
@@ -77,6 +79,49 @@ def stop_session_hosts(binary, home, children):
 
 def grab():
     return ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+
+
+@contextmanager
+def pixel_probe():
+    """Poll one pixel between full screenshots on our 24-bit Xvfb display."""
+    # Pillow grabs the entire root even for a 1x1 crop. Avoid copying nearly
+    # 4 MB per poll while waiting for the next one-second marker. The full
+    # rectangle must still pass the original screenshot assertions.
+    ptr, number, word = ct.c_void_p, ct.c_int, ct.c_ulong
+    x = ct.CDLL("libX11.so.6")
+    for name, result, args in [
+        ("XOpenDisplay", ptr, [ct.c_char_p]),
+        ("XDefaultRootWindow", word, [ptr]),
+        ("XGetImage", ptr, [ptr, word, number, number, ct.c_uint, ct.c_uint, word, number]),
+        ("XGetPixel", word, [ptr, number, number]),
+        ("XDestroyImage", number, [ptr]),
+        ("XCloseDisplay", number, [ptr]),
+    ]:
+        fn = getattr(x, name)
+        fn.restype, fn.argtypes = result, args
+    display = x.XOpenDisplay(None)
+    if not display:
+        raise RuntimeError("could not open the test X display")
+    try:
+        root = x.XDefaultRootWindow(display)
+
+        def matches(bounds, color):
+            left, top, right, bottom = bounds
+            # AllPlanes, ZPixmap, same 0xRRGGBB visual as the screenshot.
+            image = x.XGetImage(display, root, (left + right) // 2,
+                                (top + bottom) // 2, 1, 1, -1, 2)
+            if not image:
+                return True  # Fall through to full validation.
+            try:
+                rgb = x.XGetPixel(image, 0, 0)
+            finally:
+                x.XDestroyImage(image)
+            red, blue = (rgb >> 16) & 255, rgb & 255
+            return red >= 180 and blue <= 70 if color == "red" else blue >= 180 and red <= 70
+
+        yield matches
+    finally:
+        x.XCloseDisplay(display)
 
 
 def wait_for(process, label, predicate, out, timeout=15):
@@ -215,7 +260,7 @@ exec sleep 90
 """
 
 
-def exercise_stream(process, home, out, seconds, av1, mute, settle):
+def exercise_stream(process, home, out, seconds, av1, mute, settle, matches):
     wait_for(process, "PTY launch", lambda: True if (home / "ready").exists() else None,
              out, timeout=85)
     # A WebKit PTY can launch before the view has a running frame clock.
@@ -230,6 +275,8 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle):
         color = "red" if second % 2 == 0 else "blue"
 
         def sample():
+            if bounds and not matches(bounds, color):
+                return None
             shot = grab()
             # Capture the SDL write head before scanning or saving the screenshot.
             # This measures the software queue, not a physical speaker.
@@ -255,6 +302,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle):
         bounds = box
         times.append(at)
         audio_heads.append(head)
+        print(f"marker={second} captured_s={at} sdl_written_s={head}", flush=True)
         rss.append(int(Path(f"/proc/{process.pid}/statm").read_text().split()[1])
                    * os.sysconf("SC_PAGE_SIZE") // 1024)
     wait_for(process, "stream EOF", lambda: True if (home / "complete").exists() else None,
@@ -349,11 +397,14 @@ exec sleep 90
             stderr=subprocess.STDOUT, start_new_session=True
         ) as process:
             try:
-                report = (exercise_stream(process, home, out, stream, av1, mute, settle)
-                          if stream else exercise(process, home, out))
                 if stream:
+                    with pixel_probe() as matches:
+                        report = exercise_stream(process, home, out, stream, av1, mute,
+                                                 settle, matches)
                     report.update(video_width=width, video_height=width * 9 // 16, fps=fps,
                                   cluster_ms=cluster_ms)
+                else:
+                    report = exercise(process, home, out)
             finally:
                 process.terminate()
                 try:
