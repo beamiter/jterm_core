@@ -162,24 +162,34 @@ def snapshot(core, revision, directory):
     return directory
 
 
-def engine_build_identity(revision, closure):
+def engine_build_identity(revision, closure, production_host=None):
     from dependency_closure import CANDIDATE_LOCK
     scope = "-candidate-lock" if closure["lock_source"] == CANDIDATE_LOCK else ""
-    return revision + "-" + closure["sha256"][:12] + scope
+    host = ("-host-" + production_host["app"] + "-" + production_host["commit"][:12]
+            if production_host is not None else "")
+    return revision + "-" + closure["sha256"][:12] + scope + host
 
 
-def build_hosted(core, revision, closure, build, cargo, rustc):
+def build_hosted(core, revision, closure, build, cargo, rustc, production_host=None):
     from dependency_closure import CANDIDATE_LOCK, apply_engine_closure, verify_standalone_engine_lock
-    identity = engine_build_identity(revision, closure)
+    identity = engine_build_identity(revision, closure, production_host)
     root = snapshot(core, revision, build / identity)
     engine = root / "crates/jterm_engine"
-    if closure["lock_source"] == CANDIDATE_LOCK:
-        closure_receipt = verify_standalone_engine_lock(engine, closure)
-    else:
-        closure_receipt = apply_engine_closure(engine, closure)
-    save(build.parent / f"dependencies-{identity}.json", closure_receipt)
-    expected_lock = digest((engine / "Cargo.lock").read_bytes())
     target = root / "target"
+    logfile = build.parent / f"build-{identity}.log"
+    if production_host is not None:
+        from production_hosted import build_locked_engine, link_probe
+        rlib, directories, closure_receipt = build_locked_engine(
+            production_host["root"], production_host["commit"], revision, closure,
+            engine, target, cargo, rustc, logfile)
+        expected_lock = closure_receipt["lock_sha256"]
+    else:
+        if closure["lock_source"] == CANDIDATE_LOCK:
+            closure_receipt = verify_standalone_engine_lock(engine, closure)
+        else:
+            closure_receipt = apply_engine_closure(engine, closure)
+        expected_lock = digest((engine / "Cargo.lock").read_bytes())
+    save(build.parent / f"dependencies-{identity}.json", closure_receipt)
     source = (engine / "src/frame.rs").read_text()
     suffix = "pub fn synthetic_copy_suffix_start(" in source
     # Cargo owns transitive artifact lookup. Newer Cargo versions can place
@@ -200,22 +210,28 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
         # adapter will independently block the unreviewed source shape.
         projection_error = str(error)
     example.write_text(probe)
-    command = [cargo, "rustc", "--locked", "--manifest-path", str(engine / "Cargo.toml"), "--target-dir", str(target),
-               "--example", "family_copy_probe", "--message-format=json"]
-    if suffix:
-        command.extend(["--", "--cfg", "copy_suffix"])
-    result = log_run(command, build.parent / f"build-{identity}.log", timeout=300, env=dict(os.environ, RUSTC=rustc))
-    require(result.returncode == 0, f"locked engine/probe compilation failed for {revision}; see build log")
-    require(digest((engine / "Cargo.lock").read_bytes()) == expected_lock, "isolated locked dependency graph changed during compilation")
-    artifacts = [json.loads(line) for line in result.stdout.splitlines()]
-    binaries = [entry["executable"] for entry in artifacts if entry.get("reason") == "compiler-artifact" and entry.get("target", {}).get("name") == "family_copy_probe" and entry.get("executable")]
-    require(len(binaries) == 1 and Path(binaries[0]).is_file(), "Cargo did not identify exactly one probe executable")
-    binary = Path(binaries[0])
+    if production_host is not None:
+        binary = link_probe(rustc, example, root / "family_copy_probe", rlib,
+                            directories, suffix, logfile)
+        require(digest((production_host["root"] / "Cargo.lock").read_bytes()) == expected_lock,
+                "pinned host lock changed during probe compilation")
+    else:
+        command = [cargo, "rustc", "--locked", "--manifest-path", str(engine / "Cargo.toml"), "--target-dir", str(target),
+                   "--example", "family_copy_probe", "--message-format=json"]
+        if suffix:
+            command.extend(["--", "--cfg", "copy_suffix"])
+        result = log_run(command, logfile, timeout=300, env=dict(os.environ, RUSTC=rustc))
+        require(result.returncode == 0, f"locked engine/probe compilation failed for {revision}; see build log")
+        require(digest((engine / "Cargo.lock").read_bytes()) == expected_lock, "isolated locked dependency graph changed during compilation")
+        artifacts = [json.loads(line) for line in result.stdout.splitlines()]
+        binaries = [entry["executable"] for entry in artifacts if entry.get("reason") == "compiler-artifact" and entry.get("target", {}).get("name") == "family_copy_probe" and entry.get("executable")]
+        require(len(binaries) == 1 and Path(binaries[0]).is_file(), "Cargo did not identify exactly one probe executable")
+        binary = Path(binaries[0])
     sources = {str(path.relative_to(engine)): digest(path.read_bytes()) for path in sorted((engine / "src").rglob("*.rs"))}
     return {"root": root, "binary": binary, "revision": revision, "source_sha256": digest(canonical(sources)),
             "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": closure_receipt["scope"], "dependency_lock_source": closure_receipt["lock_source"], "copy_suffix_capability": suffix,
             "gtk_projection_source_sha256": projection_sha, "gtk_projection_error": projection_error,
-            "probe_source_sha256": digest(probe.encode())}
+            "probe_source_sha256": digest(probe.encode()), "host_feature_sha256": closure_receipt.get("feature_sha256")}
 
 
 def wire(corpus, profile, fragmentation):
@@ -324,6 +340,12 @@ def oracle_receipts(args, corpus, output):
     return receipts
 
 
+def production_host_for(args, app, info, phase):
+    if app in ("anvil", "forge") and phase == "production":
+        return {"app": app, "root": args.family / app, "commit": info["commit"]}
+    return None
+
+
 def run(args):
     corpus = validate_corpus(json.loads(args.corpus.read_bytes()))
     output = args.output.resolve()
@@ -371,7 +393,8 @@ def run(args):
             for fragmentation in args.fragmentation:
                 profile = "aether" if app == "aether" else "reflow"
                 closure = closures[app] if phase == "production" else candidate_closure
-                build_id = engine_build_identity(rev, closure)
+                production_host = production_host_for(args, app, info, phase)
+                build_id = engine_build_identity(rev, closure, production_host)
                 key = f"{build_id}-{profile}-{fragmentation}"
                 adapterkey = key + ("-aether" if app == "aether" else "-gtk")
                 if adapterkey in adapter_runs:
@@ -381,7 +404,7 @@ def run(args):
                     require(build_id not in failed_builds, failed_builds.get(build_id))
                     if build_id not in builds:
                         try:
-                            builds[build_id] = build_hosted(args.core, rev, closure, output / "build", cargo, rustc)
+                            builds[build_id] = build_hosted(args.core, rev, closure, output / "build", cargo, rustc, production_host)
                         except (OSError, ValueError, subprocess.SubprocessError) as error:
                             failed_builds[build_id] = str(error)
                             raise
@@ -405,7 +428,8 @@ def run(args):
                     adapter_runs[adapterkey] = {"status": "observed", "records": observations, "scope": "production-js-copy" if app == "aether" else "production-gtk-copy-function", "engine_revision": rev, "profile": profile,
                         "engine_source_sha256": build["source_sha256"], "engine_lock_sha256": build["lock_sha256"], "dependency_closure_sha256": build["dependency_closure_sha256"], "dependency_scope": build["dependency_scope"], "dependency_lock_source": build["dependency_lock_source"], "copy_suffix_capability": build["copy_suffix_capability"],
                         "gtk_projection_source_sha256": build.get("gtk_projection_source_sha256"),
-                        "hosted_probe_source_sha256": build.get("probe_source_sha256")}
+                        "hosted_probe_source_sha256": build.get("probe_source_sha256"),
+                        "host_feature_sha256": build.get("host_feature_sha256")}
                 except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                     adapter_runs[adapterkey] = {"status": "blocked", "reason": str(error), "records": []}
                 save(output / f"observations-{adapterkey}.json", adapter_runs[adapterkey])
@@ -418,7 +442,8 @@ def run(args):
                 if app in ("anvil", "forge", "aether"):
                     profile = "aether" if app == "aether" else "reflow"
                     closure = closures.get(app) if phase == "production" else candidate_closure
-                    build_id = engine_build_identity(rev, closure) if closure is not None else f"{rev}-unavailable"
+                    production_host = production_host_for(args, app, info, phase) if info["status"] == "verified" else None
+                    build_id = engine_build_identity(rev, closure, production_host) if closure is not None else f"{rev}-unavailable"
                     run_id = f"{build_id}-{profile}-{fragmentation}" + ("-aether" if app == "aether" else "-gtk")
                     observation = adapter_runs.get(run_id, {"status": "blocked", "reason": info.get("reason", "unavailable"), "records": []})
                 else:
@@ -456,7 +481,8 @@ def run(args):
                         "case": case["id"], "categories": case["categories"], "fragmentation": fragmentation,
                         "scope": observation.get("scope", "native frontend TerminalState"), "observation_run_id": run_id,
                         "dependency_closure_sha256": observation.get("dependency_closure_sha256"),
-                        "shared_backend_run": app in ("anvil", "forge"), **result})
+                        "host_feature_sha256": observation.get("host_feature_sha256"),
+                        "shared_backend_run": app in ("anvil", "forge") and phase == "candidate", **result})
     fragmentation_rows = []
     if set(args.fragmentation) == {"whole", "byte"}:
         for key, observation in adapter_runs.items():

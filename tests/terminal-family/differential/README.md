@@ -20,7 +20,9 @@
 
 Anvil/Forge 的 VTE 只存在于历史 oracle overlay，不能当作生产后端。`packaging/jterm-core-revision` 也是历史归档；当前生产来源以 Cargo/生产打包清单为准。Ember 对软换行末尾空格使用 `Trim`，Frost 使用 `Preserve`。GTK 使用 `logical_selection`，并非这两个 scalar copy profile。Aether 的本地 desktop 当前保持物理 resize；GTK 普通 terminal 开启 primary reflow。
 
-engine 的独立 Cargo.lock 与前端 Cargo.lock **并不相同**。`dependency_closure.py` 从每个前端锁文件提取 engine 的 registry 依赖闭包，保留全部精确版本、checksum 与限定依赖名，在私有快照中生成 lock，并用 `cargo --locked` 构建。生产文件不改写。该隔离构建验证生产源码与锁定依赖版本，不声称复现整个应用的 Cargo feature union。
+engine 的独立 Cargo.lock 与前端 Cargo.lock **并不相同**。`dependency_closure.py` 从每个前端锁文件提取 engine 的 registry 依赖闭包，保留精确版本、checksum 与限定依赖名。Aether 的生产探针仍使用该私有锁闭包，candidate 使用自己的已提交独立锁。
+
+Anvil/Forge 的生产探针直接在各自固定前端 checkout 执行 `cargo metadata --locked`（Rust host target）与 `cargo build --locked -p jterm_engine`，不改写前端 manifest 或 lock，也不构建 GTK 应用。验证 Cargo 实际取得的 engine Git SHA、源码与 manifest、依赖包身份和边、每个编译 artifact 的 feature 集合均对应锁定的前端 resolution；据 Cargo JSON 的实际 rlib 与 artifact 目录链接函数层探针。单独记录每个前端的 build ID、原始 lock SHA256 与 feature SHA256，不再将两个生产前端共享为一个隔离依赖构建。任何未知、遗漏或不一致的构建证据仍阻断。该路径覆盖锁定宿主依赖图下的实编译 engine，不代表整应用 GUI、焦点或 native clipboard 通过。
 
 ## 执行
 
