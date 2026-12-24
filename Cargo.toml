@@ -12,6 +12,8 @@ categories = ["command-line-utilities", "development-tools"]
 
 [features]
 image-viewer = ["dep:png"]
+inline-media = ["dep:jterm_media"]
+inline-media-ffmpeg = ["inline-media", "jterm_media/ffmpeg"]
 # Opt-in shared fixture data for adapter dev-dependencies; no runtime reducer.
 session-parity-tests = []
 terminal-session-actor = ["jterm_runtime/session-actor"]
@@ -22,6 +24,7 @@ base64 = "0.23"
 png = { version = "0.18", optional = true }
 organism_contracts = { version = "0.1.0", path = "crates/organism_contracts" }
 jterm_engine = { version = "0.1.0", path = "crates/jterm_engine" }
+jterm_media = { version = "0.1.0", path = "crates/jterm_media", optional = true }
 jterm_protocol = { version = "0.1.0", path = "crates/jterm_protocol", features = ["engine-projection"] }
 jterm_remote_client = { version = "0.1.0", path = "crates/jterm_remote_client" }
 jterm_runtime = { version = "0.1.0", path = "crates/jterm_runtime", features = ["session-actor"] }

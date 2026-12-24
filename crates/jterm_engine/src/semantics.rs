@@ -215,9 +215,16 @@ pub fn legacy_device_attributes_reply(
 
 /// Hosted identifies as a VT220 with color text. The version and cartridge
 /// fields are zero until this profile defines a firmware version contract.
-pub(crate) const HOSTED_PRIMARY_DEVICE_ATTRIBUTES: &[u8] = b"\x1b[?62;22c";
+pub(crate) fn hosted_primary_device_attributes(sixel: bool) -> &'static [u8] {
+    if sixel {
+        b"\x1b[?62;4;22c"
+    } else {
+        b"\x1b[?62;22c"
+    }
+}
 
 pub(crate) fn hosted_device_attributes_reply(
+    sixel: bool,
     private_prefix: Option<u8>,
     raw_params: &[u8],
     intermediates: &[u8],
@@ -226,7 +233,7 @@ pub(crate) fn hosted_device_attributes_reply(
         return None;
     }
     match private_prefix {
-        None => Some(HOSTED_PRIMARY_DEVICE_ATTRIBUTES),
+        None => Some(hosted_primary_device_attributes(sixel)),
         Some(b'>') => Some(b"\x1b[>1;0;0c"),
         _ => None,
     }
@@ -1094,12 +1101,12 @@ fn dispatch_local_with_rendition(
             ..
         } if intermediates.is_empty() => set_xterm_format_other_keys(protocol, params),
         Event::Csi {
+            raw_params,
             params,
             colon_flags,
             private_prefix,
             intermediates,
             final_byte,
-            ..
         } => {
             let cmd = *final_byte;
             let plain = private_prefix.is_none() && intermediates.is_empty();
@@ -1173,14 +1180,18 @@ fn dispatch_local_with_rendition(
                             set_xterm_modify_other_keys(protocol, params);
                         }
                     } else {
-                        handle_sgr(
+                        handle_sgr_background(
                             screen,
                             params,
                             colon_flags,
-                            &mut effects,
+                            |color| effects.push(Effect::GlobalBackground(color)),
                             underline.as_deref_mut().map(|pen| &mut pen.current),
                             extended_sgr,
-                            hosted,
+                            if hosted {
+                                SemicolonColorPolicy::Hosted(Some(raw_params))
+                            } else {
+                                SemicolonColorPolicy::Native
+                            },
                         );
                     }
                 }
@@ -1574,7 +1585,7 @@ fn hosted_semicolon_color(params: &[u16], raw: Option<&[u8]>, i: usize) -> (Opti
 }
 
 enum SemicolonColorPolicy<'a> {
-    Native { reject_range: bool },
+    Native,
     Hosted(Option<&'a [u8]>),
 }
 
@@ -1695,28 +1706,6 @@ impl<'a> Rendition<'a> {
     }
 }
 
-fn handle_sgr(
-    screen: &mut ScreenState,
-    params: &[u16],
-    colon_flags: &[bool],
-    effects: &mut Effects,
-    underline_color: Option<&mut Color>,
-    extended: bool,
-    reject_semicolon_color_range: bool,
-) {
-    handle_sgr_background(
-        screen,
-        params,
-        colon_flags,
-        |color| effects.push(Effect::GlobalBackground(color)),
-        underline_color,
-        extended,
-        SemicolonColorPolicy::Native {
-            reject_range: reject_semicolon_color_range,
-        },
-    );
-}
-
 /// The hosted owner keeps background rendition in its immutable frame and
 /// does not consume the native GlobalBackground notification.
 /// A missing raw spelling means the short parser verified explicit fields.
@@ -1819,10 +1808,7 @@ fn handle_sgr_background(
 ) {
     // DECSCA is independent of Ember's visual rendition reset by SGR 0.
     let ignore_basic_subparameters = screen.is_hosted();
-    let (hosted, raw, reject_semicolon_color_range) = match semicolon_colors {
-        SemicolonColorPolicy::Hosted(raw) => (true, raw, true),
-        SemicolonColorPolicy::Native { reject_range } => (false, None, reject_range),
-    };
+    let hosted = matches!(semicolon_colors, SemicolonColorPolicy::Hosted(_));
     let mut rendition = Rendition::from_screen(screen, underline_color);
     if params.is_empty() {
         rendition.reset();
@@ -1863,29 +1849,23 @@ fn handle_sgr_background(
                 sgr_colon_color(&params[i + 1..next])
                     .and_then(|color| rendition.color(param, color))
             }
-            38 | 48 | 58 => {
-                if hosted && matches!(param, 38 | 48) {
+            // Consume and validate the same operands on all three planes,
+            // including when the host does not retain underline colors.
+            38 | 48 | 58 => match semicolon_colors {
+                SemicolonColorPolicy::Hosted(raw) => {
                     let (color, end) = hosted_semicolon_color(params, raw, i);
-                    next = end;
+                    // A colon suffix on the last channel still belongs to
+                    // that operand. Never dispatch it as a style command.
+                    next = sgr_group_end(params, colon_flags, end - 1);
                     color.and_then(|color| rendition.color(param, color))
-                } else {
+                }
+                SemicolonColorPolicy::Native => {
                     parse_sgr_semicolon_color(params, i).and_then(|(color, last)| {
-                        // Complete invalid colors still consume their operands so
-                        // later SGR parameters keep their ordinary interpretation.
                         next = last + 1;
-                        if reject_semicolon_color_range
-                            && matches!(param, 38 | 48)
-                            && params[i + 2..=last]
-                                .iter()
-                                .any(|component| *component > 255)
-                        {
-                            None
-                        } else {
-                            rendition.color(param, color)
-                        }
+                        rendition.color(param, color)
                     })
                 }
-            }
+            },
             // In Hosted mode the unsupported group owns its parent too.
             // A later semicolon still starts a new rendition command.
             _ if ignore_basic_subparameters && group_end > i + 1 => None,

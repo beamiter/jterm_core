@@ -1,0 +1,114 @@
+"""Checks for the visible video and SDL continuity probes."""
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+from PIL import Image
+
+from stream_probe import frame_number, media_rectangle
+from stream_pcm import pcm_activity
+
+
+def scanline(n):
+    rgb = 0xFA0000 if n // 24 % 2 == 0 else 0x0000FA
+    return [rgb | (0x002800 if n & (1 << i) else 0) for i in range(12)]
+
+
+class ProbeTest(unittest.TestCase):
+    def test_all_identifiers(self):
+        for n in range(4096):
+            self.assertEqual(frame_number(scanline(n)), n)
+
+    def test_mixed_or_obscured_picture(self):
+        self.assertIsNone(frame_number(scanline(0)[:-1]))
+        self.assertIsNone(frame_number([0xFFFFFF] * 12))
+        self.assertIsNone(frame_number(scanline(7)[:6] + scanline(24)[6:]))
+        self.assertIsNone(frame_number([0xFA0000 | (rgb & 0xFF00) for rgb in scanline(24)]))
+
+    def test_chrome_is_separate_from_video(self):
+        image = Image.new("RGB", (120, 90))
+        image.paste("red", (2, 3, 15, 14))
+        self.assertIsNone(media_rectangle(image, "red", 0))
+        image.paste("red", (30, 19, 110, 74))
+        self.assertEqual(media_rectangle(image, "red", 0), (30, 19, 109, 73))
+
+    def test_later_marker_cannot_fill_a_missed_second(self):
+        scripts = Path(__file__).resolve().parent
+        meter = runpy.run_path(str(scripts / "native-media-smoke.py"))["FrameMeter"](5)
+        with tempfile.TemporaryDirectory() as folder:
+            audio = Path(folder) / "output.pcm"
+            for n, at in [(0, 0), (12, .5), (None, .6), (72, 3), (24, 3.1), (119, 5), (120, 5.1)]:
+                meter.observe(n, at, audio)
+        self.assertEqual(sorted(meter.markers), [0, 3, 4])
+        self.assertEqual(meter.report()["last_picture"], 119)
+        self.assertEqual(meter.report()["max_gap_ms"], 2500)
+
+    def test_first_pcm_position_precedes_full_screen_scan(self):
+        module = runpy.run_path(str(Path(__file__).with_name("native-media-smoke.py")))
+        capture = module["capture_numbered"]
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            audio = home / "output.pcm"
+
+            def detect(*args):
+                # The sink advances between screenshot and frame identification.
+                audio.write_bytes(bytes(192000))
+                return (0, 0, 79, 49)
+
+            with patch.dict(capture.__globals__, grab=lambda: Image.new("RGB", (80, 50), "red"),
+                            media_rectangle=detect):
+                for expected in (None, 0.25):
+                    if expected is not None:
+                        audio.write_bytes(bytes(48000))
+                    process = Mock()
+                    process.poll.side_effect = [None, 0]
+                    meter = module["FrameMeter"](1)
+                    meter.start = Mock()
+                    capture(process, home, home, 0, meter, 24)
+                    self.assertEqual(meter.markers[0][1], expected)
+
+    def test_desktop_rejects_unrelated_red_and_reacquires_after_move(self):
+        sample = runpy.run_path(str(Path(__file__).with_name("stream-desktop.py")))["sample"]
+
+        class Display:
+            primary_monitor = dict(top=0, left=-160, width=160, height=120)
+
+            def __init__(self):
+                # A double-density display with a large unrelated red panel.
+                self.bgra = np.zeros((240, 320, 4), dtype=np.uint8)
+                self.bgra[:120, :, 2] = 250
+
+            def grab(self, area):
+                if area is self.primary_monitor:
+                    return self.bgra
+                return self.bgra[150:230, 0:160]
+
+        screen = Display()
+        self.assertEqual(sample(screen, None, 96), (None, None))
+        screen.bgra[150:230, :160, 2] = 250
+        screen.bgra[150:170, :40, 1] = 40
+        screen.bgra[150:170, 80:120, 1] = 40
+        box, n = sample(screen, None, 96)
+        self.assertEqual(box, dict(top=75, left=-160, width=80, height=40))
+        self.assertEqual(n, 0)
+        self.assertEqual(sample(screen, box, 96), (box, 0))
+        screen.bgra[150:, :, :] = 0
+        self.assertEqual(sample(screen, box, 96), (None, None))
+
+    def test_exclude_padding_and_count_missing_intervals(self):
+        with tempfile.TemporaryDirectory() as folder:
+            sink = Path(folder) / "audio.pcm"
+            sink.write_bytes(b"")
+            self.assertEqual(pcm_activity(sink)["active_blocks"], 0)
+            data = np.zeros((8, 4800, 2), dtype="<i2")
+            data[[1, 2, 5], :, 0] = -32768
+            data.tofile(sink)
+            self.assertEqual(pcm_activity(sink), dict(
+                active_blocks=3, seconds=0.8, block_ms=100, longest_gap_ms=200))
+
+
+if __name__ == "__main__":
+    unittest.main()

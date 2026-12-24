@@ -471,6 +471,19 @@ pub(crate) fn widens_cluster(cluster: &str) -> bool {
         // The pair has emoji width only for a modifier base. Later marks
         // or ZWJ components do not undo that presentation.
         width_with(first, next) == 2
+    } else if next == '\u{200d}' {
+        // Unicode Emoji 18.0, emoji-test.txt: unqualified ZWJ sequences
+        // with a text-default base and no initial VS16. Wait for the second
+        // pictograph before widening. A dangling joiner, VS15, or an
+        // unrelated GB11 pair must not force emoji presentation.
+        matches!(
+            (first, chars.clone().next()),
+            ('❤', Some('🔥' | '🩹'))
+                | ('👁', Some('🗨'))
+                | ('🕵' | '🏌' | '⛹' | '🏋', Some('♂' | '♀'))
+                | ('⛓', Some('💥'))
+                | ('🏳', Some('🌈' | '⚧'))
+        )
     } else {
         (next == '\u{fe0f}' || (regional_indicator(first) && regional_indicator(next)))
             && cluster.width() == 2

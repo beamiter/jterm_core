@@ -483,6 +483,39 @@ impl Utf8Carry {
     }
 }
 
+// Apply the same extensions to complete, carried and byte-at-a-time
+// strings. A protocol prefix must fit the ordinary limit before it can
+// increase the cap. Native media owners may also enable the File cap.
+#[derive(Debug, Default)]
+struct StringExtensions {
+    kitty: bool,
+    clipboard: bool,
+    sixel: bool,
+    inline_media: bool,
+}
+
+impl StringExtensions {
+    #[inline]
+    fn limit(&self, ordinary: usize, kind: StringKind, prefix: &[u8]) -> usize {
+        match kind {
+            StringKind::Apc if self.kitty => 64 * 1024,
+            StringKind::Osc if self.clipboard && prefix.starts_with(b"52;") => {
+                crate::clipboard::MAX_CLIPBOARD_BYTES * 4 / 3 + 32
+            }
+            StringKind::Osc
+                if self.inline_media
+                    && prefix.starts_with(crate::terminal::inline_media::PREFIX) =>
+            {
+                crate::terminal::inline_media::PACKET_LIMIT
+            }
+            StringKind::Dcs if self.sixel && crate::sixel::is_sixel(prefix) => {
+                crate::sixel::MAX_PAYLOAD_BYTES
+            }
+            _ => ordinary,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Parser {
     limits: ParserLimits,
@@ -501,8 +534,7 @@ pub struct Parser {
     hosted_c1: bool,
     bounded: bool,
     reject_csi_overflow: bool,
-    apc_bytes: Option<usize>,
-    osc52_bytes: Option<usize>,
+    extensions: StringExtensions,
     rejected: u64,
     csi_buffers: Option<CsiBuffers>,
 }
@@ -544,8 +576,7 @@ impl Parser {
             hosted_c1: false,
             bounded: false,
             reject_csi_overflow: false,
-            apc_bytes: None,
-            osc52_bytes: None,
+            extensions: StringExtensions::default(),
             rejected: 0,
             csi_buffers: None,
         }
@@ -668,11 +699,26 @@ impl Parser {
     }
 
     pub(crate) fn enable_inline_graphics_packets(&mut self) {
-        self.apc_bytes = Some(64 * 1024);
+        self.extensions.kitty = true;
+    }
+
+    /// Raise the bounded OSC payload limit only for inline File packets.
+    /// Native frontends should install an [InlineMediaStore](crate::terminal::InlineMediaStore)
+    /// to validate and account decoded bytes before displaying these packets.
+    pub fn enable_inline_media_packets(&mut self) {
+        self.extensions.inline_media = true;
+    }
+
+    pub(crate) fn enable_sixel_packets(&mut self) {
+        self.extensions.sixel = true;
+    }
+
+    pub(crate) fn sixel_enabled(&self) -> bool {
+        self.extensions.sixel
     }
 
     pub(crate) fn enable_clipboard_packets(&mut self) {
-        self.osc52_bytes = Some(crate::clipboard::MAX_CLIPBOARD_BYTES * 4 / 3 + 32);
+        self.extensions.clipboard = true;
     }
 
     /// Retire an unfinished possible OSC52 across an authorization boundary without exposing its tail.
@@ -693,16 +739,6 @@ impl Parser {
             self.capture = None;
             self.string_carried = false;
         }
-    }
-
-    fn string_limit(&self, kind: StringKind, prefix: &[u8]) -> usize {
-        if kind == StringKind::Osc && prefix.starts_with(b"52;") {
-            return self.osc52_bytes.unwrap_or(self.limits.pending_bytes);
-        }
-        if kind == StringKind::Apc {
-            return self.apc_bytes.unwrap_or(self.limits.pending_bytes);
-        }
-        self.limits.pending_bytes
     }
 
     /// Lifetime count of resource rejections. Reset clears parser state, not this counter.
@@ -1532,13 +1568,9 @@ impl Parser {
                 State::String { kind, data }
                     if self.bounded && !data.is_empty() && data.last() != Some(&0x1b) =>
                 {
-                    let limit = match kind {
-                        StringKind::Apc => self.apc_bytes.unwrap_or(self.limits.pending_bytes),
-                        StringKind::Osc if data.starts_with(b"52;") => {
-                            self.osc52_bytes.unwrap_or(self.limits.pending_bytes)
-                        }
-                        _ => self.limits.pending_bytes,
-                    };
+                    let limit = self
+                        .extensions
+                        .limit(self.limits.pending_bytes, *kind, data);
                     let available = limit.saturating_sub(data.len());
                     let remaining = &input[at..];
                     let scan_len = remaining.len().min(available);
@@ -1635,7 +1667,9 @@ impl Parser {
                     // short OSC titles without accepting any unchecked tail.
                     if data.is_empty() {
                         let remaining = &input[at..];
-                        let limit = self.string_limit(kind, remaining);
+                        let limit =
+                            self.extensions
+                                .limit(self.limits.pending_bytes, kind, remaining);
                         let scan_len = remaining.len().min(limit + 1);
                         if let Some(end) = string_boundary_position(
                             &remaining[..scan_len],
@@ -1700,7 +1734,12 @@ impl Parser {
                             bel_terminated: true
                         });
                     }
-                    if byte != 0x1b && data.len() >= self.string_limit(kind, &data) {
+                    if byte != 0x1b
+                        && data.len()
+                            >= self
+                                .extensions
+                                .limit(self.limits.pending_bytes, kind, &data)
+                    {
                         abandoned_apc = kind == StringKind::Apc;
                         at += 1;
                         self.rejected = self.rejected.saturating_add(1);

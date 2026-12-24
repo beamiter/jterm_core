@@ -4984,6 +4984,18 @@ pub enum Color {
 }
 
 impl Color {
+    /// Palette slot shared by named ANSI and explicit indexed colors.
+    /// Direct RGB and the foreground/background defaults bypass the palette.
+    #[inline]
+    pub fn palette_index(self) -> Option<u8> {
+        match self {
+            Self::Rgb(..) | Self::Default => None,
+            Self::Indexed(index) => Some(index),
+            // The first sixteen discriminants follow ANSI palette order.
+            _ => Some(self.tag()),
+        }
+    }
+
     #[inline]
     fn tag(&self) -> u8 {
         // SAFETY: A repr(u8) enum's discriminant occupies its initialized first byte.

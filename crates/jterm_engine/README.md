@@ -37,6 +37,43 @@ scroll retains the wide span. Frames and history expose full text at the head
 column.
 Ember and Frost continue to use their compatibility dispatch and host policies.
 
+Renderers can iterate `CellFrame::row_graphemes(row)` or
+`HistoryPage::row_graphemes(row)` without allocating a row string. Shape each
+span's `text()` with the host's fallback fonts at `column`, advancing by
+`cells.len()`. The span includes the continuation of a wide head. This keeps
+emoji intact through font fallback and respects clipped cells and late width
+changes. Native rich rows expose the same spans via `NativeRichRow::graphemes()`.
+
+The [Emoji 18.0 regression test](tests/unicode_emoji.rs) feeds all 5,244
+entries from Unicode's test data in one packet per entry and byte by byte.
+In grapheme mode the 3,972 RGI entries occupy two columns on an unclipped
+row. Recognized ZWJ sequences such as ❤‍🔥 also widen when the initial emoji
+selector is missing. Bare text symbols keep their scalar widths and a keycap
+without VS16 stays narrow. The host supplies the font and color emoji renderer.
+
+Call `Terminal::enable_sixel((cell_width_px, cell_height_px))` to admit DEC
+SIXEL images and advertise feature 4 in Hosted DA1 replies. XTSMGRAPHICS
+reads report the color-register count and pixel geometry within the viewport
+and allocation limits. This opt-in works independently of Kitty. Both protocols
+place images at the cursor, expose pixels via `CellFrame::inline_images` and
+share a 4 MiB retained raster budget.
+[`sixel::Sixel`](src/sixel.rs) also validates complete DCS payloads for other
+hosts. It supports RGB and HLS colors, repeats, overlapping planes, transparent
+backgrounds and partial final bands. Each image uses square pixels and a
+private 256-register palette. The decoder limits payloads to 4 MiB, each axis
+to 4,096 pixels, RGBA output to 4 MiB and total pixel writes to 4,194,304.
+
+For single-file OSC 1337 images, call `enable_inline_media` with a bounded
+decoder. The optional [media crate](../jterm_media/README.md) includes a
+ready-to-use decoder and software playback example. An immutable
+`InlineRaster` exposes a poster with `rgba()` and a timed frame with
+`sample(elapsed)`. A host can also borrow every composited frame with
+`frames()`, the loop count with `plays()` and optional interleaved stereo
+48 kHz signed 16-bit PCM with `audio()`. The combined pixel and audio
+charge follows shared handles through history. A native frontend can reuse
+`InlineMediaStore` for the same limits and placement rules. The engine
+never starts a player or owns a clock.
+
 Dependencies are `std`, `miniz_oxide` (Kitty zlib payloads), `simdutf8`,
 `smallvec`, `unicode-normalization`, `unicode-segmentation`, and `unicode-width`.
 The engine is independent of GUI, PTY, Agent, companion, jterm_core, global

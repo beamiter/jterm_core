@@ -54,12 +54,18 @@ use unicode_width::UnicodeWidthChar;
 mod ascii_scroll;
 mod history_view;
 mod inline_image;
+pub(crate) mod inline_media;
+mod raster;
 pub(crate) use inline_image::ImageAnnotation;
 pub use inline_image::{
-    InlineImage, InlineImageId, InlineImageRow, InlineRaster, PlacedInlineImage,
-    PreparedInlineImage,
+    InlineImage, InlineImageId, InlineImageRow, PlacedInlineImage, PreparedInlineImage,
+};
+pub use inline_media::{
+    InlineMediaPlacement, InlineMediaStore, MediaDecoder, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION,
+    MAX_MEDIA_FRAMES, MAX_MEDIA_PIXELS_BYTES, PACKET_LIMIT as MAX_MEDIA_PACKET_BYTES,
 };
 pub use kitty_graphics::inline::PngDecoder;
+pub use raster::{InlineRaster, RasterSample, RasterStream, STREAM_MAGIC};
 mod primary_reflow;
 mod row_sources;
 mod similar_rows;
@@ -205,6 +211,7 @@ pub struct HistoryPage {
     text_preassembled: bool,
     uncertain_reference_rows: u128,
     reference_start_complete: bool,
+    reverse_video: bool,
     paint_colors: Option<Arc<ColorState>>,
     hyperlinks: Option<HyperlinkResources>,
 }
@@ -212,6 +219,22 @@ impl HistoryPage {
     /// Current colors captured when this history page was requested.
     pub fn paint_colors(&self) -> Option<&ColorState> {
         self.paint_colors.as_deref()
+    }
+
+    /// Resolve RGB paint at a page-relative physical cell with the same
+    /// snapshot semantics as [`CellFrame::resolved_colors`].
+    pub fn resolved_colors(
+        &self,
+        row: usize,
+        col: usize,
+    ) -> Option<crate::colors::ResolvedCellColors> {
+        crate::colors::resolve_cell_colors(
+            self.paint_colors(),
+            self.reverse_video,
+            &self.row(row)?.cells,
+            col,
+            self.underline_color(row, col),
+        )
     }
 
     /// Decoded page backing, including copy text and row annotations.
@@ -286,6 +309,15 @@ impl HistoryPage {
             .get(row)
             .and_then(|row| row.annotations.as_ref())
             .map_or_else(RowClusters::default, |row| row.texts())
+    }
+
+    /// Physical grapheme spans in paint order, as in [`CellFrame::row_graphemes`].
+    pub fn row_graphemes(
+        &self,
+        row: usize,
+    ) -> impl Iterator<Item = crate::frame::CellGrapheme<'_>> {
+        let cells = self.row(row).map_or(&[][..], |line| line.cells.as_ref());
+        crate::frame::row_graphemes(cells, self.row_clusters(row))
     }
 
     /// Retained inline image rows in this projected history row.
@@ -982,6 +1014,7 @@ pub struct Terminal {
     history_end: u64,
     row_sources: Option<RowSources>,
     next_inline_image_id: u64,
+    inline_media: Option<Box<inline_media::MediaState>>,
     inline_graphics: Option<InlineGraphics>,
     retained_layout: Mutex<HistoryLayoutCache>,
     history_hints: crate::history_search::WindowHints,
@@ -1675,6 +1708,7 @@ impl Terminal {
             history_end: 0,
             row_sources: None,
             next_inline_image_id: 0,
+            inline_media: None,
             inline_graphics: None,
             retained_layout: Mutex::default(),
             history_hints: Default::default(),
@@ -1710,7 +1744,18 @@ impl Terminal {
     pub fn enable_inline_graphics(&mut self, cell_pixels: (u16, u16), decode_png: PngDecoder) {
         self.vt.parser.enable_inline_graphics_packets();
         self.inline_graphics
-            .get_or_insert_with(|| InlineGraphics::new(cell_pixels, decode_png));
+            .get_or_insert_with(|| InlineGraphics::new(cell_pixels))
+            .enable_kitty(decode_png);
+    }
+
+    /// Enable DEC SIXEL DCS images and advertise DA1 feature 4 on the Hosted
+    /// identity. Independent of Kitty, but both use the first supplied cell
+    /// size as fallback, the same cursor placement and a shared 4 MiB budget.
+    /// Unset pixels use the current default background unless P2 is 1.
+    pub fn enable_sixel(&mut self, cell_pixels: (u16, u16)) {
+        self.vt.parser.enable_sixel_packets();
+        self.inline_graphics
+            .get_or_insert_with(|| InlineGraphics::new(cell_pixels));
     }
 
     fn cancel_inline_upload(&mut self) {
@@ -3278,6 +3323,7 @@ impl Terminal {
             text_preassembled,
             uncertain_reference_rows: u128::MAX,
             reference_start_complete: false,
+            reverse_video: self.vt.protocol.modes().contains(&5),
             hyperlinks,
             paint_colors: self.colors.clone(),
             rows,
@@ -6565,13 +6611,57 @@ impl Terminal {
             ..
         } = event
         {
-            if kitty_graphics::is_graphics_payload(payload) {
+            if kitty_graphics::is_graphics_payload(payload)
+                && self
+                    .inline_graphics
+                    .as_ref()
+                    .is_some_and(InlineGraphics::kitty_enabled)
+            {
                 if let Some(mut graphics) = self.inline_graphics.take() {
                     let cursor = (self.vt.screen.cursor_col, self.vt.screen.cursor_row);
                     let reply = graphics.apply(self, cursor, payload);
                     self.inline_graphics = Some(graphics);
                     if let Some(reply) = reply {
                         replies.push(reply.as_bytes(), "reply byte limit");
+                    }
+                    return Ok(());
+                }
+            }
+        }
+        if let Event::String {
+            kind: StringKind::Osc,
+            payload,
+            ..
+        } = event
+        {
+            if let Some(file) = payload.strip_prefix(inline_media::PREFIX) {
+                if let Some(mut media) = self.inline_media.take() {
+                    if media.display(self, file).is_none() {
+                        self.unsupported();
+                    }
+                    self.inline_media = Some(media);
+                    return Ok(());
+                }
+            }
+        }
+        if let Event::String {
+            kind: StringKind::Dcs,
+            payload,
+            ..
+        } = event
+        {
+            if self.vt.parser.sixel_enabled() && crate::sixel::is_sixel(payload) {
+                if let Some(mut graphics) = self.inline_graphics.take() {
+                    let cursor = (self.vt.screen.cursor_col, self.vt.screen.cursor_row);
+                    let background = crate::colors::paint_color_state(
+                        self.colors.as_deref(),
+                        self.vt.protocol.modes().contains(&5),
+                    )
+                    .effective_background();
+                    let result = graphics.display_sixel(self, cursor, payload, background);
+                    self.inline_graphics = Some(graphics);
+                    if result.is_err() {
+                        self.unsupported();
                     }
                     return Ok(());
                 }
@@ -6694,6 +6784,45 @@ impl Terminal {
             self.record_unsupported_event(event);
             return Ok(());
         }
+        // Read-only XTSMGRAPHICS. Current and maximum values coincide
+        // because this profile has no mutable graphics geometry.
+        if let Event::Csi {
+            private_prefix: Some(b'?'),
+            final_byte: b'S',
+            raw_params,
+            params,
+            intermediates,
+            ..
+        } = event
+        {
+            if self.vt.parser.sixel_enabled()
+                && intermediates.is_empty()
+                && raw_params.iter().all(|b| b.is_ascii_digit() || *b == b';')
+                && matches!(params.as_slice(), [1 | 2, 1 | 4, ..] if params.len() <= 4)
+            {
+                if params[0] == 1 {
+                    replies.push_control(b"\x1b[?1;0;256S", self.c1_width, "reply limit");
+                } else if let Some(graphics) = &self.inline_graphics {
+                    let (cw, ch) = graphics.cell_pixels(self);
+                    let grid = &self.vt.screen.grid;
+                    let width = grid.cols() as u32 * u32::from(cw);
+                    let height = grid.rows() as u32 * u32::from(ch);
+                    let (h, w) = self
+                        .window_geometry()
+                        .map_or((height, width), |g| g.text_pixels());
+                    // Fit the advertised rectangle in both the drawable
+                    // grid and one full RGBA allocation, preserving width.
+                    let width = width.min(w).min(crate::sixel::MAX_DIMENSION);
+                    let height = height
+                        .min(h)
+                        .min(crate::sixel::MAX_DIMENSION)
+                        .min(crate::sixel::MAX_RGBA_BYTES as u32 / 4 / width);
+                    let reply = format!("\x1b[?2;0;{width};{height}S");
+                    replies.push_owned_control(reply.into_bytes(), self.c1_width, "reply limit");
+                }
+                return Ok(());
+            }
+        }
         if self.device_answers || self.terminal_version_answer.is_some() {
             if let Some(reply) = device_answer(
                 event,
@@ -6805,7 +6934,7 @@ impl Terminal {
             let reply = if self.legacy_device_identity {
                 b"\x1b[?1;2c".as_slice()
             } else {
-                semantics::HOSTED_PRIMARY_DEVICE_ATTRIBUTES
+                semantics::hosted_primary_device_attributes(self.vt.parser.sixel_enabled())
             };
             replies.push_control(reply, self.c1_width, "reply limit");
             return Ok(());
@@ -6821,6 +6950,7 @@ impl Terminal {
         } = event
         {
             if let Some(reply) = semantics::hosted_device_attributes_reply(
+                self.vt.parser.sixel_enabled(),
                 *private_prefix,
                 raw_params,
                 intermediates,

@@ -4,8 +4,8 @@
 //! sequences that drive the block view. OSC 7/title sequences pass through to
 //! VTE so its native cwd/title signals stay authoritative.
 
-/// OSC carries titles and clipboard data. One MiB is ample for supported
-/// payloads while bounding malformed strings that never send a terminator.
+/// Ordinary OSC and DCS strings are capped at one MiB. A complete media
+/// header admits a larger payload up to the engine's protocol-specific cap.
 const MAX_OSC_PAYLOAD_BYTES: usize = 1024 * 1024;
 const MAX_CSI_PARAMS: usize = 4096;
 
@@ -1124,8 +1124,11 @@ impl Parser {
                         self.state = State::OscEsc { payload };
                     }
                     _ => {
-                        if buf.len() >= MAX_OSC_PAYLOAD_BYTES {
-                            log::warn!("Dropping OSC larger than {MAX_OSC_PAYLOAD_BYTES} bytes");
+                        // Check the prefix only once, at the ordinary limit.
+                        if (buf.len() == MAX_OSC_PAYLOAD_BYTES && !buf.starts_with(b"1337;File="))
+                            || buf.len() >= jterm_engine::terminal::MAX_MEDIA_PACKET_BYTES
+                        {
+                            log::warn!("Dropping oversized OSC");
                             // Release the accumulated payload immediately, then
                             // resynchronise only at this string's terminator.
                             self.state = State::OscDiscard;
@@ -1210,8 +1213,11 @@ impl Parser {
                         self.state = State::DcsEsc { payload };
                     }
                     _ => {
-                        if buf.len() >= MAX_DCS_PAYLOAD_BYTES {
-                            log::warn!("Dropping DCS larger than {MAX_DCS_PAYLOAD_BYTES} bytes");
+                        if (buf.len() == MAX_DCS_PAYLOAD_BYTES
+                            && !jterm_engine::sixel::is_sixel(buf))
+                            || buf.len() >= jterm_engine::sixel::MAX_PAYLOAD_BYTES
+                        {
+                            log::warn!("Dropping oversized DCS");
                             self.state = State::DcsDiscard;
                         } else {
                             buf.push(b);
@@ -2327,7 +2333,7 @@ mod tests {
         let mut events = Vec::new();
         parser.feed(b"\x1bPq", &mut events);
         let chunk = vec![b'x'; 8 * 1024];
-        for _ in 0..=(MAX_DCS_PAYLOAD_BYTES / chunk.len()) {
+        for _ in 0..=(jterm_engine::sixel::MAX_PAYLOAD_BYTES / chunk.len()) {
             parser.feed(&chunk, &mut events);
         }
         assert!(matches!(parser.state, State::DcsDiscard));
@@ -2560,12 +2566,48 @@ mod tests {
     }
 
     #[test]
+    fn block_prefilter_extends_only_recognized_media_payloads() {
+        for (header, limit) in [
+            (
+                b"\x1b]1337;File=inline=1:".as_slice(),
+                jterm_engine::terminal::MAX_MEDIA_PACKET_BYTES,
+            ),
+            (b"\x1bP0;1q", jterm_engine::sixel::MAX_PAYLOAD_BYTES),
+            (b"\x1b]1337;Other=", MAX_OSC_PAYLOAD_BYTES),
+            (b"\x1bP$q", MAX_DCS_PAYLOAD_BYTES),
+        ] {
+            let mut packet = header.to_vec();
+            packet.resize(limit + 2, b'A');
+            for extra in [false, true] {
+                let mut p = Parser::new();
+                let mut events = Vec::new();
+                for part in packet.chunks(32768) {
+                    p.feed(part, &mut events);
+                }
+                assert!(events.is_empty());
+                if extra {
+                    p.feed(b"X", &mut events);
+                }
+                p.feed(b"\x1b", &mut events);
+                p.feed(b"\\OK", &mut events);
+                let bytes = collect_bytes(&events);
+                if extra {
+                    assert_eq!(bytes, b"OK");
+                } else {
+                    assert!(bytes.starts_with(&packet));
+                    assert!(bytes.ends_with(b"OK"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn oversized_dcs_is_discarded_until_its_actual_terminator() {
         let mut p = Parser::new();
         let mut events = Vec::new();
         p.feed(b"before\x1bPq", &mut events);
         let chunk = vec![b'x'; 8 * 1024];
-        for _ in 0..=(MAX_DCS_PAYLOAD_BYTES / chunk.len()) {
+        for _ in 0..=(jterm_engine::sixel::MAX_PAYLOAD_BYTES / chunk.len()) {
             p.feed(&chunk, &mut events);
         }
         assert!(matches!(p.state, State::DcsDiscard));

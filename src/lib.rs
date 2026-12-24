@@ -36,10 +36,13 @@ pub mod host;
 pub mod identity;
 #[cfg(all(feature = "image-viewer", target_os = "linux"))]
 pub mod image_viewer;
+#[cfg(feature = "inline-media")]
+pub use jterm_media as inline_media;
 pub mod jsh_install;
 pub mod jsh_remote;
 pub mod keybindings;
 pub use jterm_engine::kitty_graphics;
+pub use jterm_engine::sixel;
 pub mod kitty_keyboard;
 pub mod link;
 #[cfg(unix)]

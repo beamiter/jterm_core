@@ -127,6 +127,7 @@ pub const WIRE_COLOR_DEFAULTS: TerminalDefaultColors = TerminalDefaultColors {
     ],
 };
 
+static WIRE_COLORS: ColorState = ColorState::new(WIRE_COLOR_DEFAULTS);
 static REVERSED_WIRE_COLORS: ColorState = ColorState::new(WIRE_COLOR_DEFAULTS.reversed_screen());
 
 fn cell_colors(frame: &CellFrame) -> Option<&ColorState> {
@@ -169,30 +170,6 @@ static WIRE_PALETTE: [&str; 256] = {
     palette
 };
 
-fn palette_index(c: Color) -> u8 {
-    use Color::*;
-    match c {
-        Black => 0,
-        Red => 1,
-        Green => 2,
-        Yellow => 3,
-        Blue => 4,
-        Magenta => 5,
-        Cyan => 6,
-        White => 7,
-        BrightBlack => 8,
-        BrightRed => 9,
-        BrightGreen => 10,
-        BrightYellow => 11,
-        BrightBlue => 12,
-        BrightMagenta => 13,
-        BrightCyan => 14,
-        BrightWhite => 15,
-        Indexed(n) => n,
-        Rgb(..) | Default => unreachable!("not a palette color"),
-    }
-}
-
 fn rgb_color((red, green, blue): Rgb) -> String {
     static PAIRS: [&str; 256] = {
         let mut pairs = [""; 256];
@@ -220,37 +197,13 @@ pub fn color(c: Color, foreground: bool) -> String {
 
 /// Resolve the same captured paint as [`paint_color`] without allocating a CSS string.
 pub fn paint_rgb(c: Color, foreground: bool, colors: Option<&ColorState>) -> RgbColor {
-    match c {
-        Color::Rgb(red, green, blue) => RgbColor(red, green, blue),
-        Color::Default => {
-            let rgb = if foreground {
-                colors.map_or(
-                    WIRE_COLOR_DEFAULTS.foreground,
-                    ColorState::effective_foreground,
-                )
-            } else {
-                colors.map_or(
-                    WIRE_COLOR_DEFAULTS.background,
-                    ColorState::effective_background,
-                )
-            };
-            rgb.into()
-        }
-        _ => {
-            let index = palette_index(c);
-            let rgb = colors.map_or_else(
-                || {
-                    WIRE_COLOR_DEFAULTS
-                        .ansi
-                        .get(usize::from(index))
-                        .copied()
-                        .unwrap_or_else(|| ColorState::default_256_color(index))
-                },
-                |colors| colors.palette_color(index),
-            );
-            rgb.into()
-        }
-    }
+    let colors = colors.unwrap_or(&WIRE_COLORS);
+    let default = if foreground {
+        colors.effective_foreground()
+    } else {
+        colors.effective_background()
+    };
+    colors.resolve_color(c, default).into()
 }
 
 /// Resolve paint using the palette captured with the frame or history page.
@@ -278,7 +231,7 @@ pub fn paint_color(c: Color, foreground: bool, colors: Option<&ColorState>) -> S
             }
         }
         _ => {
-            let index = palette_index(c);
+            let index = c.palette_index().expect("palette color");
             match colors {
                 Some(colors) => {
                     if let Some(rgb) = colors.dynamic_palette[usize::from(index)] {

@@ -1240,6 +1240,7 @@ fn late_wrap_keeps_growing_graphemes_and_continuations() {
         ("🇨", "🇳", "🇨🇳"),
         ("#", "\u{fe0f}\u{20e3}", "#\u{fe0f}\u{20e3}"),
         ("☝", "🏻", "☝🏻"),
+        ("🏳", "\u{200d}🌈", "🏳\u{200d}🌈"),
         ("क", "्\u{200d}ष", "क्\u{200d}ष"),
     ] {
         for partition in 0..3 {
@@ -1265,6 +1266,11 @@ fn late_wrap_keeps_growing_graphemes_and_continuations() {
                 1
             );
             let live = NativeRichRow::live(&host.vt.screen.grid, 1, 4).unwrap();
+            let span = live.graphemes().next().unwrap();
+            assert_eq!(
+                (span.column, span.cells.len(), span.text()),
+                (0, 2, expected)
+            );
             assert_eq!(live.copy_columns(0..2, 64).unwrap(), expected);
             assert_eq!(live.copy_columns(1..2, 64).unwrap(), "");
             assert_eq!(host.vt.screen.grid.get(0, 3).character, ' ');

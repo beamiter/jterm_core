@@ -623,9 +623,14 @@ impl RuntimeShell {
     }
 
     pub(crate) fn enable_inline_graphics(&self, cell_pixels: (u16, u16)) -> Result<(), String> {
-        self.lock()?
+        let mut state = self.lock()?;
+        state
             .session
-            .enable_inline_graphics(cell_pixels, crate::inline_images::decode_png);
+            .enable_inline_graphics(cell_pixels, jterm_media::decode_kitty_png);
+        state.session.enable_sixel(cell_pixels);
+        state
+            .session
+            .enable_inline_media(cell_pixels, jterm_media::decode_extended);
         Ok(())
     }
 

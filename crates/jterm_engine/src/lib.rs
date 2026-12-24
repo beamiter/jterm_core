@@ -27,6 +27,7 @@ pub mod mouse;
 pub mod protocol_state;
 pub mod retained_bytes;
 pub mod retained_history;
+pub mod sixel;
 
 mod column_edit;
 mod cursor_report;

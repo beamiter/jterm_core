@@ -165,3 +165,20 @@ cursor query or an alternate-screen switch. Tests in
 owners at every split, including empty feeds. The
 [Hosted wire test](../crates/jterm_engine/tests/csi_overflow.rs) checks
 visible output and reply bytes.
+
+## Hosted inline media limits
+
+The Hosted parser normally accepts 4,096 payload bytes. With SIXEL enabled,
+a valid, at most 33-byte numeric DCS header ending in `q` selects the
+4 MiB SIXEL payload allowance. DECRQSS and XTGETTCAP retain their ordinary
+bound. Enabling inline files grants the OSC extension only to the exact
+`1337;File=` prefix. Its payload can contain that prefix, a 1,024-byte
+header, a colon and up to 5,592,408 base64 bytes. The decoded file is
+independently capped at 4 MiB. A name or an inline flag is insufficient
+to select the larger bound without that prefix.
+
+The same decision runs on borrowed complete payloads, carried strings
+and individual bytes. ST can cross feeds. An oversized body stays in the
+bounded discard state through ST, cancellation or OSC BEL. See the
+[SIXEL tests](../crates/jterm_engine/tests/sixel.rs) and
+[inline file tests](../crates/jterm_engine/tests/inline_media.rs).

@@ -1100,6 +1100,7 @@ impl<P: Pty> TerminalPane<P> {
             .child(&scroll)
             .build();
         let inline_images = InlineImages::attach(&viewport);
+        inline_images.enable_owner_audio();
         view.attach_preedit(&viewport);
         let body = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
         body.set_vexpand(true);
@@ -1255,10 +1256,10 @@ impl<P: Pty> TerminalPane<P> {
                 local_reader,
             } => {
                 let (_, _, width, height) = session.view.cell_metrics();
-                terminal.enable_inline_graphics(
-                    (width as u16, height as u16),
-                    crate::inline_images::decode_png,
-                );
+                let cell = (width as u16, height as u16);
+                terminal.enable_inline_graphics(cell, jterm_media::decode_kitty_png);
+                terminal.enable_sixel(cell);
+                terminal.enable_inline_media(cell, jterm_media::decode_extended);
                 terminal.enable_native_keyboard_reporting();
                 terminal.set_color_defaults(colors);
                 let pane = Rc::downgrade(&session);
@@ -4041,6 +4042,9 @@ mod transcript_tests {
         });
         window.close();
     }
+
+    #[cfg(target_os = "linux")]
+    mod media;
 
     #[cfg(target_os = "linux")]
     #[test]

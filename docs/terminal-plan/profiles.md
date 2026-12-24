@@ -302,6 +302,30 @@ bytewise requests. The wire tests also cover mixed capability ordering,
 unknown-name handling, and S8C1T framing.
 [XTerm XTGETTCAP](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h2-Device-Control-functions)
 
+The shared Linux PTY sets `COLORTERM=truecolor` alongside
+`TERM=jterm-256color`. The [compiled profile](../../crates/jterm_runtime/terminfo/jterm-256color.src)
+keeps the 256-entry indexed palette and adds `Tc`, `setrgbf` and `setrgbb`.
+Hosted XTGETTCAP answers these extensions with the boolean name or the
+unexpanded three-channel templates. `RGB` still reports eight bits per
+channel. Explicit command environments and the native profiles keep
+their existing identification policy.
+
+Hosted SGR 38, 48 and 58 accept RGB and indexed colors. In semicolon form
+they reject channels outside 0–255 and explicit empty operands. Missing
+trailing operands default to zero. The parser consumes the same color
+operands even when underline retention is disabled. Hosts can call
+`Terminal::enable_underline_colors()` before feeding their first byte
+to retain explicit underline ink. To admit OSC palette updates, set the
+theme with `Terminal::set_color_defaults`.
+
+`CellFrame::resolved_colors(row, col)` and `HistoryPage::resolved_colors(row, col)`
+return the displayed foreground, background and underline RGB at a physical
+column, using the captured palette or the engine defaults. They apply
+screen reversal, cell inverse and conceal, including inherited wide-cell
+styles. SGR 59 makes underline ink follow the displayed foreground.
+Renderers still choose how to draw fonts, dim and blink. Raw logical
+colors remain available on the same cells for copy and serialization.
+
 Hosted supports the XTerm color stack through `CSI # P`, `CSI # Q`, and
 `CSI # R`. It saves the effective foreground, background, cursor color,
 and 256 indexed colors in ten slots. Restoring a slot preserves the host

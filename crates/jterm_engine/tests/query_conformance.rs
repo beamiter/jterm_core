@@ -290,6 +290,31 @@ fn hosted_termcap_name_is_ordered_bounded_and_survives_every_partition() {
 }
 
 #[test]
+fn hosted_truecolor_queries_preserve_indexed_colors_and_expand_to_terminfo_templates() {
+    use jterm_engine::terminal::Terminal;
+    // Co, Tc, setrgbf, setrgbb and RGB. Boolean capabilities have no '='.
+    let packet = b"\x1bP+q436f;5463;73657472676266;73657472676262;524742\x1b\\";
+    let expected = b"\x1bP1+r436f=323536;5463;\
+        73657472676266=1B5B33383B323B25703125643B25703225643B25703325646D;\
+        73657472676262=1B5B34383B323B25703125643B25703225643B25703325646D;\
+        524742=38\x1b\\";
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(2, 8).unwrap();
+        let mut reply = terminal.feed(&packet[..split]).unwrap();
+        reply.extend(terminal.feed(&packet[split..]).unwrap());
+        assert_eq!(reply, expected, "split={split}");
+        assert_eq!(terminal.negative_query_replies(), 0);
+    }
+    let mut terminal = Terminal::new(2, 8).unwrap();
+    assert_eq!(
+        terminal
+            .feed(b"\x1b G\x1bP+q5463;5a5a;524742\x1b\\")
+            .unwrap(),
+        b"\x901+r5463\x9c"
+    );
+}
+
+#[test]
 fn legacy_decrqss_geometry_names_keep_their_profile_admission() {
     for enabled in [false, true] {
         check(

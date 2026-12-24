@@ -11,6 +11,31 @@ The crate deliberately has no GUI-toolkit dependency. Frontends own widgets,
 rendering, and event-loop integration; this crate owns byte-level protocols,
 bounds, validation, and operating-system primitives.
 
+## Modern terminal rendering
+
+Enable grapheme clusters and use `row_graphemes` and `resolved_colors` on
+frames and history pages to render complete emoji, physical cell spans and
+24-bit foreground, background and underline colors. The shared Linux PTY
+advertises truecolor while retaining its indexed palette.
+See the [engine guide](crates/jterm_engine/README.md) and
+[profile details](docs/terminal-plan/profiles.md).
+
+The optional [inline media guide and runnable example](crates/jterm_media/README.md)
+cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, APNG,
+WebP and short VP8 WebM/IVF clips. Use the `inline-media` Cargo feature
+for the shared in-process decoders. On Linux, `inline-media-ffmpeg` adds
+H.264, AV1, VP9 and stereo audio, with hardware acceleration where available.
+Views own playback time, font fallback and painting. Device audio requires
+`JTERM_MEDIA_AUDIO=1` in the frontend environment.
+
+For [continuous H.264 or AV1 playback](crates/jterm_media/STREAMING.md),
+use `python3 scripts/stream_media.py --width 48 movie.mp4` inside a
+stream-enabled terminal. The sender reads the local file and emits
+paced binary chunks. The renderer shares a fixed placement and a bounded
+frame queue for the entire stream.
+
+## Agent integration
+
 Version 0.2 adopts jagent 0.7's protocol-aware request boundary. Agent system
 prompt, Text/NativeTools schema, delivery mode, redaction report, response
 decoder, and session ingestion can travel as one bound path, while historical

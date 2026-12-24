@@ -1,4 +1,4 @@
-use super::{Terminal, VerticalMotion};
+use super::{InlineRaster, Terminal, VerticalMotion};
 use crate::grid::WideContinuationProtection;
 use std::sync::{Arc, Weak};
 
@@ -10,50 +10,6 @@ pub struct InlineImageId(u64);
 impl InlineImageId {
     pub fn get(self) -> u64 {
         self.0
-    }
-}
-
-/// Tightly packed, unassociated RGBA8 pixels owned by an immutable image.
-#[derive(PartialEq, Eq)]
-pub struct InlineRaster {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
-}
-
-impl std::fmt::Debug for InlineRaster {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("InlineRaster")
-            .field("width", &self.width)
-            .field("height", &self.height)
-            .field("byte_len", &self.rgba.len())
-            .finish()
-    }
-}
-
-impl InlineRaster {
-    pub(crate) fn new(width: u32, height: u32, rgba: Vec<u8>) -> Option<Self> {
-        let expected = usize::try_from(width)
-            .ok()?
-            .checked_mul(usize::try_from(height).ok()?)?
-            .checked_mul(4)?;
-        (expected != 0 && rgba.len() == expected).then_some(Self {
-            width,
-            height,
-            rgba,
-        })
-    }
-
-    pub fn width(&self) -> u32 {
-        self.width
-    }
-
-    pub fn height(&self) -> u32 {
-        self.height
-    }
-
-    pub fn rgba(&self) -> &[u8] {
-        &self.rgba
     }
 }
 
