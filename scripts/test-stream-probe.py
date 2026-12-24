@@ -1,5 +1,6 @@
 """Checks for the visible video and SDL continuity probes."""
 from pathlib import Path
+import runpy
 import tempfile
 import unittest
 
@@ -32,6 +33,17 @@ class ProbeTest(unittest.TestCase):
         self.assertIsNone(media_rectangle(image, "red", 0))
         image.paste("red", (30, 19, 110, 74))
         self.assertEqual(media_rectangle(image, "red", 0), (30, 19, 109, 73))
+
+    def test_later_marker_cannot_fill_a_missed_second(self):
+        scripts = Path(__file__).resolve().parent
+        meter = runpy.run_path(str(scripts / "native-media-smoke.py"))["FrameMeter"](5)
+        with tempfile.TemporaryDirectory() as folder:
+            audio = Path(folder) / "output.pcm"
+            for n, at in [(0, 0), (12, .5), (None, .6), (72, 3), (24, 3.1), (119, 5), (120, 5.1)]:
+                meter.observe(n, at, audio)
+        self.assertEqual(sorted(meter.markers), [0, 3, 4])
+        self.assertEqual(meter.report()["last_picture"], 119)
+        self.assertEqual(meter.report()["max_gap_ms"], 2500)
 
     def test_exclude_padding_and_count_missing_intervals(self):
         with tempfile.TemporaryDirectory() as folder:

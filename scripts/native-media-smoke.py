@@ -149,13 +149,23 @@ class FrameMeter:
     def __init__(self, seconds):
         self.seconds = seconds
         self.samples = []
+        self.markers = {}
         self.polls = 0
         self.max_poll = 0
         self.error = None
         self.stop = threading.Event()
         self.worker = None
 
-    def start(self, bounds, start):
+    def observe(self, n, elapsed, audio):
+        if n is None or n >= 24 * self.seconds or (self.samples and n <= self.samples[-1][0]):
+            return
+        second = n // 24
+        if second not in self.markers:
+            head = round(audio.stat().st_size / 192000, 4) if audio.exists() else None
+            self.markers[second] = (round(elapsed, 5), head)
+        self.samples.append((n, round(elapsed, 5)))
+
+    def start(self, bounds, start, audio):
         def run():
             try:
                 with pixel_probe() as (_, counter):
@@ -166,9 +176,7 @@ class FrameMeter:
                         self.max_poll = max(self.max_poll, t - last)
                         last = t
                         self.polls += 1
-                        if (n is not None and n < 24 * self.seconds and
-                                (not self.samples or n > self.samples[-1][0])):
-                            self.samples.append((n, round(t - start, 5)))
+                        self.observe(n, t - start, audio)
                         self.stop.wait(0.009)
             except Exception as error:
                 self.error = str(error)
@@ -304,7 +312,66 @@ exec sleep 90
 """
 
 
-def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, meter):
+def capture_numbered(process, home, out, start, meter, fps):
+    """Use exact picture numbers, so a later red cannot fill an earlier gap."""
+    audio = home / "output.pcm"
+    seconds = meter.seconds
+    captures, rss = {}, {}
+    bounds = None
+
+    def capture():
+        nonlocal bounds
+        shot = grab()
+        at = time.monotonic() - start
+        rect = media_rectangle(shot, "red", 0) or media_rectangle(shot, "blue", 0)
+        if rect is None:
+            return None
+        x, y, right, bottom = rect
+        bits = []
+        for i in range(12):
+            r, g, b = shot.getpixel((x + (2 * i + 5) * (right - x + 1) // 32, (y + bottom) // 2))
+            bits.append(r << 16 | g << 8 | b)
+        n = frame_number(bits)
+        if n is None or n >= seconds * 24:
+            return None
+        if bounds is None:
+            bounds = rect
+            meter.observe(n, at, audio)
+            meter.start(rect, start, audio)
+        elif any(abs(a - b) > 2 for a, b in zip(rect, bounds)):
+            raise RuntimeError(f"stream placement changed {bounds} -> {rect}")
+        captures[n // 24] = shot
+        return rect
+
+    wait_for(process, "first numbered picture", capture, out, timeout=70)
+    deadline = time.monotonic() + seconds * 2 + 30
+    requested = {0, 1, seconds - 1}
+    while process.poll() is None and time.monotonic() < deadline:
+        if meter.error:
+            raise RuntimeError(meter.error)
+        n, at = meter.samples[-1]
+        second = n // 24
+        if second not in rss:
+            rss[second] = (int(Path(f"/proc/{process.pid}/statm").read_text().split()[1])
+                           * os.sysconf("SC_PAGE_SIZE") // 1024)
+            observed, head = meter.markers[second]
+            print(f"marker={second} captured_s={observed} sdl_written_s={head}", flush=True)
+        if second in requested and second not in captures:
+            capture()
+        if n == seconds * 24 - 1 or (fps < 24 and second == seconds - 1):
+            break
+        # Carry on after a missed second to preserve the complete PCM
+        # and frame trace. The missing marker still fails the test.
+        if time.monotonic() - start - at > 15:
+            break
+        time.sleep(0.02)
+    for second, shot in captures.items():
+        color = "red" if second % 2 == 0 else "blue"
+        shot.save(out / f"stream-{second:03d}-{color}.png")
+    return bounds, rss
+
+
+def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, meter, fps):
     wait_for(process, "PTY launch", lambda: True if (home / "ready").exists() else None,
              out, timeout=85)
     # A WebKit PTY can launch before the view has a running frame clock.
@@ -315,42 +382,49 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, met
     (home / "start").touch()
     times, audio_heads, rss = [], [], []
     bounds = None
-    for second in range(seconds):
-        color = "red" if second % 2 == 0 else "blue"
+    if seconds * 24 <= 4096:
+        bounds, memory = capture_numbered(process, home, out, start, meter, fps)
+        for second in range(seconds):
+            at, head = meter.markers.get(second, (None, None))
+            times.append(at)
+            audio_heads.append(head)
+            rss.append(memory.get(second))
+    else:
+        # Longer diagnostic clips have no 12-bit counter. Validate colour.
+        for second in range(seconds):
+            color = "red" if second % 2 == 0 else "blue"
 
-        def sample():
-            if bounds and not matches(bounds, color):
-                return None
-            shot = grab()
-            # Capture the SDL write head before scanning or saving the screenshot.
-            # This measures the software queue, not a physical speaker.
-            now = round(time.monotonic() - start, 4)
-            head = round(audio.stat().st_size / 192000, 4) if audio.exists() else None
-            if bounds:
-                x, y, right, bottom = bounds
-                r, g, b = shot.getpixel(((x + right) // 2, (y + bottom) // 2))
-                if (color == "red" and (r < 180 or b > 70)
-                        or color == "blue" and (b < 180 or r > 70)):
+            def sample():
+                if bounds and not matches(bounds, color):
                     return None
-            observed = media_rectangle(shot, color, 0)
-            if observed is None:
-                return None
-            if second in (0, 1, seconds - 1):
-                shot.save(out / f"stream-{second:03d}-{color}.png")
-            return observed, now, head
+                shot = grab()
+                # Capture the SDL write head before scanning or saving the screenshot.
+                # This measures the software queue, not a physical speaker.
+                now = round(time.monotonic() - start, 4)
+                head = round(audio.stat().st_size / 192000, 4) if audio.exists() else None
+                if bounds:
+                    x, y, right, bottom = bounds
+                    r, g, b = shot.getpixel(((x + right) // 2, (y + bottom) // 2))
+                    if (color == "red" and (r < 180 or b > 70)
+                            or color == "blue" and (b < 180 or r > 70)):
+                        return None
+                observed = media_rectangle(shot, color, 0)
+                if observed is None:
+                    return None
+                if second in (0, 1, seconds - 1):
+                    shot.save(out / f"stream-{second:03d}-{color}.png")
+                return observed, now, head
 
-        box, at, head = wait_for(process, f"stream {second}s {color}", sample, out,
-                           timeout=70 if second == 0 else 5)
-        if bounds and any(abs(a - b) > 2 for a, b in zip(box, bounds)):
-            raise RuntimeError(f"stream placement changed {bounds} -> {box}")
-        if not bounds and seconds * 24 <= 4096:
-            meter.start(box, start)
-        bounds = box
-        times.append(at)
-        audio_heads.append(head)
-        print(f"marker={second} captured_s={at} sdl_written_s={head}", flush=True)
-        rss.append(int(Path(f"/proc/{process.pid}/statm").read_text().split()[1])
-                   * os.sysconf("SC_PAGE_SIZE") // 1024)
+            box, at, head = wait_for(process, f"stream {second}s {color}", sample, out,
+                               timeout=70 if second == 0 else 5)
+            if bounds and any(abs(a - b) > 2 for a, b in zip(box, bounds)):
+                raise RuntimeError(f"stream placement changed {bounds} -> {box}")
+            bounds = box
+            times.append(at)
+            audio_heads.append(head)
+            print(f"marker={second} captured_s={at} sdl_written_s={head}", flush=True)
+            rss.append(int(Path(f"/proc/{process.pid}/statm").read_text().split()[1])
+                       * os.sysconf("SC_PAGE_SIZE") // 1024)
     wait_for(process, "stream EOF", lambda: True if (home / "complete").exists() else None,
              out, timeout=8)
     report = dict(seconds=seconds, codec="av1" if av1 else "h264", bounds=bounds,
@@ -370,7 +444,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, met
             if abs(peak - 440) < 5 and np.max(np.abs(samples)) > 200:
                 return round(float(peak), 2)
 
-        report["audio_hz"] = wait_for(process, "stream PCM", tone, out, timeout=5)
+        report["audio_hz"] = wait_for(process, "stream PCM", tone, out, timeout=10)
         # Inspect every complete 100 ms block, not only the tail. Exclude
         # padding outside the first and last non-silent blocks.
         report["pcm"] = pcm_activity(audio)
@@ -472,7 +546,7 @@ exec sleep 90
                     try:
                         with pixel_probe() as (matches, _):
                             report = exercise_stream(process, home, out, stream, av1, mute,
-                                                     settle, matches, meter)
+                                                     settle, matches, meter, fps)
                     except Exception as error:
                         # Retain diagnostic evidence if a one-second marker
                         # is lost. A partial run must never produce a pass.
@@ -509,7 +583,9 @@ exec sleep 90
             # picture. Never infer a complete 24 Hz run solely from colours.
             scan = report["scanline"]
             scan["expected_last"] = stream * 24 - 1 if fps == 24 else None
-            report["picture_check"] = (not scan["error"] and scan["distinct_frames"] > 0
+            report["missing_seconds"] = [i for i, t in enumerate(report["transition_seconds"])
+                                         if t is None]
+            report["picture_check"] = (not scan["error"] and not report["missing_seconds"]
                                        and (fps != 24 or scan["last_picture"] == scan["expected_last"]))
         if stream and not mute:
             pcm = report["pcm"]

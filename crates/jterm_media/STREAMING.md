@@ -125,7 +125,9 @@ checks every one-second colour transition, tests the tone near both ends
 and checks for silent 100 ms blocks throughout SDL disk output. The benchmark rewraps a fixed set of H.264
 frames in MP4 and Matroska, performs one warmup pair and alternates trial
 order. Times run from the first received chunk to a decoded frame, excluding
-input generation, IPC to a separate UI and display latency. The latency
+input generation, IPC to a separate UI and display latency. The headless runner permits the clip duration plus 60 seconds of
+wall time. Use `--timeout SECONDS` for a separate diagnostic run. Report
+its wall time and limit alongside any standard run. The latency
 example allows 60 seconds for initial sender startup, then reports the
 byte count, frame and input state on a 15-second stall. The X11 window
 test also records GUI RSS and the SDL output write head at the time each
@@ -143,9 +145,13 @@ Frost, `--compact` requests a 560×380 window within the same 1200×800
 Xvfb display. Without renderer flags the streaming test uses the application's
 default window and renderer, an isolated shell and explicit SDL disk audio.
 The sender uses its normal encoding settings on a 320×180, 24 fps fixture.
-Each second marker is validated against a full screenshot. For up to 170
-seconds a separate X11 scanline probe reads 12-bit frame numbers. The
-result is a lower bound, subject to poll jitter. The raw timestamps are in
+For up to 170 seconds a separate X11 scanline probe reads 12-bit frame
+numbers and matching colour markers, retaining the first observation for
+each source second. Missing seconds fail the check even if a later frame
+has the same colour. A missed marker does not end the capture. The
+harness also saves representative screenshots at the start and end.
+For longer clips it checks one colour per second using full screenshots.
+The distinct picture count is a lower bound, subject to poll jitter. The raw timestamps are in
 `frames.json`. A color pass alone is not a smoothness test. PCM statistics
 count non-silent 100 ms blocks as well as the final 440 Hz reference.
 At the default 24 fps, the X11 test requires the final frame number.

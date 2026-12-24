@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 from stream_pcm import pcm_activity
 
@@ -66,10 +67,20 @@ def exercise(args, binary, tmp):
                SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(audio),
                JTERM_MEDIA_FFMPEG_DIR=str(Path(ffmpeg).parent.absolute()))
     command = ([args.runner] if args.runner else []) + [binary]
+    started = time.monotonic()
+    timeout = args.timeout or args.seconds + 60
     with subprocess.Popen(sender, stdout=subprocess.PIPE) as source:
         try:
             trial = subprocess.run(command, stdin=source.stdout, env=env,
-                                   stdout=subprocess.PIPE, timeout=args.seconds + 60, check=True)
+                                   stdout=subprocess.PIPE, timeout=timeout, check=True)
+        except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as error:
+            # A failed run must not erase the evidence of how much audio
+            # made it through. Never represent this file as a successful run.
+            failure = dict(passed=False, error=str(error), timeout_seconds=timeout,
+                           elapsed_seconds=round(time.monotonic() - started, 3),
+                           pcm=pcm_activity(audio) if audio.exists() else None)
+            args.out.write_text(json.dumps(failure, indent=2) + "\n")
+            raise
         finally:
             source.stdout.close()
             # Preserve the original decoder exception on a broken pipe.
@@ -81,7 +92,11 @@ def exercise(args, binary, tmp):
         if status:
             raise RuntimeError(f"sender exited with status {status}")
     result = json.loads(trial.stdout)
-    print(json.dumps(result), flush=True)
+    result.update(elapsed_seconds=round(time.monotonic() - started, 3), timeout_seconds=timeout,
+                  seconds=args.seconds, passed=False)
+    if audio.exists():
+        result["pcm"] = pcm_activity(audio)
+    args.out.write_text(json.dumps(result, indent=2) + "\n")
     changes = result["changes_ms"]
     if (not result["stream"] or len(changes) != args.seconds
             or result["frames"] != args.seconds * 24):
@@ -92,11 +107,13 @@ def exercise(args, binary, tmp):
                   platform=platform.platform(), runner=args.runner)
     if not args.mute:
         result.update(tone_amplitude=[tone(audio, 1), tone(audio, args.seconds - 2)],
-                      sdl_seconds=audio.stat().st_size / 192000, pcm=pcm_activity(audio))
+                      sdl_seconds=audio.stat().st_size / 192000)
         if result["pcm"]["longest_gap_ms"] or result["pcm"]["active_blocks"] < args.seconds * 10 - 2:
             raise RuntimeError(f"interrupted or incomplete audio {result['pcm']}")
     elif audio.exists():
         raise RuntimeError("muted stream opened an audio device")
+    result["passed"] = True
+    print(json.dumps(result), flush=True)
     return result
 
 
@@ -108,6 +125,8 @@ def main():
     parser.add_argument("--mute", action="store_true")
     parser.add_argument("--motion", action="store_true",
                         help="640x360 moving test picture with noise and a red/blue marker")
+    parser.add_argument("--timeout", type=int,
+                        help="diagnostic wall-time limit in seconds (default duration + 60)")
     parser.add_argument("--runner", help="optional target emulator such as qemu-aarch64")
     parser.add_argument("--binary", type=Path,
                         default=ROOT / "crates/jterm_media/target/debug/examples" / default)
@@ -115,6 +134,8 @@ def main():
     args = parser.parse_args()
     if not 4 <= args.seconds <= 512:
         parser.error("the test records between 4 and 512 transitions")
+    if args.timeout is not None and not args.seconds <= args.timeout <= 1800:
+        parser.error("timeout must be at least the clip duration and at most 1800 seconds")
     with tempfile.TemporaryDirectory() as workspace:
         result = exercise(args, args.binary.resolve(strict=True), Path(workspace))
     args.out.write_text(json.dumps(result, indent=2) + "\n")
