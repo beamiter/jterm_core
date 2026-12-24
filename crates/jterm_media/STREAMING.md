@@ -103,7 +103,10 @@ input generation, IPC to a separate UI and display latency. The X11 window
 test also records GUI RSS and the SDL output write head at the time each
 colour change is observed. Its sampling and audio buffering affect those
 measurements. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
-`--mute` for video without an audio track. A manual GitHub Actions matrix
+`--mute` for video without an audio track. To distinguish slow window
+initialization from playback, use `--settle SECONDS` to delay the sender
+after the shell starts. The default is 0.7 seconds. The delay is recorded
+in `settle_seconds` and excluded from the first-frame timing. A manual GitHub Actions matrix
 is available in `.github/workflows/media-stream.yml` for headless playback
 on Linux, macOS and Windows.
 

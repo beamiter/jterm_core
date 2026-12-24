@@ -214,10 +214,12 @@ exec sleep 90
 """
 
 
-def exercise_stream(process, home, out, seconds, av1, mute):
+def exercise_stream(process, home, out, seconds, av1, mute, settle):
     wait_for(process, "PTY launch", lambda: True if (home / "ready").exists() else None,
-             out, timeout=40)
-    time.sleep(0.7)
+             out, timeout=85)
+    # A WebKit PTY can launch before the view has a running frame clock.
+    # Keep an optional startup delay outside the measured playback interval.
+    time.sleep(settle)
     audio = home / "output.pcm"
     start = time.monotonic()
     (home / "start").touch()
@@ -257,6 +259,7 @@ def exercise_stream(process, home, out, seconds, av1, mute):
     wait_for(process, "stream EOF", lambda: True if (home / "complete").exists() else None,
              out, timeout=8)
     report = dict(seconds=seconds, codec="av1" if av1 else "h264", bounds=bounds,
+                  settle_seconds=settle,
                   transition_seconds=times, gui_rss_kib=rss, sdl_written_seconds=audio_heads)
     if not mute:
         report["sdl_write_lead_ms"] = [None if v is None else round(1000 * (v - i), 1)
@@ -276,7 +279,7 @@ def exercise_stream(process, home, out, seconds, av1, mute):
     return report
 
 
-def run(binary, out, wgpu, stream, av1, mute):
+def run(binary, out, wgpu, stream, av1, mute, settle):
     children = adopt_helpers()
     # A short state path keeps the workspace socket inside the disposable
     # profile even when the evidence directory has a long absolute path.
@@ -344,7 +347,7 @@ exec sleep 90
             stderr=subprocess.STDOUT, start_new_session=True
         ) as process:
             try:
-                report = (exercise_stream(process, home, out, stream, av1, mute)
+                report = (exercise_stream(process, home, out, stream, av1, mute, settle)
                           if stream else exercise(process, home, out))
             finally:
                 process.terminate()
@@ -367,6 +370,8 @@ if __name__ == "__main__":
                         help="Exercise Ember or Frost via WGPU (OpenGL by default)")
     parser.add_argument("--stream", type=int, metavar="SECONDS",
                         help="test a paced stream instead of individual files (at least 3 seconds)")
+    parser.add_argument("--settle", type=float, metavar="SECONDS",
+                        help="wait after PTY launch and before starting a stream (default 0.7)")
     parser.add_argument("--av1", action="store_true", help="stream AV1 instead of H.264")
     parser.add_argument("--mute", action="store_true", help="video-only stream")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
@@ -376,10 +381,13 @@ if __name__ == "__main__":
         parser.error("expected an Aether, Anvil, Forge, Ember or Frost binary")
     if args.wgpu and exe.name not in {"ember", "frost"}:
         parser.error("--wgpu requires Ember or Frost")
+    if args.settle is not None and (not args.stream or not 0 <= args.settle <= 60):
+        parser.error("--settle requires --stream and a delay between 0 and 60 seconds")
     if (args.stream is not None and args.stream < 3) or ((args.av1 or args.mute) and not args.stream):
         parser.error("expected --stream SECONDS with at least 3 seconds")
     if args.worker:
-        run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute)
+        run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
+            0.7 if args.settle is None else args.settle)
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         evidence = tempfile.mkdtemp(prefix=exe.name + "-", dir=args.out)
@@ -389,6 +397,7 @@ if __name__ == "__main__":
             __file__, str(exe), "--worker", "--out", evidence,
             *(["--wgpu"] if args.wgpu else []),
             *(["--stream", str(args.stream)] if args.stream else []),
+            *(["--settle", str(args.settle)] if args.settle is not None else []),
             *(["--av1"] if args.av1 else []),
             *(["--mute"] if args.mute else []),
         ])
