@@ -163,6 +163,79 @@ fn observer_before_owner_leaves_the_single_decoder_input_intact() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "set JTERM_MEDIA_FFMPEG_DIR to the FFmpeg directory and run with --ignored"
+)]
+fn preroll_holds_the_first_decoded_frame_until_presentation() {
+    use jterm_media::{preroll_stream, sample_stream};
+    use std::time::{Duration, Instant};
+
+    // Ten AV1 frames at 10 Hz. Request video only so the test never opens
+    // an audio device, even if the host has opted into sound.
+    let mut terminal = Terminal::new(8, 20).unwrap();
+    enable_graphics(&mut terminal, (8, 16));
+    let clip = include_bytes!("data/colors-av1.webm");
+    for body in [
+        message(1, 0, &[0, 32, 0, 24, 10, 2]),
+        message(1, 1, clip),
+        message(1, 2, &[]),
+    ] {
+        terminal.feed(packet(&body).as_bytes()).unwrap();
+    }
+    let raster = terminal
+        .frame()
+        .unwrap()
+        .inline_images(0)
+        .next()
+        .unwrap()
+        .1
+        .shared_raster()
+        .unwrap();
+
+    // Use wall time only to bound worker startup and drain. Advance the
+    // compositor clock explicitly, well past the duration of the clip.
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(30);
+    let first = loop {
+        let sample = preroll_stream(&raster, start).unwrap();
+        if sample.index != 0 {
+            break sample;
+        }
+        assert!(sample.next_in.is_some(), "decoder ended before preroll");
+        assert!(Instant::now() < deadline, "timed out waiting for preroll");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(first.index, 1);
+    assert!(first.rgba[0] > 230);
+    for seconds in [2, 4, 6] {
+        let held = preroll_stream(&raster, start + Duration::from_secs(seconds)).unwrap();
+        assert_eq!(held.index, 1);
+        assert!(Arc::ptr_eq(&first.rgba, &held.rgba));
+    }
+    // A mirror can show the preview without acknowledging the owner's draw.
+    let mirror = sample_stream(&raster, start + Duration::from_secs(7), false).unwrap();
+    assert_eq!(mirror.index, 1);
+    assert!(Arc::ptr_eq(&first.rgba, &mirror.rgba));
+    let handoff = start + Duration::from_secs(8);
+    let presented = sample_stream(&raster, handoff, true).unwrap();
+    assert_eq!(presented.index, 1);
+    assert!(Arc::ptr_eq(&first.rgba, &presented.rgba));
+
+    let end = handoff + Duration::from_secs(1);
+    loop {
+        let sample = sample_stream(&raster, end, true).unwrap();
+        if sample.next_in.is_none() {
+            assert_eq!(sample.index, 10);
+            assert!(sample.rgba[2] > 230);
+            break;
+        }
+        assert!(Instant::now() < deadline, "timed out draining the decoder");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn tiny_packets_can_accumulate_during_cold_window_startup() {
     let raster = decode_extended(&open(4), usize::MAX).unwrap();
     let sink = raster.stream().unwrap();
