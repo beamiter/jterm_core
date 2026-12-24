@@ -210,6 +210,12 @@ PTS to the extrapolated FFplay clock. It reports observations more than
 the pause. Neither the SDL write head nor this internal clock test measures
 the physical speaker-to-display delay.
 
+To include a cold first draw, set `JTERM_BENCH_PREROLL_MS=11500` on the
+Rust clock test and give `SDL_DISKAUDIOFILE` an unused output path.
+The probe holds the first decoded picture for 11.5 seconds, checks that
+the frame allocation stays shared and the sink has written zero bytes,
+then acknowledges the picture and runs the same mid-playback stall.
+
 To check a native window on Linux, macOS or Windows, install mss 10.2 or
 newer and NumPy and run this inside the visible terminal under test. Keep it on the
 primary display with the image unobstructed. The tool uses the alternate

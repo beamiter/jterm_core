@@ -22,6 +22,43 @@ fn reported_audio_clock_after_an_interrupted_render_loop() {
         seq += 1;
     }
     assert!(media.push(seq, &[]));
+    if let Ok(ms) = std::env::var("JTERM_BENCH_PREROLL_MS") {
+        let hold = Duration::from_millis(ms.parse().unwrap());
+        assert!(hold > Duration::ZERO && hold <= Duration::from_secs(30));
+        let sink = std::env::var_os("SDL_DISKAUDIOFILE").unwrap();
+        let start = Instant::now();
+        let first = loop {
+            let frame = preroll_stream(&image, Instant::now()).unwrap();
+            if frame.index != 0 {
+                break frame;
+            }
+            assert!(frame.next_in.is_some() && start.elapsed() < IDLE);
+            thread::sleep(POLL);
+        };
+        assert_eq!(first.index, 1);
+        let ready = Instant::now();
+        while ready.elapsed() < hold {
+            let frame = preroll_stream(&image, Instant::now()).unwrap();
+            assert!(Arc::ptr_eq(&frame.rgba, &first.rgba));
+            thread::sleep(POLL);
+        }
+        {
+            let state = media.player.state.lock().unwrap();
+            assert!(state.origin.is_none() && state.audio.is_none());
+            assert!(state.awaiting_audio && !state.ended);
+        }
+        let written = match std::fs::metadata(sink) {
+            Ok(meta) => meta.len(),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => 0,
+            Err(err) => panic!("reading SDL output size: {err}"),
+        };
+        println!(
+            "preroll_ms={} frame={} pcm_bytes_before_start={written}",
+            ready.elapsed().as_millis(),
+            first.index
+        );
+        assert_eq!(written, 0, "use a fresh SDL_DISKAUDIOFILE for this probe");
+    }
     let begin = Instant::now();
     let mut paused = false;
     let mut resumed = None;
