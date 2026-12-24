@@ -11,6 +11,10 @@ mod finished_output;
 mod history_checkpoint;
 mod history_search;
 mod inline_images;
+#[cfg(target_os = "linux")]
+mod renderer;
+#[cfg(target_os = "linux")]
+pub use renderer::prefer_cairo_renderer;
 mod keyboard;
 mod pane;
 #[cfg(target_os = "linux")]

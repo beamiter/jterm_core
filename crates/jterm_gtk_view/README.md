@@ -33,6 +33,13 @@ to let the live owner play decoded PCM with `ffplay`. History and read-only
 observers stay silent. Opening or copying an animation captures the
 current frame.
 
+On local Linux X11 displays without visible DRM or other GPU devices,
+Anvil and Forge prefer GTK's Cairo renderer to avoid compiling GPU shaders
+on the CPU at startup. The choice happens after saving the environment
+for terminal children. Wayland, forwarded displays, explicit renderer or
+driver selections and ambiguous device probes leave the choice to GTK.
+Set `GSK_RENDERER` before launch to choose a renderer explicitly.
+
 From the core repository root use `python3 scripts/stream_media.py movie.mp4`
 inside the terminal to play a long clip. The sender transcodes to bounded JTS
 packets. For a mapped 60 fps scheduler measurement, run the following command
