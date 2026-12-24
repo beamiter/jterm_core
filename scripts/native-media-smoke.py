@@ -232,7 +232,7 @@ def exercise(process, home, out):
 
 
 
-def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms):
+def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms, compact):
     import shlex
     # Alternate two colours on exact second boundaries, including after the
     # previous 30s/256-frame limits. Reference tone is 440Hz stereo.
@@ -251,8 +251,10 @@ def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms):
         command.append("--av1")
     if mute:
         command.append("--mute")
-    return """export HISTFILE=/dev/null
-printf '\\033[2J\\033[5;3H'
+    # Leave room below the six image rows for the sender's final CRLF.
+    row = 2 if compact else 5
+    return f"""export HISTFILE=/dev/null
+printf '\\033[2J\\033[{row};3H'
 touch "$HOME/ready"
 while [[ ! -e "$HOME/start" ]]; do sleep 0.02; done
 """ + shlex.join(command) + """ && touch "$HOME/complete"
@@ -369,7 +371,7 @@ exec sleep 90
 """)
         if stream:
             (home / ".bash_profile").write_text(
-                stream_fixture(home, stream, av1, mute, width, fps, cluster_ms))
+                stream_fixture(home, stream, av1, mute, width, fps, cluster_ms, compact))
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                    XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
                    XDG_STATE_HOME=str(home / ".local/state"), XDG_RUNTIME_DIR=str(home),
