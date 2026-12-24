@@ -265,7 +265,31 @@ mod tests {
 #[ignore = "requires GTK, JTERM_MEDIA_GTK, gtk4paintablesink, FFmpeg and selected codecs"]
 fn native_paintable_keeps_last_valid_frame_on_eos() {
     use jterm_engine::terminal::STREAM_MAGIC;
-    use std::process::Command;
+    use std::{process::Command, sync::Mutex};
+
+    struct Sample {
+        start_ms: u64,
+        end_ms: u64,
+        bytes: usize,
+    }
+
+    fn record_pts(pad: gst::Pad) -> Arc<Mutex<Vec<Sample>>> {
+        let samples = Arc::new(Mutex::new(Vec::new()));
+        let observed = samples.clone();
+        pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            if let Some(buffer) = info.buffer() {
+                if let (Some(pts), Some(duration)) = (buffer.pts(), buffer.duration()) {
+                    observed.lock().unwrap().push(Sample {
+                        start_ms: pts.mseconds(),
+                        end_ms: (pts + duration).mseconds(),
+                        bytes: buffer.size(),
+                    });
+                }
+            }
+            gst::PadProbeReturn::Ok
+        });
+        samples
+    }
 
     gtk4::init().unwrap();
     assert!(Mode::requested().is_some());
@@ -275,7 +299,7 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
 
     let context = glib::MainContext::default();
     let wait = |ready: &dyn Fn() -> bool| {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while !ready() {
             assert!(Instant::now() < deadline, "GTK frame did not arrive");
             context.iteration(false);
@@ -283,6 +307,7 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
         }
     };
     wait(&|| canvas.is_mapped());
+    let audio = std::env::var_os("JTERM_MEDIA_AUDIO").is_some_and(|v| v == "1");
     for (file, flag) in [("colors.mp4", 0), ("colors-av1.webm", 2)] {
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../jterm_media/tests/data")
@@ -290,15 +315,18 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
         let encoded = Command::new("ffmpeg")
             .args(["-v", "error", "-nostdin", "-i"])
             .arg(fixture)
-            .args([
-                "-an", "-c:v", "copy", "-f", "matroska", "-live", "1", "pipe:1",
-            ])
+            .args(if audio {
+                &["-c:a", "libopus"][..]
+            } else {
+                &["-an"]
+            })
+            .args(["-c:v", "copy", "-f", "matroska", "-live", "1", "pipe:1"])
             .output()
             .unwrap();
         assert!(encoded.status.success());
         let mut header = STREAM_MAGIC.to_vec();
         header.extend_from_slice(&1u64.to_be_bytes());
-        header.extend_from_slice(&[0, 0, 0, 0, 0, 32, 0, 24, 10, flag]);
+        header.extend_from_slice(&[0, 0, 0, 0, 0, 32, 0, 24, 10, flag | u8::from(audio)]);
         let raster =
             jterm_media::decode_extended(&header, jterm_media::MAX_MEDIA_PIXELS_BYTES).unwrap();
         let stream = raster.stream().unwrap();
@@ -306,8 +334,38 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
         assert!(stream.push(2, &[]));
 
         let player = Player::open(&canvas, &raster).expect("native path unavailable");
+        // This fixture verifies the last presentation and track timestamps.
+        // Disable lateness drops only here. On a busy software renderer the
+        // production 40 ms budget can legitimately skip the entire blue half.
+        let sink = player.pipeline.by_name("video").unwrap();
+        sink.set_property("qos", false);
+        sink.set_property("max-lateness", -1i64);
+        let video_pts = record_pts(sink.static_pad("sink").unwrap());
+        let audio_pts = audio.then(|| {
+            let decoder = player
+                .pipeline
+                .children()
+                .into_iter()
+                .find(|e| e.factory().is_some_and(|f| f.name() == "opusdec"))
+                .unwrap();
+            record_pts(decoder.static_pad("src").unwrap())
+        });
         player.resume();
         wait(&|| player.stopped.load(Ordering::Acquire));
+        let video = video_pts.lock().unwrap();
+        assert_eq!(video.len(), 10);
+        if let Some(pts) = audio_pts {
+            let audio = pts.lock().unwrap();
+            let bytes = audio.iter().map(|sample| sample.bytes).sum::<usize>();
+            assert!(bytes > 90_000, "expected one second of decoded mono PCM");
+            // Opus packets and 10 Hz video frames cover different intervals.
+            // Compare their ends, not the PTS of the final two buffers.
+            let audio_end = audio.last().unwrap().end_ms;
+            let video_end = video.last().unwrap().end_ms;
+            assert!(video[0].start_ms.abs_diff(audio[0].start_ms) < 20);
+            assert!(video_end.abs_diff(audio_end) < 20);
+            eprintln!("{file} PCM bytes={bytes} audio end={audio_end}ms video end={video_end}ms");
+        }
         assert!(player.last.borrow().is_some());
         let texture = player.capture(&canvas).expect("empty EOS snapshot");
         let mut downloader = gdk::TextureDownloader::new(&texture);

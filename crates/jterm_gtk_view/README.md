@@ -76,6 +76,21 @@ its compressed input cannot be replayed. Hiding the pane pauses the native
 pipeline. A sender that keeps writing while the pane is paused can overflow
 the finite JTS queue.
 
+To check both codecs, Opus timestamps and the frozen frame at end of
+stream, run the native fixture with an isolated GStreamer audio sink.
+This needs FFmpeg with libopus and the GStreamer `fakeaudiosink` plugin.
+The fixture disables late-frame dropping so even a busy test host must
+deliver all ten frames. Applications keep the 40 ms lateness limit.
+This checks media timestamps and pixels, without measuring a display or
+speaker's physical latency.
+
+```sh
+GST_PLUGIN_FEATURE_RANK=fakeaudiosink:MAX JTERM_MEDIA_AUDIO=1 \
+  JTERM_MEDIA_GTK=gl JTERM_MEDIA_TRACE=1 GSK_RENDERER=opengl \
+  xvfb-run -a cargo test --locked --features gstreamer --lib \
+  native_paintable_keeps_last_valid_frame_on_eos -- --ignored --nocapture
+```
+
 On Linux, run each mapped pixel test in a fresh GTK process with the
 dependencies above. Set `JTERM_TEST_ARTIFACT_DIR` to retain PNG snapshots.
 
