@@ -1143,6 +1143,10 @@ def SourcePointer(request: dict<any>, id: number)
   if phase !=# 'press' && mode(1) ==# 'n'
       && previous.target !=# [lineNumber, byte]
     normal! v
+    # Resume the character wait after entering Visual mode. Without this
+    # wakeup Vim can still report an unfinished command on the next drag.
+    # It must reach SafeState itself before another phase can run.
+    feedkeys("\<Ignore>", 'n')
   endif
   cursor(lineNumber, byte + 1)
   # Commit scrolling before the native sampler freezes winsaveview().
@@ -5429,9 +5433,6 @@ def Dispatch(request: dict<any>, id: number)
   elseif action ==# 'scroll_view'
     ScrollSourceWindow(request, id)
     return  # The ordered response was included with the semantic ack.
-  elseif action ==# 'pointer'
-    SourcePointer(request, id)
-    return
   elseif action ==# 'completion_input'
     CompletionInput(request)
   elseif action ==# 'build'
@@ -5603,6 +5604,44 @@ def Dispatch(request: dict<any>, id: number)
   Reply(id, true)
 enddef
 
+# getchar(1) and redraw can dispatch another channel callback while a
+# press or drag is moving the cursor. Process only one pointer phase at a
+# time. Keep the host's 64-request bound even if new callbacks keep arriving.
+var pointerRequests: list<dict<any>> = []
+
+def DrainPointer(_: number)
+  if !authenticated || shuttingDown
+    pointerRequests = []
+    return
+  endif
+  var next = pointerRequests[0]
+  try
+    # Recheck the actual source, mode, cursor and save state for each
+    # event, after the preceding phase has published its endpoint.
+    if !DeferSaveIfNeeded(next.request, next.id)
+      SourcePointer(next.request, next.id)
+    endif
+  catch
+    Reply(next.id, false, v:exception)
+  finally
+    remove(pointerRequests, 0)
+    if !empty(pointerRequests)
+      # normal! v changes Vim's SafeState until we return to its event loop.
+      timer_start(1, DrainPointer)
+    endif
+  endtry
+enddef
+
+def DispatchPointer(request: dict<any>, id: number)
+  if len(pointerRequests) >= 64
+    throw 'Too many native pointer requests'
+  endif
+  add(pointerRequests, {request: request, id: id})
+  if len(pointerRequests) == 1
+    DrainPointer(0)
+  endif
+enddef
+
 def Receive(_: channel, message: string)
   var id = 0
   try
@@ -5646,7 +5685,9 @@ def Receive(_: channel, message: string)
         && message =~# '\%(^\|[^\\]\)\%(\\\\\)*\\u0000'
       throw 'Invalid Quick Open query'
     endif
-    if !DeferSaveIfNeeded(request, id)
+    if get(request, 'action', '') ==# 'pointer'
+      DispatchPointer(request, id)
+    elseif !DeferSaveIfNeeded(request, id)
       Dispatch(request, id)
     endif
   catch

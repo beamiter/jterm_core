@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Real Vim generation-checked precision scroll and source-pointer gestures."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -112,6 +113,35 @@ class PixelInputTests(unittest.TestCase):
             self.assertTrue(frame['cursor']['visible'])
         self.pointer('release', target, byte=1, source=source)
         self.assertEqual(e.snapshot()['mode'], 'v')
+
+    def test_pointer_burst_crosses_a_blank_line_in_wire_order(self):
+        e = self.editor
+        e.ex("call setline(61, '')")
+        e.ex('normal! 60Gzz')
+        source = self.source()
+        # WebKit can deliver several phases before the first Vim reply.
+        # One write also exercises nested channel callbacks during getchar(1).
+        phases = [('press', 60, 4), ('drag', 61, 0), ('drag', 62, 4),
+                  ('drag', 63, 4), ('release', 63, 4)]
+        requests = [dict(id=e.next_id + i, action='pointer', gesture=17,
+                         phase=phase, line=line, byte_column=byte, **source)
+                    for i, (phase, line, byte) in enumerate(phases)]
+        e.next_id += len(requests)
+        e.connection.sendall(b''.join(json.dumps(r).encode() + b'\n' for r in requests))
+        replies = [e.wait(lambda m: m.get('event') == 'response') for _ in requests]
+        self.assertEqual([(r['id'], r['ok']) for r in replies],
+                         [(r['id'], True) for r in requests], replies)
+        state = e.snapshot()
+        self.assertEqual((state['mode'], state['line'], state['column']), ('v', 63, 5))
+        self.assertEqual(state['changedtick'], source['changedtick'])
+        # A late move after release must not extend that selection.
+        self.pointer('drag', 64, byte=4, gesture=17, source=source, ok=False)
+        # Check the actual Visual anchor and the empty row, not just the caret.
+        e.keys('y')
+        e.state_where(lambda s: s['mode'] == 'n')
+        e.ex("call writefile(getreg('\"', 1, 1), 'pixel-burst.txt')")
+        self.assertEqual((Path(self.directory.name) / 'pixel-burst.txt').read_text().splitlines(),
+                         ['界 é', '', '062 界 é', '063 界'])
 
     def test_drag_is_real_vim_visual_selection_and_yank_keeps_unicode(self):
         source = self.source()
