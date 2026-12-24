@@ -70,7 +70,8 @@ buffer, frame index and next repaint delay. Index zero is the transparent
 poster. Keep the texture when the index is unchanged. Cache by allocation
 and index to avoid aliasing reused IDs. A `None` delay ends scheduling.
 Only a live owner grants an audio lease. Call `stop_stream_audio` on detach.
-An observer does not renew that lease. A native decoder can claim
+An observer does not renew that lease or start a decoder. The owner must
+still call with `owner=true` for a video-only stream. An owner using a native decoder can claim
 `take_stream_input` once before sampling and read on a worker, retrying
 the 100 ms input timeout. Check support first. A consumed compressed stream
 cannot be replayed by a second decoder.
@@ -120,7 +121,9 @@ in `settle_seconds` and excluded from the first-frame timing. On slow
 software renderers, `--stream-width 160 --stream-fps 12` exercises a
 160×90 stream at half the default rate. The window report records the
 encoded dimensions and frame rate. Pass the same `--cluster-ms` value
-to the smoke test to reproduce a sender's muxing settings.
+to the smoke test to reproduce a sender's muxing settings. For Ember or
+Frost, `--compact` requests a 560×380 window within the same 1200×800
+Xvfb display. Each observed marker is validated against a full screenshot.
 A manual GitHub Actions matrix
 is available in `.github/workflows/media-stream.yml` for headless playback
 on Linux, macOS and Windows.

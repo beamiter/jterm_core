@@ -141,3 +141,23 @@ fn input_timeout_is_retryable_but_eof_is_final() {
     input.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"abc");
 }
+
+#[test]
+fn observer_before_owner_leaves_the_single_decoder_input_intact() {
+    let raster = decode_extended(&open(5), usize::MAX).unwrap();
+    let sink = raster.stream().unwrap();
+    assert!(sink.push(1, b"prefix"));
+    for _ in 0..2 {
+        let sample = jterm_media::sample_stream(&raster, std::time::Instant::now(), false).unwrap();
+        assert_eq!(sample.index, 0);
+        assert!(sample.next_in.is_some());
+    }
+    let mut input =
+        take_stream_input(&raster).expect("the owner can still choose a native decoder");
+    assert!(take_stream_input(&raster).is_none());
+    assert!(sink.push(2, b"suffix"));
+    assert!(sink.push(3, &[]));
+    let mut bytes = Vec::new();
+    input.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"prefixsuffix");
+}

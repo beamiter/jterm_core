@@ -328,7 +328,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches):
     return report
 
 
-def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms):
+def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms, compact):
     children = adopt_helpers()
     # A short state path keeps the workspace socket inside the disposable
     # profile even when the evidence directory has a long absolute path.
@@ -336,7 +336,9 @@ def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms):
         home = Path(directory)
         config = home / ".config" / binary.name
         config.mkdir(parents=True, mode=0o700)
-        settings = ('shell = "/bin/bash"\ninitial_width = 1050\ninitial_height = 700\n'
+        initial_width, initial_height = (560, 380) if compact else (1050, 700)
+        settings = ('shell = "/bin/bash"\n'
+                    f'initial_width = {initial_width}\ninitial_height = {initial_height}\n'
                     'font_size = 23.0\nrestore_session = false\n')
         if binary.name in {"ember", "frost"}:
             settings += 'jsh_update_check = "never"\n'
@@ -403,6 +405,9 @@ exec sleep 90
                                                  settle, matches)
                     report.update(video_width=width, video_height=width * 9 // 16, fps=fps,
                                   cluster_ms=cluster_ms)
+                    if binary.name in {"ember", "frost"}:
+                        report.update(requested_window=[initial_width, initial_height],
+                                      wgpu=wgpu)
                 else:
                     report = exercise(process, home, out)
             finally:
@@ -424,6 +429,8 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--wgpu", action="store_true",
                         help="Exercise Ember or Frost via WGPU (OpenGL by default)")
+    parser.add_argument("--compact", action="store_true",
+                        help="request a 560×380 Ember or Frost window for a software-rendered stream")
     parser.add_argument("--stream", type=int, metavar="SECONDS",
                         help="test a paced stream instead of individual files (at least 3 seconds)")
     parser.add_argument("--settle", type=float, metavar="SECONDS",
@@ -443,6 +450,8 @@ if __name__ == "__main__":
         parser.error("expected an Aether, Anvil, Forge, Ember or Frost binary")
     if args.wgpu and exe.name not in {"ember", "frost"}:
         parser.error("--wgpu requires Ember or Frost")
+    if args.compact and (exe.name not in {"ember", "frost"} or not args.stream):
+        parser.error("--compact requires Ember or Frost and --stream")
     if args.settle is not None and (not args.stream or not 0 <= args.settle <= 60):
         parser.error("--settle requires --stream and a delay between 0 and 60 seconds")
     if not args.stream and (args.stream_width is not None or args.stream_fps is not None):
@@ -456,7 +465,7 @@ if __name__ == "__main__":
     if args.worker:
         run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
             0.7 if args.settle is None else args.settle, args.stream_width or 320,
-            args.stream_fps or 24, args.cluster_ms or 100)
+            args.stream_fps or 24, args.cluster_ms or 100, args.compact)
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         evidence = tempfile.mkdtemp(prefix=exe.name + "-", dir=args.out)
@@ -465,6 +474,7 @@ if __name__ == "__main__":
             "xvfb-run", "-a", "-s", "-screen 0 1200x800x24", sys.executable,
             __file__, str(exe), "--worker", "--out", evidence,
             *(["--wgpu"] if args.wgpu else []),
+            *(["--compact"] if args.compact else []),
             *(["--stream", str(args.stream)] if args.stream else []),
             *(["--settle", str(args.settle)] if args.settle is not None else []),
             *(["--stream-width", str(args.stream_width)] if args.stream_width else []),

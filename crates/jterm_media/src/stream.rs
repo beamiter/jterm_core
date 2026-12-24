@@ -129,13 +129,14 @@ pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
     InlineRaster::new(w, hgt, vec![0; bytes])?.with_stream(id, reserve, Arc::new(stream))
 }
 
-/// The first visible sample starts a single decoder. Never wait for a pipe,
+/// The first visible owner starts a single decoder. Never wait for a pipe,
 /// device, frame or codec on the caller. An owner must renew the audio lease
-/// while the stream is visible. Observers may sample without granting one.
-pub fn sample_stream(raster: &InlineRaster, now: Instant, audio: bool) -> Option<StreamSample> {
+/// while the stream is visible. An observer can sample the shared frames but
+/// cannot claim the compressed input before the owner chooses a decoder.
+pub fn sample_stream(raster: &InlineRaster, now: Instant, owner: bool) -> Option<StreamSample> {
     let stream = stream(raster)?;
     let player = &stream.player;
-    let audio = audio && stream.info.has_audio;
+    let audio = owner && stream.info.has_audio;
     let sample = {
         let mut state = player.state.lock().ok()?;
         state.visible = Instant::now();
@@ -146,6 +147,9 @@ pub fn sample_stream(raster: &InlineRaster, now: Instant, audio: bool) -> Option
         player.space.notify_all();
         sample
     };
+    if !owner {
+        return Some(sample);
+    }
     if let Some(input) = take_stream_input(raster) {
         let owner = Arc::clone(player);
         let size = (raster.width(), raster.height());
