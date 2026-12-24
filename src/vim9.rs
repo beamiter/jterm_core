@@ -1759,7 +1759,7 @@ mod tests {
         let mut watch = session.watch_render().unwrap();
         watch.recv();
         let waker = Waker::from(Arc::new(Reenter(session.0.shared.clone())));
-        let mut next = Box::pin(watch.changed());
+        let mut next = std::pin::pin!(watch.changed());
         assert!(next
             .as_mut()
             .poll(&mut Context::from_waker(&waker))

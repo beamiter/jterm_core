@@ -513,6 +513,9 @@ pub const DEFAULT_CHORDS: &[(CommonAction, &str)] = &[
     (CommonAction::PaneZoom, "ctrl+shift+z"),
 ];
 
+// Generated from the shared Eva palette action contract.
+include!("keybindings/eva_actions_generated.rs");
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -954,6 +957,3 @@ mod tests {
         }
     }
 }
-
-// Generated from the shared Eva palette action contract.
-include!("keybindings/eva_actions_generated.rs");

@@ -265,7 +265,7 @@ mod tests {
         let counter = Arc::new(Counter::default());
         let waker = Waker::from(counter.clone());
         let mut context = Context::from_waker(&waker);
-        let mut next = Box::pin(watch.changed());
+        let mut next = std::pin::pin!(watch.changed());
         assert!(next.as_mut().poll(&mut context).is_pending());
         let wakers = publisher.publish(None, false);
         assert_eq!(
@@ -288,13 +288,13 @@ mod tests {
         watch.recv();
         let old = Arc::new(Counter::default());
         let old_waker = Waker::from(old.clone());
-        assert!(Box::pin(watch.changed())
+        assert!(std::pin::pin!(watch.changed())
             .as_mut()
             .poll(&mut Context::from_waker(&old_waker))
             .is_pending());
         let new = Arc::new(Counter::default());
         let new_waker = Waker::from(new.clone());
-        assert!(Box::pin(watch.changed())
+        assert!(std::pin::pin!(watch.changed())
             .as_mut()
             .poll(&mut Context::from_waker(&new_waker))
             .is_pending());
