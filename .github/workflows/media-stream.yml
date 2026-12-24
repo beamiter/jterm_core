@@ -41,7 +41,30 @@ jobs:
       - if: ${{ !inputs.hardware_pool && runner.os == 'macOS' }}
         run: brew install ffmpeg
       - if: ${{ !inputs.hardware_pool && runner.os == 'Windows' }}
-        run: choco install ffmpeg -y --no-progress
+        shell: pwsh
+        run: |
+          # The essentials package lacks libsvtav1. Prefer the full binaries
+          # over any older FFmpeg installation or Chocolatey shims on PATH.
+          choco install ffmpeg-full -y --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tools = Join-Path $env:ChocolateyInstall 'lib\ffmpeg-full\tools'
+          $ffmpeg = Get-ChildItem -LiteralPath $tools -File -Filter ffmpeg.exe -Recurse |
+            Select-Object -First 1
+          if (!$ffmpeg) { throw 'ffmpeg-full did not install ffmpeg.exe' }
+          $ffmpeg.DirectoryName >> $env:GITHUB_PATH
+      - name: Check FFmpeg tools and fixture encoders
+        shell: bash
+        run: |
+          ffmpeg -version
+          ffprobe -version
+          ffplay -version
+          encoders=$(ffmpeg -hide_banner -encoders)
+          for codec in libx264 libsvtav1 libopus aac; do
+            if ! grep -Eq "^[[:space:]]*[^[:space:]]+[[:space:]]+$codec[[:space:]]" <<< "$encoders"; then
+              echo "::error::FFmpeg is missing the $codec encoder"
+              exit 1
+            fi
+          done
       - run: cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg --lib --test streaming
       - run: cargo build --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg --example latency
       - name: Headless playback and continuity under compositor stalls
@@ -50,8 +73,6 @@ jobs:
           set -eu
           py=python3
           if [ "$RUNNER_OS" = Windows ]; then py=python; fi
-          ffmpeg -version
-          ffplay -version
           "$py" -B scripts/test-stream-sender.py
           "$py" scripts/stream-e2e.py --out h264.json
           "$py" scripts/stream-e2e.py --av1 --out av1.json
