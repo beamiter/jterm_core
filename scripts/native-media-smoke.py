@@ -187,7 +187,7 @@ def exercise(process, home, out):
 
 
 
-def stream_fixture(home, seconds, av1, mute, width, fps):
+def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms):
     import shlex
     # Alternate two colours on exact second boundaries, including after the
     # previous 30s/256-frame limits. Reference tone is 440Hz stereo.
@@ -201,7 +201,7 @@ def stream_fixture(home, seconds, av1, mute, width, fps):
     ], check=True)
     command = [sys.executable, "-B", str(Path(__file__).resolve().with_name("stream_media.py")),
                str(fixture), "--width", "16", "--height", "6", "--stretch",
-               "--max-width", str(width), "--fps", str(fps)]
+               "--max-width", str(width), "--fps", str(fps), "--cluster-ms", str(cluster_ms)]
     if av1:
         command.append("--av1")
     if mute:
@@ -280,7 +280,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle):
     return report
 
 
-def run(binary, out, wgpu, stream, av1, mute, settle, width, fps):
+def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms):
     children = adopt_helpers()
     # A short state path keeps the workspace socket inside the disposable
     # profile even when the evidence directory has a long absolute path.
@@ -318,7 +318,8 @@ done
 exec sleep 90
 """)
         if stream:
-            (home / ".bash_profile").write_text(stream_fixture(home, stream, av1, mute, width, fps))
+            (home / ".bash_profile").write_text(
+                stream_fixture(home, stream, av1, mute, width, fps, cluster_ms))
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                    XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
                    XDG_STATE_HOME=str(home / ".local/state"), XDG_RUNTIME_DIR=str(home),
@@ -351,7 +352,8 @@ exec sleep 90
                 report = (exercise_stream(process, home, out, stream, av1, mute, settle)
                           if stream else exercise(process, home, out))
                 if stream:
-                    report.update(video_width=width, video_height=width * 9 // 16, fps=fps)
+                    report.update(video_width=width, video_height=width * 9 // 16, fps=fps,
+                                  cluster_ms=cluster_ms)
             finally:
                 process.terminate()
                 try:
@@ -379,6 +381,8 @@ if __name__ == "__main__":
                         help="transmit at 160×90 or 320×180 (default 320×180)")
     parser.add_argument("--stream-fps", type=int,
                         help="transmit 1 to 24 frames per second (default 24)")
+    parser.add_argument("--cluster-ms", type=int,
+                        help="Matroska cluster duration in ms, between 50 and 500 (default 100)")
     parser.add_argument("--av1", action="store_true", help="stream AV1 instead of H.264")
     parser.add_argument("--mute", action="store_true", help="video-only stream")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
@@ -394,12 +398,14 @@ if __name__ == "__main__":
         parser.error("--stream-width and --stream-fps require --stream")
     if args.stream_fps is not None and not 1 <= args.stream_fps <= 24:
         parser.error("--stream-fps must be between 1 and 24")
+    if args.cluster_ms is not None and (not args.stream or not 50 <= args.cluster_ms <= 500):
+        parser.error("--cluster-ms requires --stream and a value between 50 and 500")
     if (args.stream is not None and args.stream < 3) or ((args.av1 or args.mute) and not args.stream):
         parser.error("expected --stream SECONDS with at least 3 seconds")
     if args.worker:
         run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
             0.7 if args.settle is None else args.settle, args.stream_width or 320,
-            args.stream_fps or 24)
+            args.stream_fps or 24, args.cluster_ms or 100)
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         evidence = tempfile.mkdtemp(prefix=exe.name + "-", dir=args.out)
@@ -412,6 +418,7 @@ if __name__ == "__main__":
             *(["--settle", str(args.settle)] if args.settle is not None else []),
             *(["--stream-width", str(args.stream_width)] if args.stream_width else []),
             *(["--stream-fps", str(args.stream_fps)] if args.stream_fps else []),
+            *(["--cluster-ms", str(args.cluster_ms)] if args.cluster_ms else []),
             *(["--av1"] if args.av1 else []),
             *(["--mute"] if args.mute else []),
         ])

@@ -7,6 +7,7 @@ The `ffmpeg` feature also accepts an ordered JTS stream when the host enables
 python3 scripts/stream_media.py --width 48 movie.mp4
 python3 scripts/stream_media.py --width 48 --fps 30 --av1 movie.webm
 python3 scripts/stream_media.py --mute --max-width 1280 --max-height 720 movie.mov
+python3 scripts/stream_media.py --max-width 160 --fps 12 --cluster-ms 400 movie.mp4
 ```
 
 The sender needs FFmpeg 7.1 with ffprobe, libx264, libopus and optionally
@@ -18,6 +19,15 @@ The sender re-encodes to a constant frame rate from 1 to 60 fps, default
 ignored. Stereo sound uses 48 kHz Opus. The sender pads a late track to
 the common time origin. The ordinary File command remains available for
 small files and does not require any program on the sender.
+
+The sender groups small packets into Matroska clusters. The default
+`--cluster-ms 100` keeps the muxing delay short. On a slow PTY or a
+software renderer, a longer duration (up to 500 ms) can reduce the number
+of small writes that occupy the 64 input slots. The initial read burst
+covers one cluster plus 200 ms. Larger clusters can increase buffering
+latency. A cluster may span several envelopes, especially for high-bitrate
+video. This setting does not increase the receiver's memory limit or
+guarantee uninterrupted playback if the consumer cannot keep up.
 
 The receiver opens no user-supplied file name, socket or URL. Its built-in
 streaming player uses FFmpeg with piped Matroska input and an allowlist of
@@ -109,7 +119,9 @@ after the shell starts. The default is 0.7 seconds. The delay is recorded
 in `settle_seconds` and excluded from the first-frame timing. On slow
 software renderers, `--stream-width 160 --stream-fps 12` exercises a
 160×90 stream at half the default rate. The window report records the
-encoded dimensions and frame rate. A manual GitHub Actions matrix
+encoded dimensions and frame rate. Pass the same `--cluster-ms` value
+to the smoke test to reproduce a sender's muxing settings.
+A manual GitHub Actions matrix
 is available in `.github/workflows/media-stream.yml` for headless playback
 on Linux, macOS and Windows.
 

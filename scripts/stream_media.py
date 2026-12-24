@@ -35,13 +35,17 @@ def probe(path, max_width, max_height):
     return size, any(s["codec_type"] == "audio" for s in streams)
 
 
-def encoder(path, size, fps, audio, av1):
+def encoder(path, size, fps, audio, av1, cluster_ms=100):
     # Map both streams onto one CFR presentation timeline. A late audio
     # track gets silence, a late video track a held first picture.
     w, h = size
+    if not 50 <= cluster_ms <= 500:
+        raise ValueError("cluster duration must be between 50 and 500 ms")
+    # Allow the first cluster to flush before pacing input in real time.
+    burst = (cluster_ms + 200) / 1000
     args = [
         "ffmpeg", "-nostdin", "-v", "error", "-protocol_whitelist", "file",
-        "-readrate", "1", "-readrate_initial_burst", "0.30", "-threads", "2",
+        "-readrate", "1", "-readrate_initial_burst", f"{burst:.3f}", "-threads", "2",
         "-noautorotate", "-i", str(path), "-map", "0:V:0", "-map_metadata", "-1",
         "-map_chapters", "-1", "-vf", f"fps={fps}:start_time=0,scale={w}:{h},setsar=1",
         "-pix_fmt", "yuv420p", "-threads", "2", "-g", str(fps),
@@ -56,15 +60,14 @@ def encoder(path, size, fps, audio, av1):
     if audio:
         args += ["-map", "0:a:0", "-af", "aresample=async=1:first_pts=0",
                  "-c:a", "libopus", "-ar", "48000", "-ac", "2", "-b:a", "96k"]
-    # Group small packets into short clusters. The 300 ms initial burst
-    # covers the mux delay and gives low-bitrate clips space for device jitter
-    # in the receiver's fixed 64-envelope queue.
-    return args + ["-cluster_time_limit", "100", "-flush_packets", "1", "-live", "1",
+    # Longer clusters reduce PTY traffic and queue pressure at low bitrates.
+    # A cluster can span multiple envelopes. Each still has a hard size cap.
+    return args + ["-cluster_time_limit", str(cluster_ms), "-flush_packets", "1", "-live", "1",
                    "-f", "matroska", "pipe:1"]
 
 
 def play(path, output, width=None, height=None, stretch=False, fps=24, max_width=640,
-         max_height=360, mute=False, av1=False):
+         max_height=360, mute=False, av1=False, cluster_ms=100):
     path = path.resolve(strict=True)
     if not path.is_file():
         raise ValueError("expected a regular local file")
@@ -82,7 +85,7 @@ def play(path, output, width=None, height=None, stretch=False, fps=24, max_width
     # The encoder and terminal share a PTY. Some libraries (notably SVT)
     # bypass FFmpeg's log level and print enough lines to scroll the live
     # placement off screen. Report failure once, after the final envelope.
-    with subprocess.Popen(encoder(path, size, fps, audio, av1), stdout=subprocess.PIPE,
+    with subprocess.Popen(encoder(path, size, fps, audio, av1, cluster_ms), stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as proc:
         try:
             output.write(opening)
@@ -109,6 +112,9 @@ def main():
     parser.add_argument("--height", type=int, help="terminal rows")
     parser.add_argument("--stretch", action="store_true", help="fill the cell box exactly")
     parser.add_argument("--fps", type=int, default=24)
+    parser.add_argument("--cluster-ms", type=int, default=100,
+                        help="Matroska cluster duration from 50 to 500 ms (default 100). "
+                             "Larger values reduce small writes on slow terminals.")
     parser.add_argument("--max-width", type=int, default=640, help="video pixels (default 640)")
     parser.add_argument("--max-height", type=int, default=360, help="video pixels (default 360)")
     parser.add_argument("--mute", action="store_true", help="omit the audio track entirely")
