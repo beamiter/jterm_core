@@ -15,6 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(all(feature = "gstreamer", target_os = "linux"))]
+mod native_stream;
+
 const MAX_RETAINED_BYTES: usize = 16 * 1024 * 1024;
 const PROCESS_IMAGE_BYTES: usize = 8 * MAX_RETAINED_BYTES;
 const MAX_IMAGES: usize = 64;
@@ -131,6 +134,23 @@ impl PaintTexture {
         }
     }
 
+    #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+    fn native_stream(&self) -> Option<&native_stream::Player> {
+        if let Self::Raster(paint) = self {
+            return paint.native.get()?.as_ref();
+        }
+        None
+    }
+
+    fn draw(&self, snapshot: &gtk4::Snapshot, bounds: &graphene::Rect) {
+        #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+        if let Some(player) = self.native_stream() {
+            player.draw(snapshot, bounds);
+            return;
+        }
+        snapshot.append_texture(&self.texture(), bounds);
+    }
+
     fn texture(&self) -> gdk::Texture {
         match self {
             Self::Archive(image) => image.texture.clone(),
@@ -168,6 +188,7 @@ mod imp {
         pub(super) slices: RefCell<Vec<PaintSlice>>,
         pub(super) playback: RefCell<Vec<Rc<RasterPaint>>>,
         pub(super) next_frame: RefCell<Option<glib::SourceId>>,
+        pub(super) tick: RefCell<Option<gtk4::TickCallbackId>>,
         pub(super) owner_audio: Cell<bool>,
         pub(super) history: Cell<bool>,
         pub(super) latest_audio: Cell<u64>,
@@ -213,7 +234,7 @@ mod imp {
                 if clipped {
                     snapshot.push_clip(&clip);
                 }
-                snapshot.append_texture(&first.backing.texture(), &first.bounds);
+                first.backing.draw(snapshot, &first.bounds);
                 if clipped {
                     snapshot.pop();
                 }
@@ -233,25 +254,100 @@ impl Canvas {
         if let Some(id) = self.imp().next_frame.take() {
             id.remove();
         }
+        if let Some(id) = self.imp().tick.take() {
+            id.remove();
+        }
     }
 
     fn stop_playback(&self) {
         self.cancel_timer();
         for paint in self.imp().playback.borrow().iter() {
-            paint.audio.take();
+            paint.suspend(self.imp().owner_audio.get());
         }
     }
 
-    // One deadline for the whole canvas, regardless of the number of clipped
-    // rows or images. Hidden panes and finished clips never poll the clock.
+    // One clock per canvas. Sample high-rate media during GTK's update phase,
+    // so a late decoder frame cannot trigger an extra upload before repaint.
     fn advance_playback(&self) {
         self.cancel_timer();
-        if !self.is_mapped() {
+        let Some(delay) = self.present_due() else {
             return;
+        };
+        if delay > Self::TICK_WINDOW {
+            self.schedule_timeout(delay);
+            return;
+        }
+        let id = self.add_tick_callback(|canvas, _| {
+            let delay = canvas.present_due();
+            if delay.is_some_and(|delay| delay <= Self::TICK_WINDOW) {
+                return glib::ControlFlow::Continue;
+            }
+            canvas.imp().tick.take();
+            if let Some(delay) = delay {
+                canvas.schedule_timeout(delay);
+            }
+            glib::ControlFlow::Break
+        });
+        self.imp().tick.replace(Some(id));
+    }
+
+    const TICK_WINDOW: Duration = Duration::from_millis(50);
+
+    fn schedule_timeout(&self, delay: Duration) {
+        // Distant deadlines (for example, a GIF with a long hold) do not need
+        // an active frame clock. Bound the millisecond conversion for GLib.
+        let millis = delay
+            .as_nanos()
+            .div_ceil(1_000_000)
+            .clamp(1, u32::MAX as u128);
+        let weak = self.downgrade();
+        let id = glib::timeout_add_local_once(Duration::from_millis(millis as u64), move || {
+            if let Some(canvas) = weak.upgrade() {
+                canvas.imp().next_frame.take();
+                canvas.advance_playback();
+            }
+        });
+        self.imp().next_frame.replace(Some(id));
+    }
+
+    fn present_due(&self) -> Option<Duration> {
+        if !self.is_mapped() {
+            return None;
         }
         let now = Instant::now();
         let mut delay: Option<Duration> = None;
+        let mut changed = false;
         for paint in self.imp().playback.borrow().iter() {
+            if paint.source.is_stream() {
+                let owner = self.imp().owner_audio.get();
+                if self.imp().history.get() {
+                    paint.suspend(owner);
+                    continue;
+                }
+                #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+                if owner {
+                    if let Some(player) = paint
+                        .native
+                        .get_or_init(|| native_stream::Player::open(self, &paint.source))
+                    {
+                        player.resume();
+                        continue;
+                    }
+                }
+                if let Some(sample) = jterm_media::sample_stream(&paint.source, now, owner) {
+                    if paint.index.replace(sample.index) != sample.index {
+                        let pixels = glib::Bytes::from_owned(SharedFrame(sample.rgba));
+                        paint
+                            .texture
+                            .replace(memory_texture(&paint.source, &pixels));
+                        changed = true;
+                    }
+                    if let Some(next) = sample.next_in {
+                        delay = Some(delay.map_or(next, |d| d.min(next)));
+                    }
+                }
+                continue;
+            }
             let origin = paint.origin.get().unwrap_or_else(|| {
                 paint.origin.set(Some(now));
                 if self.imp().owner_audio.get()
@@ -267,36 +363,25 @@ impl Canvas {
             let sample = paint.source.sample(elapsed);
             if paint.index.replace(sample.index) != sample.index {
                 paint.texture.replace(texture_at(&paint.source, elapsed));
-                self.queue_draw();
+                changed = true;
             }
             if let Some(next) = sample.next_in {
                 delay = Some(delay.map_or(next, |d| d.min(next)));
             }
         }
-        if let Some(delay) = delay {
-            // GLib timeout precision is one millisecond. Bound the conversion
-            // even for a clip with a very long dwell on a single frame.
-            let millis = delay
-                .as_nanos()
-                .div_ceil(1_000_000)
-                .clamp(1, u32::MAX as u128);
-            let weak = self.downgrade();
-            let id =
-                glib::timeout_add_local_once(Duration::from_millis(millis as u64), move || {
-                    if let Some(canvas) = weak.upgrade() {
-                        canvas.imp().next_frame.take();
-                        canvas.advance_playback();
-                    }
-                });
-            self.imp().next_frame.replace(Some(id));
+        if changed {
+            self.queue_draw();
         }
+        delay
     }
 
     fn refresh_playback(&self, history: bool) {
         let mut active = Vec::new();
         for slice in self.imp().slices.borrow().iter() {
             if let PaintTexture::Raster(paint) = &slice.backing {
-                if (paint.source.frame_count() > 1 || paint.source.audio().is_some())
+                if (paint.source.is_stream()
+                    || paint.source.frame_count() > 1
+                    || paint.source.audio().is_some())
                     && !active.iter().any(|p| Rc::ptr_eq(p, paint))
                 {
                     if history {
@@ -315,7 +400,7 @@ impl Canvas {
         active.sort_unstable_by_key(|paint| paint.id.get());
         for previous in self.imp().playback.borrow().iter() {
             if !active.iter().any(|paint| Rc::ptr_eq(paint, previous)) {
-                previous.audio.take();
+                previous.suspend(self.imp().owner_audio.get());
             }
         }
         self.imp().playback.replace(active);
@@ -538,6 +623,17 @@ impl Canvas {
             if current != action || pressed != backing.id() {
                 return;
             }
+            #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+            let texture = match backing.native_stream() {
+                Some(player) => {
+                    let Some(texture) = player.capture(&canvas) else {
+                        return;
+                    };
+                    texture
+                }
+                None => backing.texture(),
+            };
+            #[cfg(not(feature = "gstreamer"))]
             let texture = backing.texture();
             if action == ImageAction::Copy {
                 canvas.clipboard().set_texture(&texture);
@@ -576,6 +672,22 @@ struct RasterPaint {
     index: Cell<usize>,
     origin: Cell<Option<Instant>>,
     audio: RefCell<Option<jterm_media::AudioPlayback>>,
+    #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+    native: std::cell::OnceCell<Option<native_stream::Player>>,
+}
+
+impl RasterPaint {
+    fn suspend(&self, owner: bool) {
+        self.audio.take();
+        if self.source.is_stream() && owner {
+            #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+            if let Some(Some(player)) = self.native.get() {
+                player.pause();
+                return;
+            }
+            jterm_media::stop_stream_audio(&self.source);
+        }
+    }
 }
 
 struct RasterTexture {
@@ -600,6 +712,8 @@ impl RasterTexture {
                     index: Cell::new(0),
                     origin: Cell::new(None),
                     audio: RefCell::new(None),
+                    #[cfg(all(feature = "gstreamer", target_os = "linux"))]
+                    native: std::cell::OnceCell::new(),
                 })
             };
         Some(Self {
@@ -624,13 +738,27 @@ impl AsRef<[u8]> for SharedPixels {
     }
 }
 
+// The ring may advance immediately after sampling. GBytes keeps this exact
+// allocation alive through GTK snapshot retention and asynchronous GPU upload.
+struct SharedFrame(Arc<Vec<u8>>);
+
+impl AsRef<[u8]> for SharedFrame {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+}
+
 fn texture_at(raster: &Arc<InlineRaster>, elapsed: Duration) -> gdk::Texture {
     let pixels = glib::Bytes::from_owned(SharedPixels(raster.clone(), elapsed));
+    memory_texture(raster, &pixels)
+}
+
+fn memory_texture(raster: &InlineRaster, pixels: &glib::Bytes) -> gdk::Texture {
     gdk::MemoryTexture::new(
         raster.width() as i32,
         raster.height() as i32,
         gdk::MemoryFormat::R8g8b8a8,
-        &pixels,
+        pixels,
         raster.width() as usize * 4,
     )
     .upcast()
@@ -681,7 +809,7 @@ impl InlineImages {
 
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn animation_scheduled(&self) -> bool {
-        self.canvas.imp().next_frame.borrow().is_some()
+        self.canvas.imp().next_frame.borrow().is_some() || self.canvas.imp().tick.borrow().is_some()
     }
 
     #[cfg(all(test, target_os = "linux"))]
@@ -1395,3 +1523,6 @@ mod observer_tests {
         assert_eq!(process.usage().retained_bytes, 0);
     }
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod frame_clock_tests;

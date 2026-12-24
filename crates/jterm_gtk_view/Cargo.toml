@@ -7,6 +7,9 @@ description = "GTK4 presentation and input for shared terminal sessions"
 license = "MIT"
 publish = false
 
+[features]
+gstreamer = ["dep:gstreamer", "dep:gstreamer-app"]
+
 [dependencies]
 jterm_media = { version = "0.1.0", path = "../jterm_media", features = ["ffmpeg"] }
 jterm_protocol = { version = "0.1.0", path = "../jterm_protocol" }
@@ -19,6 +22,8 @@ jterm_runtime = { version = "0.1.0", path = "../jterm_runtime", features = ["ter
 unicode-properties = { version = "0.1.4", default-features = false, features = ["emoji"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+gstreamer = { version = "0.25", optional = true }
+gstreamer-app = { version = "0.25", optional = true }
 futures-channel = "0.3"
 futures-util = { version = "0.3", default-features = false }
 gdk4-wayland = { version = "0.11.4", features = ["wayland_crate"] }

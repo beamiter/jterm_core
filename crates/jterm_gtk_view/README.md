@@ -17,13 +17,64 @@ retained memory. On Linux install `ffmpeg` and `ffprobe` for MP4 and AV1
 video. For color emoji install a font such as Noto Color Emoji. The view
 uses Pango font fallback for grapheme clusters.
 
-The canvas schedules one GTK timeout for the next visible frame change.
+The canvas samples active video once during each GDK frame's update phase.
+A distant deadline uses a single GLib timeout. Finished clips need no wakeups.
+The default streaming path gives GDK ownership of the current decoded RGBA
+allocation. The decoder can advance without modifying outstanding snapshots.
+The GPU renderer may still upload that memory.
 Selection, text updates and resizing use the same immutable raster.
 Unmapping a pane cancels animation wakeups and stops audio. Sound is
 muted by default. Set `JTERM_MEDIA_AUDIO=1` before launching the application
 to let the live owner play decoded PCM with `ffplay`. History and read-only
 observers stay silent. Opening or copying an animation captures the
 current frame.
+
+From the core repository root use `python3 scripts/stream_media.py movie.mp4`
+inside the terminal to play a long clip. The sender transcodes to bounded JTS
+packets. For a mapped 60 fps scheduler measurement, run the following command
+in `crates/jterm_gtk_view`. The test reports the delay from the due time of
+each frame to the first GDK after-paint event showing it. Skips are counted
+separately. It does not measure panel scanout.
+
+```sh
+GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a \
+  cargo test --locked --lib media_after_paint_latency -- --ignored --nocapture
+```
+
+### Native GStreamer display on Linux
+
+Anvil and Forge both offer a `gstreamer` Cargo feature. Enable it in the chosen
+application with `cargo build --locked --features gstreamer`. This requires
+the GStreamer core and base development packages. Install the Matroska,
+videoparsersbad, Opus and GTK4 paintable sink plugins at runtime. In the
+launching environment set `JTERM_MEDIA_GTK` to select the video path.
+
+| Value | Video path |
+| --- | --- |
+| Unset | Shared FFmpeg decoder and immutable RGBA memory textures |
+| `dmabuf` | VA H.264 or AV1 decoder directly into a GTK4 paintable sink using `memory:DMABuf`, `format=DMA_DRM` |
+| `gl` | Software decoder, GL upload and shader conversion, then shared `memory:GLMemory` textures |
+| `system` | Software decoder and system-memory RGBA through the same clocked GStreamer sink |
+
+The DMA-BUF path needs GTK 4.14+, GStreamer VA support, a compatible graphics
+device, driver and compositor, and a GTK4 sink built with DMA-BUF support.
+The GL path needs GStreamer OpenGL. The two software options use
+`avdec_h264` from libav or `av1dec` from aom. Set `JTERM_MEDIA_TRACE=1` to
+inspect the sink's **negotiated** caps. Check for `memory:DMABuf` before
+counting a device test as GPU decode-to-display zero-copy. GLMemory shares
+the final texture with GTK but still uploads decoded software frames.
+
+Only the live owner can claim a native stream. Native audio follows the same
+`JTERM_MEDIA_AUDIO=1` policy and uses Opus and the system audio sink on the
+pipeline clock. The native path runs its demuxer and decoders in process.
+Use this option only with trusted terminal output. The pipeline accepts
+compressed bytes through an appsrc, with a fixed Matroska demuxer and
+explicit decoder selection. No URI, path or pipeline description comes
+from the PTY. If plugins are missing at setup, the input remains available
+to FFmpeg. A later negotiation or decoder failure stops that stream because
+its compressed input cannot be replayed. Hiding the pane pauses the native
+pipeline. A sender that keeps writing while the pane is paused can overflow
+the finite JTS queue.
 
 On Linux, run each mapped pixel test in a fresh GTK process with the
 dependencies above. Set `JTERM_TEST_ARTIFACT_DIR` to retain PNG snapshots.
