@@ -18,7 +18,11 @@ video. For color emoji install a font such as Noto Color Emoji. The view
 uses Pango font fallback for grapheme clusters.
 
 The canvas samples active video once during each GDK frame's update phase.
-A distant deadline uses a single GLib timeout. Finished clips need no wakeups.
+It chooses the nearest refresh using the GDK presentation estimate, with a
+maximum lead of half a refresh or 8 ms, whichever is smaller. Without a
+prediction it uses that bounded lead. A distant deadline uses a single GLib
+timeout to wake the frame clock 50 ms before the frame is due. Finished clips
+need no wakeups.
 The default streaming path gives GDK ownership of the current decoded RGBA
 allocation. The decoder can advance without modifying outstanding snapshots.
 The GPU renderer may still upload that memory.
@@ -32,9 +36,10 @@ current frame.
 From the core repository root use `python3 scripts/stream_media.py movie.mp4`
 inside the terminal to play a long clip. The sender transcodes to bounded JTS
 packets. For a mapped 60 fps scheduler measurement, run the following command
-in `crates/jterm_gtk_view`. The test reports the delay from the due time of
-each frame to the first GDK after-paint event showing it. Skips are counted
-separately. It does not measure panel scanout.
+in `crates/jterm_gtk_view`. The test compares the media deadline with the
+first GDK after-paint event showing that frame. Compare the absolute error
+percentiles across builds. The test also reports lateness, early frames,
+maximum lead and skipped frames. Panel scanout is outside this measurement.
 
 ```sh
 GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a \
@@ -52,17 +57,29 @@ launching environment set `JTERM_MEDIA_GTK` to select the video path.
 | Value | Video path |
 | --- | --- |
 | Unset | Shared FFmpeg decoder and immutable RGBA memory textures |
-| `dmabuf` | VA H.264 or AV1 decoder directly into a GTK4 paintable sink using `memory:DMABuf`, `format=DMA_DRM` |
+| `auto` or `dmabuf` | Try VA, then stateless V4L2, then fall back to FFmpeg if no compatible hardware pipeline opens |
 | `gl` | Software decoder, GL upload and shader conversion, then shared `memory:GLMemory` textures |
 | `system` | Software decoder and system-memory RGBA through the same clocked GStreamer sink |
 
-The DMA-BUF path needs GTK 4.14+, GStreamer VA support, a compatible graphics
+The DMA-BUF path needs GTK 4.14+, a GPU renderer, a compatible graphics
 device, driver and compositor, and a GTK4 sink built with DMA-BUF support.
+The chooser tests the installed H.264 or AV1 decoder factories in the
+GStreamer `va` and `v4l2codecs` plugins. It opens each candidate in READY
+and intersects decoder and GTK sink caps with the requested geometry and
+`video/x-raw(memory:DMABuf),format=DMA_DRM`. A matching DRM format and
+modifier are required. Only then can a decoder claim the compressed stream.
 The GL path needs GStreamer OpenGL. The two software options use
-`avdec_h264` from libav or `av1dec` from aom. Set `JTERM_MEDIA_TRACE=1` to
-inspect the sink's **negotiated** caps. Check for `memory:DMABuf` before
-counting a device test as GPU decode-to-display zero-copy. GLMemory shares
-the final texture with GTK but still uploads decoded software frames.
+`avdec_h264` from libav or `av1dec` from aom.
+
+For a device run, launch the terminal with `JTERM_MEDIA_GTK=auto` and
+`JTERM_MEDIA_TRACE=1`. Stream a trusted video, then check the application's
+stderr for the selected decoder, negotiated `memory:DMABuf` caps,
+`same-dmabuf=true` and `texture=GdkDmabufTexture`. The first-buffer probes
+compare every plane's GstMemory identity without mapping its pixels. The
+texture comes from the scene node submitted to GTK. These checks cover
+delivery through GSK. They cannot detect driver-internal copies or prove
+direct scanout. GLMemory shares the final texture with GTK but still uploads
+decoded software frames.
 
 Only the live owner can claim a native stream. Native audio follows the same
 `JTERM_MEDIA_AUDIO=1` policy and uses Opus and the system audio sink on the
@@ -84,10 +101,26 @@ deliver all ten frames. Applications keep the 40 ms lateness limit.
 This checks media timestamps and pixels, without measuring a display or
 speaker's physical latency.
 
+For a hardware check, run the same test on the actual GPU display with
+`JTERM_MEDIA_GTK=auto` and tracing enabled. The fixture uses FFmpeg's
+`libx264` and `libsvtav1` encoders to scale both clips to 640×360. The
+test requires unchanged DMA-BUF planes and a GDK DMA-BUF texture for each
+codec. It fails on a software fallback.
+
 ```sh
 GST_PLUGIN_FEATURE_RANK=fakeaudiosink:MAX JTERM_MEDIA_AUDIO=1 \
   JTERM_MEDIA_GTK=gl JTERM_MEDIA_TRACE=1 GSK_RENDERER=opengl \
   xvfb-run -a cargo test --locked --features gstreamer --lib \
+  native_paintable_keeps_last_valid_frame_on_eos -- --ignored --nocapture
+
+# Exercise FFmpeg fallback for both codecs with an incompatible renderer.
+JTERM_MEDIA_GTK=auto JTERM_MEDIA_TRACE=1 GSK_RENDERER=cairo \
+  xvfb-run -a cargo test --locked --features gstreamer --lib \
+  unsupported_renderer_preserves_input_for_ffmpeg -- --ignored --nocapture
+
+# Run on a hardware display with H.264 and AV1 decoder support.
+JTERM_MEDIA_GTK=auto JTERM_MEDIA_TRACE=1 \
+  cargo test --locked --features gstreamer --lib \
   native_paintable_keeps_last_valid_frame_on_eos -- --ignored --nocapture
 ```
 

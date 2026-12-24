@@ -17,36 +17,59 @@ use std::{
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
-    DmaBuf,
+    Va,
+    V4l2,
     Gl,
     System,
 }
 
 impl Mode {
-    fn requested() -> Option<Self> {
-        match std::env::var("JTERM_MEDIA_GTK").ok()?.as_str() {
-            "dmabuf" => Some(Self::DmaBuf),
-            "gl" => Some(Self::Gl),
-            "system" => Some(Self::System),
-            _ => None,
+    fn requested() -> &'static [Self] {
+        Self::choices(std::env::var("JTERM_MEDIA_GTK").ok().as_deref())
+    }
+
+    // Keep in-process demuxing opt-in. Neither a missing setting nor a
+    // misspelled one may switch untrusted output to GStreamer.
+    fn choices(setting: Option<&str>) -> &'static [Self] {
+        match setting {
+            Some("auto" | "dmabuf") => &[Self::Va, Self::V4l2],
+            Some("gl") => &[Self::Gl],
+            Some("system") => &[Self::System],
+            _ => &[],
         }
     }
 
-    // The explicit feature on the final caps filter is important: fail
-    // negotiation rather than silently copying GPU frames through system RAM.
+    fn dmabuf(self) -> bool {
+        matches!(self, Self::Va | Self::V4l2)
+    }
+
+    fn decoder(self, av1: bool) -> &'static str {
+        match (self, av1) {
+            (Self::Va, true) => "vaav1dec",
+            (Self::Va, false) => "vah264dec",
+            (Self::V4l2, true) => "v4l2slav1dec",
+            (Self::V4l2, false) => "v4l2slh264dec",
+            (_, true) => "av1dec",
+            (_, false) => "avdec_h264",
+        }
+    }
+
+    // A direct hardware link never autoplugs a converter or maps a surface
+    // into host memory. Reject a link with incompatible DRM modifiers.
     fn launch(self, av1: bool, audio: bool, w: u32, h: u32) -> String {
-        let (codec, hardware, software) = if av1 {
-            ("av1", "vaav1dec", "av1dec")
+        let codec = if av1 { "av1" } else { "h264" };
+        let decoder = self.decoder(av1);
+        let threads = if decoder == "avdec_h264" {
+            " max-threads=2"
         } else {
-            ("h264", "vah264dec", "avdec_h264 max-threads=2")
+            ""
         };
-        let video = match self {
-            Self::DmaBuf => format!("{hardware} ! video/x-raw(memory:DMABuf),format=DMA_DRM"),
-            Self::Gl => format!(
-                "{software} ! glupload ! glcolorconvert ! video/x-raw(memory:GLMemory),format=RGBA"
-            ),
-            Self::System => format!("{software} ! videoconvert ! video/x-raw,format=RGBA"),
+        let output = match self {
+            Self::Va | Self::V4l2 => "video/x-raw(memory:DMABuf),format=DMA_DRM",
+            Self::Gl => "glupload ! glcolorconvert ! video/x-raw(memory:GLMemory),format=RGBA",
+            Self::System => "videoconvert ! video/x-raw,format=RGBA",
         };
+        let video = format!("{decoder} name=decoder{threads} ! {output}");
         // Keep the compressed queues short. appsrc blocks only our reader
         // thread. Clocked audio and video sinks share the pipeline base time.
         let queue = "queue max-size-buffers=12 max-size-bytes=524288 max-size-time=300000000";
@@ -65,26 +88,149 @@ impl Mode {
     }
 }
 
+// Query the *opened* device and the instantiated GTK sink. Pad templates
+// alone can advertise DMA-BUF even on an unsupported display. Don't accept
+// wildcard caps, system memory or mutually exclusive format/modifier lists.
+fn compatible_dmabuf(src: &gst::CapsRef, sink: &gst::CapsRef, size: (u32, u32)) -> bool {
+    let required = gst::Caps::builder("video/x-raw")
+        .features(["memory:DMABuf"])
+        .field("format", "DMA_DRM")
+        .field("width", size.0 as i32)
+        .field("height", size.1 as i32)
+        .build();
+    let explicit = |caps: &gst::CapsRef| {
+        caps.iter_with_features()
+            .filter(|(_, features)| !features.is_any() && features.contains("memory:DMABuf"))
+            .map(|(s, f)| (s.to_owned(), f.to_owned()))
+            .collect::<gst::Caps>()
+    };
+    explicit(src)
+        .intersect(&explicit(sink))
+        .intersect(&required)
+        .iter()
+        .any(|s| s.has_field("drm-format"))
+}
+
+#[derive(Default)]
+struct Trace {
+    same_dmabuf: Arc<AtomicBool>,
+    texture: Cell<Option<&'static str>>,
+}
+
+fn trace_link(decoder: &gst::Pad, sink: &gst::Pad, mode: Mode, trace: &Trace) {
+    // Hold one buffer until the sink sees the first submission. Compare
+    // every backing GstMemory by identity without mapping a single plane.
+    let first = Arc::new(std::sync::Mutex::new(None::<gst::Buffer>));
+    if mode.dmabuf() {
+        let first = first.clone();
+        decoder.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            *first.lock().unwrap() = info.buffer().map(ToOwned::to_owned);
+            gst::PadProbeReturn::Remove
+        });
+    }
+    let verified = trace.same_dmabuf.clone();
+    sink.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+        if let Some(caps) = pad.current_caps() {
+            eprintln!("jterm GTK video negotiated {caps}");
+        }
+        if mode.dmabuf() {
+            let decoded = first.lock().unwrap().take();
+            let direct = decoded.as_ref().zip(info.buffer()).is_some_and(|(a, b)| {
+                a.n_memory() > 0
+                    && a.n_memory() == b.n_memory()
+                    && a.iter_memories()
+                        .zip(b.iter_memories())
+                        .all(|(x, y)| x.is_type("dmabuf") && std::ptr::eq(x, y))
+            });
+            verified.store(direct, Ordering::Release);
+            eprintln!("jterm GTK video {mode:?} decoder-to-sink same-dmabuf={direct}");
+        }
+        gst::PadProbeReturn::Remove
+    });
+}
+
+fn texture_type(node: &gtk4::gsk::RenderNode) -> Option<&'static str> {
+    use gtk4::gsk;
+    if let Some(n) = node.downcast_ref::<gsk::TextureNode>() {
+        Some(n.texture().type_().name())
+    } else if let Some(n) = node.downcast_ref::<gsk::TextureScaleNode>() {
+        Some(n.texture().type_().name())
+    } else if let Some(n) = node.downcast_ref::<gsk::ContainerNode>() {
+        (0..n.n_children()).find_map(|i| texture_type(&n.child(i)))
+    } else if let Some(n) = node.downcast_ref::<gsk::TransformNode>() {
+        texture_type(&n.child())
+    } else {
+        None
+    }
+}
+
 pub(super) struct Player {
     pipeline: gst::Pipeline,
     _watch: gst::bus::BusWatchGuard,
     paintable: gdk::Paintable,
     stopped: Arc<AtomicBool>,
     playing: Cell<bool>,
+    trace: Option<Trace>,
     last: Rc<RefCell<Option<gdk::Paintable>>>,
     size: (u32, u32),
 }
 
 impl Player {
     pub(super) fn open(canvas: &Canvas, source: &InlineRaster) -> Option<Self> {
-        let mode = Mode::requested()?;
+        let modes = Mode::requested();
+        if modes.is_empty() {
+            return None;
+        }
         let info = jterm_media::stream_info(source)?;
         let audio =
             info.has_audio && std::env::var_os("JTERM_MEDIA_AUDIO").is_some_and(|v| v == "1");
         let size = (source.width(), source.height());
-        // Preflight every factory and the sink before claiming the one-shot
-        // input. Missing plugins leave the normal FFmpeg path available.
+        let trace = std::env::var_os("JTERM_MEDIA_TRACE").is_some_and(|v| v == "1");
         gst::init().ok()?;
+        // Only the selected, fully prepared pipeline may take input. Dropping
+        // a rejected Player resets its pipeline to NULL and releases devices.
+        let Some((player, app)) = modes.iter().find_map(|&mode| {
+            if mode.dmabuf()
+                && (gtk4::minor_version() < 14
+                    || canvas
+                        .native()?
+                        .renderer()?
+                        .is::<gtk4::gsk::CairoRenderer>())
+            {
+                return None;
+            }
+            gst::ElementFactory::find(mode.decoder(info.av1))?;
+            Self::prepare(canvas, mode, info, audio, size, trace)
+        }) else {
+            if trace {
+                eprintln!("jterm GTK video no compatible native path; falling back to FFmpeg");
+            }
+            return None;
+        };
+        // A failure to create the worker must still leave FFmpeg an intact
+        // stream. Hand it the one-shot reader only after startup succeeds.
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let stopped = player.stopped.clone();
+        std::thread::Builder::new()
+            .name("jterm-gtk-stream".into())
+            .spawn(move || {
+                if let Ok(input) = rx.recv() {
+                    feed(input, app, stopped);
+                }
+            })
+            .ok()?;
+        tx.send(jterm_media::take_stream_input(source)?).ok()?;
+        Some(player)
+    }
+
+    fn prepare(
+        canvas: &Canvas,
+        mode: Mode,
+        info: jterm_media::StreamInfo,
+        audio: bool,
+        size: (u32, u32),
+        trace: bool,
+    ) -> Option<(Self, AppSrc)> {
         let launch = mode.launch(info.av1, audio, size.0, size.1);
         let pipeline = gst::parse::launch(&launch)
             .inspect_err(|e| glib::g_warning!("jterm", "GTK video unavailable ({mode:?}): {e}"))
@@ -94,14 +240,8 @@ impl Player {
         let app = pipeline.by_name("input")?.downcast::<AppSrc>().ok()?;
         let sink = pipeline.by_name("video")?;
         let paintable: gdk::Paintable = sink.property::<Option<gdk::Paintable>>("paintable")?;
-        if std::env::var_os("JTERM_MEDIA_TRACE").is_some_and(|v| v == "1") {
-            sink.static_pad("sink")?
-                .connect_notify(Some("caps"), |pad, _| {
-                    if let Some(caps) = pad.current_caps() {
-                        eprintln!("jterm GTK video negotiated {caps}");
-                    }
-                });
-        }
+        let decoder = pipeline.by_name("decoder")?.static_pad("src")?;
+        let input = sink.static_pad("sink")?;
         let weak = canvas.downgrade();
         paintable.connect_invalidate_contents(move |_| {
             if let Some(canvas) = weak.upgrade().filter(|c| c.is_mapped()) {
@@ -148,18 +288,23 @@ impl Player {
             pipeline,
             _watch: watch,
             paintable,
-            stopped: stopped.clone(),
+            stopped,
+            trace: trace.then(Trace::default),
             playing: Cell::new(false),
             last,
             size,
         };
         player.pipeline.set_state(gst::State::Ready).ok()?;
-        let input = jterm_media::take_stream_input(source)?;
-        std::thread::Builder::new()
-            .name("jterm-gtk-stream".into())
-            .spawn(move || feed(input, app, stopped))
-            .ok()?;
-        Some(player)
+        if mode.dmabuf()
+            && !compatible_dmabuf(&decoder.query_caps(None), &input.query_caps(None), size)
+        {
+            return None;
+        }
+        if let Some(trace) = &player.trace {
+            eprintln!("jterm GTK video prepared {}", mode.decoder(info.av1));
+            trace_link(&decoder, &input, mode, trace);
+        }
+        Some((player, app))
     }
 
     pub(super) fn resume(&self) {
@@ -179,11 +324,23 @@ impl Player {
         snapshot.translate(&graphene::Point::new(bounds.x(), bounds.y()));
         // gtk4paintablesink owns the imported DMA-BUF or shared GL texture
         // and holds decoder surfaces through all outstanding GSK snapshots.
-        self.last
-            .borrow()
-            .as_ref()
-            .unwrap_or(&self.paintable)
-            .snapshot(snapshot, bounds.width().into(), bounds.height().into());
+        let last = self.last.borrow();
+        let frame = last.as_ref().unwrap_or(&self.paintable);
+        if let Some(trace) = self.trace.as_ref().filter(|t| t.texture.get().is_none()) {
+            // Record the texture GSK actually consumes, never a readback of
+            // the texture or a conclusion inferred from the decoder name.
+            let scene = gtk4::Snapshot::new();
+            frame.snapshot(&scene, bounds.width().into(), bounds.height().into());
+            if let Some(node) = scene.to_node() {
+                if let Some(kind) = texture_type(&node) {
+                    eprintln!("jterm GTK video presented texture={kind}");
+                    trace.texture.set(Some(kind));
+                }
+                snapshot.append_node(node);
+            }
+        } else {
+            frame.snapshot(snapshot, bounds.width().into(), bounds.height().into());
+        }
         snapshot.restore();
     }
 
@@ -235,8 +392,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn auto_uses_only_known_hardware_decoders_and_requires_opt_in() {
+        assert!(Mode::choices(None).is_empty());
+        assert!(Mode::choices(Some("bogus")).is_empty());
+        let modes = Mode::choices(Some("auto"));
+        assert_eq!(modes, &[Mode::Va, Mode::V4l2]);
+        assert_eq!(modes, Mode::choices(Some("dmabuf")));
+        assert_eq!(Mode::Va.decoder(false), "vah264dec");
+        assert_eq!(Mode::Va.decoder(true), "vaav1dec");
+        assert_eq!(Mode::V4l2.decoder(false), "v4l2slh264dec");
+        assert_eq!(Mode::V4l2.decoder(true), "v4l2slav1dec");
+    }
+
+    #[test]
+    fn dmabuf_requires_matching_drm_format_modifier_geometry_and_memory() {
+        gst::init().unwrap();
+        let caps = |s: &str| s.parse::<gst::Caps>().unwrap();
+        let src =
+            caps("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12,width=640,height=360");
+        let display =
+            caps("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=(string){ NV12, P010 }");
+        let size = (640, 360);
+        assert!(compatible_dmabuf(&src, &display, size));
+        assert!(!compatible_dmabuf(&src, &display, (320, 180)));
+        for other in [
+            "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=(string)NV12:0x0100000000000002",
+            "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=P010",
+            "video/x-raw(memory:GLMemory),format=RGBA",
+            "video/x-raw(ANY),format=DMA_DRM",
+            "video/x-raw,format=NV12",
+            "ANY",
+            "EMPTY",
+        ] {
+            let caps = caps(other);
+            assert!(!compatible_dmabuf(&src, &caps, size), "{other}");
+            assert!(!compatible_dmabuf(&caps, &src, size), "{other}");
+        }
+        let unqualified = caps("video/x-raw(memory:DMABuf),format=DMA_DRM");
+        assert!(!compatible_dmabuf(&unqualified, &unqualified, size));
+    }
+
+    #[test]
     fn native_pipeline_has_explicit_transport_codec_and_memory_type() {
-        for mode in [Mode::DmaBuf, Mode::Gl, Mode::System] {
+        for mode in [Mode::Va, Mode::V4l2, Mode::Gl, Mode::System] {
             for av1 in [false, true] {
                 let description = mode.launch(av1, false, 320, 240);
                 assert!(description.starts_with("appsrc "));
@@ -245,12 +443,12 @@ mod tests {
                 assert!(!description.contains("audio_0"));
                 assert!(description.contains("gtk4paintablesink"));
                 assert!(description.contains("width=320,height=240"));
-                assert_eq!(description.contains("memory:DMABuf"), mode == Mode::DmaBuf);
+                assert_eq!(description.contains("memory:DMABuf"), mode.dmabuf());
                 assert_eq!(description.contains("memory:GLMemory"), mode == Mode::Gl);
-                if mode == Mode::DmaBuf {
+                if mode.dmabuf() {
                     assert!(!description.contains("upload"));
                     assert!(!description.contains("convert"));
-                    assert!(description.contains(if av1 { "vaav1dec" } else { "vah264dec" }));
+                    assert!(description.contains(mode.decoder(av1)));
                 }
                 let with_audio = mode.launch(av1, true, 320, 240);
                 assert!(with_audio.contains("audio/x-opus"));
@@ -261,11 +459,114 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+fn fixture(file: &str, flag: u8, audio: bool, hardware: bool) -> InlineRaster {
+    use jterm_engine::terminal::STREAM_MAGIC;
+    use std::process::Command;
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../jterm_media/tests/data")
+        .join(file);
+    let mut encoder = Command::new("ffmpeg");
+    encoder.args(["-v", "error", "-nostdin", "-i"]).arg(fixture);
+    encoder.args(if audio {
+        &["-c:a", "libopus"][..]
+    } else {
+        &["-an"]
+    });
+    let (width, height): (u16, u16) = if hardware {
+        // A 32x24 test fixture is smaller than many hardware decoder minima.
+        encoder.args(["-vf", "scale=640:360,setsar=1", "-threads", "2"]);
+        if flag == 2 {
+            // SVT provides the sequence header before the first packet on
+            // a non-seekable Matroska pipe, just like stream_media.py.
+            encoder.args([
+                "-c:v",
+                "libsvtav1",
+                "-preset",
+                "12",
+                "-svtav1-params",
+                "lp=2:pred-struct=1",
+            ]);
+        } else {
+            encoder.args(["-c:v", "libx264", "-tune", "zerolatency"]);
+        }
+        (640, 360)
+    } else {
+        encoder.args(["-c:v", "copy"]);
+        (32, 24)
+    };
+    let encoded = encoder
+        .args(["-f", "matroska", "-live", "1", "pipe:1"])
+        .output()
+        .unwrap();
+    assert!(
+        encoded.status.success(),
+        "{}",
+        String::from_utf8_lossy(&encoded.stderr)
+    );
+    let mut header = STREAM_MAGIC.to_vec();
+    header.extend_from_slice(&1u64.to_be_bytes());
+    header.extend_from_slice(&[0; 4]);
+    header.extend_from_slice(&width.to_be_bytes());
+    header.extend_from_slice(&height.to_be_bytes());
+    header.extend_from_slice(&[10, flag | u8::from(audio)]);
+    let raster =
+        jterm_media::decode_extended(&header, jterm_media::MAX_MEDIA_PIXELS_BYTES).unwrap();
+    let stream = raster.stream().unwrap();
+    let mut seq = 1;
+    for packet in encoded.stdout.chunks(32768) {
+        assert!(stream.push(seq, packet));
+        seq += 1;
+    }
+    assert!(stream.push(seq, &[]));
+
+    raster
+}
+
+#[test]
+#[ignore = "requires GTK, JTERM_MEDIA_GTK=auto, GSK_RENDERER=cairo and FFmpeg"]
+fn unsupported_renderer_preserves_input_for_ffmpeg() {
+    gtk4::init().unwrap();
+    assert_eq!(Mode::requested(), &[Mode::Va, Mode::V4l2]);
+    let canvas: Canvas = glib::Object::new();
+    let window = gtk4::Window::builder().child(&canvas).build();
+    window.present();
+    assert!(canvas
+        .native()
+        .unwrap()
+        .renderer()
+        .unwrap()
+        .is::<gtk4::gsk::CairoRenderer>());
+    let context = glib::MainContext::default();
+    for (file, flag) in [("colors.mp4", 0), ("colors-av1.webm", 2)] {
+        let raster = fixture(file, flag, false, true);
+        assert!(Player::open(&canvas, &raster).is_none());
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let frame = jterm_media::sample_stream(&raster, Instant::now(), true).unwrap();
+            if frame.next_in.is_none() {
+                assert_eq!(frame.index, 10);
+                assert!(
+                    frame.rgba[2] > 180 && frame.rgba[0] < 70 && frame.rgba[1] < 70,
+                    "{file} did not end blue"
+                );
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "{file} FFmpeg fallback timed out"
+            );
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    window.close();
+}
+
 #[test]
 #[ignore = "requires GTK, JTERM_MEDIA_GTK, gtk4paintablesink, FFmpeg and selected codecs"]
 fn native_paintable_keeps_last_valid_frame_on_eos() {
-    use jterm_engine::terminal::STREAM_MAGIC;
-    use std::{process::Command, sync::Mutex};
+    use std::sync::Mutex;
 
     struct Sample {
         start_ms: u64,
@@ -292,7 +593,7 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
     }
 
     gtk4::init().unwrap();
-    assert!(Mode::requested().is_some());
+    assert!(!Mode::requested().is_empty());
     let canvas: Canvas = glib::Object::new();
     let window = gtk4::Window::builder().child(&canvas).build();
     window.present();
@@ -308,31 +609,9 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
     };
     wait(&|| canvas.is_mapped());
     let audio = std::env::var_os("JTERM_MEDIA_AUDIO").is_some_and(|v| v == "1");
+    let hardware = Mode::requested()[0].dmabuf();
     for (file, flag) in [("colors.mp4", 0), ("colors-av1.webm", 2)] {
-        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../jterm_media/tests/data")
-            .join(file);
-        let encoded = Command::new("ffmpeg")
-            .args(["-v", "error", "-nostdin", "-i"])
-            .arg(fixture)
-            .args(if audio {
-                &["-c:a", "libopus"][..]
-            } else {
-                &["-an"]
-            })
-            .args(["-c:v", "copy", "-f", "matroska", "-live", "1", "pipe:1"])
-            .output()
-            .unwrap();
-        assert!(encoded.status.success());
-        let mut header = STREAM_MAGIC.to_vec();
-        header.extend_from_slice(&1u64.to_be_bytes());
-        header.extend_from_slice(&[0, 0, 0, 0, 0, 32, 0, 24, 10, flag | u8::from(audio)]);
-        let raster =
-            jterm_media::decode_extended(&header, jterm_media::MAX_MEDIA_PIXELS_BYTES).unwrap();
-        let stream = raster.stream().unwrap();
-        assert!(stream.push(1, &encoded.stdout));
-        assert!(stream.push(2, &[]));
-
+        let raster = fixture(file, flag, audio, hardware);
         let player = Player::open(&canvas, &raster).expect("native path unavailable");
         // This fixture verifies the last presentation and track timestamps.
         // Disable lateness drops only here. On a busy software renderer the
@@ -368,6 +647,21 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
         }
         assert!(player.last.borrow().is_some());
         let texture = player.capture(&canvas).expect("empty EOS snapshot");
+        if hardware {
+            let trace = player
+                .trace
+                .as_ref()
+                .expect("set JTERM_MEDIA_TRACE=1 to verify DMA-BUF");
+            assert!(
+                trace.same_dmabuf.load(Ordering::Acquire),
+                "{file} planes changed"
+            );
+            assert_eq!(
+                trace.texture.get(),
+                Some("GdkDmabufTexture"),
+                "{file} not imported"
+            );
+        }
         let mut downloader = gdk::TextureDownloader::new(&texture);
         downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
         let (pixels, _) = downloader.download_bytes();

@@ -189,6 +189,7 @@ mod imp {
         pub(super) playback: RefCell<Vec<Rc<RasterPaint>>>,
         pub(super) next_frame: RefCell<Option<glib::SourceId>>,
         pub(super) tick: RefCell<Option<gtk4::TickCallbackId>>,
+        pub(super) sampled_at: Cell<Option<Instant>>,
         pub(super) owner_audio: Cell<bool>,
         pub(super) history: Cell<bool>,
         pub(super) latest_audio: Cell<u64>,
@@ -261,6 +262,7 @@ impl Canvas {
 
     fn stop_playback(&self) {
         self.cancel_timer();
+        self.imp().sampled_at.set(None);
         for paint in self.imp().playback.borrow().iter() {
             paint.suspend(self.imp().owner_audio.get());
         }
@@ -270,15 +272,17 @@ impl Canvas {
     // so a late decoder frame cannot trigger an extra upload before repaint.
     fn advance_playback(&self) {
         self.cancel_timer();
-        let Some(delay) = self.present_due() else {
+        let Some(delay) = self.present_due(Duration::ZERO) else {
             return;
         };
         if delay > Self::TICK_WINDOW {
             self.schedule_timeout(delay);
             return;
         }
-        let id = self.add_tick_callback(|canvas, _| {
-            let delay = canvas.present_due();
+        let id = self.add_tick_callback(|canvas, clock| {
+            let (interval, presentation) = clock.refresh_info(glib::monotonic_time());
+            let lead = Self::sample_lead(interval, presentation, glib::monotonic_time());
+            let delay = canvas.present_due(lead);
             if delay.is_some_and(|delay| delay <= Self::TICK_WINDOW) {
                 return glib::ControlFlow::Continue;
             }
@@ -293,10 +297,24 @@ impl Canvas {
 
     const TICK_WINDOW: Duration = Duration::from_millis(50);
 
+    // Choose the nearest refresh instead of always rounding a media deadline
+    // up to the next tick. On unsynchronised backends GDK has no prediction.
+    // Limit the lead to half a refresh and 8 ms even on slow displays.
+    fn sample_lead(interval: i64, presentation: i64, now: i64) -> Duration {
+        let limit = (interval / 2).clamp(0, 8_000);
+        let micros = if presentation > 0 {
+            presentation.saturating_sub(now).clamp(0, limit)
+        } else {
+            limit
+        };
+        Duration::from_micros(micros as u64)
+    }
+
     fn schedule_timeout(&self, delay: Duration) {
         // Distant deadlines (for example, a GIF with a long hold) do not need
         // an active frame clock. Bound the millisecond conversion for GLib.
         let millis = delay
+            .saturating_sub(Self::TICK_WINDOW)
             .as_nanos()
             .div_ceil(1_000_000)
             .clamp(1, u32::MAX as u128);
@@ -310,11 +328,15 @@ impl Canvas {
         self.imp().next_frame.replace(Some(id));
     }
 
-    fn present_due(&self) -> Option<Duration> {
+    fn present_due(&self, lead: Duration) -> Option<Duration> {
         if !self.is_mapped() {
             return None;
         }
         let now = Instant::now();
+        // A PTY damage or resize may refresh this canvas between two ticks.
+        // Never seek backwards to an older GIF frame during that update.
+        let target = self.imp().sampled_at.get().unwrap_or(now).max(now + lead);
+        self.imp().sampled_at.set(Some(target));
         let mut delay: Option<Duration> = None;
         let mut changed = false;
         for paint in self.imp().playback.borrow().iter() {
@@ -334,7 +356,7 @@ impl Canvas {
                         continue;
                     }
                 }
-                if let Some(sample) = jterm_media::sample_stream(&paint.source, now, owner) {
+                if let Some(sample) = jterm_media::sample_stream(&paint.source, target, owner) {
                     if paint.index.replace(sample.index) != sample.index {
                         let pixels = glib::Bytes::from_owned(SharedFrame(sample.rgba));
                         paint
@@ -359,7 +381,7 @@ impl Canvas {
                 }
                 now
             });
-            let elapsed = now.duration_since(origin);
+            let elapsed = target.duration_since(origin);
             let sample = paint.source.sample(elapsed);
             if paint.index.replace(sample.index) != sample.index {
                 paint.texture.replace(texture_at(&paint.source, elapsed));
