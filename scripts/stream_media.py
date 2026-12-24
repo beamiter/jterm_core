@@ -79,7 +79,11 @@ def play(path, output, width=None, height=None, stretch=False, fps=24, max_width
     prefix = MAGIC + struct.pack(">Q", secrets.randbits(64) or 1)
     header = prefix + struct.pack(">IHHBB", 0, *size, fps, int(audio) | (int(av1) << 1))
     opening = packet(header, width, height, stretch)
-    with subprocess.Popen(encoder(path, size, fps, audio, av1), stdout=subprocess.PIPE) as proc:
+    # The encoder and terminal share a PTY. Some libraries (notably SVT)
+    # bypass FFmpeg's log level and print enough lines to scroll the live
+    # placement off screen. Report failure once, after the final envelope.
+    with subprocess.Popen(encoder(path, size, fps, audio, av1), stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as proc:
         try:
             output.write(opening)
             output.flush()
