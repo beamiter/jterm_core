@@ -45,6 +45,34 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(meter.report()["last_picture"], 119)
         self.assertEqual(meter.report()["max_gap_ms"], 2500)
 
+    def test_desktop_rejects_unrelated_red_and_reacquires_after_move(self):
+        sample = runpy.run_path(str(Path(__file__).with_name("stream-desktop.py")))["sample"]
+
+        class Display:
+            primary_monitor = dict(top=0, left=-160, width=160, height=120)
+
+            def __init__(self):
+                # A double-density display with a large unrelated red panel.
+                self.bgra = np.zeros((240, 320, 4), dtype=np.uint8)
+                self.bgra[:120, :, 2] = 250
+
+            def grab(self, area):
+                if area is self.primary_monitor:
+                    return self.bgra
+                return self.bgra[150:230, 0:160]
+
+        screen = Display()
+        self.assertEqual(sample(screen, None, 96), (None, None))
+        screen.bgra[150:230, :160, 2] = 250
+        screen.bgra[150:170, :40, 1] = 40
+        screen.bgra[150:170, 80:120, 1] = 40
+        box, n = sample(screen, None, 96)
+        self.assertEqual(box, dict(top=75, left=-160, width=80, height=40))
+        self.assertEqual(n, 0)
+        self.assertEqual(sample(screen, box, 96), (box, 0))
+        screen.bgra[150:, :, :] = 0
+        self.assertEqual(sample(screen, box, 96), (None, None))
+
     def test_exclude_padding_and_count_missing_intervals(self):
         with tempfile.TemporaryDirectory() as folder:
             sink = Path(folder) / "audio.pcm"

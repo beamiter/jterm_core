@@ -122,7 +122,8 @@ python3 scripts/native-media-smoke.py BINARY --stream 34 --out evidence
 
 The headless test feeds the sender's bytes to a real terminal parser,
 checks every one-second colour transition, tests the tone near both ends
-and checks for silent 100 ms blocks throughout SDL disk output. The benchmark rewraps a fixed set of H.264
+and checks for silent 100 ms blocks throughout SDL disk output. On Windows and macOS use `--stream-only` with the benchmark since the file
+receiver needs Linux. The Linux benchmark rewraps a fixed set of H.264
 frames in MP4 and Matroska, performs one warmup pair and alternates trial
 order. Times run from the first received chunk to a decoded frame, excluding
 input generation, IPC to a separate UI and display latency. The headless runner permits the clip duration plus 60 seconds of
@@ -132,7 +133,10 @@ example allows 60 seconds for initial sender startup, then reports the
 byte count, frame and input state on a 15-second stall. The X11 window
 test also records GUI RSS and the SDL output write head at the time each
 colour change is observed. Its sampling and audio buffering affect those
-measurements. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
+measurements. `sdl_write_lead_ms` measures the write head relative to
+each nominal second. `sdl_write_minus_frame_pts_ms` instead subtracts the
+actual source timestamp identified by the first observed picture of that
+second. Neither is a measurement at the speakers. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
 `--mute` for video without an audio track. To distinguish slow window
 initialization from playback, use `--settle SECONDS` to delay the sender
 after the shell starts. The default is zero. The delay is recorded
@@ -197,13 +201,14 @@ PTS to the extrapolated FFplay clock. It reports observations more than
 the pause. Neither the SDL write head nor this internal clock test measures
 the physical speaker-to-display delay.
 
-To check a native window on Linux, macOS or Windows, install Pillow and
-NumPy and run this inside the visible terminal under test. Keep it on the
+To check a native window on Linux, macOS or Windows, install mss 10.2 or
+newer and NumPy and run this inside the visible terminal under test. Keep it on the
 primary display with the image unobstructed. The tool uses the alternate
 screen, samples the desktop in memory and saves only timestamps and frame
 numbers. Allow screen capture for the test application on macOS. The
-terminal must support JTS over its PTY. Use an X11 session or working
-screen capture backend on Linux.
+terminal must support JTS over its PTY. Use an X11 session on Linux. The desktop probe checks static registration
+marks before it accepts a rectangle and searches again on loss of the image.
+Pillow is still required by the separate Xvfb window harness.
 
 ```sh
 python3 scripts/stream-desktop.py --capture-display --seconds 34 --out visible.json

@@ -434,6 +434,18 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, met
         report["sdl_write_lead_ms"] = [None if v is None else round(1000 * (v - i), 1)
                                        for i, v in enumerate(audio_heads)]
 
+        # sdl_write_lead_ms is relative to each nominal second marker.
+        # Also retain the actual source picture timestamp for missed frames.
+        if seconds * 24 <= 4096:
+            first = {}
+            for n, _ in meter.samples:
+                first.setdefault(n // 24, n)
+            report["marker_pictures"] = [first.get(i) for i in range(seconds)]
+            report["sdl_write_minus_frame_pts_ms"] = [
+                round(1000 * (v - n / 24), 1) if v is not None and n is not None else None
+                for v, n in zip(audio_heads, report["marker_pictures"])
+            ]
+
         def tone():
             if not audio.exists() or audio.stat().st_size < (seconds - 0.1) * 192000:
                 return None

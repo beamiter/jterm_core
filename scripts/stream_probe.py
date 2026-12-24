@@ -4,13 +4,18 @@ import subprocess
 import numpy as np
 
 
-def make_fixture(home, seconds):
+def make_fixture(home, seconds, *, desktop=False):
     # Alternate two colours on exact second boundaries, including after the
     # previous 30s/256-frame limits. Reference tone is 440Hz stereo.
     fixture = home / "source.mp4"
     # Encode a 12-bit 24 Hz frame counter in low-contrast horizontal
     # positions. Both tint levels still satisfy the red/blue rectangle test.
     source = "color=red:s=320x180:r=24,format=rgb24,drawbox=c=blue:t=fill:enable='mod(trunc(t),2)'"
+    if desktop:
+        # Fixed registration marks above the number distinguish frame zero
+        # from browser chrome and unrelated saturated desktop rectangles.
+        for x in (0, 160):
+            source += f",drawbox=x={x}:y=0:w=80:h=40:c=white@0.16:t=fill"
     if seconds * 24 <= 4096:
         source += "".join(
             f",drawbox=x={40 + i * 20}:y=40:w=20:h=100:c=white@0.16:t=fill:enable='bitand(n,{1 << i})'"
