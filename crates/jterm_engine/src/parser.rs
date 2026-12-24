@@ -2244,7 +2244,7 @@ fn parse_hosted_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usi
         [b'1', b';', color @ ..] => (color, 1),
         _ => (body, 0),
     };
-    if let [plane @ (b'3' | b'4' | b'5'), b'8', b';', b'2', b';', channels @ ..] = color {
+    if let [plane @ b'3'..=b'5', b'8', b';', b'2', b';', channels @ ..] = color {
         if *plane == b'3' {
             if let Some((end, count)) = params
                 .get_mut(bold..)

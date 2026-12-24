@@ -2191,7 +2191,7 @@ impl Terminal {
             return false;
         };
         if intermediates != b"#"
-            || !matches!(final_byte, b'P' | b'Q' | b'R')
+            || !matches!(final_byte, b'P'..=b'R')
             || colon_flags.iter().any(|flag| *flag)
         {
             return false;
@@ -6753,7 +6753,7 @@ impl Terminal {
             _ => None,
         };
         if matches!(event, Event::Csi { intermediates, final_byte, .. }
-            if intermediates == b"#" && matches!(final_byte, b'P' | b'Q' | b'R'))
+            if intermediates == b"#" && matches!(final_byte, b'P'..=b'R'))
             && self.palette_stack_event(event, replies)
         {
             return Ok(());

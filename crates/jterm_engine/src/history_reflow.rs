@@ -558,15 +558,12 @@ impl HistoryLayout {
             return 0;
         }
         let relative = anchor.row - self.extent.start;
-        self.projected.as_ref().map_or_else(
-            || relative as usize,
-            |rows| {
-                debug_assert!(relative <= u64::from(u16::MAX));
-                let key = StoredProjectedRow::key(relative as u16, anchor.column);
-                rows.partition_point(|row| row.relative_key(self.extent.start) <= key)
-                    .saturating_sub(1)
-            },
-        )
+        self.projected.as_ref().map_or(relative as usize, |rows| {
+            debug_assert!(relative <= u64::from(u16::MAX));
+            let key = StoredProjectedRow::key(relative as u16, anchor.column);
+            rows.partition_point(|row| row.relative_key(self.extent.start) <= key)
+                .saturating_sub(1)
+        })
     }
 
     #[inline]
