@@ -3,6 +3,7 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -44,6 +45,30 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(sorted(meter.markers), [0, 3, 4])
         self.assertEqual(meter.report()["last_picture"], 119)
         self.assertEqual(meter.report()["max_gap_ms"], 2500)
+
+    def test_first_pcm_position_precedes_full_screen_scan(self):
+        module = runpy.run_path(str(Path(__file__).with_name("native-media-smoke.py")))
+        capture = module["capture_numbered"]
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            audio = home / "output.pcm"
+
+            def detect(*args):
+                # The sink advances between screenshot and frame identification.
+                audio.write_bytes(bytes(192000))
+                return (0, 0, 79, 49)
+
+            with patch.dict(capture.__globals__, grab=lambda: Image.new("RGB", (80, 50), "red"),
+                            media_rectangle=detect):
+                for expected in (None, 0.25):
+                    if expected is not None:
+                        audio.write_bytes(bytes(48000))
+                    process = Mock()
+                    process.poll.side_effect = [None, 0]
+                    meter = module["FrameMeter"](1)
+                    meter.start = Mock()
+                    capture(process, home, home, 0, meter, 24)
+                    self.assertEqual(meter.markers[0][1], expected)
 
     def test_desktop_rejects_unrelated_red_and_reacquires_after_move(self):
         sample = runpy.run_path(str(Path(__file__).with_name("stream-desktop.py")))["sample"]

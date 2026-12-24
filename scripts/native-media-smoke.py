@@ -140,6 +140,13 @@ def pixel_probe():
         x.XCloseDisplay(display)
 
 
+def sdl_write_position(audio):
+    try:
+        return round(audio.stat().st_size / 192000, 4)
+    except FileNotFoundError:
+        return None
+
+
 class FrameMeter:
     """Measure a lower bound on distinct pictures visible in Xvfb.
 
@@ -156,12 +163,12 @@ class FrameMeter:
         self.stop = threading.Event()
         self.worker = None
 
-    def observe(self, n, elapsed, audio):
+    def observe(self, n, elapsed, audio=None, *, captured_head=None):
         if n is None or n >= 24 * self.seconds or (self.samples and n <= self.samples[-1][0]):
             return
         second = n // 24
         if second not in self.markers:
-            head = round(audio.stat().st_size / 192000, 4) if audio.exists() else None
+            head = sdl_write_position(audio) if audio is not None else captured_head
             self.markers[second] = (round(elapsed, 5), head)
         self.samples.append((n, round(elapsed, 5)))
 
@@ -323,6 +330,9 @@ def capture_numbered(process, home, out, start, meter, fps):
         nonlocal bounds
         shot = grab()
         at = time.monotonic() - start
+        # Full-screen detection can take hundreds of milliseconds. Sample
+        # the write head before scanning, even if the sink is not open yet.
+        head = sdl_write_position(audio) if bounds is None else None
         rect = media_rectangle(shot, "red", 0) or media_rectangle(shot, "blue", 0)
         if rect is None:
             return None
@@ -336,7 +346,7 @@ def capture_numbered(process, home, out, start, meter, fps):
             return None
         if bounds is None:
             bounds = rect
-            meter.observe(n, at, audio)
+            meter.observe(n, at, captured_head=head)
             meter.start(rect, start, audio)
         elif any(abs(a - b) > 2 for a, b in zip(rect, bounds)):
             raise RuntimeError(f"stream placement changed {bounds} -> {rect}")
