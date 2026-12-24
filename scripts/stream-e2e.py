@@ -72,8 +72,14 @@ def exercise(args, binary, tmp):
                                    stdout=subprocess.PIPE, timeout=args.seconds + 60, check=True)
         finally:
             source.stdout.close()
-            if source.wait(timeout=15):
-                raise RuntimeError("sender failed")
+            # Preserve the original decoder exception on a broken pipe.
+            try:
+                status = source.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                source.kill()
+                status = source.wait()
+        if status:
+            raise RuntimeError(f"sender exited with status {status}")
     result = json.loads(trial.stdout)
     print(json.dumps(result), flush=True)
     changes = result["changes_ms"]

@@ -78,8 +78,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(_) => {}
             }
         }
-        if active.elapsed() > Duration::from_secs(15) {
-            return Err("stalled input or decoder".into());
+        // Before the first envelope there is no decoder and no input
+        // progress to measure. Keep the sender's cold start separate.
+        let idle = active.elapsed();
+        if start.is_none() {
+            if idle > Duration::from_secs(60) {
+                return Err("no input from sender after 60 seconds".into());
+            }
+        } else if idle > Duration::from_secs(15) {
+            return Err(format!("stalled after {bytes} bytes, frame {last}, eof={eof}").into());
         }
         let Some(image) = &raster else {
             if eof {

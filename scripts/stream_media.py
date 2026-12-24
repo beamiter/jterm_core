@@ -88,16 +88,21 @@ def play(path, output, width=None, height=None, stretch=False, fps=24, max_width
     with subprocess.Popen(encoder(path, size, fps, audio, av1, cluster_ms), stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as proc:
         try:
+            # Encoder startup is outside the receiver's progress watchdog.
+            # Send the opening with the first bytes, so a slow or failed
+            # encoder cannot leave a blank placement holding a decoder slot.
+            chunk = proc.stdout.read1(CHUNK_SIZE)
+            if not chunk:
+                raise ValueError("FFmpeg produced no stream")
             output.write(opening)
-            output.flush()
             seq = 1
             while True:
-                chunk = proc.stdout.read1(CHUNK_SIZE)
                 output.write(packet(prefix + struct.pack(">I", seq) + chunk))
                 output.flush()
                 if not chunk:
                     break
                 seq += 1
+                chunk = proc.stdout.read1(CHUNK_SIZE)
             if proc.wait():
                 raise ValueError("FFmpeg could not stream the file")
         finally:

@@ -25,8 +25,9 @@ The sender groups small packets into Matroska clusters. The default
 software renderer, a longer duration (up to 500 ms) can reduce the number
 of small writes on the PTY. The initial read burst
 covers one cluster plus 200 ms. Larger clusters can increase buffering
-latency. A cluster may span several envelopes, especially for high-bitrate
-video. This setting does not increase the receiver's memory limit or
+latency. The sender waits for its first encoded bytes before publishing a
+placement, so a cold encoder does not hold an idle terminal decoder.
+A cluster may span several envelopes, especially for high-bitrate video. This setting does not increase the receiver's memory limit or
 guarantee uninterrupted playback if the consumer cannot keep up.
 
 The receiver opens no user-supplied file name, socket or URL. Its built-in
@@ -124,7 +125,9 @@ checks every one-second colour transition, tests the tone near both ends
 and checks for silent 100 ms blocks throughout SDL disk output. The benchmark rewraps a fixed set of H.264
 frames in MP4 and Matroska, performs one warmup pair and alternates trial
 order. Times run from the first received chunk to a decoded frame, excluding
-input generation, IPC to a separate UI and display latency. The X11 window
+input generation, IPC to a separate UI and display latency. The latency
+example allows 60 seconds for initial sender startup, then reports the
+byte count, frame and input state on a 15-second stall. The X11 window
 test also records GUI RSS and the SDL output write head at the time each
 colour change is observed. Its sampling and audio buffering affect those
 measurements. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or

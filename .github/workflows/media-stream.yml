@@ -52,6 +52,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then py=python; fi
           ffmpeg -version
           ffplay -version
+          "$py" -B scripts/test-stream-sender.py
           "$py" scripts/stream-e2e.py --out h264.json
           "$py" scripts/stream-e2e.py --av1 --out av1.json
           "$py" scripts/stream-resilience.py --out resilience.json
