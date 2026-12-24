@@ -10,7 +10,7 @@ readme = "README.md"
 repository = "https://github.com/beamiter/jterm_core"
 
 [dependencies]
-miniz_oxide = "=0.8.9"
+miniz_oxide = "=0.9.1"
 simdutf8 = "0.1.5"
 smallvec = { version = "1.15", features = ["union"] }
 unicode-segmentation = "1.13.3"
