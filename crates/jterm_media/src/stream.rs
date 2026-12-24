@@ -91,6 +91,26 @@ pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
 /// while the stream is visible. An observer can sample the shared frames but
 /// cannot claim the compressed input before the owner chooses a decoder.
 pub fn sample_stream(raster: &InlineRaster, now: Instant, owner: bool) -> Option<StreamSample> {
+    poll_stream(raster, now, owner, false)
+}
+
+/// Prefetch as the visible owner without starting the playback clock or sound.
+///
+/// Until the first decoded picture is ready, the returned index is zero.
+/// Present the first nonzero picture, then call [`sample_stream`] with
+/// `owner = true` to start playback. Repeated pre-roll calls share the same
+/// frame. Once playback has started this samples normally and cannot pause it.
+/// The input buffer and first-paint watchdog still bound the wait.
+pub fn preroll_stream(raster: &InlineRaster, now: Instant) -> Option<StreamSample> {
+    poll_stream(raster, now, true, true)
+}
+
+fn poll_stream(
+    raster: &InlineRaster,
+    now: Instant,
+    owner: bool,
+    preroll: bool,
+) -> Option<StreamSample> {
     let stream = stream(raster)?;
     let player = &stream.player;
     let audio = owner && stream.info.has_audio;
@@ -100,7 +120,12 @@ pub fn sample_stream(raster: &InlineRaster, now: Instant, owner: bool) -> Option
         if audio {
             state.owner = Some(state.visible);
         }
-        let sample = state.present(now);
+        // A mirror must not acknowledge a draw on behalf of the owner.
+        let sample = if (preroll || !owner) && state.origin.is_none() {
+            state.preview()
+        } else {
+            state.present(now)
+        };
         player.space.notify_all();
         sample
     };
@@ -221,6 +246,17 @@ impl State {
             return delta.saturating_sub(AUDIO_START);
         }
         pts.saturating_add(delta)
+    }
+
+    fn preview(&self) -> StreamSample {
+        // Leave current.index at zero. The audio writer waits on that
+        // predicate and the bounded decoder queue retains the same Arc.
+        let frame = self.queue.front().unwrap_or(&self.current);
+        StreamSample {
+            index: frame.index,
+            rgba: Arc::clone(&frame.rgba),
+            next_in: (!self.ended || !self.queue.is_empty()).then_some(POLL),
+        }
     }
 
     fn present(&mut self, now: Instant) -> StreamSample {
@@ -589,6 +625,29 @@ mod tests {
         assert_eq!(last.index, 3);
         assert_eq!(last.next_in, None);
         assert_eq!(sample.rgba[0], 1);
+    }
+
+    #[test]
+    fn preview_keeps_audio_gated_until_the_first_picture_is_acknowledged() {
+        let player = Player::new(4, 24);
+        let mut state = player.state.lock().unwrap();
+        assert_eq!(state.preview().index, 0);
+        state.awaiting_audio = true;
+        state.queue.push_back(Frame {
+            index: 1,
+            rgba: Arc::new(vec![7; 4]),
+        });
+        let first = state.preview();
+        assert_eq!(first.index, 1);
+        assert!(Arc::ptr_eq(&first.rgba, &state.preview().rgba));
+        assert_eq!(state.current.index, 0);
+        assert!(state.origin.is_none());
+        assert_eq!(state.queue.len(), 1);
+        let now = Instant::now();
+        assert!(Arc::ptr_eq(&first.rgba, &state.present(now).rgba));
+        assert_eq!(state.current.index, 1);
+        assert_eq!(state.origin, Some((now, Duration::ZERO)));
+        assert!(state.queue.is_empty());
     }
 
     #[test]

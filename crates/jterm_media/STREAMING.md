@@ -77,6 +77,15 @@ still call with `owner=true` for a video-only stream. An owner using a native de
 the 100 ms input timeout. Check support first. A consumed compressed stream
 cannot be replayed by a second decoder.
 
+If shader compilation or first presentation takes time, the visible owner
+can poll `preroll_stream(raster, now)` until the index is nonzero. This
+starts the built-in decoder and exposes the first real picture by reference.
+It leaves the clock and audio gated. Draw that picture and switch to
+`sample_stream(raster, now, true)` after the draw is acknowledged. A mirror
+cannot start the clock. Skip placeholders when deciding which draw to
+acknowledge. Stop polling on a `None` delay. The compressed input cap and
+first-paint watchdog still apply during pre-roll.
+
 The FFmpeg path uses a separate playback worker, three queued future frames,
 a 2 MiB compressed ring shared by the audio and video readers, and at
 most four concurrent players per process. No frame count or duration cap
