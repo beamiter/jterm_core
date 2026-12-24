@@ -8576,6 +8576,63 @@ fn hard_live_copy_preserves_written_spaces_and_frozen_presentation() {
 }
 
 #[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn native_reflow_copy_distinguishes_authored_spaces_from_default_grid() {
+    gtk4::init().expect("GTK display");
+    // Preserve the independent resize-primary-grow differential contract.
+    // These paired native TextBuffer observations pinpoint the copy behavior:
+    // the same selected cells, with zero, one, or two authored spaces per row.
+    for fragmented in [false, true] {
+        for (count, write, expected) in [
+            (0, b"".as_slice(), "ABCDEFGHXY\n"),
+            (1, b"\x1b[1;11H \x1b[2;1H ".as_slice(), "ABCDEFGHXY \n "),
+            (2, b"\x1b[1;11H  \x1b[2;1H  ".as_slice(), "ABCDEFGHXY  \n  "),
+        ] {
+            let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
+            terminal.enable_grapheme_clusters();
+            terminal.enable_primary_reflow();
+            let feed = |terminal: &mut jterm_engine::terminal::Terminal, bytes: &[u8]| {
+                if fragmented {
+                    for &byte in bytes {
+                        terminal.feed(&[byte]).unwrap();
+                    }
+                } else {
+                    terminal.feed(bytes).unwrap();
+                }
+            };
+            feed(&mut terminal, b"ABCDEFGHXY");
+            terminal.resize(4, 12).unwrap();
+            feed(&mut terminal, write);
+            let frame = terminal.frame().unwrap();
+            let view = TerminalView::new(Theme {
+                font: pango::FontDescription::from_string("Monospace 12"),
+                foreground: gdk::RGBA::WHITE,
+                background: gdk::RGBA::BLACK,
+                palette: default_ansi_palette(),
+                cursor: None,
+            });
+            view.present(&frame, terminal.live_margin_gaps(), None, None);
+            let buffer = view.widget.buffer();
+            let start = buffer.iter_at_line_offset(0, 0).unwrap();
+            let end = buffer.iter_at_line_offset(1, 2).unwrap();
+            buffer.select_range(&start, &end);
+            let (start, end) = buffer.selection_bounds().expect("exact selected cells");
+            assert_eq!((start.line(), start.line_offset()), (0, 0));
+            assert_eq!((end.line(), end.line_offset()), (1, 2));
+            let raw = buffer.text(&start, &end, true);
+            let copied = view.selected_text().expect("native selected text");
+            println!(
+                "GTK_REFLOW_COPY authored={count} fragmented={fragmented} raw={:?} selected={copied:?}",
+                raw.as_str()
+            );
+            assert_eq!(raw.as_str(), "ABCDEFGHXY  \n  ");
+            assert_eq!(copied, expected);
+        }
+    }
+}
+
+#[cfg(test)]
 mod rectangle_copy_tests {
     use super::*;
     fn row(text: &str, spans: Vec<ColumnSpan>, suffix: Option<usize>) -> RectangleRow {

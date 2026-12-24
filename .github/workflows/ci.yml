@@ -268,6 +268,13 @@ jobs:
             -- --ignored --exact view::hard_live_copy_preserves_written_spaces_and_frozen_presentation \
             --test-threads=1 | tee "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          log="$output/gtk-reflow-authored-copy.log"
+          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo \
+            cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+            -- --ignored --exact view::native_reflow_copy_distinguishes_authored_spaces_from_default_grid \
+            --nocapture --test-threads=1 | tee "$log"
+          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          test "$(grep -c 'GTK_REFLOW_COPY authored=' "$log")" = 6
           xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib paste_orders_ime_and_cancels_pending_input_on_focus_loss -- --ignored --test-threads=1 | tee "$output/gtk-paste-order.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-paste-order.log"
           xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib native_word_selection_uses_terminal_tokens_and_preserves_lines -- --ignored --test-threads=1 | tee "$output/gtk-word-selection.log"
