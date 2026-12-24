@@ -25,10 +25,13 @@ class OptionsTests(unittest.TestCase):
     def setUp(self):
         self.addCleanup(setattr, burst.sidebar, "check_collection", burst.sidebar.check_collection)
 
-    def test_hold_requires_sync_and_is_bounded(self):
+    def test_redraw_timings_require_sync_and_are_bounded(self):
         for args in (["--sync-clear-hold-ms", "45"],
                      ["--sync-clear-only", "--sync-clear-hold-ms", "0"],
-                     ["--sync-clear-only", "--sync-clear-hold-ms", "501"]):
+                     ["--sync-clear-only", "--sync-clear-hold-ms", "501"],
+                     ["--sync-clear-idle-ms", "0"],
+                     ["--sync-clear-only", "--sync-clear-idle-ms", "-1"],
+                     ["--sync-clear-only", "--sync-clear-idle-ms", "1001"]):
             argv = [str(script), "--output", "out", *args, "ember=/example"]
             with (
                 self.subTest(args=args), mock.patch.object(sys, "argv", argv),
@@ -38,10 +41,12 @@ class OptionsTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as error:
                     burst.main()
                 self.assertEqual(error.exception.code, 2)
-                self.assertIn("--sync-clear-hold-ms requires", stderr.getvalue())
+                self.assertIn(f"{args[-2]} requires", stderr.getvalue())
 
-    def test_hold_reaches_both_driver_and_private_helper(self):
-        for extra, hold in (([], 45), (["--sync-clear-hold-ms", "450"], 450)):
+    def test_idle_precedes_the_pulse_and_only_hold_reaches_private_helper(self):
+        for extra, hold, idle in (([], 45, 0), (["--sync-clear-idle-ms", "0"], 45, 0),
+                                  (["--sync-clear-idle-ms", "1000"], 45, 1000),
+                                  (["--sync-clear-hold-ms", "450", "--sync-clear-idle-ms", "650"], 450, 650)):
             argv = [str(script), "--output", "out", "--sync-clear-only", *extra, "ember=/example"]
             with (
                 mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, JTERM_PRIVATE_CLIPBOARD_TEST=""),
@@ -54,6 +59,7 @@ class OptionsTests(unittest.TestCase):
                 burst.main()
                 burst.sidebar.check_collection()
                 self.assertEqual(run.call_args.kwargs["hold_ms"], hold)
+                self.assertEqual(run.call_args.kwargs["idle_ms"], idle)
                 self.assertEqual(sidebar.call_args.kwargs["collection_helper"][-2:], ["--redraw-helper", str(hold)])
 
 
@@ -95,6 +101,7 @@ class RedrawTests(unittest.TestCase):
             row = {}
             stamps = burst.clear_during_redraw(self, self.root, self.helper, keys, row)
             self.read_exact(b"\x1b[?2026h\x1b[?2026l")
+            self.assertNotIn("prior_idle_ns", row)
             proof = row["redraw"]
             times = [proof[name + "_ns"] for name in
                      ("start", "clear", "flushed", "end", "released", "export")]
@@ -113,6 +120,18 @@ class RedrawTests(unittest.TestCase):
         self.assertEqual(proof["hold_ms"], 450)
         self.assertGreaterEqual(proof["end_ns"] - proof["flushed_ns"], 450_000_000)
         self.assertGreaterEqual(proof["export_ns"], proof["released_ns"])
+
+    def test_delayed_clear_ages_the_excerpt_before_starting_the_watchdog(self):
+        self.start_helper(450)
+        row = {}
+        before = burst.clock()
+        burst.clear_during_redraw(self, self.root, self.helper, "zl", row, hold_ms=450, idle_ms=650)
+        self.read_exact(b"\x1b[?2026h\x1b[?2026l")
+        proof = row["redraw"]
+        self.assertGreaterEqual(row["prior_idle_ns"], 650_000_000)
+        self.assertGreaterEqual(proof["start_ns"] - before, row["prior_idle_ns"])
+        self.assertGreaterEqual(proof["end_ns"] - proof["flushed_ns"], 450_000_000)
+        self.assertEqual(self.keys, ["z", "l"])
 
     def test_premature_release_cannot_count_as_a_long_hold(self):
         self.start_helper()

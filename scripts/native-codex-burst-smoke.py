@@ -18,6 +18,8 @@ controlled synchronized redraw, then l or w once the redraw ends. These
 cases have a deliberate gap and are separate from ordinary zero-gap azl.
 The default holds the redraw for 45 ms after dispatch. To exercise Ember's
 longer redraws, use --sync-clear-only --sync-clear-hold-ms 450.
+Add --sync-clear-idle-ms 650 to pause after verifying the excerpt and
+resetting the clipboard, before starting the synchronized redraw.
 """
 
 import argparse
@@ -87,7 +89,11 @@ def redraw_helper(output, hold_ms=DEFAULT_HOLD_MS):
         receipt.replace(output / f"{token}.done")
 
 
-def clear_during_redraw(board, output, app, keys, row, hold_ms=DEFAULT_HOLD_MS):
+def clear_during_redraw(board, output, app, keys, row, hold_ms=DEFAULT_HOLD_MS, idle_ms=0):
+    if idle_ms:
+        before = clock()
+        time.sleep(idle_ms / 1000)
+        row["prior_idle_ns"] = clock() - before
     token = str(clock())
     request = output / "pulse.new"
     request.write_text(token)
@@ -233,7 +239,8 @@ def summary(trials):
 
 
 def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, rounds, short_only,
-             repeat_add=False, repeat_add_only=False, sync_clear_only=False, hold_ms=DEFAULT_HOLD_MS):
+             repeat_add=False, repeat_add_only=False, sync_clear_only=False, hold_ms=DEFAULT_HOLD_MS,
+             idle_ms=0):
     app, output = desktop.app, desktop.output
     board = Keyboard(desktop)
     reference = f"[{source.name}:42-45]({link})"
@@ -308,7 +315,7 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
                "expect_copy": copied != SENTINEL, "expect_retained": retained}
         initial_owner = board.owner()
         if sync_clear_only:
-            stamps = clear_during_redraw(board, output, app, keys, row, hold_ms)
+            stamps = clear_during_redraw(board, output, app, keys, row, hold_ms, idle_ms)
         else:
             stamps = board.send(keys, gap)
         row["key_span_ms"] = round((stamps[-1] - stamps[0]) / 1e6, 3)
@@ -520,6 +527,8 @@ def main():
                        help="clear a verified excerpt during a synchronized redraw, then probe l and w")
     parser.add_argument("--sync-clear-hold-ms", type=int, metavar="MS",
                         help="hold the redraw after z for 1–500 ms (default 45, requires --sync-clear-only)")
+    parser.add_argument("--sync-clear-idle-ms", type=int, metavar="MS",
+                        help="pause before opening the redraw for 0–1000 ms (default 0, requires --sync-clear-only)")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--codex", type=Path)
     parser.add_argument("--responses-fixture", type=Path)
@@ -530,6 +539,9 @@ def main():
     if options.sync_clear_hold_ms is not None:
         if not options.sync_clear_only or not 1 <= options.sync_clear_hold_ms <= 500:
             parser.error("--sync-clear-hold-ms requires --sync-clear-only and a value from 1 to 500")
+    if options.sync_clear_idle_ms is not None:
+        if not options.sync_clear_only or not 0 <= options.sync_clear_idle_ms <= 1000:
+            parser.error("--sync-clear-idle-ms requires --sync-clear-only and a value from 0 to 1000")
     hold_ms = options.sync_clear_hold_ms or DEFAULT_HOLD_MS
     try:
         intervals = list(map(int, options.intervals.split(",")))
@@ -545,7 +557,8 @@ def main():
         return exercise(*args, intervals=intervals, rounds=options.rounds,
                         short_only=options.short_only or options.sync_clear_only,
                         repeat_add=options.repeat_add, repeat_add_only=options.repeat_add_only,
-                        sync_clear_only=options.sync_clear_only, hold_ms=hold_ms)
+                        sync_clear_only=options.sync_clear_only, hold_ms=hold_ms,
+                        idle_ms=options.sync_clear_idle_ms or 0)
 
     sidebar.check_collection = check
     # Preserve these options while starting a private Xvfb. The sidebar smoke
