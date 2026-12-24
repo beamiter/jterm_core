@@ -28,6 +28,12 @@ H.264, AV1, VP9 and stereo audio, with hardware acceleration where available.
 Views own playback time, font fallback and painting. Device audio requires
 `JTERM_MEDIA_AUDIO=1` in the frontend environment.
 
+For [continuous H.264 or AV1 playback](crates/jterm_media/STREAMING.md),
+use `python3 scripts/stream_media.py --width 48 movie.mp4` inside a
+stream-enabled terminal. The sender reads the local file and emits
+paced binary chunks. The renderer shares a fixed placement and a bounded
+frame queue for the entire stream.
+
 ## Agent integration
 
 Version 0.2 adopts jagent 0.7's protocol-aware request boundary. Agent system

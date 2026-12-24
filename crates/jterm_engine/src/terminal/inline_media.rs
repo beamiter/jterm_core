@@ -28,6 +28,7 @@ pub(super) struct MediaState {
 #[derive(Default)]
 pub struct InlineMediaStore {
     retained: Vec<(Weak<InlineRaster>, usize)>,
+    continuation: bool,
 }
 
 /// A complete decoded and measured inline File packet.
@@ -76,6 +77,7 @@ impl InlineMediaStore {
         cursor_col: usize,
         decode: MediaDecoder,
     ) -> Option<InlineMediaPlacement> {
+        self.continuation = false;
         if cell.0 == 0
             || cell.1 == 0
             || viewport.0.max(viewport.1) > u16::MAX as usize
@@ -97,14 +99,37 @@ impl InlineMediaStore {
         let rows = Metadata::axis(metadata.height, cell.1, viewport.1)?;
         self.retained.retain(|(weak, _)| weak.strong_count() != 0);
         let available = MAX_MEDIA_PIXELS_BYTES - self.retained_bytes();
-        if self.retained.len() >= 32 || available < 4 {
-            return None;
-        }
         let bytes = decode_base64(body, MAX_MEDIA_BYTES).ok()?;
         if bytes.is_empty() || metadata.size.is_some_and(|n| n != bytes.len()) {
             return None;
         }
+        // Continuations never allocate a second placement or move the cursor.
+        // Keep routing them when the initial reservation exhausted the budget.
+        let mut opening = None;
+        if let Some(header) = bytes.strip_prefix(super::STREAM_MAGIC) {
+            let id = u64::from_be_bytes(header.get(..8)?.try_into().ok()?);
+            let seq = u32::from_be_bytes(header.get(8..12)?.try_into().ok()?);
+            let existing = self
+                .retained
+                .iter()
+                .filter_map(|(w, _)| w.upgrade())
+                .find(|raster| raster.stream_id() == Some(id));
+            if seq != 0 {
+                self.continuation = existing?.stream()?.push(seq, &header[12..]);
+                return None;
+            }
+            if existing.is_some() || id == 0 {
+                return None;
+            }
+            opening = Some(id);
+        }
+        if self.retained.len() >= 32 || available < 4 {
+            return None;
+        }
         let raster = decode(&bytes, available)?;
+        if raster.stream_id() != opening {
+            return None;
+        }
         let charge = raster.retained_bytes();
         if charge > available || raster.width().max(raster.height()) > MAX_MEDIA_DIMENSION {
             return None;
@@ -131,20 +156,24 @@ impl InlineMediaStore {
 impl MediaState {
     pub(super) fn display(&mut self, terminal: &mut Terminal, file: &[u8]) -> Option<()> {
         let screen = &terminal.vt.screen;
-        if screen.pending_wrap {
-            return None;
-        }
+
         let cursor = (screen.cursor_col, screen.cursor_row);
         let cell = terminal.measured_cell_pixels().unwrap_or(self.cell);
         let viewport = (screen.grid.cols(), screen.grid.rows());
-        let InlineMediaPlacement {
+        let Some(InlineMediaPlacement {
             raster,
             cols,
             rows,
             axes,
-        } = self
+        }) = self
             .store
-            .decode_file(file, cell, viewport, cursor.0, self.decode)?;
+            .decode_file(file, cell, viewport, cursor.0, self.decode)
+        else {
+            return self.store.continuation.then_some(());
+        };
+        if screen.pending_wrap {
+            return None;
+        }
         let mut ticket = terminal.prepare_graphics_placement(cursor, cols, rows, true)?;
         if let Some(graphics) = &terminal.inline_graphics {
             let protected = graphics.named_ids();

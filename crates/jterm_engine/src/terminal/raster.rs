@@ -1,4 +1,27 @@
-use std::{num::NonZeroU32, time::Duration};
+use std::{any::Any, num::NonZeroU32, sync::Arc, time::Duration};
+
+/// Header of a JTS packet inside the binary body of an inline File.
+pub const STREAM_MAGIC: &[u8; 8] = b"\x89JTS\r\n\x1a\n";
+
+/// Nonblocking sink for continuation packets. The decoder owns the bounded
+/// queue, cancellation and presentation. An empty payload signals EOF.
+pub trait RasterStream: Any + Send + Sync {
+    fn push(&self, sequence: u32, payload: &[u8]) -> bool;
+}
+
+struct Stream {
+    id: u64,
+    reserve: usize,
+    sink: Arc<dyn RasterStream>,
+}
+
+impl PartialEq for Stream {
+    fn eq(&self, rhs: &Self) -> bool {
+        Arc::ptr_eq(&self.sink, &rhs.sink)
+    }
+}
+
+impl Eq for Stream {}
 
 /// Tightly packed, unassociated RGBA8 pixels. The first frame is always a
 /// usable poster. An animation never mutates a published terminal snapshot.
@@ -9,6 +32,7 @@ pub struct InlineRaster {
     rgba: Box<[u8]>,
     animation: Option<Box<Timeline>>,
     audio: Option<Box<[i16]>>,
+    stream: Option<Box<Stream>>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -51,7 +75,40 @@ impl InlineRaster {
             rgba: rgba.into_boxed_slice(),
             animation: None,
             audio: None,
+            stream: None,
         })
+    }
+
+    /// Reserve the maximum additional queued bytes up front. The poster and
+    /// every published snapshot remain immutable, even while the sink plays.
+    pub fn with_stream(
+        mut self,
+        id: u64,
+        reserve: usize,
+        sink: Arc<dyn RasterStream>,
+    ) -> Option<Self> {
+        if id == 0
+            || self.animation.is_some()
+            || self.audio.is_some()
+            || self.is_stream()
+            || self.retained_bytes().checked_add(reserve)? > super::MAX_MEDIA_PIXELS_BYTES
+        {
+            return None;
+        }
+        self.stream = Some(Box::new(Stream { id, reserve, sink }));
+        Some(self)
+    }
+
+    pub fn is_stream(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    pub fn stream(&self) -> Option<&dyn RasterStream> {
+        Some(self.stream.as_ref()?.sink.as_ref())
+    }
+
+    pub(super) fn stream_id(&self) -> Option<u64> {
+        Some(self.stream.as_ref()?.id)
     }
 
     /// Build from full, composited frames with positive durations. `plays`
@@ -139,7 +196,8 @@ impl InlineRaster {
     /// Attach one bounded stereo track. Keep charge and lifetime coupled to
     /// the immutable raster so copies into history cannot escape accounting.
     pub fn with_audio(mut self, samples: Vec<i16>) -> Option<Self> {
-        if samples.is_empty()
+        if self.is_stream()
+            || samples.is_empty()
             || samples.len() % 2 != 0
             || self
                 .pixel_bytes()
@@ -154,7 +212,9 @@ impl InlineRaster {
 
     /// Total decoded payload owned by this image in bytes.
     pub fn retained_bytes(&self) -> usize {
-        self.pixel_bytes() + self.audio().map_or(0, std::mem::size_of_val)
+        self.pixel_bytes()
+            + self.audio().map_or(0, std::mem::size_of_val)
+            + self.stream.as_ref().map_or(0, |stream| stream.reserve)
     }
 
     pub(super) fn pixel_bytes(&self) -> usize {

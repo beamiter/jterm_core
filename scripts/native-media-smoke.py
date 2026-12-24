@@ -186,7 +186,97 @@ def exercise(process, home, out):
     return report
 
 
-def run(binary, out, wgpu):
+
+def stream_fixture(home, seconds, av1, mute):
+    import shlex
+    # Alternate two colours on exact second boundaries, including after the
+    # previous 30s/256-frame limits. Reference tone is 440Hz stereo.
+    fixture = home / "source.mp4"
+    subprocess.run([
+        "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+        "color=red:s=320x180:r=24,drawbox=c=blue:t=fill:enable='mod(trunc(t),2)'",
+        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+        "-t", str(seconds), "-threads", "1", "-c:v", "libx264", "-preset", "ultrafast",
+        "-c:a", "aac", str(fixture)
+    ], check=True)
+    command = [sys.executable, "-B", str(Path(__file__).resolve().with_name("stream_media.py")),
+               str(fixture), "--width", "16", "--height", "6", "--stretch"]
+    if av1:
+        command.append("--av1")
+    if mute:
+        command.append("--mute")
+    return """export HISTFILE=/dev/null
+printf '\\033[2J\\033[5;3H'
+touch "$HOME/ready"
+while [[ ! -e "$HOME/start" ]]; do sleep 0.02; done
+""" + shlex.join(command) + """ && touch "$HOME/complete"
+exec sleep 90
+"""
+
+
+def exercise_stream(process, home, out, seconds, av1, mute):
+    wait_for(process, "PTY launch", lambda: True if (home / "ready").exists() else None,
+             out, timeout=40)
+    time.sleep(0.7)
+    audio = home / "output.pcm"
+    start = time.monotonic()
+    (home / "start").touch()
+    times, audio_heads, rss = [], [], []
+    bounds = None
+    for second in range(seconds):
+        color = "red" if second % 2 == 0 else "blue"
+
+        def sample():
+            shot = grab()
+            # Capture the SDL write head before scanning or saving the screenshot.
+            # This measures the software queue, not a physical speaker.
+            now = round(time.monotonic() - start, 4)
+            head = round(audio.stat().st_size / 192000, 4) if audio.exists() else None
+            if bounds:
+                x, y, right, bottom = bounds
+                r, g, b = shot.getpixel(((x + right) // 2, (y + bottom) // 2))
+                if (color == "red" and (r < 180 or b > 70)
+                        or color == "blue" and (b < 180 or r > 70)):
+                    return None
+            observed = media_rectangle(shot, color, 0)
+            if observed is None:
+                return None
+            if second in (0, 1, seconds - 1):
+                shot.save(out / f"stream-{second:03d}-{color}.png")
+            return observed, now, head
+
+        box, at, head = wait_for(process, f"stream {second}s {color}", sample, out,
+                           timeout=35 if second == 0 else 5)
+        if bounds and any(abs(a - b) > 2 for a, b in zip(box, bounds)):
+            raise RuntimeError(f"stream placement changed {bounds} -> {box}")
+        bounds = box
+        times.append(at)
+        audio_heads.append(head)
+        rss.append(int(Path(f"/proc/{process.pid}/statm").read_text().split()[1])
+                   * os.sysconf("SC_PAGE_SIZE") // 1024)
+    wait_for(process, "stream EOF", lambda: True if (home / "complete").exists() else None,
+             out, timeout=8)
+    report = dict(seconds=seconds, codec="av1" if av1 else "h264", bounds=bounds,
+                  transition_seconds=times, gui_rss_kib=rss, sdl_written_seconds=audio_heads)
+    if not mute:
+        report["sdl_write_lead_ms"] = [None if v is None else round(1000 * (v - i), 1)
+                                       for i, v in enumerate(audio_heads)]
+
+        def tone():
+            if not audio.exists() or audio.stat().st_size < (seconds - 1) * 192000:
+                return None
+            with audio.open("rb") as handle:
+                handle.seek(-192000, 2)
+                samples = np.fromfile(handle, dtype="<i2", count=96000)[::2].astype(float)
+            peak = np.argmax(np.abs(np.fft.rfft(samples))) * 48000 / len(samples)
+            if abs(peak - 440) < 5 and np.max(np.abs(samples)) > 200:
+                return round(float(peak), 2)
+
+        report["audio_hz"] = wait_for(process, "stream PCM", tone, out, timeout=5)
+    return report
+
+
+def run(binary, out, wgpu, stream, av1, mute):
     children = adopt_helpers()
     # A short state path keeps the workspace socket inside the disposable
     # profile even when the evidence directory has a long absolute path.
@@ -223,6 +313,8 @@ for test in emoji gif h264 av1; do
 done
 exec sleep 90
 """)
+        if stream:
+            (home / ".bash_profile").write_text(stream_fixture(home, stream, av1, mute))
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                    XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
                    XDG_STATE_HOME=str(home / ".local/state"), XDG_RUNTIME_DIR=str(home),
@@ -243,7 +335,7 @@ exec sleep 90
             command = [binary, "--no-restore", "-e", "/bin/bash",
                        "--noprofile", "--norc", home / ".bash_profile"]
         if gtk:
-            env.update(GDK_BACKEND="x11", GSK_RENDERER="cairo", GTK_USE_PORTAL="0",
+            env.update(GDK_BACKEND="x11", GSK_RENDERER=os.environ.get("GSK_RENDERER", "cairo"), GTK_USE_PORTAL="0",
                        GTK_A11Y="none", GSETTINGS_BACKEND="memory")
             command = [binary, "--mode", "shell", "--no-restore", "-e",
                        "/bin/bash", home / ".bash_profile"]
@@ -252,7 +344,8 @@ exec sleep 90
             stderr=subprocess.STDOUT, start_new_session=True
         ) as process:
             try:
-                report = exercise(process, home, out)
+                report = (exercise_stream(process, home, out, stream, av1, mute)
+                          if stream else exercise(process, home, out))
             finally:
                 process.terminate()
                 try:
@@ -272,6 +365,10 @@ if __name__ == "__main__":
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--wgpu", action="store_true",
                         help="Exercise Ember or Frost via WGPU (OpenGL by default)")
+    parser.add_argument("--stream", type=int, metavar="SECONDS",
+                        help="test a paced stream instead of individual files (at least 3 seconds)")
+    parser.add_argument("--av1", action="store_true", help="stream AV1 instead of H.264")
+    parser.add_argument("--mute", action="store_true", help="video-only stream")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     exe = args.binary.resolve(strict=True)
@@ -279,8 +376,10 @@ if __name__ == "__main__":
         parser.error("expected an Aether, Anvil, Forge, Ember or Frost binary")
     if args.wgpu and exe.name not in {"ember", "frost"}:
         parser.error("--wgpu requires Ember or Frost")
+    if (args.stream is not None and args.stream < 3) or ((args.av1 or args.mute) and not args.stream):
+        parser.error("expected --stream SECONDS with at least 3 seconds")
     if args.worker:
-        run(exe, args.out.resolve(), args.wgpu)
+        run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute)
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         evidence = tempfile.mkdtemp(prefix=exe.name + "-", dir=args.out)
@@ -289,6 +388,9 @@ if __name__ == "__main__":
             "xvfb-run", "-a", "-s", "-screen 0 1200x800x24", sys.executable,
             __file__, str(exe), "--worker", "--out", evidence,
             *(["--wgpu"] if args.wgpu else []),
+            *(["--stream", str(args.stream)] if args.stream else []),
+            *(["--av1"] if args.av1 else []),
+            *(["--mute"] if args.mute else []),
         ])
         reap_exiting_helpers()
         sys.exit(result)

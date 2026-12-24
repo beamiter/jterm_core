@@ -24,6 +24,8 @@ pub(super) fn program(name: &str) -> Option<PathBuf> {
         return None;
     }
     let path = dir.join(name);
+    #[cfg(windows)]
+    let path = path.with_extension("exe");
     path.is_file().then_some(path)
 }
 
@@ -49,6 +51,9 @@ pub struct Decoded {
 /// Like [crate::decode] with a Linux FFmpeg backend for additional formats.
 /// JTERM_MEDIA_HWACCEL accepts auto (default), vaapi, cuda, qsv or off.
 pub fn decode_extended(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
+    if bytes.starts_with(jterm_engine::terminal::STREAM_MAGIC) {
+        return crate::stream::open(bytes, budget);
+    }
     use Acceleration::*;
     let mode = match std::env::var("JTERM_MEDIA_HWACCEL").as_deref() {
         Ok("off") => Software,

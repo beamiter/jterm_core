@@ -1,0 +1,117 @@
+## Long sessions and continuous playback
+
+The `ffmpeg` feature also accepts an ordered JTS stream when the host enables
+`decode_extended`. From a running terminal that supports JTS, try a local file.
+
+```sh
+python3 scripts/stream_media.py --width 48 movie.mp4
+python3 scripts/stream_media.py --width 48 --fps 30 --av1 movie.webm
+python3 scripts/stream_media.py --mute --max-width 1280 --max-height 720 movie.mov
+```
+
+The sender needs FFmpeg 7.1 with ffprobe, libx264, libopus and optionally
+libsvtav1 on its PATH. It reads a local regular file, selects the first
+video track and optional audio, and uses one paced Matroska muxer. Sender
+and receiver can run on different hosts. Stop the sender with Ctrl-C.
+The sender re-encodes to a constant frame rate from 1 to 60 fps, default
+24 fps and at most 640×360 pixels unless changed. Rotation metadata is
+ignored. Stereo sound uses 48 kHz Opus. The sender pads a late track to
+the common time origin. The ordinary File command remains available for
+small files and does not require any program on the sender.
+
+The receiver opens no user-supplied file name, socket or URL. Its built-in
+streaming player uses FFmpeg with piped Matroska input and an allowlist of
+codecs and protocols. Set `JTERM_MEDIA_FFMPEG_DIR` to the absolute directory
+containing FFmpeg and ffplay before launching the host. The default is
+`/usr/bin`. An empty setting disables external programs. Device audio is
+off unless the launching process sets `JTERM_MEDIA_AUDIO=1`. Decode processes
+run as that user, without an additional sandbox. Enable multimedia only
+when this is appropriate for the host's threat model.
+
+### Wire format
+
+JTS is a jterm extension carried inside OSC 1337 File packets. Use it with a
+known compatible host. Each envelope uses `inline=1` and optional matching
+`size` in decoded bytes. The opening packet alone determines placement.
+Use a fresh random nonzero stream ID for each playback. All integer fields
+are unsigned, big endian.
+
+| Byte offset | Length | Content |
+| --- | --- | --- |
+| 0 | 8 | Magic bytes `89 4a 54 53 0d 0a 1a 0a` |
+| 8 | 8 | Stream ID scoped to this terminal |
+| 16 | 4 | Sequence, starting at zero |
+| 20 | 6 on sequence 0 | Width and height as u16, fps as u8, flags as u8 |
+| 20 | 0 to 32,768 on subsequent packets | Matroska bytes in order, empty packet for EOF |
+
+Flags use bit 0 for audio and bit 1 for AV1, with remaining bits zero.
+The default video codec is H.264. Openings with invalid dimensions,
+duplicates or insufficient budget are refused. Sequence gaps, replay,
+oversized chunks and queue overflow close that stream. A stopped sender
+leaves the last presented frame. Start a new placement to resume playback.
+This protocol supports long sequential playback. It has no seek, retransmit,
+network fetch, automatic capability negotiation or adaptive bitrate.
+
+### Render loop and synchronization
+
+Use `InlineRaster::is_stream()` to recognize a stable placement. Each
+`sample_stream(raster, now, owner)` call returns an immutable shared RGBA
+buffer, frame index and next repaint delay. Index zero is the transparent
+poster. Keep the texture when the index is unchanged. Cache by allocation
+and index to avoid aliasing reused IDs. A `None` delay ends scheduling.
+Only a live owner grants an audio lease. Call `stop_stream_audio` on detach.
+An observer does not renew that lease. A native decoder can claim
+`take_stream_input` once before sampling and read on a worker, retrying
+the 100 ms input timeout. Check support first. A consumed compressed stream
+cannot be replayed by a second decoder.
+
+The FFmpeg path uses a separate playback worker, three queued future frames,
+a 64-packet input channel, up to 512 KiB compressed audio preroll and at
+most four concurrent players per process. No frame count or duration cap
+from the short-file path applies. Dimensions are limited to 921,600 pixels
+and 1,920 per axis. The raster reserves seven RGBA surfaces plus 3 MiB
+against the terminal's 32 MiB budget. This covers retained payload, excluding
+codec internals, child processes and frontend-specific retained textures.
+Players stop on last-owner drop or ten seconds without progress or visible
+sampling. The audio lease expires after 1.5 seconds.
+
+The audio process accepts the compressed prefix once a frame is presented,
+or when the bounded preroll fills. Playback samples ffplay's reported audio
+clock, extrapolates between observations and falls back to monotonic time
+when no device clock is available. Late draws skip stale frames. This is
+a software clock estimate. It cannot measure sound at a speaker or display
+scanout. The FFmpeg path supplies CPU frames. The optional GTK GStreamer
+pipeline and native WGPU texture imports can preserve GPU storage when a
+compatible producer and renderer are available.
+
+### Reproduction
+
+```sh
+cargo build --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg --example latency
+python3 scripts/stream-e2e.py --seconds 36 --out h264.json
+python3 scripts/stream-e2e.py --av1 --seconds 36 --out av1.json
+python3 scripts/stream-benchmark.py --runs 7 --out comparisons.json
+python3 scripts/native-media-smoke.py BINARY --stream 34 --out evidence
+```
+
+The headless test feeds the sender's bytes to a real terminal parser,
+checks every one-second colour transition and measures the tone in two
+sections of SDL disk output. The benchmark rewraps a fixed set of H.264
+frames in MP4 and Matroska, performs one warmup pair and alternates trial
+order. Times run from the first received chunk to a decoded frame, excluding
+input generation, IPC to a separate UI and display latency. The X11 window
+test also records GUI RSS and the SDL output write head at the time each
+colour change is observed. Its sampling and audio buffering affect those
+measurements. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
+`--mute` for video without an audio track. A manual GitHub Actions matrix
+is available in `.github/workflows/media-stream.yml` for headless playback
+on Linux, macOS and Windows.
+
+To also stress input size independently of duration, run the following
+with a quiet CPU. The motion generator overlays a small changing marker on
+a 640×360 moving test pattern with noise. The recorded size of the wire
+traffic includes base64 framing.
+
+```sh
+python3 scripts/stream-e2e.py --motion --mute --seconds 15 --out traffic.json
+```

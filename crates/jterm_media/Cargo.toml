@@ -27,3 +27,7 @@ base64 = "0.23"
 [[example]]
 name = "probe"
 required-features = ["ffmpeg"]
+
+[[example]]
+name = "latency"
+required-features = ["ffmpeg"]

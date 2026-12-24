@@ -65,7 +65,7 @@ pub use inline_media::{
     MAX_MEDIA_FRAMES, MAX_MEDIA_PIXELS_BYTES, PACKET_LIMIT as MAX_MEDIA_PACKET_BYTES,
 };
 pub use kitty_graphics::inline::PngDecoder;
-pub use raster::{InlineRaster, RasterSample};
+pub use raster::{InlineRaster, RasterSample, RasterStream, STREAM_MAGIC};
 mod primary_reflow;
 mod row_sources;
 mod similar_rows;
