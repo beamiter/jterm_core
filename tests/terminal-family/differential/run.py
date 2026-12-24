@@ -189,7 +189,17 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
     example = engine / "examples/family_copy_probe.rs"
     require(not example.exists(), "probe example would replace production source")
     example.parent.mkdir(exist_ok=True)
-    shutil.copy2(HERE / "hosted_probe.rs", example)
+    from gtk_copy_adapter import Blocked, hosted_projection
+    probe = (HERE / "hosted_probe.rs").read_text()
+    projection_sha = None
+    projection_error = None
+    try:
+        probe, projection_sha = hosted_projection((root / "crates/jterm_gtk_view/src/view.rs").read_text(), probe)
+    except Blocked as error:
+        # An unrelated frontend can still use the real engine; its GTK
+        # adapter will independently block the unreviewed source shape.
+        projection_error = str(error)
+    example.write_text(probe)
     command = [cargo, "rustc", "--locked", "--manifest-path", str(engine / "Cargo.toml"), "--target-dir", str(target),
                "--example", "family_copy_probe", "--message-format=json"]
     if suffix:
@@ -203,7 +213,9 @@ def build_hosted(core, revision, closure, build, cargo, rustc):
     binary = Path(binaries[0])
     sources = {str(path.relative_to(engine)): digest(path.read_bytes()) for path in sorted((engine / "src").rglob("*.rs"))}
     return {"root": root, "binary": binary, "revision": revision, "source_sha256": digest(canonical(sources)),
-            "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": closure_receipt["scope"], "dependency_lock_source": closure_receipt["lock_source"], "copy_suffix_capability": suffix}
+            "lock_sha256": expected_lock, "dependency_closure_sha256": closure["sha256"], "dependency_scope": closure_receipt["scope"], "dependency_lock_source": closure_receipt["lock_source"], "copy_suffix_capability": suffix,
+            "gtk_projection_source_sha256": projection_sha, "gtk_projection_error": projection_error,
+            "probe_source_sha256": digest(probe.encode())}
 
 
 def wire(corpus, profile, fragmentation):
@@ -227,6 +239,10 @@ def observed_hosted(build, corpus, profile, fragmentation, output):
     require([r["id"] for r in rows] == [c["id"] for c in corpus["cases"]], "Hosted probe omitted/duplicated/reordered cases")
     for row in rows:
         row.update(core_revision=build["revision"], engine_source_sha256=build["source_sha256"], frame_scope="real Hosted engine; no native UI")
+        if build.get("gtk_projection_source_sha256") is not None:
+            row["gtk_projection_source_sha256"] = build["gtk_projection_source_sha256"]
+        if build.get("probe_source_sha256") is not None:
+            row["hosted_probe_source_sha256"] = build["probe_source_sha256"]
         reply = bytes.fromhex(row["cpr_hex"])
         match = re.fullmatch(rb"\x1b\[(\d+);(\d+)R", reply)
         require(match is not None, "invalid cursor-position receipt")
@@ -387,7 +403,9 @@ def run(args):
                     for observation, frame in zip(observations, frames[key], strict=True):
                         observation.update(cpr=frame["cpr"], geometry=frame["geometry"], retained_hex=frame["retained_hex"])
                     adapter_runs[adapterkey] = {"status": "observed", "records": observations, "scope": "production-js-copy" if app == "aether" else "production-gtk-copy-function", "engine_revision": rev, "profile": profile,
-                        "engine_source_sha256": build["source_sha256"], "engine_lock_sha256": build["lock_sha256"], "dependency_closure_sha256": build["dependency_closure_sha256"], "dependency_scope": build["dependency_scope"], "dependency_lock_source": build["dependency_lock_source"], "copy_suffix_capability": build["copy_suffix_capability"]}
+                        "engine_source_sha256": build["source_sha256"], "engine_lock_sha256": build["lock_sha256"], "dependency_closure_sha256": build["dependency_closure_sha256"], "dependency_scope": build["dependency_scope"], "dependency_lock_source": build["dependency_lock_source"], "copy_suffix_capability": build["copy_suffix_capability"],
+                        "gtk_projection_source_sha256": build.get("gtk_projection_source_sha256"),
+                        "hosted_probe_source_sha256": build.get("probe_source_sha256")}
                 except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
                     adapter_runs[adapterkey] = {"status": "blocked", "reason": str(error), "records": []}
                 save(output / f"observations-{adapterkey}.json", adapter_runs[adapterkey])

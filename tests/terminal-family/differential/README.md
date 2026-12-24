@@ -89,6 +89,8 @@ xterm398 使用物理 resize，GTK 普通 terminal 使用 logical reflow。三�
 
 状态为 `pass`、`mismatch`、`policy_difference`、`blocked`；独立 UI 层可为 `not_run`。原始观察 `observed` 只表示程序产生了输出。相同 backend 的复用结果带 `observation_run_id` 和 `shared_backend_run`，不能计作两个独立 GUI 实测。
 
+GTK 复制函数 bridge 对已审查的 live linear `selected_text` 形态，额外在锁定的 Hosted engine 探针中编译同一 revision 原样 `RowSource` 函数，记录普通复制 suffix 与仅跨硬换行可省略的 colored erase cutoff。engine 原始 synthetic suffix 仍单独保存，用于 alternate 首个边界空格规则。bridge 按物理列映射到 Unicode scalar offset，不做 trim 或 NFC；真实 Hosted 记录缺少或混用投影来源摘要时显式 blocked，未知生产选择形态也 blocked。historical 不具备该路径的 revision 保留旧 bridge。该投影仍不是 GTK TextBuffer、事件或剪贴板的原生采集，原始 oracle 和验收门禁不变。
+
 `gtk_frontend.py` 另外封装现有真实 GTK selection/reflow/TUI 回归入口。它会运行 mapped/focus/shortcut/clipboard 路径，但现有固定 journeys 并不是这份 49-case corpus；缺少 binary、GTK 或 AT-SPI 会明确 blocked。Aether 的 JS adapter 也不涵盖 Rust wire encoder、WebKit绘制与 native clipboard 送达。Ember/Frost probe 目前覆盖原始 grid selection，不包括 inline/projected-history selection。这些范围均保留在机器矩阵中。
 
 ## 已知后续覆盖项

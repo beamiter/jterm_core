@@ -106,11 +106,70 @@ def braced_item(source, prefix):
     raise Blocked("unbalanced or unrecognized Rust source item")
 
 
+
+# The bridge below mirrors only the live linear-copy entry's boundary and
+# colored-erase rules. Admit a reviewed selected_text shape, not just a name.
+LIVE_SELECTION_SHA256 = "a12a44495db2cdd6552ae57aee7d75f73b76fbe13f2177af3e47a677e7016bb0"
+
+
+def row_projection_source(source):
+    features = ("\n    fn copy_suffix_start(self)", "\n    fn linear_colored_erase_end(self)",
+                "let starts_at_alternate_boundary =")
+    present = [feature in source for feature in features]
+    if not any(present):
+        return None
+    reviewed = {
+        "\nfn selected_text(": LIVE_SELECTION_SHA256,
+        "\n    fn character_offset(": "47254151a571f3f2e432112348d17f2bc722c2d940748139c75c47e3c66054fe",
+        "\n    fn character_range(": "747921f96c1d0f4ba99c295393d5a759bbb81c2ee032f1067ddd53f6c64dd08b",
+    }
+    if not all(present) or any(digest(braced_item(source, marker)) != expected
+                               for marker, expected in reviewed.items()):
+        raise Blocked("unreviewed live GTK selection projection")
+    row = braced_item(source, "\npub(crate) enum RowSource<'a> ")
+    methods = [braced_item(source, marker) for marker in (
+        "\n    pub(crate) fn row(", "\n    fn has_image(",
+        "\n    pub(crate) fn synthetic_copy_suffix_start(", "\n    fn copy_suffix_start(",
+        "\n    fn linear_colored_erase_end(", "\n    fn underline_colors(", "\n    pub(crate) fn clusters(",
+    )]
+    return ("\nuse jterm_engine::{frame::{CellFrame,Row}, terminal::HistoryPage, UnderlineColorRun};\n"
+            "#[derive(Clone, Copy)]" + row + "\nimpl<'a> RowSource<'a> {\n"
+            + "\n".join(methods) + "\n}\n")
+
+
+def hosted_projection(source, template):
+    projection = row_projection_source(source)
+    if projection is None:
+        return template, None
+    marker = '    output.push_str("],\\\"margin_gaps\\\":[");'
+    if template.count(marker) != 1:
+        raise Blocked("hosted probe projection marker changed")
+    emitted = """    output.push_str("],\\\"gtk_copy_suffix_ends\\\":[");
+    for index in 0..frame.rows().len() {
+        if index > 0 { output.push(','); }
+        match RowSource::Live(&frame, index, 0).copy_suffix_start() {
+            Some(value) => write!(output, "{value}").unwrap(),
+            None => output.push_str("null"),
+        }
+    }
+    output.push_str("],\\\"gtk_linear_colored_erase_ends\\\":[");
+    for index in 0..frame.rows().len() {
+        if index > 0 { output.push(','); }
+        match RowSource::Live(&frame, index, 0).linear_colored_erase_end() {
+            Some(value) => write!(output, "{value}").unwrap(),
+            None => output.push_str("null"),
+        }
+    }
+"""
+    return template.replace(marker, emitted + marker) + projection, digest(projection)
+
+
 def production_source(core, revision):
     exact = git(core, "rev-parse", "--verify", revision + "^{commit}").strip()
     if not re.fullmatch(r"[0-9a-f]{40}", exact):
         raise Blocked("source revision did not resolve to one Git commit")
     source = git(core, "show", f"{exact}:{SOURCE_PATH}")
+    projection = row_projection_source(source)
     row = braced_item(source, "\nstruct CopyRow ")
     fields = re.findall(r"^    (\w+): ([^\n]+),$", row, re.M)
     known = [("wrapped", "bool"), ("margin_gap", "Option<usize>")]
@@ -160,6 +219,8 @@ def production_source(core, revision):
         "push_painted_character_sha256": digest(painted),
         "template_sha256": digest(template), "bridge_source_sha256": digest(generated),
         "supports_synthetic_suffix": suffix,
+        "gtk_projection_source_sha256": digest(projection) if projection is not None else None,
+        "live_selection_sha256": LIVE_SELECTION_SHA256 if projection is not None else None,
         "verbatim_functions": ["logical_selection", "push_painted_character"],
         "projection_scope": "engine cells projected by the test bridge; GTK presentation not executed",
     }
@@ -260,6 +321,67 @@ def encode_case(case, revision):
     return "\n".join(encoded) + "\n"
 
 
+
+def project_case(case, receipt):
+    """Apply reviewed live selection metadata to the bridge's scalar offsets.
+
+    The engine emits production RowSource observations; the raw engine suffix
+    remains separate, as it certifies the alternate-boundary rule.
+    """
+    expected = receipt.get("gtk_projection_source_sha256")
+    frame = case["frame"]
+    fields = ("gtk_copy_suffix_ends", "gtk_linear_colored_erase_ends")
+    present = any(field in frame for field in fields) or case.get("gtk_projection_source_sha256") is not None
+    if not expected:
+        if present:
+            raise Blocked("projection supplied for an unsupported GTK source")
+        return case, False
+    if not present and case.get("frame_scope") == "synthetic adapter unit-test input":
+        return case, False
+    if case.get("gtk_projection_source_sha256") != expected:
+        raise Blocked("live GTK row projection provenance is missing or mismatched")
+    rows, cols = frame["rows"], frame["cols"]
+    if frame.get("screen") not in ("primary", "alternate"):
+        raise Blocked("live GTK projection requires screen identity")
+    for field in fields:
+        values = frame.get(field)
+        if (not isinstance(values, list) or len(values) != len(rows)
+                or any(value is not None and (not integer(value) or value > cols) for value in values)):
+            raise Blocked("invalid " + field)
+
+    def scalar_offset(row, column):
+        offset = 0
+        for index, cell in enumerate(rows[row]):
+            if index == column:
+                return offset if cell["width"] else offset - len(rows[row][index - 1]["text"])
+            if cell["width"]:
+                offset += len(cell["text"])
+        return offset
+
+    start, end = sorted((case["selection"]["start"], case["selection"]["end"]))
+    first_row, first_col = start
+    last_row = min(end[0], len(rows) - 1)
+    projected = list(frame[fields[0]])
+    for index, cutoff in enumerate(frame[fields[1]]):
+        if cutoff is None or index >= last_row:
+            continue
+        if index == first_row and scalar_offset(index, first_col) >= scalar_offset(index, cutoff):
+            continue
+        previous = projected[index]
+        if previous is None or scalar_offset(index, cutoff) < scalar_offset(index, previous):
+            projected[index] = cutoff
+    leading = False
+    if start != end and first_row < len(rows) and first_col < cols and frame["screen"] == "alternate":
+        synthetic = frame["wrap_copy_ends"][first_row]
+        suffix = frame[fields[0]][first_row]
+        leading = (rows[first_row][first_col]["text"].startswith(" ")
+                   and frame["row_wrapped"][first_row]
+                   and synthetic is not None and suffix is not None
+                   and scalar_offset(first_row, synthetic) == scalar_offset(first_row, first_col)
+                   and scalar_offset(first_row, suffix) == scalar_offset(first_row, first_col))
+    return {**case, "frame": {**frame, "wrap_copy_ends": projected}}, leading
+
+
 def run_case(binary, receipt, case):
     result = {
         "id": case.get("id") if isinstance(case, dict) else None,
@@ -270,7 +392,10 @@ def run_case(binary, receipt, case):
         "frame_scope": case.get("frame_scope") if isinstance(case, dict) else None,
     }
     try:
-        payload = encode_case(case, receipt["core_revision"])
+        # Validate the original frame before reading supplemental metadata.
+        encode_case(case, receipt["core_revision"])
+        projected, leading = project_case(case, receipt)
+        payload = encode_case(projected, receipt["core_revision"])
         observation = subprocess.run([str(binary)], input=payload, text=True,
                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=10)
         if observation.returncode:
@@ -278,9 +403,13 @@ def run_case(binary, receipt, case):
         output = observation.stdout.strip()
         if not re.fullmatch(r"(?:[0-9a-f]{2})*", output):
             raise Blocked("copy bridge returned a malformed hex result")
+        if leading:
+            output = "20" + output
         copied = bytes.fromhex(output).decode("utf-8")
         result.update(status="observed", executed=True, text=copied, text_hex=output, copy_hex=output,
-                      selection=case["selection"], frame_input_sha256=digest(payload))
+                      selection=case["selection"], frame_input_sha256=digest(payload),
+                      gtk_boundary_prefix=leading,
+                      projection_input_sha256=digest(json.dumps(case, sort_keys=True, ensure_ascii=False)))
     except (Blocked, OSError, UnicodeError, subprocess.SubprocessError) as error:
         result["reason"] = str(error)
     return result

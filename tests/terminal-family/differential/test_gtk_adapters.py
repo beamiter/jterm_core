@@ -79,6 +79,70 @@ class CopyProjection(unittest.TestCase):
         self.assertEqual(self.copied([cells("abcd")], [0, 0], [1, 0]), "abcd")
         self.assertEqual(self.copied([cells("abcd")], [0, 4], [1, 0]), "")
 
+    def live_case(self, rows, start, end, *, suffix, colored, synthetic=None, wrapped=None, screen="primary"):
+        case = {"id": self.id(), "core_revision": self.receipt["core_revision"],
+                "frame_scope": "real Hosted engine; no native UI",
+                "gtk_projection_source_sha256": self.receipt["gtk_projection_source_sha256"],
+                "frame": {"cols": len(rows[0]), "rows": rows, "screen": screen,
+                          "row_wrapped": wrapped or [False] * len(rows),
+                          "wrap_copy_ends": synthetic or [None] * len(rows),
+                          "margin_gaps": [None] * len(rows),
+                          "gtk_copy_suffix_ends": suffix,
+                          "gtk_linear_colored_erase_ends": colored},
+                "selection": {"start": start, "end": end}}
+        return case
+
+    def test_live_hard_break_and_explicit_spaces(self):
+        case = self.live_case([cells("ab    "), cells("cd    ")], [0, 0], [1, 2],
+                              suffix=[4, 2], colored=[None, None])
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "ab  \ncd")
+        case["frame"]["gtk_copy_suffix_ends"][0] = None
+        case["frame"]["gtk_linear_colored_erase_ends"][0] = 2
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "ab\ncd")
+        case["selection"]["start"] = [0, 2]
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "    \ncd")
+
+    def test_live_alternate_boundary_and_reverse(self):
+        case = self.live_case([cells("AB  "), cells("X   ")], [0, 2], [1, 1],
+                              suffix=[2, 1], colored=[None, None],
+                              synthetic=[2, None], wrapped=[True, False], screen="alternate")
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], " X")
+        case["selection"] = {"start": [1, 1], "end": [0, 2]}
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], " X")
+        case["selection"]["end"] = [0, 3]
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "X")
+
+    def test_live_wide_and_combining_projection_offsets(self):
+        first = [{"text": "界", "width": 2}, {"text": "", "width": 0},
+                 {"text": "e\u0301", "width": 1}] + cells("   ")
+        case = self.live_case([first, cells("X     ")], [0, 0], [1, 1],
+                              suffix=[4, 1], colored=[None, None])
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "界e\u0301 \nX")
+        # A same-row selection never uses the crossing-only erase cutoff.
+        case["frame"]["gtk_copy_suffix_ends"][0] = None
+        case["frame"]["gtk_linear_colored_erase_ends"][0] = 3
+        case["selection"] = {"start": [0, 0], "end": [0, 6]}
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "界e\u0301   ")
+
+    def test_unreviewed_selection_shape_blocks_projection(self):
+        source = adapter.git(adapter.ROOT, "show", "HEAD:" + adapter.SOURCE_PATH)
+        self.assertIsNotNone(adapter.row_projection_source(source))
+        modified = source.replace("copied.insert(0, ' ');", "copied.insert(0, 'x');", 1)
+        self.assertNotEqual(source, modified)
+        with self.assertRaises(adapter.Blocked):
+            adapter.row_projection_source(modified)
+
+    def test_live_projection_missing_or_mismatched_is_blocked(self):
+        case = self.live_case([cells("ab  ")], [0, 0], [0, 4],
+                              suffix=[2], colored=[None])
+        case["gtk_projection_source_sha256"] = "0" * 64
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["status"], "blocked")
+        case["gtk_projection_source_sha256"] = self.receipt["gtk_projection_source_sha256"]
+        case["frame"]["gtk_copy_suffix_ends"] = [5]
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["status"], "blocked")
+        del case["frame"]["gtk_copy_suffix_ends"]
+        self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["status"], "blocked")
+
     def test_mixed_revision_is_blocked(self):
         result = adapter.run_case(self.binary, self.receipt,
                                   {"id": "mixed", "core_revision": "0" * 40})
