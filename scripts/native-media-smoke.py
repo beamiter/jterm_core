@@ -19,11 +19,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import threading
 
 import numpy as np
 from PIL import ImageGrab
 
 from inline_media import packet
+from stream_probe import frame_number, make_fixture, media_rectangle
+from stream_pcm import pcm_activity
 
 DATA = Path(__file__).resolve().parents[1] / "crates/jterm_media/tests/data"
 CLIPS = (("gif", "colors.gif"), ("h264", "colors.mp4"), ("av1", "colors-av1.webm"))
@@ -119,9 +122,75 @@ def pixel_probe():
             red, blue = (rgb >> 16) & 255, rgb & 255
             return red >= 180 and blue <= 70 if color == "red" else blue >= 180 and red <= 70
 
-        yield matches
+        def counter(bounds):
+            left, top, right, bottom = bounds
+            width = right - left + 1
+            image = x.XGetImage(display, root, left, (top + bottom) // 2, width, 1, -1, 2)
+            if not image:
+                return None
+            try:
+                bits = [x.XGetPixel(image, (2 * i + 5) * width // 32, 0)
+                        for i in range(12)]
+            finally:
+                x.XDestroyImage(image)
+            return frame_number(bits)
+
+        yield matches, counter
     finally:
         x.XCloseDisplay(display)
+
+
+class FrameMeter:
+    """Measure a lower bound on distinct pictures visible in Xvfb.
+
+    The probe samples one scanline independently of full screenshots. Store
+    source indices and timestamps so poll jitter can be audited separately.
+    """
+    def __init__(self, seconds):
+        self.seconds = seconds
+        self.samples = []
+        self.polls = 0
+        self.max_poll = 0
+        self.error = None
+        self.stop = threading.Event()
+        self.worker = None
+
+    def start(self, bounds, start):
+        def run():
+            try:
+                with pixel_probe() as (_, counter):
+                    last = time.monotonic()
+                    while not self.stop.is_set():
+                        n = counter(bounds)
+                        t = time.monotonic()
+                        self.max_poll = max(self.max_poll, t - last)
+                        last = t
+                        self.polls += 1
+                        if (n is not None and n < 24 * self.seconds and
+                                (not self.samples or n > self.samples[-1][0])):
+                            self.samples.append((n, round(t - start, 5)))
+                        self.stop.wait(0.009)
+            except Exception as error:
+                self.error = str(error)
+
+        self.worker = threading.Thread(target=run, daemon=True)
+        self.worker.start()
+
+    def finish(self):
+        self.stop.set()
+        if self.worker:
+            self.worker.join()
+
+    def report(self):
+        observations = self.samples
+        gaps = [1000 * (b[1] - a[1]) for a, b in zip(observations, observations[1:])]
+        elapsed = (observations[-1][1] - observations[0][1]) if gaps else 0
+        return dict(samples=observations, polls=self.polls, error=self.error,
+                    last_picture=observations[-1][0] if observations else None,
+                    max_poll_ms=round(self.max_poll * 1000, 2),
+                    observed_fps=round(len(gaps) / elapsed, 3) if elapsed else None,
+                    p95_gap_ms=round(float(np.percentile(gaps, 95)), 2) if gaps else None,
+                    max_gap_ms=round(max(gaps), 2) if gaps else None)
 
 
 def wait_for(process, label, predicate, out, timeout=15):
@@ -133,29 +202,6 @@ def wait_for(process, label, predicate, out, timeout=15):
         time.sleep(0.03)
     grab().save(out / "failure.png")
     raise RuntimeError(f"{label} failed (exit {process.poll()}). See {out}")
-
-
-def media_rectangle(image, color, min_x):
-    # A filled rectangle excludes icons, tab chrome and colored text. Require
-    # the new rectangle to the right of all previously observed animations.
-    r, g, b = np.asarray(image).transpose(2, 0, 1)
-    if color == "red":
-        mask = (r > 180) & (b < 70) & (g < 70)
-    else:
-        mask = (b > 180) & (r < 70) & (g < 70)
-    mask[:, :min_x] = False
-    # Flag emoji and window icons may contain the same intense reds.
-    # Keep a contiguous filled block, never the union of detached islands.
-    def largest_run(indices):
-        return max(np.split(indices, np.flatnonzero(np.diff(indices) > 1) + 1), key=len)
-
-    ys = largest_run(np.flatnonzero(mask.sum(axis=1) >= 35))
-    if len(ys) < 30:
-        return None
-    xs = largest_run(np.flatnonzero(mask[ys].sum(axis=0) >= 0.95 * len(ys)))
-    if len(xs) < 35:
-        return None
-    return tuple(int(v) for v in (xs.min(), ys.min(), xs.max(), ys.max()))
 
 
 def emoji_yellow_pixels(pixels, baseline):
@@ -234,19 +280,15 @@ def exercise(process, home, out):
 
 def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms, compact):
     import shlex
-    # Alternate two colours on exact second boundaries, including after the
-    # previous 30s/256-frame limits. Reference tone is 440Hz stereo.
-    fixture = home / "source.mp4"
-    subprocess.run([
-        "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
-        "color=red:s=320x180:r=24,drawbox=c=blue:t=fill:enable='mod(trunc(t),2)'",
-        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
-        "-t", str(seconds), "-threads", "1", "-c:v", "libx264", "-preset", "ultrafast",
-        "-c:a", "aac", str(fixture)
-    ], check=True)
+    fixture = make_fixture(home, seconds)
     command = [sys.executable, "-B", str(Path(__file__).resolve().with_name("stream_media.py")),
-               str(fixture), "--width", "16", "--height", "6", "--stretch",
-               "--max-width", str(width), "--fps", str(fps), "--cluster-ms", str(cluster_ms)]
+               str(fixture), "--width", "16", "--height", "6", "--stretch"]
+    if width != 320:
+        command.extend(["--max-width", str(width)])
+    if fps != 24:
+        command.extend(["--fps", str(fps)])
+    if cluster_ms != 100:
+        command.extend(["--cluster-ms", str(cluster_ms)])
     if av1:
         command.append("--av1")
     if mute:
@@ -262,7 +304,7 @@ exec sleep 90
 """
 
 
-def exercise_stream(process, home, out, seconds, av1, mute, settle, matches):
+def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, meter):
     wait_for(process, "PTY launch", lambda: True if (home / "ready").exists() else None,
              out, timeout=85)
     # A WebKit PTY can launch before the view has a running frame clock.
@@ -298,9 +340,11 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches):
             return observed, now, head
 
         box, at, head = wait_for(process, f"stream {second}s {color}", sample, out,
-                           timeout=35 if second == 0 else 5)
+                           timeout=70 if second == 0 else 5)
         if bounds and any(abs(a - b) > 2 for a, b in zip(box, bounds)):
             raise RuntimeError(f"stream placement changed {bounds} -> {box}")
+        if not bounds and seconds * 24 <= 4096:
+            meter.start(box, start)
         bounds = box
         times.append(at)
         audio_heads.append(head)
@@ -317,7 +361,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches):
                                        for i, v in enumerate(audio_heads)]
 
         def tone():
-            if not audio.exists() or audio.stat().st_size < (seconds - 1) * 192000:
+            if not audio.exists() or audio.stat().st_size < (seconds - 0.1) * 192000:
                 return None
             with audio.open("rb") as handle:
                 handle.seek(-192000, 2)
@@ -327,6 +371,15 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches):
                 return round(float(peak), 2)
 
         report["audio_hz"] = wait_for(process, "stream PCM", tone, out, timeout=5)
+        # Inspect every complete 100 ms block, not only the tail. Exclude
+        # padding outside the first and last non-silent blocks.
+        report["pcm"] = pcm_activity(audio)
+    if seconds * 24 <= 4096:
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline and not meter.error:
+            if meter.samples and meter.samples[-1][0] >= seconds * 24 - 1:
+                break
+            time.sleep(0.02)
     return report
 
 
@@ -351,6 +404,14 @@ def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms, co
         if gtk:
             settings = ('shell = "/bin/bash"\nfont = "DejaVu Sans Mono 16"\n'
                         'jsh_update_check = "never"\nopacity = 1.0\n')
+        if stream and not compact:
+            # Use the app's real default window, fonts and renderer. Only
+            # configure the isolated shell and suppress unrelated startup UI.
+            settings = 'shell = "/bin/bash"\njsh_update_check = "never"\n'
+            if not gtk:
+                settings += 'restore_session = false\n'
+            if wgpu and binary.name == "ember":
+                settings += 'app_renderer = "wgpu"\n'
         (config / "config.toml").write_text(settings)
         (config / "config.toml").chmod(0o600)
         (home / "emoji.ansi").write_bytes(
@@ -396,20 +457,42 @@ exec sleep 90
                        GTK_A11Y="none", GSETTINGS_BACKEND="memory")
             command = [binary, "--mode", "shell", "--no-restore", "-e",
                        "/bin/bash", home / ".bash_profile"]
+        if stream and not compact and not wgpu:
+            for key in ("ICED_BACKEND", "GSK_RENDERER", "WGPU_BACKEND",
+                        "LIBGL_ALWAYS_SOFTWARE", "WEBKIT_DISABLE_DMABUF_RENDERER",
+                        "WEBKIT_DISABLE_COMPOSITING_MODE"):
+                env.pop(key, None)
         with open(out / "app.log", "wb") as log, subprocess.Popen(
             command, env=env, cwd=home, stdout=log,
             stderr=subprocess.STDOUT, start_new_session=True
         ) as process:
             try:
                 if stream:
-                    with pixel_probe() as matches:
-                        report = exercise_stream(process, home, out, stream, av1, mute,
-                                                 settle, matches)
+                    meter = FrameMeter(stream)
+                    try:
+                        with pixel_probe() as (matches, _):
+                            report = exercise_stream(process, home, out, stream, av1, mute,
+                                                     settle, matches, meter)
+                    except Exception as error:
+                        # Retain diagnostic evidence if a one-second marker
+                        # is lost. A partial run must never produce a pass.
+                        audio = home / "output.pcm"
+                        partial = dict(error=str(error), seconds=stream,
+                                       codec="av1" if av1 else "h264",
+                                       pcm=pcm_activity(audio) if audio.exists() else None)
+                        (out / "partial.json").write_text(json.dumps(partial, indent=2) + "\n")
+                        raise
+                    finally:
+                        meter.finish()
+                        (out / "frames.json").write_text(json.dumps(meter.report()) + "\n")
+                    report["scanline"] = {key: value for key, value in meter.report().items()
+                                          if key != "samples"}
+                    report["scanline"]["distinct_frames"] = len(meter.samples)
                     report.update(video_width=width, video_height=width * 9 // 16, fps=fps,
                                   cluster_ms=cluster_ms)
                     if binary.name in {"ember", "frost"}:
-                        report.update(requested_window=[initial_width, initial_height],
-                                      wgpu=wgpu)
+                        report.update(requested_window=[initial_width, initial_height] if compact else None,
+                                      renderer_override="wgpu" if wgpu else "software" if compact else None)
                 else:
                     report = exercise(process, home, out)
             finally:
@@ -421,7 +504,20 @@ exec sleep 90
                     process.wait()
                 stop_session_hosts(binary, home, children())
                 reap_exiting_helpers()
+        if stream and stream * 24 <= 4096:
+            # At lower target rates the sender may omit the final source
+            # picture. Never infer a complete 24 Hz run solely from colours.
+            scan = report["scanline"]
+            scan["expected_last"] = stream * 24 - 1 if fps == 24 else None
+            report["picture_check"] = (not scan["error"] and scan["distinct_frames"] > 0
+                                       and (fps != 24 or scan["last_picture"] == scan["expected_last"]))
+        if stream and not mute:
+            pcm = report["pcm"]
+            report["audio_check"] = (pcm["longest_gap_ms"] == 0
+                                     and pcm["active_blocks"] >= stream * 10 - 2)
         (out / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        if not report.get("picture_check", True) or not report.get("audio_check", True):
+            raise RuntimeError(f"incomplete pictures or interrupted PCM. See {out}")
         print(out, report)
 
 
@@ -436,7 +532,7 @@ if __name__ == "__main__":
     parser.add_argument("--stream", type=int, metavar="SECONDS",
                         help="test a paced stream instead of individual files (at least 3 seconds)")
     parser.add_argument("--settle", type=float, metavar="SECONDS",
-                        help="wait after PTY launch and before starting a stream (default 0.7)")
+                        help="wait after PTY launch and before starting a stream (default 0)")
     parser.add_argument("--stream-width", type=int, choices=(160, 320),
                         help="transmit at 160×90 or 320×180 (default 320×180)")
     parser.add_argument("--stream-fps", type=int,
@@ -466,7 +562,7 @@ if __name__ == "__main__":
         parser.error("expected --stream SECONDS with at least 3 seconds")
     if args.worker:
         run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
-            0.7 if args.settle is None else args.settle, args.stream_width or 320,
+            0 if args.settle is None else args.settle, args.stream_width or 320,
             args.stream_fps or 24, args.cluster_ms or 100, args.compact)
     else:
         args.out.mkdir(parents=True, exist_ok=True)

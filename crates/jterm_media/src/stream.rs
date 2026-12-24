@@ -1,16 +1,20 @@
 //! Long playback is independent of terminal parsing and snapshot publication.
 use crate::InlineRaster;
-use jterm_engine::terminal::{RasterStream, STREAM_MAGIC};
+use jterm_engine::terminal::STREAM_MAGIC;
+#[path = "stream_input.rs"]
+mod stream_input;
 use std::{
     any::Any,
     collections::VecDeque,
     io::{self, Read, Write},
     process::{Child, Command, Stdio},
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
-    sync::{mpsc, Arc, Mutex},
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
+use stream_input::Ingress;
+pub use stream_input::StreamInput;
 
 /// An immutable, tightly packed RGBA8 frame. A zero index is the placeholder.
 /// The same sample may be shared by several render passes without a copy.
@@ -35,51 +39,7 @@ struct Stream {
     info: StreamInfo,
     player: Arc<Player>,
     input: Mutex<Option<StreamInput>>,
-    tx: Mutex<Option<(u32, mpsc::SyncSender<Vec<u8>>)>>,
-}
-
-/// Single-consumer encoded Matroska stream. Read only on a worker thread.
-pub struct StreamInput {
-    rx: mpsc::Receiver<Vec<u8>>,
-    current: io::Cursor<Vec<u8>>,
-}
-
-impl Read for StreamInput {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        if out.is_empty() {
-            return Ok(0);
-        }
-        if self.current.position() as usize == self.current.get_ref().len() {
-            match self.rx.recv_timeout(Duration::from_millis(100)) {
-                Ok(data) => self.current = io::Cursor::new(data),
-                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(0),
-                Err(_) => return Err(io::ErrorKind::TimedOut.into()),
-            }
-        }
-        self.current.read(out)
-    }
-}
-
-impl RasterStream for Stream {
-    fn push(&self, seq: u32, data: &[u8]) -> bool {
-        let Ok(mut sender) = self.tx.lock() else {
-            return false;
-        };
-        let Some((expected, tx)) = sender.take() else {
-            return false;
-        };
-        if expected != seq || data.len() > 32768 {
-            return false;
-        }
-        if data.is_empty() {
-            return true;
-        }
-        if seq == u32::MAX || tx.try_send(data.to_vec()).is_err() {
-            return false;
-        }
-        *sender = Some((seq + 1, tx));
-        true
-    }
+    ingress: Arc<Ingress>,
 }
 
 fn stream(raster: &InlineRaster) -> Option<&Stream> {
@@ -112,7 +72,7 @@ pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
     if reserve + bytes > budget {
         return None;
     }
-    let (tx, rx) = mpsc::sync_channel(64);
+    let (ingress, input) = Ingress::open();
     let stream = Stream {
         player: Arc::new(Player::new(bytes, h[16])),
         info: StreamInfo {
@@ -120,11 +80,8 @@ pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
             has_audio: h[17] & 1 != 0,
             av1: h[17] & 2 != 0,
         },
-        tx: Mutex::new(Some((1, tx))),
-        input: Mutex::new(Some(StreamInput {
-            rx,
-            current: io::Cursor::default(),
-        })),
+        ingress,
+        input: Mutex::new(Some(input)),
     };
     InlineRaster::new(w, hgt, vec![0; bytes])?.with_stream(id, reserve, Arc::new(stream))
 }
@@ -174,20 +131,28 @@ pub fn stop_stream_audio(raster: &InlineRaster) {
     if let Some(stream) = stream(raster) {
         if let Ok(mut state) = stream.player.state.lock() {
             state.owner = None;
+            stream.player.space.notify_all();
         }
     }
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
+        self.ingress.close();
         self.player.cancel();
     }
 }
 
 const PREFETCH: usize = 3;
 const POLL: Duration = Duration::from_millis(6);
-const LEASE: Duration = Duration::from_millis(1500);
+// A transient compositor stall must not destroy the audio decoder. An
+// explicit detach still revokes ownership immediately, including at startup.
+const LEASE: Duration = Duration::from_secs(5);
+const AUDIO_START: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(10);
+// A full pre-roll queue makes no further progress until the window's first
+// paint (e.g. shader compilation). Keep this wait bounded separately.
+const FIRST_PAINT: Duration = Duration::from_secs(60);
 
 struct Player {
     state: Mutex<State>,
@@ -219,6 +184,29 @@ impl State {
         Duration::from_secs_f64(index.saturating_sub(1) as f64 / self.fps as f64)
     }
 
+    fn idle_timeout(&self) -> Duration {
+        if self.current.index == 0 && !self.queue.is_empty() {
+            FIRST_PAINT
+        } else {
+            IDLE
+        }
+    }
+
+    fn expired(&self, now: Instant) -> bool {
+        let last = self.visible.min(self.progress);
+        now.saturating_duration_since(last) >= self.idle_timeout()
+    }
+
+    fn has_lease(&self, now: Instant) -> bool {
+        let timeout = if self.current.index == 0 {
+            self.idle_timeout()
+        } else {
+            LEASE
+        };
+        self.owner
+            .is_some_and(|ts| now.saturating_duration_since(ts) < timeout)
+    }
+
     fn position(&mut self, now: Instant) -> Duration {
         if let Some((at, pts)) = self.audio {
             // ffplay reports the SDL playback head (not the write head).
@@ -227,8 +215,10 @@ impl State {
         }
         let (at, pts) = *self.origin.get_or_insert((now, Duration::ZERO));
         let delta = now.saturating_duration_since(at);
-        if self.awaiting_audio && self.audio.is_none() && delta < Duration::from_millis(300) {
-            return Duration::ZERO;
+        if self.awaiting_audio && self.audio.is_none() {
+            // The sink may still be initializing. Once the grace period is
+            // exhausted, advance from zero rather than jumping over it.
+            return delta.saturating_sub(AUDIO_START);
         }
         pts.saturating_add(delta)
     }
@@ -236,6 +226,11 @@ impl State {
     fn present(&mut self, now: Instant) -> StreamSample {
         let mut next_in = Some(POLL);
         if !self.queue.is_empty() {
+            if self.current.index == 0 {
+                // Acknowledge the pre-roll before switching to the shorter
+                // running watchdog, even if the producer hasn't resumed yet.
+                self.progress = Instant::now();
+            }
             let position = self.position(now);
             // If a compositor missed its deadline, present the newest frame
             // already due instead of displaying a backlog in slow motion.
@@ -305,11 +300,25 @@ impl Player {
             if pipe.read_exact(&mut rgba).is_err() {
                 break;
             }
-            let state = self.state.lock().unwrap();
-            let mut state = self
-                .space
-                .wait_while(state, |s| !self.stopped() && s.queue.len() == PREFETCH)
-                .unwrap();
+            let mut state = self.state.lock().unwrap();
+            while !self.stopped() && state.queue.len() == PREFETCH {
+                // Keep the most recent due picture and all future pictures.
+                // Reclaim superseded frames even when a render thread stalls.
+                // Never start the clock until the first owner sampled a frame.
+                if state.origin.is_some() {
+                    let next = state.pts(state.queue[1].index);
+                    let now = Instant::now();
+                    let position = state.position(now);
+                    if next <= position {
+                        state.queue.pop_front();
+                        break;
+                    }
+                    let wait = (next - position).min(Duration::from_millis(100));
+                    state = self.space.wait_timeout(state, wait).unwrap().0;
+                } else {
+                    state = self.space.wait(state).unwrap();
+                }
+            }
             if self.stopped() {
                 break;
             }
@@ -338,6 +347,7 @@ impl Player {
                             && state.audio.is_none_or(|(_, prev)| pts >= prev)
                         {
                             state.audio = Some((now, pts));
+                            self.space.notify_all();
                         }
                     }
                     line.clear();
@@ -453,12 +463,22 @@ impl Drop for Slot {
     }
 }
 
-fn run(
-    player: &Arc<Player>,
-    mut input: StreamInput,
-    size: (u32, u32),
-    audio: bool,
-) -> io::Result<()> {
+fn feed_pipe(owner: &Player, mut input: StreamInput, mut sink: impl Write) {
+    let mut buffer = [0; 32768];
+    while !owner.stopped() {
+        match input.read(&mut buffer) {
+            Err(e) if e.kind() == io::ErrorKind::TimedOut => continue,
+            Ok(0) | Err(_) => break,
+            Ok(n) => {
+                if sink.write_all(&buffer[..n]).is_err() {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) -> io::Result<()> {
     let previous = ACTIVE.fetch_add(1, Ordering::Relaxed);
     let _slot = Slot;
     if previous >= 4 || player.stopped() {
@@ -467,83 +487,61 @@ fn run(
     player.state.lock().unwrap().progress = Instant::now();
     let mut video = video(size)?;
     let mut audio = if audio { sound().ok() } else { None };
-    let mut video_in = video.0.stdin.take().unwrap();
+    let video_in = video.0.stdin.take().unwrap();
     let audio_in = audio.as_mut().and_then(|child| child.0.stdin.take());
     let stdout = video.0.stdout.take().unwrap();
     let bytes = (size.0 * size.1 * 4) as usize;
-    let owner = player.clone();
-    let frames = thread::Builder::new().spawn(move || owner.frames(stdout, bytes))?;
-    if let Some(pipe) = audio.as_mut().and_then(|child| child.0.stderr.take()) {
-        let owner = player.clone();
+    // Give sound its own cursor over the bounded encoded data. Neither
+    // ffplay nor FFmpeg can throttle the other on a full OS pipe.
+    let mut sound_writer = None;
+    let mut clock = None;
+    if let (Some(sink), Some(pipe)) = (
+        audio_in,
+        audio.as_mut().and_then(|child| child.0.stderr.take()),
+    ) {
         player.state.lock().unwrap().awaiting_audio = true;
-        thread::Builder::new().spawn(move || owner.audio_clock(pipe))?;
+        let owner = player.clone();
+        clock = Some(thread::Builder::new().spawn(move || owner.audio_clock(pipe))?);
+        let owner = player.clone();
+        let track = input.audio_reader();
+        sound_writer = Some(thread::Builder::new().spawn(move || {
+            let state = owner.state.lock().unwrap();
+            let state = owner
+                .space
+                .wait_while(state, |s| {
+                    !owner.stopped() && s.owner.is_some() && s.current.index == 0
+                })
+                .unwrap();
+            if state.owner.is_none() || owner.stopped() {
+                return;
+            }
+            drop(state);
+            feed_pipe(&owner, track, sink);
+        })?);
     }
     let owner = player.clone();
-    let writer = thread::Builder::new().spawn(move || {
-        // Feed video immediately. Buffer only the compressed prefix destined
-        // for the audio device until the first frame is actually presented.
-        // Without this gate a slow decoder startup can lose a whole clip.
-        const PREROLL: usize = 512 * 1024;
-        let mut audio_in = audio_in;
-        let mut pending = Vec::with_capacity(if audio_in.is_some() { PREROLL } else { 0 });
-        let mut started = false;
-        let mut buffer = [0; 32768];
-        while !owner.stopped() {
-            let n = match input.read(&mut buffer) {
-                Err(e) if e.kind() == io::ErrorKind::TimedOut => 0,
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            if video_in.write_all(&buffer[..n]).is_err() {
-                break;
-            }
-            if let Some(sink) = &mut audio_in {
-                if !started {
-                    started = owner.state.lock().unwrap().current.index != 0;
-                }
-                if !started && pending.len() + n <= PREROLL {
-                    pending.extend_from_slice(&buffer[..n]);
-                    continue;
-                }
-                // Above the preroll limit prefer a live, bounded pipeline.
-                started = true;
-                if sink
-                    .write_all(&pending)
-                    .and_then(|()| sink.write_all(&buffer[..n]))
-                    .is_err()
-                {
-                    audio_in = None;
-                }
-                pending.clear();
-            }
-        }
-        // A short stream can arrive entirely before the first decoded frame.
-        drop(video_in);
-        if let Some(mut sink) = audio_in.filter(|_| !pending.is_empty()) {
-            let state = owner.state.lock().unwrap();
-            let guard = owner
-                .space
-                .wait_while(state, |s| !owner.stopped() && s.current.index == 0)
-                .unwrap();
-            drop(guard);
-            if !owner.stopped() {
-                let _ = sink.write_all(&pending);
-            }
-        }
-    })?;
+    let frames = thread::Builder::new().spawn(move || owner.frames(stdout, bytes))?;
+    let owner = player.clone();
+    let writer = thread::Builder::new().spawn(move || feed_pipe(&owner, input, video_in))?;
     loop {
         let lease = {
             let state = player.state.lock().unwrap();
-            if player.stopped() || state.visible.elapsed() > IDLE || state.progress.elapsed() > IDLE
-            {
+            if player.stopped() || state.expired(Instant::now()) {
                 break;
             }
-            state.owner.is_some_and(|ts| ts.elapsed() < LEASE)
+            state.has_lease(Instant::now())
         };
         if let Some(child) = &mut audio {
             if !lease || child.0.try_wait()?.is_some() {
                 audio = None;
-                player.state.lock().unwrap().awaiting_audio = false;
+                let mut state = player.state.lock().unwrap();
+                if state.awaiting_audio && state.audio.is_none() && state.origin.is_some() {
+                    let now = Instant::now();
+                    let at = state.position(now);
+                    state.origin = Some((now, at));
+                }
+                state.awaiting_audio = false;
+                player.space.notify_all();
             }
         }
         if frames.is_finished()
@@ -560,6 +558,9 @@ fn run(
     drop((video, audio));
     let _ = writer.join();
     let _ = frames.join();
+    for worker in [sound_writer, clock].into_iter().flatten() {
+        let _ = worker.join();
+    }
     Ok(())
 }
 
@@ -588,6 +589,62 @@ mod tests {
         assert_eq!(last.index, 3);
         assert_eq!(last.next_in, None);
         assert_eq!(sample.rgba[0], 1);
+    }
+
+    #[test]
+    fn cold_window_can_acknowledge_preroll_after_decoder_idle_deadline() {
+        let player = Player::new(4, 24);
+        let mut s = player.state.lock().unwrap();
+        let now = Instant::now();
+        let start = now - Duration::from_secs(30);
+        s.visible = start;
+        s.progress = start;
+        s.owner = Some(start);
+        assert!(s.expired(now)); // A decoder that never produced a frame.
+        s.queue.push_back(Frame {
+            index: 1,
+            rgba: Arc::new(vec![1; 4]),
+        });
+        assert!(!s.expired(now));
+        assert!(s.has_lease(now));
+        assert!(s.expired(start + FIRST_PAINT));
+        s.visible = now;
+        s.owner = Some(now);
+        assert_eq!(s.present(now).index, 1);
+        assert!(!s.expired(now));
+        assert!(s.expired(now + IDLE));
+        assert!(!s.has_lease(now + LEASE));
+    }
+
+    #[test]
+    fn cold_start_and_stalls_do_not_revoke_an_active_lease() {
+        let player = Player::new(4, 24);
+        let mut s = player.state.lock().unwrap();
+        let start = Instant::now();
+        s.owner = Some(start);
+        assert!(s.has_lease(start + Duration::from_secs(7)));
+        s.current.index = 1;
+        assert!(s.has_lease(start + Duration::from_secs(3)));
+        assert!(!s.has_lease(start + LEASE));
+        s.owner = None;
+        assert!(!s.has_lease(start));
+        s.awaiting_audio = true;
+        assert_eq!(s.position(start), Duration::ZERO);
+        assert_eq!(
+            s.position(start + Duration::from_millis(900)),
+            Duration::ZERO
+        );
+        assert_eq!(s.position(start + AUDIO_START + POLL), POLL);
+    }
+
+    #[test]
+    fn decoder_can_catch_up_before_the_compositor_resumes() {
+        let player = Player::new(4, 24);
+        player.state.lock().unwrap().origin = Some((Instant::now(), Duration::from_secs(4)));
+        player.frames(&[0; 4 * 72][..], 4);
+        let mut state = player.state.lock().unwrap();
+        assert_eq!(state.queue.len(), PREFETCH);
+        assert_eq!(state.present(Instant::now()).index, 72);
     }
 
     #[test]
@@ -624,3 +681,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "stream_clock_tests.rs"]
+mod clock_tests;

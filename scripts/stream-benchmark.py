@@ -11,6 +11,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import shutil
 import statistics
 import struct
 import subprocess
@@ -20,7 +21,8 @@ from inline_media import packet
 from stream_media import MAGIC, CHUNK_SIZE
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT = ROOT / "crates/jterm_media/target/debug/examples/latency"
+DEFAULT = ROOT / "crates/jterm_media/target/debug/examples" / (
+    "latency.exe" if os.name == "nt" else "latency")
 
 
 def fixtures(directory):
@@ -47,6 +49,7 @@ def fixtures(directory):
 
 def run(exe, data):
     env = dict(os.environ, JTERM_MEDIA_AUDIO="0", JTERM_MEDIA_HWACCEL="off")
+    env.setdefault("JTERM_MEDIA_FFMPEG_DIR", str(Path(shutil.which("ffmpeg")).absolute().parent))
     record = json.loads(subprocess.check_output([exe], input=data, env=env, timeout=30))
     if record["frames"] != 48 or len(record["changes_ms"]) != 2:
         raise RuntimeError(f"expected 48 frames and one colour transition, got {record}")
@@ -56,6 +59,8 @@ def run(exe, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=DEFAULT)
+    parser.add_argument("--baseline", type=Path,
+                        help="compare two streaming executables instead of file and stream")
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -64,11 +69,15 @@ def main():
     exe = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
         inputs = fixtures(Path(tmp))
+    binaries = dict(file=exe, stream=exe)
+    if args.baseline:
+        inputs = dict(baseline=inputs["stream"], current=inputs["stream"])
+        binaries = dict(baseline=args.baseline.resolve(strict=True), current=exe)
     trials = {name: [] for name in inputs}
     for i in range(args.runs + 1):
-        order = ("stream", "file") if i % 2 else ("file", "stream")
+        order = reversed(inputs) if i % 2 else inputs
         for name in order:
-            record = run(exe, inputs[name])
+            record = run(binaries[name], inputs[name])
             if i:
                 trials[name].append(record)
     summary = {}

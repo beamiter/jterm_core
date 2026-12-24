@@ -23,7 +23,7 @@ small files and does not require any program on the sender.
 The sender groups small packets into Matroska clusters. The default
 `--cluster-ms 100` keeps the muxing delay short. On a slow PTY or a
 software renderer, a longer duration (up to 500 ms) can reduce the number
-of small writes that occupy the 64 input slots. The initial read burst
+of small writes on the PTY. The initial read burst
 covers one cluster plus 200 ms. Larger clusters can increase buffering
 latency. A cluster may span several envelopes, especially for high-bitrate
 video. This setting does not increase the receiver's memory limit or
@@ -77,19 +77,33 @@ the 100 ms input timeout. Check support first. A consumed compressed stream
 cannot be replayed by a second decoder.
 
 The FFmpeg path uses a separate playback worker, three queued future frames,
-a 64-packet input channel, up to 512 KiB compressed audio preroll and at
+a 2 MiB compressed ring shared by the audio and video readers, and at
 most four concurrent players per process. No frame count or duration cap
 from the short-file path applies. Dimensions are limited to 921,600 pixels
 and 1,920 per axis. The raster reserves seven RGBA surfaces plus 3 MiB
 against the terminal's 32 MiB budget. This covers retained payload, excluding
 codec internals, child processes and frontend-specific retained textures.
 Players stop on last-owner drop or ten seconds without progress or visible
-sampling. The audio lease expires after 1.5 seconds.
+sampling. A decoded picture waiting for the first paint gets a separate
+60-second window, including the pending audio owner. This covers cold GPU
+initialization while keeping a silent or stalled input on the shorter timer.
+Once presenting, a 5-second lapse in owner sampling stops
+audio even when an observer is still visible. Explicit detach revokes the
+lease immediately. A missing renewal is a watchdog, not a substitute for
+calling `stop_stream_audio` when hiding or detaching a view.
 
-The audio process accepts the compressed prefix once a frame is presented,
-or when the bounded preroll fills. Playback samples ffplay's reported audio
-clock, extrapolates between observations and falls back to monotonic time
-when no device clock is available. Late draws skip stale frames. This is
+Ingress is bounded by unread bytes, so fragmenting the same data into many
+small envelopes does not use up additional queue slots. Each worker reads
+through its own cursor. A blocked video pipe no longer serializes all writes
+to ffplay. The ring reclaims bytes once both readers have consumed them.
+Overflow still closes the stream. The video worker also discards superseded
+frames when the view misses a refresh and retains the latest due picture.
+
+The sound worker waits until a picture is presented. Playback samples
+ffplay's reported audio clock and extrapolates between observations. It
+waits up to two seconds for the first device timestamp, then advances from
+zero on a monotonic clock if no device timestamp arrived. A failed device
+open releases the wait on process exit. This is
 a software clock estimate. It cannot measure sound at a speaker or display
 scanout. The FFmpeg path supplies CPU frames. The optional GTK GStreamer
 pipeline and native WGPU texture imports can preserve GPU storage when a
@@ -106,8 +120,8 @@ python3 scripts/native-media-smoke.py BINARY --stream 34 --out evidence
 ```
 
 The headless test feeds the sender's bytes to a real terminal parser,
-checks every one-second colour transition and measures the tone in two
-sections of SDL disk output. The benchmark rewraps a fixed set of H.264
+checks every one-second colour transition, tests the tone near both ends
+and checks for silent 100 ms blocks throughout SDL disk output. The benchmark rewraps a fixed set of H.264
 frames in MP4 and Matroska, performs one warmup pair and alternates trial
 order. Times run from the first received chunk to a decoded frame, excluding
 input generation, IPC to a separate UI and display latency. The X11 window
@@ -116,16 +130,26 @@ colour change is observed. Its sampling and audio buffering affect those
 measurements. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
 `--mute` for video without an audio track. To distinguish slow window
 initialization from playback, use `--settle SECONDS` to delay the sender
-after the shell starts. The default is 0.7 seconds. The delay is recorded
+after the shell starts. The default is zero. The delay is recorded
 in `settle_seconds` and excluded from the first-frame timing. On slow
 software renderers, `--stream-width 160 --stream-fps 12` exercises a
 160×90 stream at half the default rate. The window report records the
 encoded dimensions and frame rate. Pass the same `--cluster-ms` value
 to the smoke test to reproduce a sender's muxing settings. For Ember or
 Frost, `--compact` requests a 560×380 window within the same 1200×800
-Xvfb display. Each observed marker is validated against a full screenshot.
-A manual GitHub Actions matrix
-is available in `.github/workflows/media-stream.yml` for headless playback
+Xvfb display. Without renderer flags the streaming test uses the application's
+default window and renderer, an isolated shell and explicit SDL disk audio.
+The sender uses its normal encoding settings on a 320×180, 24 fps fixture.
+Each second marker is validated against a full screenshot. For up to 170
+seconds a separate X11 scanline probe reads 12-bit frame numbers. The
+result is a lower bound, subject to poll jitter. The raw timestamps are in
+`frames.json`. A color pass alone is not a smoothness test. PCM statistics
+count non-silent 100 ms blocks as well as the final 440 Hz reference.
+At the default 24 fps, the X11 test requires the final frame number.
+If sound is enabled, it also requires no internal gaps of one complete
+block or more and at most two missing blocks at the ends. Run
+`python3 scripts/test-stream-probe.py` to test the probes in isolation.
+A manual GitHub Actions matrix is available in `.github/workflows/media-stream.yml` for headless playback
 on Linux, macOS and Windows.
 
 To also stress input size independently of duration, run the following
@@ -136,3 +160,52 @@ traffic includes base64 framing.
 ```sh
 python3 scripts/stream-e2e.py --motion --mute --seconds 15 --out traffic.json
 ```
+
+
+### Stalls, real desktops and platform checks
+
+The following tests require FFmpeg and ffplay from the same trusted
+directory. Run the tests from the repository root after building the
+latency example. On Windows use a Python 3 launcher and an absolute
+`JTERM_MEDIA_FFMPEG_DIR` pointing at the binaries.
+
+```sh
+python3 scripts/stream-resilience.py --out resilience.json --fixture-out sample.mkv
+JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$PWD/test.pcm" \
+  JTERM_BENCH_MATROSKA="$PWD/sample.mkv" \
+  cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
+  --lib reported_audio_clock -- --ignored --nocapture
+```
+
+The stress harness prebuffers a fixed input and separately delays view
+startup by 2.6 seconds, suppresses presentation for 2.5 seconds after two
+seconds of playback, and fragments input into 512-byte packets. It checks
+frame completion, active audio blocks, gaps and the final tone. Supply
+`--baseline BINARY` to compare another library using the same instrumented
+latency example. The optional Rust clock test compares the selected video
+PTS to the extrapolated FFplay clock. It reports observations more than
+250 ms old separately and measures time to get within two frames after
+the pause. Neither the SDL write head nor this internal clock test measures
+the physical speaker-to-display delay.
+
+To check a native window on Linux, macOS or Windows, install Pillow and
+NumPy and run this inside the visible terminal under test. Keep it on the
+primary display with the image unobstructed. The tool uses the alternate
+screen, samples the desktop in memory and saves only timestamps and frame
+numbers. Allow screen capture for the test application on macOS. The
+terminal must support JTS over its PTY. Use an X11 session or working
+screen capture backend on Linux.
+
+```sh
+python3 scripts/stream-desktop.py --capture-display --seconds 34 --out visible.json
+python3 scripts/stream-desktop.py --capture-display --seconds 34 --av1 --out visible-av1.json
+```
+
+This test checks visible frame numbers and end of stream. It does not
+capture or verify device audio. Report the actual OS, adapter, decoder
+and renderer along with the JSON. The manual workflow's optional
+`hardware_pool` selects preconfigured self-hosted runners labeled
+`jterm-media` plus their OS. The workflow is headless even on physical
+runners. It requires Rust 1.89 or later, Bash, Python 3 and FFmpeg with
+libx264, libsvtav1, libopus and SDL ffplay. Do not equate a workflow
+passing with proof of GPU-only presentation or real screen timing.

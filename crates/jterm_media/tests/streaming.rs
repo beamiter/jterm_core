@@ -108,7 +108,7 @@ fn reservations_and_dropped_or_replayed_envelopes_are_bounded() {
     assert!(add(&mut store).is_none());
     let sink = placement.raster.stream().unwrap();
     for seq in 1..=64 {
-        assert!(sink.push(seq, b"a"));
+        assert!(sink.push(seq, &[1; 32768]));
     }
     assert!(!sink.push(65, b"a"));
     let mut received = vec![];
@@ -116,7 +116,7 @@ fn reservations_and_dropped_or_replayed_envelopes_are_bounded() {
         .unwrap()
         .read_to_end(&mut received)
         .unwrap();
-    assert_eq!(received.len(), 64);
+    assert_eq!(received.len(), 64 * 32768);
     drop(placement);
     assert_eq!(store.retained_bytes(), 0);
     let replacement = add(&mut store).unwrap();
@@ -160,4 +160,20 @@ fn observer_before_owner_leaves_the_single_decoder_input_intact() {
     let mut bytes = Vec::new();
     input.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, b"prefixsuffix");
+}
+
+#[test]
+fn tiny_packets_can_accumulate_during_cold_window_startup() {
+    let raster = decode_extended(&open(4), usize::MAX).unwrap();
+    let sink = raster.stream().unwrap();
+    for seq in 1..=4096 {
+        assert!(sink.push(seq, &[seq as u8]));
+    }
+    assert!(sink.push(4097, &[]));
+    let mut received = vec![];
+    take_stream_input(&raster)
+        .unwrap()
+        .read_to_end(&mut received)
+        .unwrap();
+    assert_eq!(received, (1..=4096).map(|i| i as u8).collect::<Vec<_>>());
 }

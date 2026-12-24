@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+from stream_pcm import pcm_activity
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -84,7 +86,9 @@ def exercise(args, binary, tmp):
                   platform=platform.platform(), runner=args.runner)
     if not args.mute:
         result.update(tone_amplitude=[tone(audio, 1), tone(audio, args.seconds - 2)],
-                      sdl_seconds=audio.stat().st_size / 192000)
+                      sdl_seconds=audio.stat().st_size / 192000, pcm=pcm_activity(audio))
+        if result["pcm"]["longest_gap_ms"] or result["pcm"]["active_blocks"] < args.seconds * 10 - 2:
+            raise RuntimeError(f"interrupted or incomplete audio {result['pcm']}")
     elif audio.exists():
         raise RuntimeError("muted stream opened an audio device")
     return result

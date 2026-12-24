@@ -9,6 +9,20 @@ use std::{
 };
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Simulate a late compositor without stopping VT input or the media
+    // workers. Values are opt-in and affect only this benchmark executable.
+    let delay = |name| {
+        std::env::var(name)
+            .ok()
+            .and_then(|s| s.parse::<u64>().ok())
+            .map(|ms| Duration::from_millis(ms.min(9000)))
+            .unwrap_or_default()
+    };
+    let startup = delay("JTERM_BENCH_STARTUP_MS");
+    let stall = delay("JTERM_BENCH_STALL_MS");
+    let trace = std::env::var_os("JTERM_BENCH_TRACE").is_some();
+    let mut timeline = Vec::new();
+    let mut claimed = None;
     let mut term = Terminal::new(30, 120)?;
     enable_graphics(&mut term, (8, 16));
     let (send, receive) = mpsc::sync_channel(8);
@@ -27,7 +41,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut feed = Duration::ZERO;
     let mut longest = Duration::ZERO;
     let mut next = Some(Duration::ZERO);
-    let mut first = None;
+    let mut first: Option<Instant> = None;
     let mut last = 0;
     let mut shown = 0;
     let mut start = None;
@@ -75,6 +89,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         };
         let now = Instant::now();
+        if let Some(claim) = claimed {
+            let during_startup = first.is_none() && now.duration_since(claim) < startup;
+            let stalled = first.is_some_and(|at| {
+                let elapsed = now.duration_since(at);
+                elapsed >= Duration::from_secs(2) && elapsed < Duration::from_secs(2) + stall
+            });
+            if during_startup || stalled {
+                next = Some(Duration::from_millis(5));
+                continue;
+            }
+        } else {
+            claimed = Some(now);
+        }
         let (index, pixel) = if let Some(frame) = sample_stream(image, now, true) {
             next = frame.next_in;
             (frame.index, [frame.rgba[0], frame.rgba[2]])
@@ -88,6 +115,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             active = now;
             last = index;
             shown += 1;
+            if trace && timeline.len() < 32768 {
+                timeline.push((index, now.duration_since(start.unwrap()).as_micros()));
+            }
             let origin = *first.get_or_insert(now);
             let red = pixel[0] > pixel[1];
             if previous != Some(red) {
@@ -101,7 +131,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let ready = first
                 .ok_or("decoder ended without a frame")?
                 .duration_since(start.unwrap());
-            println!("{{\"stream\":{},\"input_bytes\":{},\"charged_bytes\":{},\"feed_us\":{},\"max_feed_us\":{},\"first_us\":{},\"frames\":{},\"shown\":{},\"changes_ms\":{:?}}}",
+            let trace_json = if trace {
+                let samples = timeline
+                    .iter()
+                    .map(|(i, us)| format!("[{i},{us}]"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                format!(",\"samples\":[{samples}]")
+            } else {
+                String::new()
+            };
+            println!("{{\"stream\":{},\"input_bytes\":{},\"charged_bytes\":{},\"feed_us\":{},\"max_feed_us\":{},\"first_us\":{},\"frames\":{},\"shown\":{},\"changes_ms\":{:?}{trace_json}}}",
                 image.is_stream(), bytes, image.retained_bytes(), feed.as_micros(), longest.as_micros(),
                 ready.as_micros(), last, shown, changes);
             return Ok(());
