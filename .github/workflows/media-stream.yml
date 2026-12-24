@@ -56,7 +56,12 @@ jobs:
           "$py" scripts/stream-e2e.py --out h264.json
           "$py" scripts/stream-e2e.py --av1 --out av1.json
           "$py" scripts/stream-resilience.py --out resilience.json
-          "$py" scripts/stream-benchmark.py --runs 5 --out timing.json
+          # The short MP4 decoder needs Linux memfd. JTS streams use pipes on all OSes.
+          if [ "$RUNNER_OS" = Linux ]; then
+            "$py" scripts/stream-benchmark.py --runs 5 --out timing.json
+          else
+            "$py" scripts/stream-benchmark.py --stream-only --runs 5 --out timing.json
+          fi
       - name: Print raw measurements
         if: always()
         shell: bash

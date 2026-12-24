@@ -4,6 +4,7 @@
 Build with cargo build --manifest-path crates/jterm_media/Cargo.toml --locked
 --features ffmpeg --example latency. Run with an idle CPU. Sender and UI time
 are excluded. Each trial spawns a fresh application including codec processes.
+Use --stream-only on macOS and Windows. The MP4 receiver requires Linux.
 """
 import argparse
 import json
@@ -25,7 +26,7 @@ DEFAULT = ROOT / "crates/jterm_media/target/debug/examples" / (
     "latency.exe" if os.name == "nt" else "latency")
 
 
-def fixtures(directory):
+def fixtures(directory, *, include_file=True):
     mp4 = directory / "source.mp4"
     subprocess.run([
         "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
@@ -44,7 +45,9 @@ def fixtures(directory):
     parts.append(b"")
     stream = b"".join(packet(prefix + struct.pack(">I", seq) + data)
                       for seq, data in enumerate(parts))
-    return {"file": packet(mp4.read_bytes()), "stream": stream}
+    inputs = {"file": packet(mp4.read_bytes())} if include_file else {}
+    inputs["stream"] = stream
+    return inputs
 
 
 def run(exe, data):
@@ -59,8 +62,11 @@ def run(exe, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=DEFAULT)
-    parser.add_argument("--baseline", type=Path,
-                        help="compare two streaming executables instead of file and stream")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--baseline", type=Path,
+                      help="compare two streaming executables instead of file and stream")
+    mode.add_argument("--stream-only", action="store_true",
+                      help="measure one streaming executable without the Linux MP4 receiver")
     parser.add_argument("--runs", type=int, default=7)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
@@ -68,8 +74,8 @@ def main():
         parser.error("--runs must be positive")
     exe = args.binary.resolve(strict=True)
     with tempfile.TemporaryDirectory() as tmp:
-        inputs = fixtures(Path(tmp))
-    binaries = dict(file=exe, stream=exe)
+        inputs = fixtures(Path(tmp), include_file=not (args.stream_only or args.baseline))
+    binaries = dict.fromkeys(inputs, exe)
     if args.baseline:
         inputs = dict(baseline=inputs["stream"], current=inputs["stream"])
         binaries = dict(baseline=args.baseline.resolve(strict=True), current=exe)
@@ -87,7 +93,8 @@ def main():
             values = sorted(r[metric] for r in records)
             summary[name][metric] = {"median": statistics.median(values),
                                      "p95": values[math.ceil(len(values) * .95) - 1]}
-    result = dict(platform=platform.platform(), runs=args.runs, warmup_pairs=1,
+    result = dict(platform=platform.platform(), runs=args.runs, warmup_rounds=1,
+                  warmup_pairs=1 if len(inputs) == 2 else 0,
                   ffmpeg=subprocess.check_output(["ffmpeg", "-version"], text=True).splitlines()[0],
                   fixture="320x180 24fps 2s identical H264, no audio, prebuffered",
                   summary=summary, trials=trials)
