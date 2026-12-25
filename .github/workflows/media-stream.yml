@@ -3,6 +3,10 @@ name: Stream playback
 on:
   workflow_dispatch:
     inputs:
+      macos_intel:
+        description: Use hosted macOS 15 Intel when ARM64 capacity is unavailable
+        default: false
+        type: boolean
       hardware_pool:
         description: Use preconfigured self-hosted jterm-media machines
         default: false
@@ -19,7 +23,7 @@ jobs:
         include:
           - hosted: ubuntu-24.04
             system: Linux
-          - hosted: macos-15
+          - hosted: ${{ inputs.macos_intel && !inputs.hardware_pool && 'macos-15-intel' || 'macos-15' }}
             system: macOS
           - hosted: windows-2025
             system: Windows
