@@ -121,12 +121,17 @@ fn poll_stream(
             state.owner = Some(state.visible);
         }
         // A mirror must not acknowledge a draw on behalf of the owner.
+        let queued = state.queue.len();
         let sample = if (preroll || !owner) && state.origin.is_none() {
             state.preview()
         } else {
             state.present(now)
         };
-        player.space.notify_all();
+        // Both waiters need a wakeup on the first acknowledged frame. An
+        // unchanged repaint or a mirror preview cannot unblock either one.
+        if state.queue.len() < queued {
+            player.space.notify_all();
+        }
         sample
     };
     if !owner {
@@ -197,6 +202,9 @@ struct State {
     owner: Option<Instant>,
     current: Frame,
     queue: VecDeque<Frame>,
+    // One retired surface fits the existing six-frame decoder reservation
+    // (current, three queued, one being read and one waiting for reuse).
+    spare: Option<Arc<Vec<u8>>>,
     ended: bool,
     // Each observation pairs an instant with the media time at that instant.
     origin: Option<(Instant, Duration)>,
@@ -279,7 +287,8 @@ impl State {
                     }
                     break;
                 }
-                self.current = self.queue.pop_front().unwrap();
+                let next = self.queue.pop_front().unwrap();
+                self.spare = Some(std::mem::replace(&mut self.current, next).rgba);
             }
         }
         if self.ended && self.queue.is_empty() {
@@ -307,6 +316,7 @@ impl Player {
                     rgba: Arc::new(vec![0; bytes]),
                 },
                 queue: VecDeque::with_capacity(PREFETCH),
+                spare: None,
                 ended: false,
                 origin: None,
                 audio: None,
@@ -328,11 +338,17 @@ impl Player {
     }
 
     fn frames(&self, mut pipe: impl Read, bytes: usize) {
+        let mut retired: Option<Arc<Vec<u8>>> = None;
         for index in 1..usize::MAX {
             if self.stopped() {
                 break;
             }
-            let mut rgba = vec![0; bytes];
+            // A compositor or a mirror may still hold a sample. Never mutate
+            // it or copy its old pixels just to overwrite the whole surface.
+            let mut rgba = retired
+                .take()
+                .and_then(Arc::into_inner)
+                .unwrap_or_else(|| vec![0; bytes]);
             if pipe.read_exact(&mut rgba).is_err() {
                 break;
             }
@@ -346,7 +362,7 @@ impl Player {
                     let now = Instant::now();
                     let position = state.position(now);
                     if next <= position {
-                        state.queue.pop_front();
+                        state.spare = state.queue.pop_front().map(|frame| frame.rgba);
                         break;
                     }
                     let wait = (next - position).min(Duration::from_millis(100));
@@ -363,6 +379,7 @@ impl Player {
                 index,
                 rgba: Arc::new(rgba),
             });
+            retired = state.spare.take();
         }
     }
 
@@ -603,6 +620,26 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decoder_reuses_only_exclusive_surfaces_and_discards_short_reads() {
+        for shared in [false, true] {
+            let player = Player::new(4, 24);
+            let surface = Arc::new(vec![7; 4]);
+            let pixels = surface.as_ptr();
+            let snapshot = shared.then(|| surface.clone());
+            player.state.lock().unwrap().spare = Some(surface);
+            player.frames(&[1, 1, 1, 1, 2, 2, 2, 2, 3][..], 4);
+            let state = player.state.lock().unwrap();
+            assert_eq!(state.queue.len(), 2);
+            let second = &state.queue[1].rgba;
+            assert_eq!(second.as_slice(), &[2; 4]);
+            assert_eq!(second.as_ptr() == pixels, !shared);
+            if let Some(snapshot) = snapshot {
+                assert_eq!(snapshot.as_slice(), &[7; 4]);
+            }
+        }
+    }
 
     #[test]
     fn late_compositor_skips_expired_frames_without_copying() {

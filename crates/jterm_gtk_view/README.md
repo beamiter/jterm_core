@@ -81,10 +81,13 @@ The GL path needs GStreamer OpenGL. The two software options use
 For a device run, launch the terminal with `JTERM_MEDIA_GTK=auto` and
 `JTERM_MEDIA_TRACE=1`. Stream a trusted video, then check the application's
 stderr for the selected decoder, negotiated `memory:DMABuf` caps,
-`same-dmabuf=true` and `texture=GdkDmabufTexture`. The first-buffer probes
-compare every plane's GstMemory identity without mapping its pixels. The
-texture comes from the scene node submitted to GTK. These checks cover
-delivery through GSK. They cannot detect driver-internal copies or prove
+`texture=GdkDmabufTexture` and the summary printed when the player closes.
+Require matching nonzero decoded, delivered and matched counts,
+`same-dmabuf=true` and `all-imported=true`. For each buffer the probes
+compare timestamps and every plane's GstMemory identity without mapping
+pixels. Only one pending buffer is held. Texture counts cover the GSK nodes
+observed at draw time. They can differ from buffer counts when GTK repeats
+or skips a picture. These checks cannot detect driver-internal copies or prove
 direct scanout. GLMemory shares the final texture with GTK but still uploads
 decoded software frames.
 

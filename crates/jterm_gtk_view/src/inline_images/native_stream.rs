@@ -74,7 +74,7 @@ impl Mode {
         // thread. Clocked audio and video sinks share the pipeline base time.
         let queue = "queue max-size-buffers=12 max-size-bytes=524288 max-size-time=300000000";
         let mut pipeline = format!(
-            "appsrc name=input format=bytes block=true max-bytes=131072 ! matroskademux name=demux \
+            "appsrc name=input format=bytes block=true max-bytes=131072 max-buffers=8 ! matroskademux name=demux \
              demux.video_0 ! video/x-{codec},width={w},height={h} ! {queue} ! {codec}parse ! \
              {video},width={w},height={h} ! gtk4paintablesink name=video sync=true \
              max-lateness=40000000 enable-last-sample=false"
@@ -111,57 +111,108 @@ fn compatible_dmabuf(src: &gst::CapsRef, sink: &gst::CapsRef, size: (u32, u32)) 
         .any(|s| s.has_field("drm-format"))
 }
 
+// The hardware link has just a capsfilter between decoder and sink. Keep a
+// single reference across that synchronous hop, never a history of surfaces.
+#[derive(Default)]
+struct Link {
+    pending: Option<gst::Buffer>,
+    decoded: u64,
+    delivered: u64,
+    matched: u64,
+}
+
+impl Link {
+    fn decode(&mut self, buffer: Option<&gst::Buffer>) {
+        self.decoded += 1;
+        self.pending = buffer.cloned();
+    }
+
+    fn deliver(&mut self, buffer: Option<&gst::Buffer>) {
+        self.delivered += 1;
+        if let Some((src, dst)) = self.pending.take().zip(buffer) {
+            if src.pts() == dst.pts()
+                && src.n_memory() > 0
+                && src.n_memory() == dst.n_memory()
+                && src
+                    .iter_memories()
+                    .zip(dst.iter_memories())
+                    .all(|(a, b)| a.is_type("dmabuf") && std::ptr::eq(a, b))
+            {
+                self.matched += 1;
+            }
+        }
+    }
+
+    fn direct(&self) -> bool {
+        self.matched > 0 && self.decoded == self.matched && self.delivered == self.matched
+    }
+}
+
 #[derive(Default)]
 struct Trace {
-    same_dmabuf: Arc<AtomicBool>,
+    link: Arc<std::sync::Mutex<Link>>,
     texture: Cell<Option<&'static str>>,
+    textures: Cell<u64>,
+    imports: Cell<u64>,
+}
+
+impl Trace {
+    fn record(&self, kind: &'static str) {
+        if self.texture.replace(Some(kind)) != Some(kind) {
+            eprintln!("jterm GTK video presented texture={kind}");
+        }
+        self.textures.set(self.textures.get() + 1);
+        if kind == "GdkDmabufTexture" {
+            self.imports.set(self.imports.get() + 1);
+        }
+    }
+
+    fn all_imported(&self) -> bool {
+        self.imports.get() > 0 && self.imports.get() == self.textures.get()
+    }
+
+    fn visit(&self, node: &gtk4::gsk::RenderNode) {
+        use gtk4::gsk;
+        if let Some(n) = node.downcast_ref::<gsk::TextureNode>() {
+            self.record(n.texture().type_().name());
+        } else if let Some(n) = node.downcast_ref::<gsk::TextureScaleNode>() {
+            self.record(n.texture().type_().name());
+        } else if let Some(n) = node.downcast_ref::<gsk::ContainerNode>() {
+            for i in 0..n.n_children() {
+                self.visit(&n.child(i));
+            }
+        } else if let Some(n) = node.downcast_ref::<gsk::TransformNode>() {
+            self.visit(&n.child());
+        } else if let Some(n) = node.downcast_ref::<gsk::ClipNode>() {
+            self.visit(&n.child());
+        }
+    }
 }
 
 fn trace_link(decoder: &gst::Pad, sink: &gst::Pad, mode: Mode, trace: &Trace) {
-    // Hold one buffer until the sink sees the first submission. Compare
-    // every backing GstMemory by identity without mapping a single plane.
-    let first = Arc::new(std::sync::Mutex::new(None::<gst::Buffer>));
-    if mode.dmabuf() {
-        let first = first.clone();
-        decoder.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
-            *first.lock().unwrap() = info.buffer().map(ToOwned::to_owned);
-            gst::PadProbeReturn::Remove
-        });
-    }
-    let verified = trace.same_dmabuf.clone();
-    sink.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+    sink.add_probe(gst::PadProbeType::BUFFER, |pad, _| {
         if let Some(caps) = pad.current_caps() {
             eprintln!("jterm GTK video negotiated {caps}");
         }
-        if mode.dmabuf() {
-            let decoded = first.lock().unwrap().take();
-            let direct = decoded.as_ref().zip(info.buffer()).is_some_and(|(a, b)| {
-                a.n_memory() > 0
-                    && a.n_memory() == b.n_memory()
-                    && a.iter_memories()
-                        .zip(b.iter_memories())
-                        .all(|(x, y)| x.is_type("dmabuf") && std::ptr::eq(x, y))
-            });
-            verified.store(direct, Ordering::Release);
-            eprintln!("jterm GTK video {mode:?} decoder-to-sink same-dmabuf={direct}");
-        }
         gst::PadProbeReturn::Remove
     });
-}
-
-fn texture_type(node: &gtk4::gsk::RenderNode) -> Option<&'static str> {
-    use gtk4::gsk;
-    if let Some(n) = node.downcast_ref::<gsk::TextureNode>() {
-        Some(n.texture().type_().name())
-    } else if let Some(n) = node.downcast_ref::<gsk::TextureScaleNode>() {
-        Some(n.texture().type_().name())
-    } else if let Some(n) = node.downcast_ref::<gsk::ContainerNode>() {
-        (0..n.n_children()).find_map(|i| texture_type(&n.child(i)))
-    } else if let Some(n) = node.downcast_ref::<gsk::TransformNode>() {
-        texture_type(&n.child())
-    } else {
-        None
+    if !mode.dmabuf() {
+        return;
     }
+    let link = trace.link.clone();
+    decoder.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        if let Ok(mut state) = link.lock() {
+            state.decode(info.buffer());
+        }
+        gst::PadProbeReturn::Ok
+    });
+    let link = trace.link.clone();
+    sink.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        if let Ok(mut state) = link.lock() {
+            state.deliver(info.buffer());
+        }
+        gst::PadProbeReturn::Ok
+    });
 }
 
 pub(super) struct Player {
@@ -326,16 +377,13 @@ impl Player {
         // and holds decoder surfaces through all outstanding GSK snapshots.
         let last = self.last.borrow();
         let frame = last.as_ref().unwrap_or(&self.paintable);
-        if let Some(trace) = self.trace.as_ref().filter(|t| t.texture.get().is_none()) {
+        if let Some(trace) = self.trace.as_ref() {
             // Record the texture GSK actually consumes, never a readback of
             // the texture or a conclusion inferred from the decoder name.
             let scene = gtk4::Snapshot::new();
             frame.snapshot(&scene, bounds.width().into(), bounds.height().into());
             if let Some(node) = scene.to_node() {
-                if let Some(kind) = texture_type(&node) {
-                    eprintln!("jterm GTK video presented texture={kind}");
-                    trace.texture.set(Some(kind));
-                }
+                trace.visit(&node);
                 snapshot.append_node(node);
             }
         } else {
@@ -360,20 +408,41 @@ impl Drop for Player {
         // Flush a blocked appsrc push even when the terminal is hidden or
         // idle. A pending StreamInput read wakes after at most 100 ms.
         let _ = self.pipeline.set_state(gst::State::Null);
+        if let Some(trace) = &self.trace {
+            if let Ok(link) = trace.link.lock() {
+                eprintln!(
+                    "jterm GTK video decoded={} delivered={} matched={} same-dmabuf={} imported={}/{} all-imported={}",
+                    link.decoded, link.delivered, link.matched, link.direct(),
+                    trace.imports.get(), trace.textures.get(), trace.all_imported()
+                );
+            }
+        }
     }
+}
+
+// Fill the compressed input allocation owned by appsrc. Bound its queue by
+// both used bytes and buffer count, including short PTY reads. Decoded
+// surfaces never pass through this function.
+fn packet(input: &mut impl Read) -> io::Result<gst::Buffer> {
+    let mut packet = gst::Buffer::with_size(32768).map_err(io::Error::other)?;
+    let buffer = packet.get_mut().expect("exclusive new buffer");
+    let n = input.read(
+        buffer
+            .map_writable()
+            .map_err(io::Error::other)?
+            .as_mut_slice(),
+    )?;
+    buffer.set_size(n);
+    Ok(packet)
 }
 
 fn feed(mut input: jterm_media::StreamInput, app: AppSrc, stopped: Arc<AtomicBool>) {
     let mut active = Instant::now();
-    let mut bytes = [0; 32768];
     while !stopped.load(Ordering::Acquire) {
-        match input.read(&mut bytes) {
-            Ok(0) => break,
-            Ok(n) => {
-                if app
-                    .push_buffer(gst::Buffer::from_slice(bytes[..n].to_vec()))
-                    .is_err()
-                {
+        match packet(&mut input) {
+            Ok(buffer) if buffer.size() == 0 => break,
+            Ok(buffer) => {
+                if app.push_buffer(buffer).is_err() {
                     return;
                 }
                 active = Instant::now();
@@ -390,6 +459,45 @@ fn feed(mut input: jterm_media::StreamInput, app: AppSrc, stopped: Arc<AtomicBoo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn packet_exposes_only_compressed_bytes_written() {
+        gst::init().unwrap();
+        let input = vec![42; 32771];
+        let mut reader = input.as_slice();
+        assert_eq!(packet(&mut reader).unwrap().size(), 32768);
+        let tail = packet(&mut reader).unwrap();
+        assert_eq!(tail.map_readable().unwrap().as_slice(), &[42; 3]);
+        assert_eq!(packet(&mut reader).unwrap().size(), 0);
+    }
+
+    #[test]
+    fn trace_rejects_late_copies_missing_buffers_and_cpu_textures() {
+        gst::init().unwrap();
+        let buffer = gst::Buffer::from_slice(vec![42; 4]);
+        let mut link = Link::default();
+        assert!(!link.direct());
+        // Start with a successful transfer, then a system-memory buffer.
+        link.decoded = 1;
+        link.delivered = 1;
+        link.matched = 1;
+        assert!(link.direct());
+        link.decode(Some(&buffer));
+        link.deliver(Some(&buffer));
+        assert!(!link.direct());
+        assert_eq!(link.matched, 1);
+        assert!(link.pending.is_none());
+        link.deliver(Some(&buffer));
+        assert_eq!(link.delivered, 3);
+        assert_eq!(link.matched, 1);
+        let trace = Trace::default();
+        assert!(!trace.all_imported());
+        trace.record("GdkDmabufTexture");
+        assert!(trace.all_imported());
+        trace.record("GdkMemoryTexture");
+        trace.record("GdkDmabufTexture");
+        assert!(!trace.all_imported());
+    }
 
     #[test]
     fn auto_uses_only_known_hardware_decoders_and_requires_opt_in() {
@@ -438,6 +546,7 @@ mod tests {
             for av1 in [false, true] {
                 let description = mode.launch(av1, false, 320, 240);
                 assert!(description.starts_with("appsrc "));
+                assert!(description.contains("max-buffers=8"));
                 assert!(description.contains("matroskademux"));
                 assert!(description.contains(if av1 { "av1parse" } else { "h264parse" }));
                 assert!(!description.contains("audio_0"));
@@ -630,7 +739,17 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
             record_pts(decoder.static_pad("src").unwrap())
         });
         player.resume();
-        wait(&|| player.stopped.load(Ordering::Acquire));
+        let observed = Cell::new(0);
+        wait(&|| {
+            // Exercise live snapshots as well as the frozen EOS picture.
+            let count = video_pts.lock().unwrap().len();
+            if observed.replace(count) != count {
+                let scene = gtk4::Snapshot::new();
+                player.draw(&scene, &graphene::Rect::new(0., 0., 320., 180.));
+                let _ = scene.to_node();
+            }
+            player.stopped.load(Ordering::Acquire)
+        });
         let video = video_pts.lock().unwrap();
         assert_eq!(video.len(), 10);
         if let Some(pts) = audio_pts {
@@ -652,15 +771,10 @@ fn native_paintable_keeps_last_valid_frame_on_eos() {
                 .trace
                 .as_ref()
                 .expect("set JTERM_MEDIA_TRACE=1 to verify DMA-BUF");
-            assert!(
-                trace.same_dmabuf.load(Ordering::Acquire),
-                "{file} planes changed"
-            );
-            assert_eq!(
-                trace.texture.get(),
-                Some("GdkDmabufTexture"),
-                "{file} not imported"
-            );
+            let link = trace.link.lock().unwrap();
+            assert_eq!(link.matched, video.len() as u64);
+            assert!(link.direct(), "{file} planes changed");
+            assert!(trace.all_imported(), "{file} not imported");
         }
         let mut downloader = gdk::TextureDownloader::new(&texture);
         downloader.set_format(gdk::MemoryFormat::R8g8b8a8);
