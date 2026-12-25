@@ -150,6 +150,9 @@ Source frames are limited to 8,388,608 pixels. Large clips are downscaled by
 a common integer factor before retaining RGBA. The same clip keeps its size
 as history fills up. If the remaining budget is insufficient the file is
 rejected as a unit. A single large clip can exhaust the session allowance.
+The receiver reads FFmpeg output directly into individual RGBA frame buffers
+without staging a second copy of the decoded video. Missing pixels or extra
+bytes beyond the probed frame count invalidate the clip.
 
 `JTERM_MEDIA_HWACCEL` accepts `auto`, `off`, `vaapi`, `cuda` or `qsv`. Auto
 checks for the first DRM render node and then NVIDIA device zero. Explicit

@@ -103,7 +103,8 @@ pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
     let id = u64::from_be_bytes(h[..8].try_into().ok()?);
     let w = u16::from_be_bytes(h[12..14].try_into().ok()?) as u32;
     let hgt = u16::from_be_bytes(h[14..16].try_into().ok()?) as u32;
-    if w.min(hgt) == 0
+    if id == 0
+        || w.min(hgt) == 0
         || w.max(hgt) > 1920
         || w * hgt > 1280 * 720
         || !(1..=60).contains(&h[16])
@@ -353,7 +354,10 @@ impl State {
                     break;
                 }
                 let next = self.queue.pop_front().unwrap();
-                self.spare = Some(std::mem::replace(&mut self.current, next).rgba);
+                let retired = std::mem::replace(&mut self.current, next);
+                if !self.frames_done {
+                    self.spare = Some(retired.rgba);
+                }
             }
         }
         if self.ended && self.queue.is_empty() {
@@ -484,7 +488,11 @@ impl Player {
             });
             retired = state.spare.take();
         }
-        self.state.lock().unwrap().frames_done = true;
+        let mut state = self.state.lock().unwrap();
+        state.frames_done = true;
+        // History needs the last picture, but no more writes can reuse a spare.
+        state.spare = None;
+        drop(state);
         self.supervisor.notify_one();
     }
 
