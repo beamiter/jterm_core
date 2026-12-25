@@ -92,6 +92,7 @@ mod tests {
 
     #[test]
     fn real_file_creation_and_in_place_write_wake_separately_from_replies() {
+        let _serial = crate::DEFAULT_CONTEXT_TEST.lock().unwrap();
         let context = glib::MainContext::default();
         let _guard = context.acquire().unwrap();
         let directory = glib::mkdtemp(glib::tmp_dir().join("jterm-workspace-wake-XXXXXX")).unwrap();

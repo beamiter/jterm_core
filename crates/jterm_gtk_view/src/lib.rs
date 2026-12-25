@@ -1,6 +1,11 @@
 //! GTK4 terminal view adapter. The embedding application supplies a PTY owner.
 #![forbid(unsafe_code)]
 
+// These headless tests drive callbacks attached to GLib's process-wide
+// default context. Only one test thread can own and iterate it at a time.
+#[cfg(test)]
+static DEFAULT_CONTEXT_TEST: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 mod attachment;
 pub use jterm_protocol::terminal::Attachment;
 pub use jterm_protocol::terminal::RENDITION_CONCEALED;

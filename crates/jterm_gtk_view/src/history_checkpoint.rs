@@ -64,6 +64,7 @@ mod tests {
 
     #[test]
     fn completion_bursts_wait_for_the_queued_write_and_schedule_once() {
+        let _serial = crate::DEFAULT_CONTEXT_TEST.lock().unwrap();
         let context = glib::MainContext::default();
         let _owner = context.acquire().expect("own the GLib main context");
         let checkpoint = HistoryCheckpoint::default();
