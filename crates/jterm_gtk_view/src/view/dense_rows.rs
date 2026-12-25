@@ -305,6 +305,13 @@ fn color_attributes(
             chars.nth(length as usize - 1)?;
             (text.len() - chars.as_str().len()) as u32
         };
+        if run.style.letter_spacing > 0 {
+            let mut spacing: pango::Attribute =
+                pango::AttrInt::new_letter_spacing(run.style.letter_spacing).into();
+            spacing.set_start_index(start);
+            spacing.set_end_index(end);
+            attributes.insert(spacing);
+        }
         if !uniform_foreground {
             add_color(
                 &attributes,

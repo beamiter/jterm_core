@@ -24,6 +24,7 @@ use crate::pane::{PlainLinkFinder, Theme};
 mod conceal;
 mod conceal_linear;
 mod dense_rows;
+mod wide_cells;
 use dense_rows::{DenseReuse, DenseRow, DenseRowPart};
 
 const MARGIN: i32 = 6;
@@ -343,6 +344,7 @@ pub(crate) struct TerminalView {
     background: Cell<Option<gdk::RGBA>>,
     line_height_scale: Cell<f64>,
     font_geometry: RefCell<Option<CachedFontGeometry>>,
+    wide_cells: RefCell<Option<wide_cells::Metrics>>,
     row_fit_timer: Rc<RefCell<Option<glib::SourceId>>>,
     row_fit_context: RefCell<Option<(pango::Context, u32, i32)>>,
     row_fit_screen: Cell<Option<jterm_engine::frame::Screen>>,
@@ -1097,6 +1099,7 @@ struct Style {
     bold: bool,
     italic: bool,
     fixed_space: bool,
+    letter_spacing: i32,
     underline: pango::Underline,
     underline_color: Option<gdk::RGBA>,
     strikethrough: bool,
@@ -1113,6 +1116,7 @@ struct PaintTags {
     row_fit_tags: Rc<RefCell<BTreeMap<(i32, i32), gtk4::TextTag>>>,
     font: gtk4::TextTag,
     hidden_ink: Option<gtk4::TextTag>,
+    dense_spacing: BTreeMap<i32, gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
     native_style_count: usize,
     concealed_style_count: usize,
@@ -1130,6 +1134,7 @@ struct PaintTheme<'a> {
     configured: &'a Theme,
     dynamic: Option<&'a ColorState>,
     reverse_video: bool,
+    wide_grid: Option<&'a TerminalView>,
 }
 
 impl PaintTheme<'_> {
@@ -1246,6 +1251,7 @@ impl TerminalView {
             background: Cell::new(None),
             line_height_scale: Cell::new(1.0),
             font_geometry: RefCell::new(None),
+            wide_cells: RefCell::new(None),
             row_fit_timer: Rc::new(RefCell::new(None)),
             row_fit_context: RefCell::new(None),
             row_fit_screen: Cell::new(None),
@@ -1358,6 +1364,7 @@ impl TerminalView {
         if self.theme.borrow().font != theme.font {
             self.reset_row_fit();
             self.font_geometry.take();
+            self.wide_cells.take();
         }
         self.theme.replace(theme);
         self.appearance_changed.set(true);
@@ -1390,6 +1397,7 @@ impl TerminalView {
         }
         self.theme.borrow_mut().font = font.clone();
         self.font_geometry.take();
+        self.wide_cells.take();
         self.appearance_changed.set(true);
         self.update_line_spacing();
     }
@@ -1851,6 +1859,18 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         colors: Option<&(u64, Arc<ColorState>)>,
     ) {
         let previous_screen = self.row_fit_screen.replace(Some(frame.stamp().screen));
+        let alternate = frame.stamp().screen == jterm_engine::frame::Screen::Alternate;
+        if self
+            .wide_cells
+            .borrow()
+            .as_ref()
+            .is_some_and(|metrics| !alternate || !metrics.matches(&self.widget.pango_context()))
+        {
+            // A retained row includes its spacing, so even an otherwise
+            // identical publication must be laid out again after a font change.
+            self.wide_cells.take();
+            self.appearance_changed.set(true);
+        }
         let cached_fit = self
             .presentation
             .borrow()
@@ -1967,6 +1987,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
             configured: &configured,
             dynamic: colors.map(|(_, palette)| palette.as_ref()),
             reverse_video: frame.reverse_video(),
+            wide_grid: alternate.then_some(self),
         };
         self.paint_background(theme.background());
         let mut previous = self.presentation.take();
@@ -2688,6 +2709,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
             bold: cell.flags.bold(),
             italic: cell.flags.italic(),
             fixed_space: false,
+            letter_spacing: 0,
             underline,
             underline_color: underline_color
                 .filter(|_| underline != pango::Underline::None)
@@ -5146,6 +5168,7 @@ impl Presentation {
                         old.style.bold,
                         old.style.italic,
                         old.style.fixed_space,
+                        old.style.letter_spacing,
                         old.style.underline,
                         old.style.strikethrough,
                         old.style.overline,
@@ -5153,6 +5176,7 @@ impl Presentation {
                         new.bold,
                         new.italic,
                         new.fixed_space,
+                        new.letter_spacing,
                         new.underline,
                         new.strikethrough,
                         new.overline,
@@ -5257,6 +5281,7 @@ impl Presentation {
             row_fit_tags: Rc::new(RefCell::new(BTreeMap::new())),
             font,
             hidden_ink: None,
+            dense_spacing: BTreeMap::new(),
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
             native_style_count: 0,
             concealed_style_count: 0,
@@ -5359,6 +5384,7 @@ impl Presentation {
                 .filter_map(|style| style.tag.get())
                 .chain(std::iter::once(&self.tags.font))
                 .chain(self.tags.hidden_ink.iter())
+                .chain(self.tags.dense_spacing.values())
                 .chain(self.tags.row_fit_tags.borrow().values()),
         );
     }
@@ -5575,6 +5601,9 @@ impl Presentation {
             let mut end = start;
             end.forward_to_line_end();
             self.buffer.remove_tag(&hidden, &start, &end);
+            for tag in self.tags.dense_spacing.values() {
+                self.buffer.remove_tag(tag, &start, &end);
+            }
             self.tags.apply_style_runs(
                 &self.buffer,
                 &mut start,
@@ -6149,6 +6178,7 @@ impl Presentation {
                         .map(|run| run.color);
                     let mut style = TerminalView::style(theme, cell, color, block);
                     style.fixed_space = entry.style.fixed_space;
+                    style.letter_spacing = entry.style.letter_spacing;
                     let replacement = if let Some(known) = self
                         .tags
                         .styles
@@ -6661,6 +6691,7 @@ fn insert_formatted_rows(
             tags.conceal_gate.owned([0, 1, 0, 0, 0, 0], || {
                 buffer.apply_tag(&hidden, &start, &position)
             });
+            tags.space_dense_row(buffer, start.offset(), row);
         } else {
             tags.apply_style_runs(buffer, &mut position, &row.tags, lengths.iter().copied());
         }
@@ -6737,9 +6768,11 @@ fn insert_prepared_row(
         text, run_lengths, ..
     } = scratch;
     if row.dense.is_some() {
+        let offset = end.offset();
         let hidden = tags.hidden_ink(buffer);
         tags.conceal_gate
             .insert(buffer, end, text, &[&tags.font, &hidden]);
+        tags.space_dense_row(buffer, offset, row);
         return;
     }
     match row.tags.as_slice() {
@@ -6901,6 +6934,13 @@ fn format_row(
             .filter(|(at, _)| *at == column)
             .map(|(_, text)| text);
         let fixed_space = column < fixed_spaces_end && cell.character == ' ' && cluster.is_none();
+        let letter_spacing = if cell.flags.wide() && cluster.is_none() {
+            theme.wide_grid.map_or(0, |view| {
+                view.wide_spacing(&theme.configured.font, cell, column, row.cells.len())
+            })
+        } else {
+            0
+        };
         let same_key = if cache_styles {
             let key = (
                 cell.foreground,
@@ -6909,6 +6949,7 @@ fn format_row(
                 underline_color,
                 block_cursor,
                 fixed_space,
+                letter_spacing,
             );
             if previous_key == Some(key) {
                 style_misses = 0;
@@ -6933,6 +6974,7 @@ fn format_row(
         if !same_key {
             let mut style = TerminalView::style(theme, cell, underline_color, block_cursor);
             style.fixed_space = fixed_space;
+            style.letter_spacing = letter_spacing;
             if let Some(old_style) = previous.filter(|old| *old != style) {
                 if let Some(lengths) = result.conceal_lengths.as_mut() {
                     lengths.push(offset - run_offset);
@@ -7190,6 +7232,9 @@ fn native_style_tag(style: Style, opaque_paper: Option<gdk::RGBA>) -> gtk4::Text
     if style.fixed_space {
         tag.set_fallback(false);
     }
+    if style.letter_spacing > 0 {
+        tag.set_letter_spacing(style.letter_spacing);
+    }
     // The view already supplies opaque paper. Painting it again in a
     // following run can cover the antialiased edge of a decoration.
     if opaque_paper != Some(style.background) {
@@ -7235,6 +7280,7 @@ impl PaintTags {
         self.native_style_count
             + 1
             + usize::from(self.hidden_ink.is_some())
+            + self.dense_spacing.len()
             + self.row_fit_tags.borrow().len()
     }
 
@@ -8071,6 +8117,7 @@ fn reverse_theme_preserves_configured_precision_and_physical_overrides() {
         configured: &configured,
         dynamic: None,
         reverse_video: true,
+        wide_grid: None,
     };
     assert_eq!(theme.foreground(), configured.background);
     assert_eq!(theme.background(), configured.foreground);
@@ -8093,6 +8140,7 @@ fn reverse_theme_preserves_configured_precision_and_physical_overrides() {
         configured: &follow,
         dynamic: None,
         reverse_video: true,
+        wide_grid: None,
     };
     assert_eq!(theme.cursor(), Some(configured.background));
     let block = TerminalView::style(&theme, &plain, None, true);
@@ -8103,6 +8151,7 @@ fn reverse_theme_preserves_configured_precision_and_physical_overrides() {
         configured: &follow,
         dynamic: None,
         reverse_video: true,
+        wide_grid: None,
     };
     assert_eq!(theme.cursor(), Some(gdk::RGBA::RED));
     let mut terminal = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
@@ -8115,6 +8164,7 @@ fn reverse_theme_preserves_configured_precision_and_physical_overrides() {
         configured: &configured,
         dynamic: Some(&dynamic),
         reverse_video: true,
+        wide_grid: None,
     };
     assert_eq!(theme.foreground(), rgba(0x65, 0x43, 0x21));
     assert_eq!(theme.background(), rgba(0x12, 0x34, 0x56));
