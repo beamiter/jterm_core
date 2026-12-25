@@ -24,7 +24,7 @@ class SenderTest(unittest.TestCase):
             params = dict(item.split("=") for item in args[args.index("-svtav1-params") + 1].split(":"))
             self.assertEqual(params["pred-struct"], "1")
             self.assertEqual(params["rc"], "2")
-            self.assertEqual(int(params["tbr"]), 3500)
+            self.assertEqual(int(params["tbr"]), 2400 if audio else 3500)
             self.assertLess(int(params["buf-initial-sz"]), int(params["buf-sz"]))
             self.assertNotIn("-maxrate", args)
             self.assertNotIn("-b:v", args)
@@ -32,6 +32,32 @@ class SenderTest(unittest.TestCase):
         h264 = stream_media.encoder(Path("input.mp4"), (640, 360), 24, True, False)
         self.assertNotIn("-svtav1-params", h264)
         self.assertEqual(h264[h264.index("-maxrate") + 1], "4M")
+
+    def test_av1_rate_override_is_typed_and_keeps_one_rate_controller(self):
+        for rate in (128, 2000, 2400, 3500):
+            for audio in (False, True):
+                args = stream_media.encoder(Path("input.mp4"), (640, 360), 24,
+                                            audio, True, av1_kbps=rate)
+                params = args[args.index("-svtav1-params") + 1].split(":")
+                self.assertEqual([p for p in params if p.startswith("tbr=")], [f"tbr={rate}"])
+                self.assertEqual("libopus" in args, audio)
+        for av1, rate in ((False, 2400), (True, 127), (True, 3501), (True, "2000"), (True, 128.5)):
+            with self.subTest(av1=av1, rate=rate), self.assertRaisesRegex(ValueError, "av1-kbps"):
+                stream_media.encoder(Path("input.mp4"), (640, 360), 24, True, av1, av1_kbps=rate)
+
+    def test_audio_track_and_mute_select_av1_target_before_first_packet(self):
+        for mute, rate, requested in ((True, 3500, None), (False, 2400, None), (False, 3500, 3500)):
+            output = io.BytesIO()
+            with patch.object(stream_media, "probe", return_value=((640, 360), True)), \
+                    patch.object(stream_media.subprocess, "Popen") as launch:
+                enc = launch.return_value.__enter__.return_value
+                enc.stdout.read1.side_effect = [b"first", b""]
+                enc.wait.return_value = 0
+                stream_media.play(Path(__file__), output, av1=True, mute=mute, av1_kbps=requested)
+                args = launch.call_args.args[0]
+                self.assertIn(f"tbr={rate}", args[args.index("-svtav1-params") + 1].split(":"))
+                self.assertEqual("libopus" in args, not mute)
+                self.assertTrue(output.getvalue())
 
     def test_no_placement_for_failed_encoder(self):
         output = io.BytesIO()

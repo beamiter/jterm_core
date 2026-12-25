@@ -35,12 +35,17 @@ def probe(path, max_width, max_height):
     return size, any(s["codec_type"] == "audio" for s in streams)
 
 
-def encoder(path, size, fps, audio, av1, cluster_ms=100):
+def encoder(path, size, fps, audio, av1, cluster_ms=100, av1_kbps=None):
     # Map both streams onto one CFR presentation timeline. A late audio
     # track gets silence, a late video track a held first picture.
     w, h = size
     if not 50 <= cluster_ms <= 500:
         raise ValueError("cluster duration must be between 50 and 500 ms")
+    if av1_kbps is not None:
+        if not av1:
+            raise ValueError("--av1-kbps requires --av1")
+        if type(av1_kbps) is not int or not 128 <= av1_kbps <= 3500:
+            raise ValueError("--av1-kbps must be between 128 and 3500")
     # Allow the first cluster to flush before pacing input in real time.
     burst = (cluster_ms + 200) / 1000
     args = [
@@ -56,8 +61,12 @@ def encoder(path, size, fps, audio, av1, cluster_ms=100):
         # Unconstrained quality on noisy frames can exceed the receiver's
         # compressed queue in a second. Select SVT low-delay CBR directly.
         # A fixed target is not a hard cap on individual frames or clusters.
+        # A muxed Opus track can add a second independently paced reader.
+        # At 640x360 and 24 fps the audio-enabled ring has room for about 17 seconds
+        # at the lower target before container overhead.
+        kbps = av1_kbps if av1_kbps is not None else (2400 if audio else 3500)
         args += ["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params",
-                 "lp=2:pred-struct=1:rc=2:tbr=3500:buf-sz=250:buf-initial-sz=150:buf-optimal-sz=170"]
+                 f"lp=2:pred-struct=1:rc=2:tbr={kbps}:buf-sz=250:buf-initial-sz=150:buf-optimal-sz=170"]
     else:
         args += ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
                  "-bf", "0", "-crf", "22", "-maxrate", "4M", "-bufsize", "1M"]
@@ -71,7 +80,7 @@ def encoder(path, size, fps, audio, av1, cluster_ms=100):
 
 
 def play(path, output, width=None, height=None, stretch=False, fps=24, max_width=640,
-         max_height=360, mute=False, av1=False, cluster_ms=100):
+         max_height=360, mute=False, av1=False, cluster_ms=100, av1_kbps=None):
     path = path.resolve(strict=True)
     if not path.is_file():
         raise ValueError("expected a regular local file")
@@ -89,8 +98,8 @@ def play(path, output, width=None, height=None, stretch=False, fps=24, max_width
     # The encoder and terminal share a PTY. Some libraries (notably SVT)
     # bypass FFmpeg's log level and print enough lines to scroll the live
     # placement off screen. Report failure once, after the final envelope.
-    with subprocess.Popen(encoder(path, size, fps, audio, av1, cluster_ms), stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL) as proc:
+    with subprocess.Popen(encoder(path, size, fps, audio, av1, cluster_ms, av1_kbps),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
         try:
             # Encoder startup is outside the receiver's progress watchdog.
             # Send the opening with the first bytes, so a slow or failed
@@ -128,6 +137,8 @@ def main():
     parser.add_argument("--max-height", type=int, default=360, help="video pixels (default 360)")
     parser.add_argument("--mute", action="store_true", help="omit the audio track entirely")
     parser.add_argument("--av1", action="store_true", help="encode AV1 instead of H.264")
+    parser.add_argument("--av1-kbps", type=int,
+                        help="AV1 target in kbit/s (128-3500, default 2400 with audio, 3500 without)")
     args = vars(parser.parse_args())
     if not (1 <= args["fps"] <= 60 and 2 <= args["max_width"] <= 1280
             and 2 <= args["max_height"] <= 720):

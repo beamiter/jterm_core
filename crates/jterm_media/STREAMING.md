@@ -17,9 +17,16 @@ and receiver can run on different hosts. Stop the sender with Ctrl-C.
 The sender re-encodes to a constant frame rate from 1 to 60 fps, default
 24 fps and at most 640×360 pixels unless changed. Rotation metadata is
 ignored. H.264 uses a 4 Mbit/s VBV limit. AV1 uses low-delay SVT-AV1 CBR
-targeting 3.5 Mbit/s with a 250 ms rate-control buffer. This trades detail
-on high-entropy video for bounded average PTY traffic. Individual frames
-can exceed the target. Stereo sound uses 48 kHz Opus. The sender pads a late track to
+with a 250 ms rate-control buffer. The default target is 2.4 Mbit/s when
+the sender includes audio, or 3.5 Mbit/s for video alone (including
+`--mute`). A remote sender cannot tell whether device audio was enabled
+on the receiver. Budgeting for two readers reduces backlog at the cost
+of some detail in complex scenes. At 640×360 and 24 fps a 5,529,600-byte
+ring holds about 17.7 seconds at 2.4 Mbit/s plus 96 kbit/s of Opus, before
+mux overhead. Individual frames can exceed the target and a sustained
+overload can still stop playback. Use `--av1 --av1-kbps 3500` for the
+previous target or choose a lower rate for a slow connection. The supported
+range is 128 to 3500 kbit/s. Stereo sound uses 48 kHz Opus. The sender pads a late track to
 the common time origin. The ordinary File command remains available for
 small files and does not require any program on the sender.
 
