@@ -1500,7 +1500,7 @@ def check_sandbox_links(desktop, paths, opened, hover=False):
 
 
 def check_enter_files(desktop, source, page, vim, system):
-    """Choose files with and without a pre-existing Codex tab."""
+    """Enter previews, e edits from either the reader or the chooser."""
     app = desktop.app
     closed = vim.with_name("vim-closed")
     sentinel = "sidebar-enter"
@@ -1517,15 +1517,23 @@ def check_enter_files(desktop, source, page, vim, system):
         desktop.screenshot(f"chooser-{index}")
         if system.exists() or (vim.exists() and vim.read_text().splitlines() != expected):
             raise RuntimeError("Browsing the chooser opened a file")
-        desktop.key("Return")
-        time.sleep(.45)
-        desktop.screenshot(f"enter-{index}")
+        if index == 1:
+            desktop.key("Return")
+            wait_for(lambda: active_file_tab(desktop, "enter-preview"),
+                     "Codex file preview after Enter", app, timeout=6)
+            # A mistaken automatic launch can briefly show the tab before
+            # the workbench opens. Let the VimEnter recorder run as well.
+            time.sleep(1)
+            if vim.exists() or system.exists() or not active_file_tab(desktop, "preview-only"):
+                raise RuntimeError("Enter did not stay in the Codex preview")
+        # Edit the first file from its preview, the second directly from Files.
+        desktop.key("e")
         wait_for(lambda: vim.exists() and len(vim.read_text().splitlines()) >= 3 * index,
-                 f"Vim after Enter on {path.name}", app, timeout=8)
+                 f"Vim after e on {path.name}", app, timeout=8)
         desktop.screenshot(f"vim-{index}")
         expected.extend([str(path), str(source.parent), "1"])
         if vim.read_text().splitlines() != expected or system.exists():
-            raise RuntimeError(f"Enter did not open just {path.name} in the project Vim")
+            raise RuntimeError(f"e did not open just {path.name} in the project Vim")
         if index == 1:
             desktop.key("shift+a")
             desktop.type(" // saved", delay="60")
@@ -1541,10 +1549,11 @@ def check_enter_files(desktop, source, page, vim, system):
     if source.read_text().splitlines()[0] != "fn example_001() {} // saved":
         raise RuntimeError("Vim did not save to the original file")
     if desktop.command("xclip", "-selection", "clipboard", "-o").stdout != sentinel:
-        raise RuntimeError("Enter changed the clipboard")
+        raise RuntimeError("Previewing or editing changed the clipboard")
     if system.exists() or vim.read_text().splitlines() != expected:
         raise RuntimeError("Unexpected additional editor or viewer")
-    return {"enter_files": [source.name, page.name], "saved": True,
+    return {"enter_preview": source.name, "edit_preview": source.name,
+            "edit_selection": page.name, "saved": True,
             "returned_to_codex": True, "clipboard_preserved": True}
 
 
@@ -1717,7 +1726,7 @@ def main(*, collection_helper=None):
     cases.add_argument("--open-files", action="store_true",
                        help="copy a source reference, open a range in native Vim, view and edit TSX")
     cases.add_argument("--enter-files", action="store_true",
-                       help="open two files from the Codex chooser with Enter and return from Vim")
+                       help="preview with Enter and edit with e from the preview and file list")
     cases.add_argument("--image-clipboard", action="store_true",
                        help="copy an inline image, paste two attachments, and edit an unsent draft")
     cases.add_argument("--inline-image", action="store_true",
