@@ -3457,19 +3457,26 @@ impl<P: Pty> Drop for TerminalPane<P> {
     }
 }
 
+const PASTE_TEXT_FORMATS: &[&str] = &["text/plain;charset=utf-8", "text/plain"];
+
+fn can_request_clipboard_text(formats: &gdk::ContentFormats) -> bool {
+    // X11 publishes an empty offer while the new owner's TARGETS reply is
+    // in flight. Let GDK negotiate text in the already queued, timed read.
+    // A known non-text offer still fails before opening a stream.
+    PASTE_TEXT_FORMATS
+        .iter()
+        .any(|mime| formats.contain_mime_type(mime))
+        || (formats.mime_types().is_empty() && formats.types().is_empty())
+}
+
 async fn read_native_clipboard(clipboard: &gdk::Clipboard) -> Result<Option<String>, String> {
     use jterm_engine::terminal::MAX_STREAMED_PASTE_BYTES;
 
-    const TEXT_FORMATS: &[&str] = &["text/plain;charset=utf-8", "text/plain"];
-    let formats = clipboard.formats();
-    if !TEXT_FORMATS
-        .iter()
-        .any(|mime| formats.contain_mime_type(mime))
-    {
+    if !can_request_clipboard_text(&clipboard.formats()) {
         return Ok(None);
     }
     let (stream, _) = clipboard
-        .read_future(TEXT_FORMATS, glib::Priority::DEFAULT)
+        .read_future(PASTE_TEXT_FORMATS, glib::Priority::DEFAULT)
         .await
         .map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
@@ -3632,6 +3639,14 @@ mod transcript_tests {
     #[ignore = "requires a private GTK display and clipboard"]
     fn paste_orders_ime_and_cancels_pending_input_on_focus_loss() {
         gtk4::init().unwrap();
+        let request = |types: &[&str]| can_request_clipboard_text(&gdk::ContentFormats::new(types));
+        assert!(request(&[]));
+        assert!(request(&["text/plain"]));
+        assert!(request(&["image/png", "text/plain;charset=utf-8"]));
+        assert!(!request(&["image/png"]));
+        assert!(!can_request_clipboard_text(&gdk::ContentFormats::for_type(
+            gdk::Texture::static_type(),
+        )));
         let (widget, terminal, output) = attach_test(
             16,
             5,
