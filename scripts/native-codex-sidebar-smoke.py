@@ -46,6 +46,7 @@ PRIMARY_COLOR = (186, 80, 166)
 SECOND_PRIMARY_COLOR = (201, 72, 130)
 PRIMARY_INPUT = "primary-handoff-73961"
 COLD_EDIT_PROMPT = "e continued in the original session 73961"
+COLLECTION_DIGITS = "0123456789"
 WINDOW_SIZE = (1356, 850)
 LARGE_IMAGE_SIZE = (2560, 1600)
 SPLIT_SIZE = (2400, 1000)
@@ -1416,6 +1417,8 @@ def check_collection(desktop, source, page, link, vim, system, first_tab):
     gesture("a")
     gesture("i")
     unchanged("Inspecting collection")
+    gesture("9")
+    unchanged("Keeping ranges from separate files in distinct slots")
     gesture("8")
     unchanged("Copying an empty slot")
     gesture("0")
@@ -1443,12 +1446,16 @@ def check_collection(desktop, source, page, link, vim, system, first_tab):
     gesture("w")
     wait_for(lambda: clipboard() == rust_quote.replace(rust_reference, shifted) + "\n\n" + page_quote,
              "relocated Markdown", app, timeout=5)
-    source.write_text(source.read_text().replace("fn example_042() {}", "fn changed_042() {}"))
+    relocated = source.read_text()
+    changed = relocated.replace("fn example_042() {}", "fn changed_042() {}")
+    source.write_text(changed)
     sentinel()
     gesture("i")
     unchanged("Checking stale excerpts")
     gesture("n")
     unchanged("Rejecting changed source")
+    gesture("9")
+    unchanged("Rejecting a merge with stale source")
     gesture("w")
     unchanged("Stale Markdown bundle")
     gesture("l")
@@ -1460,6 +1467,12 @@ def check_collection(desktop, source, page, link, vim, system, first_tab):
     gesture("2")
     wait_for(lambda: clipboard() == page_portable, "valid second slot beside a stale first slot",
              app, timeout=5)
+    # Restore the fixture, without a new Add, to verify both original slots.
+    source.write_text(relocated)
+    gesture("w")
+    wait_for(lambda: clipboard() == rust_quote.replace(rust_reference, shifted) + "\n\n" + page_quote,
+             "both excerpts after a refused merge", app, timeout=5)
+    source.write_text(changed)
     sentinel()
     gesture("g")
     unchanged("Removing stale excerpts")
@@ -1486,14 +1499,14 @@ def check_collection(desktop, source, page, link, vim, system, first_tab):
         for key in keys:
             desktop.key(key)
             time.sleep(.2)
-        desktop.type("012345678linwgauz", delay="100")
+        desktop.type(COLLECTION_DIGITS + "linwgauz", delay="100")
         time.sleep(.4)
         desktop.screenshot("collection-" + field)
         unchanged("Typing in " + field)
     if vim.exists() or system.exists():
         raise RuntimeError("Collection gestures launched an editor or viewer")
     return {"collection": True, "markdown": True, "links": True,
-            "portable_markdown": True, "single_slot": True,
+            "portable_markdown": True, "single_slot": True, "merge_guards": True,
             "relocation": True, "stale_inactive_source": True, "remove_stale": True,
             "remove_last": True, "clear": True, "input_isolated": True}
 

@@ -344,9 +344,10 @@ Use `--collection` to check the focused sidebar with two files and a
 private clipboard. The test collects the highlighted Rust and TSX ranges,
 checks full Markdown (`w`), links (`l`), merged Markdown (`0`) and an
 individual excerpt (`1`), then edits the inactive Rust file. A stale
-first excerpt blocks all three whole-collection formats and `1`.
-The test checks that `2` still copies the second excerpt and empty slots
-preserve the clipboard. It drops invalid excerpts with
+first excerpt blocks all three whole-collection formats, `1` and the
+local merge (`9`). The test checks that `2` still copies the second excerpt
+and that restoring the file makes both original slots usable again without
+another Add. Empty slots preserve the clipboard. It drops invalid excerpts with
 `g` and checks the remaining TSX link and quote, removal of the last item,
 clearing, and typing in search and the composer. Screenshots record the
 count and first invalid position reported by `i`. The local checks never
@@ -363,9 +364,13 @@ unchanged and a later `w` should still find an empty collection.
 zero means no intentional gap. The log records the observed send spacing.
 Clipboard timing includes the cost of reading back through xclip.
 
-Use `--guards-only` to check a stale file next to a live file and to
-compare typed digits with pasted digits in search and the composer. The
-driver checks that a missing or substituted final digit fails the comparison.
+Use `--guards-only` to check the queue, a stale file next to a live file,
+and input isolation. The driver starts with a Rust excerpt, adds a TSX
+excerpt and sends 60 checks followed by `9u1` with no deliberate gaps.
+The final copy and a separate `w` must each contain only the Rust excerpt.
+This 64-key guard stays outside the latency samples. The driver also
+compares typed `0123456789` with a paste in search and the composer,
+checking that a missing or substituted final digit fails the comparison.
 Use `--short-only` for just the ten short sequences at each selected gap.
 Use `--repeat-add` to also exercise three 64-key runs of repeated Adds,
 including Clear followed by a fresh Add and Clear followed by an empty
@@ -418,6 +423,11 @@ The `0` export groups files in first-seen order, sorts their ranges and
 merges overlapping or adjacent lines. Gaps are never included. The original
 slots remain available with `1`–`8`. Numeric exports omit parent directories
 from headings. Filenames and code can still contain sensitive information.
+
+Press `9` to merge those ranges in memory and free slots. Groups keep
+the order of their earliest additions and the remaining slots are renumbered.
+The clipboard stays unchanged. A stale excerpt, a merged range longer
+than 256 lines or a collection exceeding 64 KiB leaves every slot intact.
 
 The local integration recognizes the focused sidebar in Codex CLI 0.179.0.
 The footer below the blank separator must show both `c copy path` and

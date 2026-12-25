@@ -8,7 +8,8 @@ Requires the sibling sidebar smoke test's Xvfb, xclip and fixture dependencies
 plus libXtst. Use a fresh output directory. No text is submitted to a model.
 
 Trials are interleaved, each starting from verified empty state or a seeded
-single selection. Two 64-key checks are reported separately. --repeat-add
+single selection. Two 64-key checks are reported separately. An untimed
+two-file guard also checks a queued merge followed by a removal. --repeat-add
 also tests repeated collection, clearing and adding again. Timings include
 X11 and polling. A completed copy requires exact UTF-8
 text and a delayed state check. Negative assertions do not yield latency.
@@ -276,14 +277,14 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         owner_observed = clock()
         return read(), owner_observed
 
-    def expect(key, expected):
+    def expect(keys, expected, timeout_ms=COPY_TIMEOUT_MS):
         reset_clipboard()
         owner = board.owner()
-        start, = board.send(key, 0)
-        actual, _ = observed(owner, start, COPY_TIMEOUT_MS)
+        start = board.send(keys, 0)[-1]
+        actual, _ = observed(owner, start, timeout_ms)
         if actual != expected:
             desktop.screenshot(f"control-{len(rows)}")
-            raise RuntimeError(f"{key} control expected {expected!r}, read {actual!r}")
+            raise RuntimeError(f"{keys} control expected {expected!r}, read {actual!r}")
 
     def seed():
         idle_key("a", .80)
@@ -443,15 +444,23 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
         # The active tab may render one frame before the TSX highlight.
         time.sleep(.65)
         page_portable = f"` {page.name}:1 `\n\n```tsx\n{page.read_text()}```"
-        idle_key("a", .8)
+        # Untimed guard, separate from both historical latency samples. The
+        # two files must stay separate. If u beats a, slot 1 will be TSX.
+        # If u disappears, the follow-up bundle will contain both files.
+        expect("a" + "i" * 60 + "9u1", portable, LONG_WINDOW_MS)
+        expect("w", quote)
+        result["queued_merge_fifo"] = True
+        expect("a2", page_portable, LONG_WINDOW_MS)
+        original = source.read_text()
+        changed = original.replace("fn example_042()", "fn changed_042()")
+        source.write_text(changed)
+        expect("9iwl01", SENTINEL, QUIET_MS)
         expect("2", page_portable)
-        source.write_text(source.read_text().replace("fn example_042()", "fn changed_042()"))
-        reset_clipboard()
-        board.send("iwl01", 0)
-        time.sleep(.55)
-        if read() != SENTINEL:
-            raise RuntimeError("Stale file changed the clipboard")
-        expect("2", page_portable)
+        # A rejected merge must preserve even the stale slot. Do not Add
+        # again before checking the original two links in insertion order.
+        source.write_text(original)
+        expect("l", reference + f"\n[{page.name}:1]({page}#L1)")
+        source.write_text(changed)
         result["stale_protected"] = True
         result["input"] = {}
         # Exercise input while both a stale and a live slot are present.
@@ -471,7 +480,7 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
 
                 sidebar.wait_for(changed, f"{field} {current} frame", app, timeout=5)
 
-            digits = "012345678"
+            digits = sidebar.COLLECTION_DIGITS
             desktop.screenshot(field + "-start")
             reset_clipboard()
             board.send(digits, 0)
@@ -486,7 +495,7 @@ def exercise(desktop, source, page, link, vim, system, first_tab, *, intervals, 
             board.send("7", 0)
             time.sleep(.6)
             changed_frame("missing", "wrong", 4)
-            desktop.command("xdotool", "key", "--repeat", "9", "--delay", "65", "BackSpace")
+            desktop.command("xdotool", "key", "--repeat", str(len(digits)), "--delay", "65", "BackSpace")
             time.sleep(.6)
             changed_frame("wrong", "cleared", 241)
             reset_clipboard(digits)
