@@ -53,7 +53,11 @@ def encoder(path, size, fps, audio, av1, cluster_ms=100):
     if av1:
         # SVT supplies the sequence header before the first packet even when
         # writing to a non-seekable Matroska pipe. Use low-delay prediction.
-        args += ["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params", "lp=2:pred-struct=1"]
+        # Unconstrained quality on noisy frames can exceed the receiver's
+        # compressed queue in a second. Select SVT low-delay CBR directly.
+        # A fixed target is not a hard cap on individual frames or clusters.
+        args += ["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params",
+                 "lp=2:pred-struct=1:rc=2:tbr=3500:buf-sz=250:buf-initial-sz=150:buf-optimal-sz=170"]
     else:
         args += ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
                  "-bf", "0", "-crf", "22", "-maxrate", "4M", "-bufsize", "1M"]

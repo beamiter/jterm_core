@@ -97,6 +97,9 @@ def exercise(args, binary, tmp):
     if audio.exists():
         result["pcm"] = pcm_activity(audio)
     args.out.write_text(json.dumps(result, indent=2) + "\n")
+    ingress = result.get("stream_ingress")
+    if ingress and ingress["rejected"]:
+        raise RuntimeError(f"encoded input rejected: {ingress}")
     changes = result["changes_ms"]
     if (not result["stream"] or len(changes) != args.seconds
             or result["frames"] != args.seconds * 24):

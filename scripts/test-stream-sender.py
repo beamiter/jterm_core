@@ -18,6 +18,21 @@ class SenderTest(unittest.TestCase):
                 patch.object(stream_media.secrets, "randbits", return_value=1):
             stream_media.play(Path(__file__), output)
 
+    def test_low_delay_av1_uses_one_rate_controller_and_keeps_audio_optional(self):
+        for audio in (False, True):
+            args = stream_media.encoder(Path("input.mp4"), (640, 360), 24, audio, True)
+            params = dict(item.split("=") for item in args[args.index("-svtav1-params") + 1].split(":"))
+            self.assertEqual(params["pred-struct"], "1")
+            self.assertEqual(params["rc"], "2")
+            self.assertEqual(int(params["tbr"]), 3500)
+            self.assertLess(int(params["buf-initial-sz"]), int(params["buf-sz"]))
+            self.assertNotIn("-maxrate", args)
+            self.assertNotIn("-b:v", args)
+            self.assertEqual("libopus" in args, audio)
+        h264 = stream_media.encoder(Path("input.mp4"), (640, 360), 24, True, False)
+        self.assertNotIn("-svtav1-params", h264)
+        self.assertEqual(h264[h264.index("-maxrate") + 1], "4M")
+
     def test_no_placement_for_failed_encoder(self):
         output = io.BytesIO()
         with self.assertRaisesRegex(ValueError, "no stream"):

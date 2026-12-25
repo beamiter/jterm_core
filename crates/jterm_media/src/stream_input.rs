@@ -9,14 +9,22 @@ use std::{
     time::Duration,
 };
 
-use super::Stream;
+use super::{Stream, StreamIngressStats};
 
 const MAX_PACKET: usize = 32768;
-const CAPACITY: usize = 64 * MAX_PACKET;
 const READ_TIMEOUT: Duration = Duration::from_millis(100);
+
+enum Rejection {
+    Sequence,
+    PacketSize,
+    Overflow([usize; 2]),
+}
 
 struct Buffer {
     bytes: VecDeque<u8>,
+    capacity: usize,
+    high_water: usize,
+    rejection: Option<Rejection>,
     // Relative to the first retained byte. None denotes an inactive reader.
     cursor: [Option<usize>; 2],
     next: Option<u32>,
@@ -44,16 +52,32 @@ pub(super) struct Ingress {
 }
 
 impl Ingress {
-    pub(super) fn open() -> (Arc<Self>, StreamInput) {
+    pub(super) fn open(capacity: usize) -> (Arc<Self>, StreamInput) {
         let source = Arc::new(Self {
             buffer: Mutex::new(Buffer {
-                bytes: VecDeque::with_capacity(CAPACITY),
+                bytes: VecDeque::with_capacity(capacity),
+                capacity,
+                high_water: 0,
+                rejection: None,
                 cursor: [Some(0), None],
                 next: Some(1),
             }),
             ready: Condvar::new(),
         });
         (source.clone(), StreamInput { source, index: 0 })
+    }
+
+    pub(super) fn stats(&self) -> StreamIngressStats {
+        let b = self.buffer.lock().unwrap();
+        StreamIngressStats {
+            high_water_bytes: b.high_water,
+            capacity_bytes: b.capacity,
+            rejected: b.rejection.is_some(),
+            overflow_unread: match b.rejection {
+                Some(Rejection::Overflow(unread)) => Some(unread),
+                _ => None,
+            },
+        }
     }
 
     fn append(&self, seq: u32, data: &[u8]) -> bool {
@@ -63,12 +87,24 @@ impl Ingress {
         let Some(expected) = b.next.take() else {
             return false;
         };
-        let valid = seq == expected
-            && data.len() <= MAX_PACKET
-            && data.len() <= CAPACITY - b.bytes.len()
-            && (data.is_empty() || seq < u32::MAX);
+        // Record the first failure before either reader drains the prefix.
+        // A malformed packet is not evidence of pressure, even on a full ring.
+        b.rejection = if seq != expected || (seq == u32::MAX && !data.is_empty()) {
+            Some(Rejection::Sequence)
+        } else if data.len() > MAX_PACKET {
+            Some(Rejection::PacketSize)
+        } else if data.len() > b.capacity - b.bytes.len() {
+            let unread = b
+                .cursor
+                .map(|offset| offset.map_or(0, |n| b.bytes.len() - n));
+            Some(Rejection::Overflow(unread))
+        } else {
+            None
+        };
+        let valid = b.rejection.is_none();
         if valid && !data.is_empty() {
             b.bytes.extend(data);
+            b.high_water = b.high_water.max(b.bytes.len());
             b.next = Some(seq + 1);
         }
         drop(b);
@@ -160,8 +196,65 @@ mod tests {
     use super::*;
 
     #[test]
+    fn high_water_counts_retained_bytes_and_survives_clean_eof() {
+        let (source, mut video) = Ingress::open(5);
+        assert_eq!(source.stats().high_water_bytes, 0);
+        assert!(source.append(1, b"abc"));
+        video.read_exact(&mut [0; 2]).unwrap();
+        assert!(source.append(2, b"defg"));
+        assert!(source.append(3, b""));
+        let mut rest = Vec::new();
+        video.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, b"cdefg");
+        let stats = source.stats();
+        assert_eq!(stats.capacity_bytes, 5);
+        assert_eq!(stats.high_water_bytes, 5);
+        assert!(!stats.rejected);
+        assert_eq!(stats.overflow_unread, None);
+    }
+
+    #[test]
+    fn malformed_packets_are_not_overflows_even_on_a_full_ring() {
+        for (seq, size) in [(3, 1), (2, MAX_PACKET + 1)] {
+            let (source, mut video) = Ingress::open(1);
+            assert!(source.append(1, b"x"));
+            assert!(!source.append(seq, &vec![0; size]));
+            assert!(!source.append(2, b"y"));
+            let mut rest = Vec::new();
+            video.read_to_end(&mut rest).unwrap();
+            assert_eq!(rest, b"x");
+            assert!(source.stats().rejected);
+            assert_eq!(source.stats().overflow_unread, None);
+        }
+    }
+
+    #[test]
+    fn overflow_snapshots_both_readers_and_rejects_the_entire_packet() {
+        let (source, mut video) = Ingress::open(9);
+        let mut audio = video.audio_reader();
+        assert!(source.append(1, b"abcdef"));
+        video.read_exact(&mut [0; 4]).unwrap();
+        audio.read_exact(&mut [0]).unwrap();
+        assert!(source.append(2, b"ghi"));
+        assert!(!source.append(3, b"jk"));
+        assert_eq!(source.stats().overflow_unread, Some([5, 8]));
+        let mut rest = Vec::new();
+        video.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, b"efghi");
+        drop(video);
+        rest.clear();
+        audio.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, b"bcdefghi");
+        drop(audio);
+        let stats = source.stats();
+        assert!(stats.rejected);
+        assert_eq!(stats.high_water_bytes, 8);
+        assert_eq!(stats.overflow_unread, Some([5, 8]));
+    }
+
+    #[test]
     fn reader_lag_wraparound_and_release_never_desynchronize_the_tracks() {
-        let (source, mut video) = Ingress::open();
+        let (source, mut video) = Ingress::open(64 * MAX_PACKET);
         let mut audio = video.audio_reader();
         let mut block = [0; MAX_PACKET];
         for i in 1..=64 {

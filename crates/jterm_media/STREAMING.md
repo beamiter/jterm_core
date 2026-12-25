@@ -16,7 +16,10 @@ video track and optional audio, and uses one paced Matroska muxer. Sender
 and receiver can run on different hosts. Stop the sender with Ctrl-C.
 The sender re-encodes to a constant frame rate from 1 to 60 fps, default
 24 fps and at most 640×360 pixels unless changed. Rotation metadata is
-ignored. Stereo sound uses 48 kHz Opus. The sender pads a late track to
+ignored. H.264 uses a 4 Mbit/s VBV limit. AV1 uses low-delay SVT-AV1 CBR
+targeting 3.5 Mbit/s with a 250 ms rate-control buffer. This trades detail
+on high-entropy video for bounded average PTY traffic. Individual frames
+can exceed the target. Stereo sound uses 48 kHz Opus. The sender pads a late track to
 the common time origin. The ordinary File command remains available for
 small files and does not require any program on the sender.
 
@@ -87,12 +90,24 @@ acknowledge. Stop polling on a `None` delay. The compressed input cap and
 first-paint watchdog still apply during pre-roll.
 
 The FFmpeg path uses a separate playback worker, three queued future frames,
-a 2 MiB compressed ring shared by the audio and video readers, and at
+a bounded compressed ring shared by the audio and video readers, and at
 most four concurrent players per process. No frame count or duration cap
 from the short-file path applies. Dimensions are limited to 921,600 pixels
-and 1,920 per axis. The raster reserves seven RGBA surfaces plus 3 MiB
-against the terminal's 32 MiB budget. This covers retained payload, excluding
-codec internals, child processes and frontend-specific retained textures.
+and 1,920 per axis. Each raster charges seven RGBA surfaces, 1 MiB for
+working space and the ring against the terminal's 32 MiB budget. This
+excludes codec internals, child processes and frontend-specific textures.
+
+The ring is 2 MiB by default. With an audio track and device audio enabled,
+the slowest reader can hold back both tracks. Reserve up to 6 MiB for
+bursts, estimating ten seconds at 0.8 encoded bits per pixel per frame,
+limited by the available budget. At 24 fps, 320×180 keeps 2 MiB and
+640×360 can use 5,529,600 bytes. This may reduce simultaneous placements.
+The parser never waits for a reader. A persistently slow consumer can
+still overrun the ring. Use `stream_ingress_stats` or the latency probe's
+`stream_ingress` object to distinguish clean EOF from a rejected packet.
+`overflow_unread` reports the two reader backlogs before a capacity
+rejection, without counting the rejected packet itself.
+
 Players stop on last-owner drop or ten seconds without progress or visible
 sampling. A decoded picture waiting for the first paint gets a separate
 60-second window, including the pending audio owner. This covers cold GPU

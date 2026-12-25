@@ -83,6 +83,9 @@ jobs:
           "$py" -B scripts/test-stream-sender.py
           "$py" scripts/stream-e2e.py --out h264.json
           "$py" scripts/stream-e2e.py --av1 --out av1.json
+          # Flat color alone cannot expose excessive bitrates or ring overruns.
+          "$py" scripts/stream-e2e.py --motion --out motion-h264.json
+          "$py" scripts/stream-e2e.py --motion --av1 --out motion-av1.json
           "$py" scripts/stream-resilience.py --out resilience.json --fixture-out playback.mkv
           # Cargo runs the probe from the crate directory. Use native absolute
           # paths for both the fixture and SDL output on each host.
@@ -101,6 +104,6 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for f in h264.json av1.json resilience.json timing.json; do
+          for f in h264.json av1.json motion-h264.json motion-av1.json resilience.json timing.json; do
             if [ -f "$f" ]; then echo "$f"; cat "$f"; fi
           done

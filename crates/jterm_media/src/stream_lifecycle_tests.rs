@@ -193,3 +193,35 @@ fn discarded_pass_defers_revocation_until_the_next_complete_frame() {
     visible.finish_frame();
     assert!(active(&prior) && !active(&partial));
 }
+
+#[test]
+fn audio_headroom_preserves_small_and_budget_constrained_admission() {
+    let cap = |pixels, fps, sound| ingress_capacity(pixels, fps, sound, 32 * MIB).unwrap();
+    assert_eq!(cap(320 * 180, 24, true), 2 * MIB);
+    assert_eq!(cap(640 * 360, 24, false), 2 * MIB);
+    assert_eq!(cap(640 * 360, 24, true), 640 * 360 * 24);
+    assert_eq!(cap(1280 * 720, 60, true), 6 * MIB);
+    assert_eq!(ingress_capacity(640 * 360, 24, true, 2 * MIB - 1), None);
+    assert_eq!(
+        ingress_capacity(640 * 360, 24, true, 2 * MIB + 31),
+        Some(2 * MIB + 31)
+    );
+
+    let mut data = STREAM_MAGIC.to_vec();
+    data.extend(1u64.to_be_bytes());
+    data.extend(0u32.to_be_bytes());
+    data.extend(1280u16.to_be_bytes());
+    data.extend(720u16.to_be_bytes());
+    data.extend([60, 1]);
+    let base = 7 * (1280 * 720 * 4) + MIB;
+    let minimum = base + MIN_INGRESS;
+    assert!(open(&data, minimum - 1).is_none());
+    for budget in [minimum, crate::MAX_MEDIA_PIXELS_BYTES] {
+        let raster = open(&data, budget).unwrap();
+        let stats = stream_ingress_stats(&raster).unwrap();
+        assert_eq!(raster.retained_bytes(), base + stats.capacity_bytes);
+        assert!(raster.retained_bytes() <= budget);
+        assert_eq!(stats.high_water_bytes, 0);
+        assert!(!stats.rejected);
+    }
+}

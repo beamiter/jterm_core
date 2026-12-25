@@ -148,7 +148,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 String::new()
             };
-            println!("{{\"stream\":{},\"input_bytes\":{},\"charged_bytes\":{},\"feed_us\":{},\"max_feed_us\":{},\"first_us\":{},\"frames\":{},\"shown\":{},\"changes_ms\":{:?}{trace_json}}}",
+            let ingress_json = if let Some(stats) = jterm_media::stream_ingress_stats(image) {
+                let unread = match stats.overflow_unread {
+                    Some([video, audio]) => format!("[{video},{audio}]"),
+                    None => "null".to_owned(),
+                };
+                format!(
+                    r#","stream_ingress":{{"high_water_bytes":{},"capacity_bytes":{},"overflow_unread":{unread},"rejected":{}}}"#,
+                    stats.high_water_bytes, stats.capacity_bytes, stats.rejected
+                )
+            } else {
+                String::new()
+            };
+            println!("{{\"stream\":{},\"input_bytes\":{},\"charged_bytes\":{},\"feed_us\":{},\"max_feed_us\":{},\"first_us\":{},\"frames\":{},\"shown\":{},\"changes_ms\":{:?}{trace_json}{ingress_json}}}",
                 image.is_stream(), bytes, image.retained_bytes(), feed.as_micros(), longest.as_micros(),
                 ready.as_micros(), last, shown, changes);
             return Ok(());

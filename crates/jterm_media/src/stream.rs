@@ -38,6 +38,25 @@ pub fn stream_info(raster: &InlineRaster) -> Option<StreamInfo> {
     Some(stream(raster)?.info)
 }
 
+/// Snapshot of the bounded encoded queue, independent of decoded frame counts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StreamIngressStats {
+    /// Most encoded bytes retained at once, shared by all readers.
+    pub high_water_bytes: usize,
+    /// Hard byte limit charged against the placement budget.
+    pub capacity_bytes: usize,
+    /// Bytes pending for the main and audio readers at overflow, before the
+    /// rejected packet. Inactive readers have zero pending bytes.
+    pub overflow_unread: Option<[usize; 2]>,
+    /// A packet failed sequence, size or capacity checks. Clean EOF is false.
+    pub rejected: bool,
+}
+
+/// Inspect queue pressure without advancing a reader or renewing playback.
+pub fn stream_ingress_stats(raster: &InlineRaster) -> Option<StreamIngressStats> {
+    Some(stream(raster)?.ingress.stats())
+}
+
 struct Stream {
     info: StreamInfo,
     player: Arc<Player>,
@@ -52,6 +71,28 @@ fn stream(raster: &InlineRaster) -> Option<&Stream> {
 /// Claim compressed input instead of the built-in player. Call before sampling.
 pub fn take_stream_input(raster: &InlineRaster) -> Option<StreamInput> {
     stream(raster)?.input.lock().ok()?.take()
+}
+
+const MIB: usize = 1024 * 1024;
+const MIN_INGRESS: usize = 2 * MIB;
+
+fn sound_enabled() -> bool {
+    std::env::var_os("JTERM_MEDIA_AUDIO").as_deref() == Some("1".as_ref())
+}
+
+// The slowest reader pins the common prefix. For two active clocks,
+// estimate ten seconds at 0.8 compressed bits per source pixel per frame.
+// This is burst headroom, not a guarantee for arbitrary encoders or drift.
+// Dimensions and fps are checked before this calculation.
+fn ingress_capacity(pixels: usize, fps: u8, sound: bool, available: usize) -> Option<usize> {
+    if available < MIN_INGRESS {
+        return None;
+    }
+    if !sound {
+        return Some(MIN_INGRESS);
+    }
+    let target = (pixels * usize::from(fps)).clamp(MIN_INGRESS, 6 * MIB);
+    Some(target.min(available))
 }
 
 pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
@@ -71,18 +112,24 @@ pub(super) fn open(data: &[u8], budget: usize) -> Option<InlineRaster> {
         return None;
     }
     let bytes = (w * hgt * 4) as usize;
-    let reserve = 6 * bytes + 3 * 1024 * 1024;
-    if reserve + bytes > budget {
-        return None;
-    }
-    let (ingress, input) = Ingress::open();
+    let info = StreamInfo {
+        fps: h[16],
+        has_audio: h[17] & 1 != 0,
+        av1: h[17] & 2 != 0,
+    };
+    // Charge all seven surfaces, worker scratch and the actual queue.
+    // A tight caller budget still admits the original 2 MiB configuration.
+    let capacity = ingress_capacity(
+        bytes / 4,
+        info.fps,
+        info.has_audio && sound_enabled(),
+        budget.checked_sub(7 * bytes + MIB)?,
+    )?;
+    let reserve = 6 * bytes + MIB + capacity;
+    let (ingress, input) = Ingress::open(capacity);
     let stream = Stream {
-        player: Arc::new(Player::new(bytes, h[16])),
-        info: StreamInfo {
-            fps: h[16],
-            has_audio: h[17] & 1 != 0,
-            av1: h[17] & 2 != 0,
-        },
+        player: Arc::new(Player::new(bytes, info.fps)),
+        info,
         ingress,
         input: Mutex::new(Some(input)),
     };
@@ -148,7 +195,7 @@ fn poll_stream(
     if let Some(input) = take_stream_input(raster) {
         let owner = Arc::clone(player);
         let size = (raster.width(), raster.height());
-        let sound = audio && std::env::var_os("JTERM_MEDIA_AUDIO").as_deref() == Some("1".as_ref());
+        let sound = audio && sound_enabled();
         if thread::Builder::new()
             .name("jterm-stream".into())
             .spawn(move || {
