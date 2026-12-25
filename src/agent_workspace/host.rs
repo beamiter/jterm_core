@@ -151,6 +151,29 @@ pub(super) struct RuntimeOutput {
     pub(super) viewport: Option<CellFrame>,
     pub truncated: bool,
 }
+
+impl RuntimeOutput {
+    fn capture(&mut self, bytes: &[u8]) {
+        // Evict before appending. Extending a full ring even by one byte
+        // would otherwise double its backing allocation for the session.
+        let skip = bytes.len().saturating_sub(RUNTIME_OUTPUT_BYTES);
+        let incoming = &bytes[skip..];
+        let keep = RUNTIME_OUTPUT_BYTES - incoming.len();
+        if skip != 0 || self.raw.len() > keep {
+            self.truncated = true;
+            self.raw.drain(..self.raw.len().saturating_sub(keep));
+        }
+        // Irregular read sizes can leave a non-power-of-two capacity.
+        if self.raw.capacity() > RUNTIME_OUTPUT_BYTES / 2
+            && self.raw.len() + incoming.len() > self.raw.capacity()
+        {
+            self.raw
+                .reserve_exact(RUNTIME_OUTPUT_BYTES - self.raw.len());
+        }
+        self.raw.extend(incoming);
+    }
+}
+
 impl RuntimeHandle {
     pub(super) fn stop(&self) -> Result<(), String> {
         self.control
@@ -1602,15 +1625,7 @@ fn publish_output(
     sequence: &mut u64,
 ) -> bool {
     screen.feed(bytes);
-    {
-        let mut capture = output.lock();
-        capture.raw.extend(bytes);
-        if capture.raw.len() > RUNTIME_OUTPUT_BYTES {
-            let excess = capture.raw.len() - RUNTIME_OUTPUT_BYTES;
-            capture.raw.drain(..excess);
-            capture.truncated = true;
-        }
-    }
+    output.lock().capture(bytes);
     *sequence = sequence.saturating_add(1);
     if let Some(attached) = owner
         .as_ref()
@@ -2147,6 +2162,32 @@ fn external_owner(
 mod runtime_screen_tests {
     use super::*;
     use jterm_protocol::{engine_projection, terminal::Update};
+
+    #[test]
+    fn output_capture_keeps_the_exact_tail_without_growing_past_its_budget() {
+        let mut capture = RuntimeOutput::default();
+        let mut all = Vec::new();
+        for (index, size) in [
+            13_000,
+            80_000,
+            RUNTIME_OUTPUT_BYTES - 93_000,
+            1,
+            OUTPUT_CHUNK_BYTES,
+            RUNTIME_OUTPUT_BYTES + 17,
+            0,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let chunk = vec![index as u8; size];
+            capture.capture(&chunk);
+            all.extend_from_slice(&chunk);
+            let start = all.len().saturating_sub(RUNTIME_OUTPUT_BYTES);
+            assert_eq!(capture.raw, &all[start..]);
+            assert_eq!(capture.truncated, start > 0);
+            assert!(capture.raw.capacity() <= RUNTIME_OUTPUT_BYTES);
+        }
+    }
 
     #[test]
     fn native_host_viewport_preserves_streamed_clusters_and_annotation_only_deltas() {

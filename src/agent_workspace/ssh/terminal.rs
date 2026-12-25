@@ -1,8 +1,9 @@
 //! One reviewed project terminal over a dedicated authenticated SSH channel.
 use super::{
-    RemoteHello, SshTransport, WorkspaceSshHost, HELLO_LIMIT, SSH_TIMEOUT, TERMINAL_STDIO_FLAG,
+    wait_for_pipe, PendingFrame, RemoteHello, SshTransport, WorkspaceSshHost, HELLO_LIMIT,
+    SSH_TIMEOUT, TERMINAL_STDIO_FLAG,
 };
-use crate::agent_workspace::protocol::MAX_FRAME_BYTES;
+use crate::agent_workspace::protocol::{encode_frame, MAX_FRAME_BYTES};
 use crate::agent_workspace::{
     local_host_id, ProjectTerminalTarget, RuntimeSnapshot, WorkspaceViewportAttachment,
     WorkspaceViewportOperation as Operation, WorkspaceViewportReply as Reply, PROTOCOL_VERSION,
@@ -111,15 +112,18 @@ impl WorkspaceSshHost {
                 return Err("Remote terminal sent data before receiving its selection".into());
             }
             let request_id = uuid::Uuid::new_v4().to_string();
-            transport.write_message(&OpenRequest {
-                version: PROTOCOL_VERSION,
-                expected_host_id: self.expected_host_id.clone(),
-                request_id: request_id.clone(),
-                target: target.clone(),
-                rows,
-                cols,
-                generation,
-            })?;
+            transport.write_message(
+                &OpenRequest {
+                    version: PROTOCOL_VERSION,
+                    expected_host_id: self.expected_host_id.clone(),
+                    request_id: request_id.clone(),
+                    target: target.clone(),
+                    rows,
+                    cols,
+                    generation,
+                },
+                MAX_REQUEST,
+            )?;
             let response: OpenResponse = transport.read(MAX_FRAME_BYTES)?;
             verify_identity(
                 response.version,
@@ -167,13 +171,16 @@ impl RemoteWorkspaceViewportAttachment {
                 .as_mut()
                 .ok_or("Remote terminal connection is closed")?;
             transport.deadline = Instant::now() + OPERATION_TIMEOUT;
-            transport.write_message(&OperationRequest {
-                version: PROTOCOL_VERSION,
-                expected_host_id: self.host_id.clone(),
-                request_id: self.request_id.clone(),
-                sequence,
-                operation,
-            })?;
+            transport.write_message(
+                &OperationRequest {
+                    version: PROTOCOL_VERSION,
+                    expected_host_id: self.host_id.clone(),
+                    request_id: self.request_id.clone(),
+                    sequence,
+                    operation,
+                },
+                MAX_REQUEST,
+            )?;
             let response: OperationResponse = transport.read(MAX_FRAME_BYTES)?;
             verify_identity(
                 response.version,
@@ -408,7 +415,7 @@ struct StdioTransport {
     input: std::io::Stdin,
     output: std::io::Stdout,
     original: Vec<(i32, i32)>,
-    pending: Vec<u8>,
+    pending: PendingFrame,
 }
 
 impl StdioTransport {
@@ -417,7 +424,7 @@ impl StdioTransport {
             input: std::io::stdin(),
             output: std::io::stdout(),
             original: Vec::new(),
-            pending: Vec::new(),
+            pending: PendingFrame::default(),
         };
         for fd in [pipe.input.as_raw_fd(), pipe.output.as_raw_fd()] {
             let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
@@ -434,17 +441,12 @@ impl StdioTransport {
         let deadline = Instant::now() + SSH_TIMEOUT;
         let mut bytes = [0u8; 8192];
         loop {
-            if let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
-                if end + 1 > MAX_REQUEST {
-                    return Err("Project terminal request exceeds its frame budget".into());
-                }
-                let line: Vec<_> = self.pending.drain(..=end).collect();
-                return serde_json::from_slice(&line)
-                    .map(Some)
-                    .map_err(|_| "Invalid project terminal request JSON".into());
-            }
-            if self.pending.len() >= MAX_REQUEST {
-                return Err("Project terminal request exceeds its frame budget".into());
+            if let Some(value) = self.pending.decode(
+                MAX_REQUEST,
+                "Project terminal request exceeds its frame budget",
+                "Invalid project terminal request JSON",
+            )? {
+                return Ok(Some(value));
             }
             check_deadline(deadline)?;
             let count = unsafe {
@@ -462,10 +464,10 @@ impl StdioTransport {
             match result {
                 Ok(0) if self.pending.is_empty() => return Ok(None),
                 Ok(0) => return Err("Project terminal request was truncated".into()),
-                Ok(count) => self.pending.extend_from_slice(&bytes[..count]),
+                Ok(count) => self.pending.bytes.extend_from_slice(&bytes[..count]),
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5))
+                    wait_for_pipe(&self.input, libc::POLLIN, None, deadline)?
                 }
                 Err(error) => return Err(error.to_string()),
             }
@@ -473,11 +475,11 @@ impl StdioTransport {
     }
 
     fn write(&mut self, value: &impl Serialize) -> Result<(), String> {
-        let mut bytes = serde_json::to_vec(value).map_err(|error| error.to_string())?;
-        bytes.push(b'\n');
-        if bytes.len() > MAX_FRAME_BYTES {
-            return Err("Project terminal response exceeds its frame budget".into());
-        }
+        let bytes = encode_frame(
+            value,
+            MAX_FRAME_BYTES,
+            "Project terminal response exceeds its frame budget",
+        )?;
         let deadline = Instant::now() + OPERATION_TIMEOUT;
         let mut written = 0;
         while written < bytes.len() {
@@ -499,7 +501,7 @@ impl StdioTransport {
                 Ok(count) => written += count,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5))
+                    wait_for_pipe(&self.output, libc::POLLOUT, None, deadline)?
                 }
                 Err(error) => return Err(error.to_string()),
             }

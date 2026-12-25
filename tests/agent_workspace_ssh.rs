@@ -235,6 +235,43 @@ fn ssh_bridge_reads_exact_remote_catalog_and_search_without_local_activation() {
 }
 
 #[test]
+fn ssh_reads_one_fragmented_reply_and_rejects_trailing_data() {
+    let fixture = Fixture::new(false);
+    let script = |name: &str, suffix: &str| {
+        fixture.script(
+            name,
+            &format!(
+                r#"
+import json, sys
+hello = dict(version={PROTOCOL_VERSION}, host_id="fixture", mode="read-only")
+print(json.dumps(hello), flush=True)
+request = json.loads(sys.stdin.buffer.readline())
+reply = dict(version=hello["version"], host_id="fixture", request_id=request["request_id"],
+             result={{"Ok": {{"Catalog": {{"rows": []}}}}}})
+# The JSON line spans several pipe reads regardless of buffering.
+print(" " * 131072 + json.dumps(reply), flush=True)
+{suffix}
+"#
+            ),
+        )
+    };
+    let remote = fixture.remote(&script("one-frame", ""), "fixture");
+    assert!(matches!(
+        request(&remote, WorkspaceCommand::Refresh).unwrap(),
+        WorkspaceReply::Catalog { rows } if rows.is_empty()
+    ));
+
+    for (name, suffix) in [
+        ("extra-frame", "print(json.dumps(reply))"),
+        ("blocked-writer", "print('x' * 1048576)"),
+    ] {
+        let remote = fixture.remote(&script(name, suffix), "fixture");
+        let error = request(&remote, WorkspaceCommand::Refresh).unwrap_err();
+        assert!(error.contains("data after its response"), "{error}");
+    }
+}
+
+#[test]
 fn ssh_host_mismatch_prevents_query_transmission_and_connection_loss_is_not_retried() {
     let fixture = Fixture::new(false);
     let received = fixture.root.join("received");

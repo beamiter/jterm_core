@@ -94,6 +94,22 @@ fn supervisor_handles_eof_before_wait_and_does_not_discard_the_final_frame() {
 }
 
 #[test]
+fn draining_after_eof_keeps_samples_but_releases_retired_surfaces() {
+    let player = Player::new(4, 24);
+    player.frames(&b"abcdefgh"[..], 4);
+    player.cancel();
+    let mut state = player.state.lock().unwrap();
+    let now = Instant::now();
+    let first = state.present(now);
+    let last = state.present(now + Duration::from_secs(1));
+    assert_eq!(last.rgba.as_slice(), b"efgh");
+    assert_eq!(last.next_in, None);
+    assert_eq!(first.rgba.as_slice(), b"abcd");
+    assert_eq!(Arc::strong_count(&first.rgba), 1);
+    assert!(state.spare.is_none());
+}
+
+#[test]
 fn supervisor_wakes_on_cancel_or_eof() {
     for cancel in [true, false] {
         let player = Arc::new(Player::new(4, 24));

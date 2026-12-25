@@ -10,7 +10,7 @@ use std::{
     io::{Read, Seek, Write},
     num::NonZeroU32,
     path::Path,
-    process::{Command, Stdio},
+    process::{ChildStdout, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -162,17 +162,24 @@ impl FileDecoder {
         Some(cmd)
     }
 
-    // Drain while polling, close on overflow, kill and reap on every error.
     fn run(&self, cmd: &mut Command, cap: usize) -> Option<Vec<u8>> {
+        Self::run_with_reader(cmd, move |output| {
+            let mut data = Vec::new();
+            output.take(cap as u64 + 1).read_to_end(&mut data).ok()?;
+            (data.len() <= cap).then_some(data)
+        })
+    }
+
+    // Drain while polling, close on overflow, kill and reap on every error.
+    fn run_with_reader<T: Send + 'static>(
+        cmd: &mut Command,
+        read: impl FnOnce(ChildStdout) -> Option<T> + Send + 'static,
+    ) -> Option<T> {
         // A failed device must never consume the fallback decoder's time.
         let deadline = Instant::now() + Duration::from_secs(4);
         let mut child = cmd.spawn().ok()?;
-        let mut output = child.stdout.take()?.take(cap as u64 + 1);
-        let reader = thread::Builder::new().spawn(move || {
-            let mut data = Vec::new();
-            output.read_to_end(&mut data).ok()?;
-            (data.len() <= cap).then_some(data)
-        });
+        let output = child.stdout.take()?;
+        let reader = thread::Builder::new().spawn(move || read(output));
         let success = loop {
             match child.try_wait() {
                 Ok(Some(status)) => break status.success(),
@@ -186,8 +193,8 @@ impl FileDecoder {
                 }
             }
         };
-        let bytes = reader.ok()?.join().ok()??;
-        success.then_some(bytes)
+        let data = reader.ok()?.join().ok()??;
+        success.then_some(data)
     }
 
     fn decode(mut self, budget: usize, mode: Acceleration) -> Option<Decoded> {
@@ -242,11 +249,7 @@ impl FileDecoder {
                     Some(data)
                 })
                 .or_else(|| self.video(codec, output, count, None))?;
-            let frames = pixels
-                .chunks_exact(output.0 as usize * output.1 as usize * 4)
-                .zip(timing)
-                .map(|(rgba, delay)| (rgba.to_vec(), delay))
-                .collect();
+            let frames = pixels.into_iter().zip(timing).collect();
             image = Some(InlineRaster::from_frames(
                 output.0,
                 output.1,
@@ -300,7 +303,7 @@ impl FileDecoder {
         output: (u32, u32),
         count: usize,
         device: Option<Acceleration>,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<Vec<Vec<u8>>> {
         let mut cmd = self.input(false)?;
         if let Some(device) = device {
             let api = match device {
@@ -341,9 +344,24 @@ impl FileDecoder {
             "rawvideo",
             "pipe:1",
         ]);
-        let bytes = self.run(&mut cmd, stride * count)?;
-        (bytes.len() == stride * count).then_some(bytes)
+        Self::run_with_reader(&mut cmd, move |pipe| read_frames(pipe, stride, count))
     }
+}
+
+// The probe and the remaining pixel budget bound these sizes before spawn.
+// Read straight into the buffers retained by InlineRaster, and check for
+// one extra byte so even a partial unexpected frame rejects the clip.
+#[cfg(target_os = "linux")]
+fn read_frames(mut pipe: impl Read, stride: usize, count: usize) -> Option<Vec<Vec<u8>>> {
+    let mut frames = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut frame = vec![0; stride];
+        pipe.read_exact(&mut frame).ok()?;
+        frames.push(frame);
+    }
+    pipe.read_exact(&mut [0])
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::UnexpectedEof)
+        .then_some(frames)
 }
 
 // Preserve all frame times when the original size would exceed the store.
@@ -437,4 +455,29 @@ fn waveform(pcm: &[i16]) -> Option<InlineRaster> {
         }
     }
     InlineRaster::new(320, 64, rgba)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_frames_require_exact_output_across_pipe_boundaries() {
+        let bytes = b"abcdefgh";
+        for split in 0..=bytes.len() {
+            let pipe = bytes[..split].chain(&bytes[split..]);
+            assert_eq!(
+                read_frames(pipe, 4, 2).unwrap(),
+                [b"abcd".to_vec(), b"efgh".to_vec()]
+            );
+        }
+        for len in 0..bytes.len() {
+            assert!(read_frames(&bytes[..len], 4, 2).is_none());
+        }
+        for extra in [1, 4, 8] {
+            let mut pipe = bytes.as_slice().chain(&bytes[..extra]);
+            assert!(read_frames(&mut pipe, 4, 2).is_none());
+            assert_eq!(pipe.get_ref().1.len(), extra - 1);
+        }
+    }
 }

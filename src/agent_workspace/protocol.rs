@@ -4,7 +4,9 @@ use jterm_protocol::terminal::WireFrame;
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Write};
 
+// All frame limits include the terminating LF.
 pub(super) const MAX_FRAME_BYTES: usize = 12 * 1024 * 1024;
+const FRAME_TOO_LARGE: &str = "Workspace protocol frame exceeds its limit";
 pub(super) const OUTPUT_CHUNK_BYTES: usize = 16 * 1024;
 pub(super) const INPUT_CHUNK_BYTES: usize = 16 * 1024;
 pub(super) const REPLY_CHUNK_BYTES: usize = 64 * 1024;
@@ -521,16 +523,63 @@ pub(super) enum Response {
     Error(String),
 }
 
-pub(super) fn write_frame(writer: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
-    let bytes = serde_json::to_vec(value).map_err(|e| e.to_string())?;
-    if bytes.len() > MAX_FRAME_BYTES {
-        return Err("Workspace protocol frame exceeds its limit".into());
+/// Stage one complete message before touching the socket. Stop serialization
+/// at the wire limit even when JSON escaping expands a small source field.
+pub(super) fn encode_frame(
+    value: &impl Serialize,
+    limit: usize,
+    overflow: &'static str,
+) -> Result<Vec<u8>, String> {
+    struct FrameWriter {
+        bytes: Vec<u8>,
+        limit: usize,
+        overflow: &'static str,
     }
+
+    impl Write for FrameWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if buf.len() >= self.limit.saturating_sub(self.bytes.len()) {
+                return Err(std::io::Error::other(self.overflow));
+            }
+            self.bytes.extend_from_slice(buf);
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    let mut frame = FrameWriter {
+        bytes: Vec::with_capacity(128.min(limit)),
+        limit,
+        overflow,
+    };
+    serde_json::to_writer(&mut frame, value).map_err(|e| e.to_string())?;
+    frame.bytes.push(b'\n');
+    Ok(frame.bytes)
+}
+
+pub(super) fn write_frame(writer: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
+    let bytes = encode_frame(value, MAX_FRAME_BYTES, FRAME_TOO_LARGE)?;
     writer
         .write_all(&bytes)
-        .and_then(|_| writer.write_all(b"\n"))
         .and_then(|_| writer.flush())
         .map_err(|e| e.to_string())
+}
+
+/// Examine only newly received bytes. A full budget without LF cannot
+/// become a valid frame, even if the peer keeps the stream open.
+pub(super) fn frame_end(
+    chunk: &[u8],
+    remaining: usize,
+    overflow: &'static str,
+) -> Result<Option<usize>, String> {
+    match memchr::memchr(b'\n', &chunk[..remaining.min(chunk.len())]) {
+        Some(end) => Ok(Some(end + 1)),
+        None if chunk.len() >= remaining => Err(overflow.into()),
+        None => Ok(None),
+    }
 }
 
 pub(super) fn read_frame<T: serde::de::DeserializeOwned>(
@@ -553,27 +602,73 @@ pub(super) fn read_frame_bounded<T: serde::de::DeserializeOwned>(
                 Err("Incomplete workspace frame".into())
             };
         }
-        let count = buf
-            .iter()
-            .position(|b| *b == b'\n')
-            .map_or(buf.len(), |i| i + 1);
-        if bytes.len() + count > max_bytes {
-            return Err("Workspace protocol frame exceeds its limit".into());
-        }
-        let done = buf[count - 1] == b'\n';
-        bytes.extend_from_slice(&buf[..count]);
-        reader.consume(count);
-        if done {
-            return serde_json::from_slice(&bytes)
+        if let Some(count) = frame_end(buf, max_bytes - bytes.len(), FRAME_TOO_LARGE)? {
+            let frame = if bytes.is_empty() {
+                &buf[..count]
+            } else {
+                bytes.extend_from_slice(&buf[..count]);
+                &bytes[..]
+            };
+            let result = serde_json::from_slice(frame)
                 .map(Some)
                 .map_err(|e| format!("Invalid workspace frame: {e}"));
+            reader.consume(count);
+            return result;
         }
+        bytes.extend_from_slice(buf);
+        let count = buf.len();
+        reader.consume(count);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_budget_counts_the_delimiter_and_json_escaping() {
+        let value = "界\n\"";
+        let mut expected = serde_json::to_vec(value).unwrap();
+        expected.push(b'\n');
+        let limit = expected.len();
+        assert_eq!(encode_frame(&value, limit, "limit").unwrap(), expected);
+        assert_eq!(
+            encode_frame(&value, limit - 1, "limit").unwrap_err(),
+            "limit"
+        );
+        assert_eq!(
+            read_frame_bounded::<String>(&mut expected.as_slice(), limit - 1).unwrap_err(),
+            FRAME_TOO_LARGE
+        );
+
+        let stream = [expected.as_slice(), b"42\n"].concat();
+        for size in 1..=stream.len() {
+            let mut reader = std::io::BufReader::with_capacity(size, stream.as_slice());
+            assert_eq!(
+                read_frame_bounded::<String>(&mut reader, limit)
+                    .unwrap()
+                    .as_deref(),
+                Some(value)
+            );
+            assert_eq!(read_frame_bounded::<u8>(&mut reader, 3).unwrap(), Some(42));
+            assert_eq!(read_frame::<u8>(&mut reader).unwrap(), None);
+        }
+    }
+
+    #[test]
+    fn incomplete_and_oversized_frames_fail_without_waiting_for_an_extra_byte() {
+        assert_eq!(
+            read_frame_bounded::<u8>(&mut &b"42"[..], 2).unwrap_err(),
+            FRAME_TOO_LARGE
+        );
+        assert_eq!(
+            read_frame_bounded::<u8>(&mut &b"42"[..], 3).unwrap_err(),
+            "Incomplete workspace frame"
+        );
+        let mut input = &b"invalid\n7\n"[..];
+        assert!(read_frame::<u8>(&mut input).is_err());
+        assert_eq!(read_frame::<u8>(&mut input).unwrap(), Some(7));
+    }
 
     #[test]
     fn attachment_input_preserves_the_legacy_wire_and_bounds_protocol_replies() {

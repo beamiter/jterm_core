@@ -145,6 +145,10 @@ through its own cursor. A blocked video pipe no longer serializes all writes
 to ffplay. The ring reclaims bytes once both readers have consumed them.
 Overflow still closes the stream. The video worker also discards superseded
 frames when the view misses a refresh and retains the latest due picture.
+Dropping the last input reader frees the ring even when history retains
+the placement. Once decoding ends, playback no longer keeps a spare RGBA
+surface for reuse. Queued pictures, the last visible frame, ingress statistics
+and the original budget reservation survive until their normal release.
 
 The sound worker waits until a picture is presented. Playback samples
 ffplay's reported audio clock and extrapolates between observations. It

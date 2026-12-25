@@ -224,6 +224,13 @@ timeout returns an explicit error and is never retried automatically. Remote
 observation does not enable SSH Agent execution, remote approvals, queue
 mutation, DLC execution or cross-host task migration.
 
+Workspace frame limits include the final newline. The general limit is
+12 MiB, with an 8 KiB SSH greeting and a 32 KiB limit on interactive
+project-terminal requests. Writers check the encoded size before sending
+any bytes. Readers scan incoming fragments once and reject a full frame
+budget without a newline. The read-only bridge accepts one reply and
+rejects trailing data, including output arriving in a later pipe read.
+
 ## Continue a running provider terminal on another device
 
 In the client's **Remote Workspace** or Aether's **Agent Workspace**, select

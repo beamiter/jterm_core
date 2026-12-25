@@ -167,6 +167,11 @@ attachment has an unguessable epoch; input, resize and detach must match its
 current owner. The handshake returns a terminal snapshot and sequence boundary,
 followed by sequenced output from that runtime incarnation.
 
+The host keeps the most recent 128 KiB of raw output for validation.
+When the buffer fills, it discards the oldest bytes before adding a new
+chunk and marks the capture as truncated. This limit is independent of
+the reconnect snapshot.
+
 Snapshots preserve primary/alternate screens, incomplete UTF-8/CSI input,
 margins, pending wrap, SGR, tab stops, cursor style, application keypad and the
 Kitty keyboard stack. Tests reconnect at every byte boundary in a representative

@@ -74,6 +74,13 @@ charge follows shared handles through history. A native frontend can reuse
 `InlineMediaStore` for the same limits and placement rules. The engine
 never starts a player or owns a clock.
 
+Single-packet Kitty uploads decode directly from the caller's encoded bytes.
+They share the same per-image and pending-transfer limits as chunked uploads.
+To measure this path and the Base64 decoder shared with OSC 1337 and clipboard
+handling, run `cargo run --release --locked --example base64_baseline` from
+this crate on Linux. Each CSV sample reports wall and thread CPU time for
+the stated iteration count. Encoded bytes exclude headers and line breaks.
+
 Dependencies are `std`, `miniz_oxide` (Kitty zlib payloads), `simdutf8`,
 `smallvec`, `unicode-normalization`, `unicode-segmentation`, and `unicode-width`.
 The engine is independent of GUI, PTY, Agent, companion, jterm_core, global

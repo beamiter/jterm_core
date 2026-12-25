@@ -32,13 +32,13 @@ struct Buffer {
 
 impl Buffer {
     fn release(&mut self) {
-        let n = self
-            .cursor
-            .iter()
-            .flatten()
-            .copied()
-            .min()
-            .unwrap_or(self.bytes.len());
+        let Some(n) = self.cursor.iter().flatten().copied().min() else {
+            // A history snapshot can keep the stream alive indefinitely.
+            // With no readers left, retain only its admission and diagnostics.
+            self.next = None;
+            self.bytes = VecDeque::new();
+            return;
+        };
         self.bytes.drain(..n);
         for offset in self.cursor.iter_mut().flatten() {
             *offset -= n;
@@ -149,9 +149,6 @@ impl Drop for StreamInput {
         if let Ok(mut b) = self.source.buffer.lock() {
             b.cursor[self.index] = None;
             b.release();
-            if b.cursor == [None, None] {
-                b.next = None;
-            }
         }
     }
 }
@@ -211,6 +208,31 @@ mod tests {
         assert_eq!(stats.high_water_bytes, 5);
         assert!(!stats.rejected);
         assert_eq!(stats.overflow_unread, None);
+    }
+
+    #[test]
+    fn only_the_last_reader_frees_the_ring_and_preserves_its_stats() {
+        for eof in [false, true] {
+            let (source, mut video) = Ingress::open(32);
+            let mut audio = video.audio_reader();
+            assert!(source.append(1, b"abcd"));
+            video.read_exact(&mut [0; 4]).unwrap();
+            drop(video);
+            assert!(source.append(2, b"ef"));
+            let mut prefix = [0; 5];
+            audio.read_exact(&mut prefix).unwrap();
+            assert_eq!(&prefix, b"abcde");
+            if eof {
+                assert!(source.append(3, b""));
+                audio.read_exact(&mut [0]).unwrap();
+            }
+            let stats = source.stats();
+            assert_eq!(stats.high_water_bytes, 6);
+            drop(audio);
+            assert_eq!(source.buffer.lock().unwrap().bytes.capacity(), 0);
+            assert!(!source.append(3, b"late"));
+            assert_eq!(source.stats(), stats);
+        }
     }
 
     #[test]
