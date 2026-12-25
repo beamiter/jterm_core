@@ -3318,14 +3318,14 @@ impl<P: Pty> TerminalPane<P> {
             else {
                 return;
             };
-            let (text, attributes, _) = im.preedit_string();
+            let (text, attributes, cursor) = im.preedit_string();
             if text.is_empty() {
                 session.view.clear_preedit();
             } else {
                 session.set_scroll_top(None);
-                session.view.show_preedit(&text, attributes);
-                session.sync_input_cursor();
+                session.view.show_preedit(&text, attributes, cursor);
             }
+            session.sync_input_cursor();
         });
         let weak = Rc::downgrade(self);
         im.connect_preedit_start(move |_| {
@@ -3342,6 +3342,7 @@ impl<P: Pty> TerminalPane<P> {
             if let Some(session) = weak.upgrade() {
                 session.preedit_active.set(false);
                 session.view.clear_preedit();
+                session.sync_input_cursor();
             }
         });
         let weak = Rc::downgrade(self);

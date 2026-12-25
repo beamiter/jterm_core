@@ -24,6 +24,7 @@ use crate::pane::{PlainLinkFinder, Theme};
 mod conceal;
 mod conceal_linear;
 mod dense_rows;
+mod preedit;
 mod wide_cells;
 use dense_rows::{DenseReuse, DenseRow, DenseRowPart};
 
@@ -333,7 +334,7 @@ impl CursorTextView {
 pub(crate) struct TerminalView {
     pub(crate) widget: CursorTextView,
     screen_buffer: gtk4::TextBuffer,
-    preedit: gtk4::Label,
+    preedit: preedit::Composition,
     cursor_offset: Cell<Option<i32>>,
     presentation: Rc<RefCell<Option<Presentation>>>,
     find_paint: RefCell<Option<FindPaint>>,
@@ -1227,15 +1228,7 @@ impl TerminalView {
             .style_context()
             .add_provider(&background_style, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
         widget.update_property(&[gtk4::accessible::Property::Label("Shared terminal screen")]);
-        let preedit = gtk4::Label::builder()
-            .can_target(false)
-            .halign(gtk4::Align::Start)
-            .valign(gtk4::Align::Start)
-            .visible(false)
-            .build();
-        preedit.update_property(&[gtk4::accessible::Property::Description(
-            "Terminal composition",
-        )]);
+        let preedit = preedit::Composition::new();
         let background = theme.background;
         let view = Self {
             widget,
@@ -1847,8 +1840,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
     }
 
     pub(crate) fn attach_preedit(&self, viewport: &gtk4::Overlay) {
-        viewport.add_overlay(&self.preedit);
-        viewport.set_clip_overlay(&self.preedit, true);
+        self.preedit.attach(viewport);
     }
 
     pub(crate) fn present(
@@ -2005,7 +1997,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
                     && ((same_appearance && previous.update(viewport, &theme, dense_view))
                         || (same_configuration
                             && !same_palette
-                            && self.preedit.text().is_empty()
+                            && self.preedit.is_empty()
                             && previous.recolor(viewport, &theme, dense_view)))
             })
             .unwrap_or_else(|| {
@@ -2598,7 +2590,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         )
     }
 
-    pub(crate) fn show_preedit(&self, text: &str, attributes: pango::AttrList) {
+    pub(crate) fn show_preedit(&self, text: &str, attributes: pango::AttrList, cursor: i32) {
         if !self.widget.imp().suspended.replace(true) {
             self.widget.sync_cursor_blink();
         }
@@ -2609,14 +2601,13 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         attributes.insert_before(pango::AttrColor::new_background(red, green, blue));
         let [red, green, blue] = rgb16(theme.foreground);
         attributes.insert_before(pango::AttrColor::new_foreground(red, green, blue));
+        let ink = theme.foreground;
         drop(theme);
-        self.preedit.set_attributes(Some(&attributes));
-        self.preedit.set_text(text);
+        self.preedit.set(text, &attributes, cursor, ink);
     }
 
     pub(crate) fn clear_preedit(&self) {
-        self.preedit.set_visible(false);
-        self.preedit.set_text("");
+        self.preedit.clear();
         if self.widget.imp().suspended.replace(false) {
             self.widget.sync_cursor_blink();
         }
@@ -2634,7 +2625,7 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
 
     pub(crate) fn input_cursor(&self) -> Option<gdk::Rectangle> {
         let Some(offset) = self.cursor_offset.get() else {
-            self.preedit.set_visible(false);
+            self.preedit.hide();
             return None;
         };
         let iter = self.widget.buffer().iter_at_offset(offset);
@@ -2642,24 +2633,8 @@ pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         let (x, y) =
             self.widget
                 .buffer_to_window_coords(gtk4::TextWindowType::Widget, area.x(), area.y());
-        if !self.preedit.text().is_empty() {
-            if let Some(point) = self.preedit.parent().and_then(|plane| {
-                self.widget
-                    .compute_point(&plane, &gtk4::graphene::Point::new(x as f32, y as f32))
-            }) {
-                self.preedit
-                    .set_margin_start(point.x().round().max(0.0) as i32);
-                self.preedit
-                    .set_margin_top(point.y().round().max(0.0) as i32);
-                self.preedit.set_visible(true);
-            }
-        }
-        Some(gdk::Rectangle::new(
-            x,
-            y,
-            area.width().max(1),
-            area.height().max(1),
-        ))
+        let cell = gdk::Rectangle::new(x, y, area.width().max(1), area.height().max(1));
+        Some(self.preedit.anchor(&self.widget, cell))
     }
 
     fn style(
@@ -4608,7 +4583,7 @@ fn cursor_animation_repaints_three_shapes_and_stops_at_view_boundaries() {
     assert!(view.widget.imp().timer.borrow().is_some());
     view.paint_find(0, &hits, Some(0));
     assert!(view.widget.imp().timer.borrow().is_none());
-    view.show_preedit("ni", pango::AttrList::new());
+    view.show_preedit("ni", pango::AttrList::new(), 2);
     assert!(view.widget.imp().timer.borrow().is_none());
     view.clear_find();
     assert!(view.widget.imp().timer.borrow().is_none());
