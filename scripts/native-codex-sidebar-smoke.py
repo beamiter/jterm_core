@@ -4,7 +4,7 @@
 Run inside a private Xvfb session, or use --backend wayland on a private
 Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
-supplies its normal PTY identity. Clipboard tests (--open-files, --collection and
+supplies its normal PTY identity. Clipboard tests (--open-files, --enter-files, --collection and
 --image-clipboard) start their own private Xvfb desktop.
 --sandbox-hover also checks the pointer over and beside visible Codex artifact
 links on a private Xvfb display. It requires python-xlib and XFIXES.
@@ -1256,7 +1256,16 @@ def active_file_tab(desktop, name):
                         gaps += 1
                         continue
                 if x - start - gaps > 75:
-                    return start + (x - start) // 3, y + 8
+                    # In a short Forge block the top of the tab can be
+                    # clipped. Keep the click inside the visible highlight.
+                    bottom = y
+                    for yy in range(y + 1, y + 17):
+                        bright = sum(g > 134 and b > 190 for _, g, b in
+                                     (pixels[xx, yy] for xx in range(start, x)))
+                        if bright * 2 < x - start:
+                            break
+                        bottom = yy
+                    return start + (x - start) // 3, (y + bottom) // 2
                 start = None
 
 
@@ -1490,8 +1499,57 @@ def check_sandbox_links(desktop, paths, opened, hover=False):
             "cursor_samples": hover_samples}
 
 
+def check_enter_files(desktop, source, page, vim, system):
+    """Choose files with and without a pre-existing Codex tab."""
+    app = desktop.app
+    closed = vim.with_name("vim-closed")
+    sentinel = "sidebar-enter"
+    subprocess.run(["xclip", "-selection", "clipboard"], input=sentinel,
+                   text=True, env=desktop.env, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=6)
+    expected = []
+    for index, (path, moves) in enumerate(((source, ("Down", "Down")), (page, ("Up",))), 1):
+        # The first chooser starts at New side chat. The second keeps the
+        # selected Rust file, immediately below the TSX file.
+        for key in ("ctrl+x", "t", *moves):
+            desktop.key(key)
+            time.sleep(.25)
+        desktop.screenshot(f"chooser-{index}")
+        if system.exists() or (vim.exists() and vim.read_text().splitlines() != expected):
+            raise RuntimeError("Browsing the chooser opened a file")
+        desktop.key("Return")
+        time.sleep(.45)
+        desktop.screenshot(f"enter-{index}")
+        wait_for(lambda: vim.exists() and len(vim.read_text().splitlines()) >= 3 * index,
+                 f"Vim after Enter on {path.name}", app, timeout=8)
+        desktop.screenshot(f"vim-{index}")
+        expected.extend([str(path), str(source.parent), "1"])
+        if vim.read_text().splitlines() != expected or system.exists():
+            raise RuntimeError(f"Enter did not open just {path.name} in the project Vim")
+        if index == 1:
+            desktop.key("shift+a")
+            desktop.type(" // saved", delay="60")
+            desktop.key("Escape")
+            wait_for(vim.with_name("vim-edited").is_file, "leaving insert mode", app)
+        desktop.type(":wq" if index == 1 else ":q", delay="60")
+        desktop.key("Return")
+        wait_for(lambda: closed.exists() and len(closed.read_text().splitlines()) == index,
+                 "Vim exit", app, timeout=7)
+        wait_for(lambda: file_links(desktop, f"reply-{index}")
+                 and active_file_tab(desktop, f"returned-{index}"),
+                 "original conversation and selected file preview", app, timeout=7)
+    if source.read_text().splitlines()[0] != "fn example_001() {} // saved":
+        raise RuntimeError("Vim did not save to the original file")
+    if desktop.command("xclip", "-selection", "clipboard", "-o").stdout != sentinel:
+        raise RuntimeError("Enter changed the clipboard")
+    if system.exists() or vim.read_text().splitlines() != expected:
+        raise RuntimeError("Unexpected additional editor or viewer")
+    return {"enter_files": [source.name, page.name], "saved": True,
+            "returned_to_codex": True, "clipboard_preserved": True}
+
+
 def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
-                hover=False, collection_helper=None):
+                hover=False, collection_helper=None, enter_files=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / "文 档.rs"
@@ -1546,6 +1604,8 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             wait_for(lambda: file_links(desktop, "reply"), "two file links", app)
             time.sleep(.5)
             first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
+            if enter_files:
+                return check_enter_files(desktop, source, page, vim, system)
             desktop.click(*first)
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
                                  "the first file tab to become active", app, timeout=6)
@@ -1656,6 +1716,8 @@ def main(*, collection_helper=None):
                        help="click Codex artifacts in a temporary /mnt/data directory")
     cases.add_argument("--open-files", action="store_true",
                        help="copy a source reference, open a range in native Vim, view and edit TSX")
+    cases.add_argument("--enter-files", action="store_true",
+                       help="open two files from the Codex chooser with Enter and return from Vim")
     cases.add_argument("--image-clipboard", action="store_true",
                        help="copy an inline image, paste two attachments, and edit an unsent draft")
     cases.add_argument("--inline-image", action="store_true",
@@ -1675,7 +1737,7 @@ def main(*, collection_helper=None):
     args = parser.parse_args()
     if args.sandbox_hover:
         args.sandbox_links = True
-    if args.open_files or args.collection or args.image_clipboard or args.sandbox_links:
+    if args.open_files or args.enter_files or args.collection or args.image_clipboard or args.sandbox_links:
         if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
             parser.error("file tests require X11 and clipboard tests also require xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
@@ -1732,9 +1794,10 @@ def main(*, collection_helper=None):
                         path.touch()
                     result.update(check_files(base, name, binary, output / name, cli, args.mode,
                                               args.ember_renderer, sandbox=paths, hover=args.sandbox_hover))
-            elif args.open_files or args.collection:
+            elif args.open_files or args.enter_files or args.collection:
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
-                                          collection=args.collection, collection_helper=collection_helper))
+                                          collection=args.collection, collection_helper=collection_helper,
+                                          enter_files=args.enter_files))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,

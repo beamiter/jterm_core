@@ -279,6 +279,20 @@ python3 scripts/native-codex-sidebar-smoke.py --sandbox-hover \
   aether="$HOME/.local/bin/aether"
 ```
 
+Use `--enter-files` with Vim 9 and `xclip` to check **Open in sidebar** in
+local fullscreen Codex CLI 0.180.0. On a private Xvfb desktop the test opens
+the chooser with `Ctrl+X` then `t`, moves past New side chat and presses
+Enter on a Rust file with Chinese characters and a space in its name.
+It verifies the Vim project and path, edits and saves the file, checks the
+original conversation and preview, and opens an uppercase TSX file from the
+chooser with a previous tab present. The clipboard must stay unchanged.
+
+For a selected text file, the terminal sends Enter to Codex once and waits
+through any `Opening…` frame. Only a focused file reader on the same local
+foreground job can start the existing `e` path lookup. The chooser label
+checks the returned path. A changed selection, incomplete path or media file
+cannot trigger an automatic editor or desktop launch.
+
 Use `--open-files` with Vim 9 and `xclip`. The test starts a private Xvfb
 desktop with a disposable Vim profile, runs Codex in the foreground and
 records the arguments to a private `xdg-open`. A single click previews a
