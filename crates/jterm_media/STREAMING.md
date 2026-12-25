@@ -100,7 +100,22 @@ initialization while keeping a silent or stalled input on the shorter timer.
 Once presenting, a 5-second lapse in owner sampling stops
 audio even when an observer is still visible. Explicit detach revokes the
 lease immediately. A missing renewal is a watchdog, not a substitute for
-calling `stop_stream_audio` when hiding or detaching a view.
+calling `stop_stream_audio` when hiding or detaching a view. Revocation is
+final for that placement. Immediate resampling continues video from the last
+playback position, ignores late audio reports and cannot reopen the device.
+A new placement is required to play sound again.
+
+An owning window can use one `VisibleStreamAudio` across its panes. Call
+`mark(pane_id, raster)` for each visible stream sampled during a complete pass
+and `finish_frame()` once after all panes. A pane displaying the same retained
+snapshot can call `hold(&pane_id)` instead. Use `discard_frame()` for a pass
+that will be retried. This keeps the last visible owner through a split-pane
+redraw and avoids revoking stream audio on transient layout changes. The
+tracker holds weak references and does not renew leases by itself.
+
+The decoder supervisor sleeps until the nearest watchdog deadline. First
+paint, explicit detach, cancellation and pipe completion wake it directly.
+Ordinary frame and audio timestamp updates use a separate condition variable.
 
 Ingress is bounded by unread bytes, so fragmenting the same data into many
 small envelopes does not use up additional queue slots. Each worker reads
@@ -197,6 +212,10 @@ JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$PWD/test.pcm" \
   JTERM_BENCH_MATROSKA="$PWD/sample.mkv" \
   cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
   --lib reported_audio_clock -- --ignored --nocapture
+JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$PWD/detach.pcm" \
+  JTERM_BENCH_MATROSKA="$PWD/sample.mkv" \
+  cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
+  --lib detach_and_immediate_resample -- --ignored --nocapture
 ```
 
 The stress harness prebuffers a fixed input and separately delays view

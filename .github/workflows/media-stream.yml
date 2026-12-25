@@ -73,17 +73,24 @@ jobs:
           set -eu
           py=python3
           if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          ffmpeg_dir=$("$py" -c 'import pathlib, shutil, sys; sys.stdout.write(str(pathlib.Path(shutil.which("ffmpeg")).absolute().parent))')
           # Linux runs this in the regular suite. On other hosts the
           # decoder requires the configured absolute FFmpeg directory.
           if [ "$RUNNER_OS" != Linux ]; then
-            ffmpeg_dir=$("$py" -c 'import pathlib, shutil, sys; sys.stdout.write(str(pathlib.Path(shutil.which("ffmpeg")).absolute().parent))')
             JTERM_MEDIA_FFMPEG_DIR="$ffmpeg_dir" cargo test --manifest-path crates/jterm_media/Cargo.toml \
               --locked --features ffmpeg --test streaming -- --ignored --exact preroll_holds_the_first_decoded_frame_until_presentation
           fi
           "$py" -B scripts/test-stream-sender.py
           "$py" scripts/stream-e2e.py --out h264.json
           "$py" scripts/stream-e2e.py --av1 --out av1.json
-          "$py" scripts/stream-resilience.py --out resilience.json
+          "$py" scripts/stream-resilience.py --out resilience.json --fixture-out playback.mkv
+          # Cargo runs the probe from the crate directory. Use native absolute
+          # paths for both the fixture and SDL output on each host.
+          media_dir=$("$py" -c 'import os, sys; sys.stdout.write(os.getcwd())')
+          JTERM_MEDIA_FFMPEG_DIR="$ffmpeg_dir" JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk \
+            JTERM_BENCH_MATROSKA="$media_dir/playback.mkv" SDL_DISKAUDIOFILE="$media_dir/detach.pcm" \
+            cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
+              --lib detach_and_immediate_resample_stop_pcm_but_keep_video_running -- --ignored --nocapture
           # The short MP4 decoder needs Linux memfd. JTS streams use pipes on all OSes.
           if [ "$RUNNER_OS" = Linux ]; then
             "$py" scripts/stream-benchmark.py --runs 5 --out timing.json

@@ -4,9 +4,7 @@
 use super::*;
 use jterm_engine::terminal::RasterStream;
 
-#[test]
-#[ignore = "needs ffplay, SDL disk output and the fixture from scripts/stream-resilience.py"]
-fn reported_audio_clock_after_an_interrupted_render_loop() {
+fn fixture() -> InlineRaster {
     assert_eq!(std::env::var("SDL_AUDIODRIVER").as_deref(), Ok("disk"));
     assert_eq!(std::env::var("JTERM_MEDIA_AUDIO").as_deref(), Ok("1"));
     let path = std::env::var_os("JTERM_BENCH_MATROSKA").unwrap();
@@ -22,6 +20,14 @@ fn reported_audio_clock_after_an_interrupted_render_loop() {
         seq += 1;
     }
     assert!(media.push(seq, &[]));
+    image
+}
+
+#[test]
+#[ignore = "needs ffplay, SDL disk output and the fixture from scripts/stream-resilience.py"]
+fn reported_audio_clock_after_an_interrupted_render_loop() {
+    let image = fixture();
+    let media = stream(&image).unwrap();
     if let Ok(ms) = std::env::var("JTERM_BENCH_PREROLL_MS") {
         let hold = Duration::from_millis(ms.parse().unwrap());
         assert!(hold > Duration::ZERO && hold <= Duration::from_secs(30));
@@ -115,4 +121,51 @@ fn reported_audio_clock_after_an_interrupted_render_loop() {
     );
     assert!(recovered.is_some());
     assert!(last >= 24 * 7);
+}
+
+#[test]
+#[ignore = "needs ffplay, a fresh SDL disk output and the fixture from scripts/stream-resilience.py"]
+fn detach_and_immediate_resample_stop_pcm_but_keep_video_running() {
+    let image = fixture();
+    let media = stream(&image).unwrap();
+    let sink = std::env::var_os("SDL_DISKAUDIOFILE").unwrap();
+    let written = || match std::fs::metadata(&sink) {
+        Ok(meta) => meta.len(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => 0,
+        Err(err) => panic!("reading SDL output size: {err}"),
+    };
+    assert_eq!(written(), 0);
+    let start = Instant::now();
+    let detached_at = loop {
+        let frame = sample_stream(&image, Instant::now(), true).unwrap();
+        if frame.index >= 12 && written() > 0 && media.player.state.lock().unwrap().audio.is_some()
+        {
+            break frame.index;
+        }
+        assert!(frame.next_in.is_some() && start.elapsed() < IDLE);
+        thread::sleep(POLL);
+    };
+    let before = written();
+    stop_stream_audio(&image);
+    let mut frame = sample_stream(&image, Instant::now(), true).unwrap();
+    let detached = Instant::now();
+    let mut settled = None;
+    while let Some(delay) = frame.next_in {
+        if settled.is_none() && detached.elapsed() >= Duration::from_secs(1) {
+            settled = Some(written());
+        }
+        assert!(start.elapsed() < Duration::from_secs(75));
+        thread::sleep(delay.min(POLL));
+        frame = sample_stream(&image, Instant::now(), true).unwrap();
+    }
+    let after = written();
+    println!(
+        "detach_frame={detached_at} last_frame={} pcm_at_detach={before} pcm_at_end={after}",
+        frame.index
+    );
+    assert!(frame.index > detached_at + 48);
+    assert_eq!(settled, Some(after));
+    let state = media.player.state.lock().unwrap();
+    assert!(matches!(state.owner, AudioLease::Released));
+    assert!(state.audio.is_none() && !state.awaiting_audio);
 }

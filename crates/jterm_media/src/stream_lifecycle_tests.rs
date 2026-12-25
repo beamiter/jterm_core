@@ -1,0 +1,195 @@
+use super::*;
+
+fn claimed_raster() -> InlineRaster {
+    let mut header = STREAM_MAGIC.to_vec();
+    header.extend(1u64.to_be_bytes());
+    header.extend([0, 0, 0, 0, 0, 1, 0, 1, 24, 1]);
+    let raster = open(&header, crate::MAX_MEDIA_PIXELS_BYTES).unwrap();
+    // Exercise the public sampling paths without starting any external tools.
+    drop(take_stream_input(&raster).unwrap());
+    raster
+}
+
+#[test]
+fn a_fast_reattach_cannot_reopen_the_audio_gate_or_accept_late_stats() {
+    let raster = claimed_raster();
+    let player = &stream(&raster).unwrap().player;
+    let now = Instant::now();
+    stop_stream_audio(&raster);
+    sample_stream(&raster, now, false).unwrap();
+    assert!(matches!(
+        player.state.lock().unwrap().owner,
+        AudioLease::Unclaimed
+    ));
+    preroll_stream(&raster, now).unwrap();
+    {
+        let mut state = player.state.lock().unwrap();
+        assert!(matches!(state.owner, AudioLease::Active(_)));
+        state.awaiting_audio = true;
+        state.queue.push_back(Frame {
+            index: 1,
+            rgba: Arc::new(vec![11; 4]),
+        });
+    }
+    stop_stream_audio(&raster);
+    assert_eq!(preroll_stream(&raster, now).unwrap().index, 1);
+    assert!(player.state.lock().unwrap().origin.is_none());
+    assert_eq!(sample_stream(&raster, now, true).unwrap().index, 1);
+    player.audio_clock(&b"0.55 M-A: 0\r"[..]);
+    let mut state = player.state.lock().unwrap();
+    assert!(matches!(state.owner, AudioLease::Released));
+    assert!(!state.awaiting_audio && state.audio.is_none());
+    assert_eq!(state.position(now + POLL), POLL);
+}
+
+#[test]
+fn late_renewal_before_supervisor_wakes_preserves_the_device_position() {
+    let player = Player::new(4, 24);
+    let mut state = player.state.lock().unwrap();
+    let start = Instant::now();
+    state.owner = AudioLease::Active(start);
+    state.current.index = 1;
+    state.origin = Some((start, Duration::ZERO));
+    state.awaiting_audio = true;
+    state.audio = Some((start + LEASE - POLL, Duration::from_secs(4)));
+    state.visible = start + LEASE;
+    player.renew_audio(&mut state);
+    assert!(matches!(state.owner, AudioLease::Released));
+    assert_eq!(
+        state.position(start + LEASE + POLL),
+        Duration::from_secs(4) + POLL * 2
+    );
+}
+
+#[test]
+fn audio_pipe_failure_releases_the_startup_wait_without_a_clock_jump() {
+    for elapsed in [POLL, AUDIO_START + POLL] {
+        let player = Player::new(4, 24);
+        let start = Instant::now() - elapsed;
+        {
+            let mut state = player.state.lock().unwrap();
+            state.owner = AudioLease::Active(start);
+            state.current.index = 1;
+            state.awaiting_audio = true;
+            state.origin = Some((start, Duration::ZERO));
+        }
+        player.audio_clock(io::empty());
+        let mut state = player.state.lock().unwrap();
+        assert!(!state.awaiting_audio);
+        let (at, pts) = state.origin.unwrap();
+        assert_eq!(pts, at.duration_since(start).saturating_sub(AUDIO_START));
+        assert_eq!(state.position(at + POLL), pts + POLL);
+    }
+}
+
+#[test]
+fn supervisor_handles_eof_before_wait_and_does_not_discard_the_final_frame() {
+    let player = Player::new(4, 24);
+    player.frames(&[7; 4][..], 4);
+    player.supervise(None);
+    player.cancel();
+    let last = player.state.lock().unwrap().present(Instant::now());
+    assert_eq!(last.index, 1);
+    assert_eq!(last.next_in, None);
+}
+
+#[test]
+fn supervisor_wakes_on_cancel_or_eof() {
+    for cancel in [true, false] {
+        let player = Arc::new(Player::new(4, 24));
+        let owner = player.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            owner.supervise(None);
+            send.send(()).unwrap();
+        });
+        assert!(receive.recv_timeout(POLL).is_err());
+        if cancel {
+            player.cancel();
+        } else {
+            player.frames(io::empty(), 4);
+        }
+        receive.recv_timeout(Duration::from_secs(2)).unwrap();
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn split_panes_and_retained_frames_keep_a_single_audio_owner_until_hidden() {
+    let raster = claimed_raster();
+    let player = &stream(&raster).unwrap().player;
+    let mut visible = VisibleStreamAudio::default();
+    sample_stream(&raster, Instant::now(), true).unwrap();
+    visible.mark(1, &raster);
+    visible.mark(1, &raster);
+    visible.mark(2, &raster);
+    visible.finish_frame();
+    visible.mark(2, &raster);
+    visible.finish_frame();
+    visible.hold(&2);
+    visible.finish_frame();
+    assert!(matches!(
+        player.state.lock().unwrap().owner,
+        AudioLease::Active(_)
+    ));
+    assert!(!visible.is_empty());
+    visible.hold(&1);
+    visible.finish_frame();
+    assert!(visible.is_empty());
+    assert!(matches!(
+        player.state.lock().unwrap().owner,
+        AudioLease::Released
+    ));
+}
+
+#[test]
+fn visibility_tracks_allocations_across_id_reuse_and_window_drop() {
+    let first = claimed_raster();
+    let second = claimed_raster();
+    let player = &stream(&first).unwrap().player;
+    let replacement = &stream(&second).unwrap().player;
+    let mut visible = VisibleStreamAudio::default();
+    sample_stream(&first, Instant::now(), true).unwrap();
+    visible.mark((), &first);
+    visible.finish_frame();
+    assert_eq!(Arc::strong_count(player), 1);
+    sample_stream(&second, Instant::now(), true).unwrap();
+    visible.mark((), &second);
+    visible.finish_frame();
+    assert!(matches!(
+        player.state.lock().unwrap().owner,
+        AudioLease::Released
+    ));
+    assert!(matches!(
+        replacement.state.lock().unwrap().owner,
+        AudioLease::Active(_)
+    ));
+    drop(visible);
+    assert!(matches!(
+        replacement.state.lock().unwrap().owner,
+        AudioLease::Released
+    ));
+}
+
+#[test]
+fn discarded_pass_defers_revocation_until_the_next_complete_frame() {
+    let prior = claimed_raster();
+    let partial = claimed_raster();
+    let active = |raster| {
+        matches!(
+            stream(raster).unwrap().player.state.lock().unwrap().owner,
+            AudioLease::Active(_)
+        )
+    };
+    let mut visible = VisibleStreamAudio::default();
+    sample_stream(&prior, Instant::now(), true).unwrap();
+    visible.mark((), &prior);
+    visible.finish_frame();
+    sample_stream(&partial, Instant::now(), true).unwrap();
+    visible.mark((), &partial);
+    visible.discard_frame();
+    assert!(active(&prior) && active(&partial));
+    visible.mark((), &prior);
+    visible.finish_frame();
+    assert!(active(&prior) && !active(&partial));
+}

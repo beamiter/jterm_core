@@ -164,5 +164,5 @@ mod stream;
 #[cfg(feature = "ffmpeg")]
 pub use stream::{
     preroll_stream, sample_stream, stop_stream_audio, stream_info, take_stream_input, StreamInfo,
-    StreamInput, StreamSample,
+    StreamInput, StreamSample, VisibleStreamAudio,
 };

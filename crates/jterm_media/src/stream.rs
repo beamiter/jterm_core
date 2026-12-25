@@ -3,6 +3,8 @@ use crate::InlineRaster;
 use jterm_engine::terminal::STREAM_MAGIC;
 #[path = "stream_input.rs"]
 mod stream_input;
+#[path = "stream_visibility.rs"]
+mod visibility;
 use std::{
     any::Any,
     collections::VecDeque,
@@ -15,6 +17,7 @@ use std::{
 };
 use stream_input::Ingress;
 pub use stream_input::StreamInput;
+pub use visibility::VisibleStreamAudio;
 
 /// An immutable, tightly packed RGBA8 frame. A zero index is the placeholder.
 /// The same sample may be shared by several render passes without a copy.
@@ -118,8 +121,9 @@ fn poll_stream(
         let mut state = player.state.lock().ok()?;
         state.visible = Instant::now();
         if audio {
-            state.owner = Some(state.visible);
+            player.renew_audio(&mut state);
         }
+        let first = state.current.index == 0;
         // A mirror must not acknowledge a draw on behalf of the owner.
         let queued = state.queue.len();
         let sample = if (preroll || !owner) && state.origin.is_none() {
@@ -130,6 +134,10 @@ fn poll_stream(
         // Both waiters need a wakeup on the first acknowledged frame. An
         // unchanged repaint or a mirror preview cannot unblock either one.
         if state.queue.len() < queued {
+            if first {
+                // First paint shortens both watchdogs.
+                player.supervisor.notify_one();
+            }
             player.space.notify_all();
         }
         sample
@@ -159,10 +167,7 @@ fn poll_stream(
 /// Matroska stream when the owner returns.
 pub fn stop_stream_audio(raster: &InlineRaster) {
     if let Some(stream) = stream(raster) {
-        if let Ok(mut state) = stream.player.state.lock() {
-            state.owner = None;
-            stream.player.space.notify_all();
-        }
+        stream.player.stop_audio();
     }
 }
 
@@ -187,6 +192,8 @@ const FIRST_PAINT: Duration = Duration::from_secs(60);
 struct Player {
     state: Mutex<State>,
     space: std::sync::Condvar,
+    // Keep normal frame and clock updates off the supervisor's wake path.
+    supervisor: std::sync::Condvar,
     stop: AtomicBool,
 }
 
@@ -195,11 +202,19 @@ struct Frame {
     rgba: Arc<Vec<u8>>,
 }
 
+#[derive(Clone, Copy)]
+enum AudioLease {
+    Unclaimed,
+    Active(Instant),
+    Released,
+}
+
 struct State {
     fps: u8,
     visible: Instant,
     progress: Instant,
-    owner: Option<Instant>,
+    owner: AudioLease,
+    frames_done: bool,
     current: Frame,
     queue: VecDeque<Frame>,
     // One retired surface fits the existing six-frame decoder reservation
@@ -225,19 +240,22 @@ impl State {
         }
     }
 
-    fn expired(&self, now: Instant) -> bool {
+    fn idle_remaining(&self, now: Instant) -> Duration {
         let last = self.visible.min(self.progress);
-        now.saturating_duration_since(last) >= self.idle_timeout()
+        self.idle_timeout()
+            .saturating_sub(now.saturating_duration_since(last))
     }
 
-    fn has_lease(&self, now: Instant) -> bool {
+    fn lease_remaining(&self, now: Instant) -> Duration {
         let timeout = if self.current.index == 0 {
             self.idle_timeout()
         } else {
             LEASE
         };
-        self.owner
-            .is_some_and(|ts| now.saturating_duration_since(ts) < timeout)
+        match self.owner {
+            AudioLease::Active(ts) => timeout.saturating_sub(now.saturating_duration_since(ts)),
+            _ => Duration::ZERO,
+        }
     }
 
     fn position(&mut self, now: Instant) -> Duration {
@@ -310,7 +328,8 @@ impl Player {
                 fps,
                 visible: now,
                 progress: now,
-                owner: None,
+                owner: AudioLease::Unclaimed,
+                frames_done: false,
                 current: Frame {
                     index: 0,
                     rgba: Arc::new(vec![0; bytes]),
@@ -323,6 +342,7 @@ impl Player {
                 awaiting_audio: false,
             }),
             space: std::sync::Condvar::new(),
+            supervisor: std::sync::Condvar::new(),
             stop: AtomicBool::new(false),
         }
     }
@@ -330,6 +350,42 @@ impl Player {
     fn cancel(&self) {
         self.stop.store(true, Ordering::Release);
         self.state.lock().unwrap().ended = true;
+        self.supervisor.notify_one();
+        self.space.notify_all();
+    }
+
+    fn stop_audio(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            self.release_audio(&mut state, Instant::now());
+        }
+    }
+
+    fn renew_audio(&self, state: &mut State) {
+        let now = state.visible;
+        match state.owner {
+            AudioLease::Released => {}
+            AudioLease::Active(_) if state.lease_remaining(now).is_zero() => {
+                self.release_audio(state, now);
+            }
+            _ => state.owner = AudioLease::Active(now),
+        }
+    }
+
+    fn release_audio(&self, state: &mut State, now: Instant) {
+        if !matches!(state.owner, AudioLease::Active(_)) {
+            return;
+        }
+        // Detach is final even if another poll races ahead of child cleanup.
+        // Preserve the device time (or the elapsed part of startup grace)
+        // without starting an unacknowledged pre-roll.
+        state.owner = AudioLease::Released;
+        if state.awaiting_audio && state.origin.is_some() {
+            let at = state.position(now);
+            state.origin = Some((now, at));
+        }
+        state.audio = None;
+        state.awaiting_audio = false;
+        self.supervisor.notify_one();
         self.space.notify_all();
     }
 
@@ -381,6 +437,8 @@ impl Player {
             });
             retired = state.spare.take();
         }
+        self.state.lock().unwrap().frames_done = true;
+        self.supervisor.notify_one();
     }
 
     fn audio_clock(&self, pipe: impl Read) {
@@ -393,6 +451,9 @@ impl Player {
                     if let Some(pts) = audio_timestamp(&line) {
                         let mut state = self.state.lock().unwrap();
                         let now = Instant::now();
+                        if state.lease_remaining(now).is_zero() || self.stopped() {
+                            break;
+                        }
                         let elapsed = state.origin.map_or(Duration::ZERO, |(t, p)| {
                             p + now.saturating_duration_since(t)
                         });
@@ -408,6 +469,39 @@ impl Player {
                 _ if line.len() < 256 => line.push(byte),
                 _ => {}
             }
+        }
+        // ffplay owns the only write end of this pipe. EOF also covers
+        // device-open failure before the first playback timestamp.
+        let mut state = self.state.lock().unwrap();
+        self.release_audio(&mut state, Instant::now());
+    }
+
+    fn supervise(&self, mut audio: Option<Process>) {
+        let mut state = self.state.lock().unwrap();
+        loop {
+            let now = Instant::now();
+            let mut wait = state.idle_remaining(now);
+            if self.stopped() || wait.is_zero() {
+                break;
+            }
+            if audio.is_some() {
+                let lease = state.lease_remaining(now);
+                if lease.is_zero() {
+                    self.release_audio(&mut state, now);
+                    // Never kill or wait for a child under the render lock.
+                    drop(state);
+                    drop(audio.take());
+                    state = self.state.lock().unwrap();
+                    continue;
+                }
+                wait = wait.min(lease);
+            }
+            if state.frames_done
+                && (audio.is_none() || (state.current.index == 0 && state.queue.is_empty()))
+            {
+                break;
+            }
+            state = self.supervisor.wait_timeout(state, wait).unwrap().0;
         }
     }
 }
@@ -552,7 +646,10 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
         audio_in,
         audio.as_mut().and_then(|child| child.0.stderr.take()),
     ) {
-        player.state.lock().unwrap().awaiting_audio = true;
+        {
+            let mut state = player.state.lock().unwrap();
+            state.awaiting_audio = !state.lease_remaining(Instant::now()).is_zero();
+        }
         let owner = player.clone();
         clock = Some(thread::Builder::new().spawn(move || owner.audio_clock(pipe))?);
         let owner = player.clone();
@@ -562,10 +659,10 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
             let state = owner
                 .space
                 .wait_while(state, |s| {
-                    !owner.stopped() && s.owner.is_some() && s.current.index == 0
+                    !owner.stopped() && s.awaiting_audio && s.current.index == 0
                 })
                 .unwrap();
-            if state.owner.is_none() || owner.stopped() {
+            if state.lease_remaining(Instant::now()).is_zero() || owner.stopped() {
                 return;
             }
             drop(state);
@@ -576,39 +673,9 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
     let frames = thread::Builder::new().spawn(move || owner.frames(stdout, bytes))?;
     let owner = player.clone();
     let writer = thread::Builder::new().spawn(move || feed_pipe(&owner, input, video_in))?;
-    loop {
-        let lease = {
-            let state = player.state.lock().unwrap();
-            if player.stopped() || state.expired(Instant::now()) {
-                break;
-            }
-            state.has_lease(Instant::now())
-        };
-        if let Some(child) = &mut audio {
-            if !lease || child.0.try_wait()?.is_some() {
-                audio = None;
-                let mut state = player.state.lock().unwrap();
-                if state.awaiting_audio && state.audio.is_none() && state.origin.is_some() {
-                    let now = Instant::now();
-                    let at = state.position(now);
-                    state.origin = Some((now, at));
-                }
-                state.awaiting_audio = false;
-                player.space.notify_all();
-            }
-        }
-        if frames.is_finished()
-            && (audio.is_none() || {
-                let state = player.state.lock().unwrap();
-                state.current.index == 0 && state.queue.is_empty()
-            })
-        {
-            break;
-        }
-        thread::sleep(Duration::from_millis(12));
-    }
+    player.supervise(audio);
     player.cancel();
-    drop((video, audio));
+    drop(video);
     let _ = writer.join();
     let _ = frames.join();
     for worker in [sound_writer, clock].into_iter().flatten() {
@@ -695,21 +762,21 @@ mod tests {
         let start = now - Duration::from_secs(30);
         s.visible = start;
         s.progress = start;
-        s.owner = Some(start);
-        assert!(s.expired(now)); // A decoder that never produced a frame.
+        s.owner = AudioLease::Active(start);
+        assert!(s.idle_remaining(now).is_zero()); // A decoder that never produced a frame.
         s.queue.push_back(Frame {
             index: 1,
             rgba: Arc::new(vec![1; 4]),
         });
-        assert!(!s.expired(now));
-        assert!(s.has_lease(now));
-        assert!(s.expired(start + FIRST_PAINT));
+        assert!(!s.idle_remaining(now).is_zero());
+        assert!(!s.lease_remaining(now).is_zero());
+        assert!(s.idle_remaining(start + FIRST_PAINT).is_zero());
         s.visible = now;
-        s.owner = Some(now);
+        s.owner = AudioLease::Active(now);
         assert_eq!(s.present(now).index, 1);
-        assert!(!s.expired(now));
-        assert!(s.expired(now + IDLE));
-        assert!(!s.has_lease(now + LEASE));
+        assert!(!s.idle_remaining(now).is_zero());
+        assert!(s.idle_remaining(now + IDLE).is_zero());
+        assert!(s.lease_remaining(now + LEASE).is_zero());
     }
 
     #[test]
@@ -717,13 +784,13 @@ mod tests {
         let player = Player::new(4, 24);
         let mut s = player.state.lock().unwrap();
         let start = Instant::now();
-        s.owner = Some(start);
-        assert!(s.has_lease(start + Duration::from_secs(7)));
+        s.owner = AudioLease::Active(start);
+        assert!(!s.lease_remaining(start + Duration::from_secs(7)).is_zero());
         s.current.index = 1;
-        assert!(s.has_lease(start + Duration::from_secs(3)));
-        assert!(!s.has_lease(start + LEASE));
-        s.owner = None;
-        assert!(!s.has_lease(start));
+        assert!(!s.lease_remaining(start + Duration::from_secs(3)).is_zero());
+        assert!(s.lease_remaining(start + LEASE).is_zero());
+        s.owner = AudioLease::Released;
+        assert!(s.lease_remaining(start).is_zero());
         s.awaiting_audio = true;
         assert_eq!(s.position(start), Duration::ZERO);
         assert_eq!(
@@ -781,3 +848,7 @@ mod tests {
 #[cfg(test)]
 #[path = "stream_clock_tests.rs"]
 mod clock_tests;
+
+#[cfg(test)]
+#[path = "stream_lifecycle_tests.rs"]
+mod lifecycle_tests;
