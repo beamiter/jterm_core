@@ -295,6 +295,19 @@ the terminal asks Codex to open the preview and waits through any
 job can start the path lookup. The terminal checks the path against the
 selection before launching Vim. It skips media and incomplete paths.
 
+Use the separate `--cold-edit-files` case with a fresh private X11 display
+and the same pinned CLI. Before any preview tab exists, open the Files chooser
+and press plain `e` directly on the Rust file; it must open exactly that file
+in project Vim. Quit without changes, verify the original conversation and
+preview, then focus the composer and press ordinary `e`, type the rest of a
+fixed synthetic prompt, and press Enter. The loopback fixture must accept
+exactly that second turn, and the PID, process start time, executable and
+PTY device must still match the original CLI. No extra editor/viewer, source
+change, or clipboard change is allowed. This opt-in fixture does not alter
+the existing one-turn checks or enter any real user conversation. Run
+`python3 scripts/test-native-codex-sidebar-cold-edit.py` for its protocol and
+process witness controls; they are **not** a native GUI result.
+
 Use `--open-files` with Vim 9 and `xclip`. The test starts a private Xvfb
 desktop with a disposable Vim profile, runs Codex in the foreground and
 records the arguments to a private `xdg-open`. A single click previews a

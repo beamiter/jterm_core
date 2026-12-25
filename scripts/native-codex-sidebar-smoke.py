@@ -4,7 +4,7 @@
 Run inside a private Xvfb session, or use --backend wayland on a private
 Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
-supplies its normal PTY identity. Clipboard tests (--open-files, --enter-files, --collection and
+supplies its normal PTY identity. Clipboard tests (--open-files, --enter-files, --cold-edit-files, --collection and
 --image-clipboard) start their own private Xvfb desktop.
 --sandbox-hover also checks the pointer over and beside visible Codex artifact
 links on a private Xvfb display. It requires python-xlib and XFIXES.
@@ -26,6 +26,8 @@ import select
 import shlex
 import shutil
 import signal
+import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -43,6 +45,7 @@ MARK_CELLS = ((2, 2), (20, 30))
 PRIMARY_COLOR = (186, 80, 166)
 SECOND_PRIMARY_COLOR = (201, 72, 130)
 PRIMARY_INPUT = "primary-handoff-73961"
+COLD_EDIT_PROMPT = "e continued in the original session 73961"
 WINDOW_SIZE = (1356, 850)
 LARGE_IMAGE_SIZE = (2560, 1600)
 SPLIT_SIZE = (2400, 1000)
@@ -86,8 +89,91 @@ def load_fixture(path):
     return module
 
 
-def preview_response(base, image, second=None, *, inline=False, files=False, sandbox=None):
+def is_cold_edit_followup(base, body):
+    """Only accept the exact disposable second-turn prompt, never arbitrary text."""
+    if (not isinstance(body, dict) or body.get("model") != base.MODEL
+            or body.get("stream") is not True or not isinstance(body.get("input"), list)):
+        return False
+    prompts = []
+    contexts = 0
+    for item in body["input"]:
+        if not isinstance(item, dict) or item.get("role") != "user":
+            continue
+        content = item.get("content")
+        if (item.get("type") != "message" or not isinstance(content, list)
+                or len(content) != 1 or not isinstance(content[0], dict)
+                or content[0].get("type") != "input_text"):
+            return False
+        value = content[0].get("text")
+        if (isinstance(value, str) and value.startswith("<environment_context>")
+                and value.endswith("</environment_context>")):
+            contexts += 1
+        else:
+            prompts.append(value)
+    previous = body.get("previous_response_id")
+    return (contexts <= 2
+            and previous in (None, "resp-sidebar")
+            and (prompts == [base.PROMPT, COLD_EDIT_PROMPT]
+                 or (previous == "resp-sidebar" and prompts == [COLD_EDIT_PROMPT])))
+
+
+def preview_response(base, image, second=None, *, inline=False, files=False, sandbox=None,
+                     cold_edit=False):
     class SidebarHandler(base.Handler):
+        def do_POST(self):
+            fixture = self.server.fixture
+            if not cold_edit or not fixture.claimed:
+                return super().do_POST()
+            # Existing one-turn requests remain unchanged. Admit one bounded
+            # exact synthetic continuation in the opt-in cold chooser case.
+            if self.path != "/v1/responses":
+                self.send_error(404)
+                return
+            if getattr(fixture, "cold_edit_claimed", False):
+                self.send_error(409)
+                return
+            lengths = self.headers.get_all("Content-Length", [])
+            if (len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdecimal()
+                    or len(lengths[0]) > 6 or self.headers.get("Transfer-Encoding")):
+                self.send_error(411)
+                return
+            length = int(lengths[0])
+            if not 0 < length <= base.MAX_REQUEST:
+                self.send_error(413)
+                return
+            try:
+                data = self.rfile.read(length)
+                if len(data) != length or not is_cold_edit_followup(base, json.loads(data)):
+                    self.send_error(400)
+                    return
+            except (ValueError, RecursionError, socket.timeout):
+                self.send_error(400)
+                return
+            fixture.cold_edit_claimed = True
+            fixture.record("cold-edit-prompt-received")
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                def emit(kind, **fields):
+                    self.wfile.write(base.sse(kind, **fields))
+                    self.wfile.flush()
+                answer = "Continuation accepted in the same Codex session."
+                emit("response.created", response={"id": "resp-cold-edit"})
+                emit("response.output_item.added", item=base.message("") | {"id": "msg-cold-edit"})
+                emit("response.output_text.delta", delta=answer)
+                emit("response.output_item.done", item=base.message(answer) | {"id": "msg-cold-edit"})
+                emit("response.completed", response={
+                    "id": "resp-cold-edit", "end_turn": True,
+                    "usage": {"input_tokens": 1, "input_tokens_details": None,
+                              "output_tokens": 1, "output_tokens_details": None, "total_tokens": 2},
+                })
+                fixture.record("cold-edit-completed-flushed")
+            except OSError:
+                fixture.record("client-disconnected")
+
+
         def stream(self, fixture):
             def emit(kind, **fields):
                 self.wfile.write(base.sse(kind, **fields))
@@ -1557,8 +1643,83 @@ def check_enter_files(desktop, source, page, vim, system):
             "returned_to_codex": True, "clipboard_preserved": True}
 
 
+def cli_identity(pid_file, codex):
+    """Pin just the fixture's exec'd CLI and its controlling input device."""
+    raw = pid_file.read_text().strip()
+    if not raw.isascii() or not raw.isdecimal():
+        raise RuntimeError("Invalid fixture CLI identity")
+    pid = int(raw)
+    proc = Path("/proc") / raw
+    try:
+        # stat comm may contain spaces or parentheses; starttime is field 22.
+        start = proc.joinpath("stat").read_text().rsplit(")", 1)[1].split()[19]
+        if not proc.joinpath("exe").samefile(codex):
+            raise RuntimeError("Fixture process is no longer the Codex executable")
+        descriptor = proc / "fd/0"
+        device = descriptor.stat()
+        if not stat.S_ISCHR(device.st_mode) or not os.readlink(descriptor).startswith("/dev/pts/"):
+            raise RuntimeError("Fixture CLI is not attached to the original PTY")
+    except (OSError, IndexError) as error:
+        raise RuntimeError("Fixture CLI identity is unavailable") from error
+    return pid, start, device.st_dev, device.st_ino, device.st_rdev
+
+
+def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
+    """Direct e from a fresh chooser, then a real second turn in the same CLI."""
+    app = desktop.app
+    closed = vim.with_name("vim-closed")
+    sentinel = "sidebar-cold-edit"
+    subprocess.run(["xclip", "-selection", "clipboard"], input=sentinel, text=True,
+                   env=desktop.env, check=True, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=6)
+    before = cli_identity(pid_file, codex)
+    original = source.read_bytes()
+    if vim.exists() or system.exists() or active_file_tab(desktop, "cold-initial"):
+        raise RuntimeError("Cold chooser started with a file tab or launch")
+    for key in ("ctrl+x", "t", "Down", "Down"):
+        desktop.key(key)
+        time.sleep(.25)
+    desktop.screenshot("cold-chooser")
+    if vim.exists() or system.exists():
+        raise RuntimeError("Browsing the cold chooser opened a file")
+    desktop.key("e")
+    wait_for(vim.is_file, "Vim after direct e on cold chooser", app, timeout=8)
+    expected = [str(source), str(source.parent), "1"]
+    if vim.read_text().splitlines() != expected or system.exists():
+        raise RuntimeError("Cold e did not open just the exact project file in Vim")
+    desktop.screenshot("cold-vim")
+    desktop.type(":q", delay="60")
+    desktop.key("Return")
+    wait_for(lambda: closed.exists() and closed.read_text().splitlines() == ["closed"],
+             "cold Vim exit", app, timeout=7)
+    wait_for(lambda: file_links(desktop, "cold-returned-links")
+             and active_file_tab(desktop, "cold-returned-preview"),
+             "original conversation and new file preview", app, timeout=7)
+    if cli_identity(pid_file, codex) != before:
+        raise RuntimeError("Codex CLI or PTY changed after editor exit")
+    # A real ordinary e key must reach the composer, not dispatch to Vim.
+    for key in ("Escape", "ctrl+x", "c"):
+        desktop.key(key)
+        time.sleep(.2)
+    desktop.key("e")
+    desktop.type(COLD_EDIT_PROMPT[1:], delay="60")
+    desktop.key("Return")
+    fixture.wait_receipt("cold-edit-prompt-received", timeout=12)
+    fixture.wait_receipt("cold-edit-completed-flushed", timeout=6)
+    desktop.screenshot("cold-followup")
+    if cli_identity(pid_file, codex) != before:
+        raise RuntimeError("Codex CLI or PTY changed during the second turn")
+    if (vim.read_text().splitlines() != expected or system.exists()
+            or source.read_bytes() != original):
+        raise RuntimeError("Composer e or Enter triggered another file action or edit")
+    if desktop.command("xclip", "-selection", "clipboard", "-o").stdout != sentinel:
+        raise RuntimeError("Cold edit changed the clipboard")
+    return {"cold_edit_selection": source.name, "returned_to_codex": True,
+            "same_cli_pty": True, "followup_received": True, "clipboard_preserved": True}
+
+
 def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
-                hover=False, collection_helper=None, enter_files=False):
+                hover=False, collection_helper=None, enter_files=False, cold_edit=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / "文 档.rs"
@@ -1568,7 +1729,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         page.write_text("export const App = () => <div />;\n")
         link = str(source).replace(" ", "%20") + "#L42-L45"
         second_link = f"{page}#L1" if collection else page
-        fixture.server.RequestHandlerClass = preview_response(base, link, second_link, files=True, sandbox=sandbox)
+        fixture.server.RequestHandlerClass = preview_response(base, link, second_link, files=True, sandbox=sandbox, cold_edit=cold_edit)
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
@@ -1577,6 +1738,9 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         prelude = ""
         if collection and collection_helper:
             prelude = shlex.join([*collection_helper, str(output)]) + " &\n"
+        pid_file = output / "fixture-cli-pid"
+        if cold_edit:
+            prelude += f'printf "%s\\n" "$$" > {shlex.quote(str(pid_file))}\n'
         Path(env["SHELL"]).write_text(
             f"#!/bin/sh\ncd {shlex.quote(str(work))} || exit 1\n"
             f"export SHELL=/bin/sh GIT_ALLOW_PROTOCOL=file\n{prelude}exec {launch}\n")
@@ -1615,6 +1779,8 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
             if enter_files:
                 return check_enter_files(desktop, source, page, vim, system)
+            if cold_edit:
+                return check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex)
             desktop.click(*first)
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
                                  "the first file tab to become active", app, timeout=6)
@@ -1727,6 +1893,8 @@ def main(*, collection_helper=None):
                        help="copy a source reference, open a range in native Vim, view and edit TSX")
     cases.add_argument("--enter-files", action="store_true",
                        help="preview with Enter and edit with e from the preview and file list")
+    cases.add_argument("--cold-edit-files", action="store_true",
+                       help="edit directly from a fresh chooser and send an ordinary prompt in the same CLI")
     cases.add_argument("--image-clipboard", action="store_true",
                        help="copy an inline image, paste two attachments, and edit an unsent draft")
     cases.add_argument("--inline-image", action="store_true",
@@ -1746,7 +1914,8 @@ def main(*, collection_helper=None):
     args = parser.parse_args()
     if args.sandbox_hover:
         args.sandbox_links = True
-    if args.open_files or args.enter_files or args.collection or args.image_clipboard or args.sandbox_links:
+    if (args.open_files or args.enter_files or args.cold_edit_files or args.collection
+            or args.image_clipboard or args.sandbox_links):
         if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
             parser.error("file tests require X11 and clipboard tests also require xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
@@ -1803,10 +1972,10 @@ def main(*, collection_helper=None):
                         path.touch()
                     result.update(check_files(base, name, binary, output / name, cli, args.mode,
                                               args.ember_renderer, sandbox=paths, hover=args.sandbox_hover))
-            elif args.open_files or args.enter_files or args.collection:
+            elif args.open_files or args.enter_files or args.cold_edit_files or args.collection:
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
                                           collection=args.collection, collection_helper=collection_helper,
-                                          enter_files=args.enter_files))
+                                          enter_files=args.enter_files, cold_edit=args.cold_edit_files))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,
