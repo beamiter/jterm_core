@@ -6,7 +6,7 @@
 pub(super) mod terminal;
 pub use terminal::RemoteWorkspaceViewportAttachment;
 
-use super::protocol::{read_frame, write_frame, MAX_FRAME_BYTES};
+use super::protocol::{encode_frame, frame_end, read_frame, write_frame, MAX_FRAME_BYTES};
 use super::{WorkspaceCommand, WorkspaceReply, PROTOCOL_VERSION};
 use crate::supervised::SupervisedChild;
 use serde::{Deserialize, Serialize};
@@ -366,12 +366,83 @@ pub(super) fn run_stdio() -> Result<(), String> {
     )
 }
 
+/// Wake as soon as a nonblocking pipe can progress. On interruption return
+/// to the caller so it can check its original deadline before retrying.
+fn wait_for_pipe(
+    pipe: &impl AsRawFd,
+    events: i16,
+    errors: Option<&ChildStderr>,
+    deadline: Instant,
+) -> Result<(), String> {
+    // Drain diagnostics during backpressure on either data pipe. A negative
+    // descriptor tells poll to ignore stderr after EOF and in stdio mode.
+    let mut fds = [
+        libc::pollfd {
+            fd: pipe.as_raw_fd(),
+            events,
+            revents: 0,
+        },
+        libc::pollfd {
+            fd: errors.map_or(-1, AsRawFd::as_raw_fd),
+            events: libc::POLLIN,
+            revents: 0,
+        },
+    ];
+    let timeout = deadline.saturating_duration_since(Instant::now());
+    let ms = timeout.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
+    // SAFETY: the array and all borrowed pipes live through poll.
+    if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, ms) } < 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::Interrupted {
+            return Err(error.to_string());
+        }
+    }
+    Ok(())
+}
+
+/// Nonblocking reads can return a fragment, several frames, or no data at
+/// all. Keep the checked prefix across retries and leave read-ahead visible
+/// to the identity and sequence checks.
+#[derive(Default)]
+struct PendingFrame {
+    bytes: Vec<u8>,
+    scanned: usize,
+}
+
+impl PendingFrame {
+    fn is_empty(&self) -> bool {
+        self.bytes.is_empty()
+    }
+
+    fn decode<T: serde::de::DeserializeOwned>(
+        &mut self,
+        limit: usize,
+        overflow: &'static str,
+        invalid: &'static str,
+    ) -> Result<Option<T>, String> {
+        let Some(count) = frame_end(
+            &self.bytes[self.scanned..],
+            limit.saturating_sub(self.scanned),
+            overflow,
+        )?
+        else {
+            self.scanned = self.bytes.len();
+            return Ok(None);
+        };
+        let end = self.scanned + count;
+        let value = serde_json::from_slice(&self.bytes[..end]).map_err(|_| invalid)?;
+        self.bytes.drain(..end);
+        self.scanned = 0;
+        Ok(Some(value))
+    }
+}
+
 struct SshTransport {
     child: SupervisedChild,
     input: Option<ChildStdin>,
     output: ChildStdout,
-    errors: ChildStderr,
-    pending: Vec<u8>,
+    errors: Option<ChildStderr>,
+    pending: PendingFrame,
     diagnostics: Vec<u8>,
     deadline: Instant,
 }
@@ -395,8 +466,8 @@ impl SshTransport {
             child,
             input: Some(input),
             output,
-            errors,
-            pending: Vec::new(),
+            errors: Some(errors),
+            pending: PendingFrame::default(),
             diagnostics: Vec::new(),
             deadline: Instant::now() + timeout,
         })
@@ -409,16 +480,22 @@ impl SshTransport {
         }
     }
     fn drain_errors(&mut self) {
+        let Some(errors) = self.errors.as_mut() else {
+            return;
+        };
         let mut bytes = [0u8; 4096];
         for _ in 0..8 {
-            match self.errors.read(&mut bytes) {
-                Ok(0) => break,
+            match errors.read(&mut bytes) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
+                Ok(0) | Err(_) => {
+                    self.errors = None;
+                    break;
+                }
                 Ok(count) => {
                     let keep = count.min(DIAGNOSTIC_LIMIT.saturating_sub(self.diagnostics.len()));
                     self.diagnostics.extend_from_slice(&bytes[..keep]);
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
             }
         }
     }
@@ -427,52 +504,47 @@ impl SshTransport {
         loop {
             self.check_deadline()?;
             self.drain_errors();
-            if let Some(end) = self.pending.iter().position(|byte| *byte == b'\n') {
-                if end + 1 > limit {
-                    return Err("Remote workspace frame exceeds its limit".into());
-                }
-                let frame: Vec<_> = self.pending.drain(..=end).collect();
-                return serde_json::from_slice(&frame)
-                    .map_err(|_| "Remote workspace returned invalid JSON".into());
-            }
-            if self.pending.len() > limit {
-                return Err("Remote workspace frame exceeds its limit".into());
+            if let Some(value) = self.pending.decode(
+                limit,
+                "Remote workspace frame exceeds its limit",
+                "Remote workspace returned invalid JSON",
+            )? {
+                return Ok(value);
             }
             match self.output.read(&mut chunk) {
                 Ok(0) => return Err(
                     "SSH workspace connection closed before its response; request was not retried"
                         .into(),
                 ),
-                Ok(count) => self.pending.extend_from_slice(&chunk[..count]),
+                Ok(count) => self.pending.bytes.extend_from_slice(&chunk[..count]),
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5))
-                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => wait_for_pipe(
+                    &self.output,
+                    libc::POLLIN,
+                    self.errors.as_ref(),
+                    self.deadline,
+                )?,
                 Err(error) => return Err(format!("SSH workspace output failed: {error}")),
             }
         }
     }
     fn write(&mut self, request: &RemoteRequest) -> Result<(), String> {
-        self.write_message(request)?;
+        self.write_message(request, MAX_FRAME_BYTES)?;
         self.input.take();
         Ok(())
     }
-    fn write_message(&mut self, request: &impl Serialize) -> Result<(), String> {
-        let mut bytes = serde_json::to_vec(request).map_err(|error| error.to_string())?;
-        bytes.push(b'\n');
-        if bytes.len() > MAX_FRAME_BYTES {
-            return Err("Remote workspace request exceeds its frame budget".into());
-        }
+    fn write_message(&mut self, request: &impl Serialize, limit: usize) -> Result<(), String> {
+        let bytes = encode_frame(
+            request,
+            limit,
+            "Remote workspace request exceeds its frame budget",
+        )?;
         let mut written = 0;
         while written < bytes.len() {
             self.check_deadline()?;
             self.drain_errors();
-            match self
-                .input
-                .as_mut()
-                .ok_or("SSH stdin closed")?
-                .write(&bytes[written..])
-            {
+            let input = self.input.as_mut().ok_or("SSH stdin closed")?;
+            match input.write(&bytes[written..]) {
                 Ok(0) => {
                     return Err(
                         "SSH workspace stopped accepting its request; it was not retried".into(),
@@ -481,7 +553,7 @@ impl SshTransport {
                 Ok(count) => written += count,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    std::thread::sleep(Duration::from_millis(5))
+                    wait_for_pipe(input, libc::POLLOUT, self.errors.as_ref(), self.deadline)?
                 }
                 Err(error) => {
                     return Err(format!(
@@ -493,14 +565,28 @@ impl SshTransport {
         Ok(())
     }
     fn finish(&mut self) -> Result<(), String> {
+        const EXTRA: &str =
+            "Remote workspace sent data after its response; request was not retried";
+        if !self.pending.is_empty() {
+            return Err(EXTRA.into());
+        }
         loop {
             self.check_deadline()?;
             self.drain_errors();
-            if self
+            let exited = self
                 .child
                 .root_has_exited()
-                .map_err(|error| error.to_string())?
-            {
+                .map_err(|error| error.to_string())?;
+            // A second response can arrive in a later read. Detect it even
+            // when the child is blocked writing more than the pipe can hold.
+            match self.output.read(&mut [0]) {
+                Ok(0) => {}
+                Ok(_) => return Err(EXTRA.into()),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(format!("SSH workspace output failed: {error}")),
+            }
+            if exited {
                 let status = self
                     .child
                     .reap_after_group_kill()
@@ -531,6 +617,50 @@ impl SshTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fragmented_frames_resume_at_the_checked_prefix_and_preserve_read_ahead() {
+        let mut pending = PendingFrame::default();
+        let first = b"\"a\\nb\"\r\n";
+        let read =
+            |pending: &mut PendingFrame| pending.decode::<String>(first.len(), "limit", "invalid");
+        for &byte in &first[..first.len() - 1] {
+            pending.bytes.push(byte);
+            assert_eq!(read(&mut pending).unwrap(), None);
+            assert_eq!(pending.scanned, pending.bytes.len());
+            // No new bytes on a nonblocking retry.
+            assert_eq!(read(&mut pending).unwrap(), None);
+        }
+        pending.bytes.extend_from_slice(b"\n17\n");
+        assert_eq!(read(&mut pending).unwrap().as_deref(), Some("a\nb"));
+        assert!(!pending.is_empty());
+        assert_eq!(
+            pending.decode::<u8>(3, "limit", "invalid").unwrap(),
+            Some(17)
+        );
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn partial_remote_frames_enforce_the_full_wire_limit_before_parsing() {
+        for suffix in [b"3".as_slice(), b"3\n", b"3\n4\n"] {
+            let mut pending = PendingFrame::default();
+            pending.bytes.extend_from_slice(b"12");
+            assert_eq!(pending.decode::<u8>(3, "limit", "invalid").unwrap(), None);
+            pending.bytes.extend_from_slice(suffix);
+            assert_eq!(
+                pending.decode::<u8>(3, "limit", "invalid").unwrap_err(),
+                "limit"
+            );
+        }
+        let mut pending = PendingFrame::default();
+        pending.bytes.extend_from_slice(b"!\n");
+        assert_eq!(
+            pending.decode::<u8>(2, "limit", "invalid").unwrap_err(),
+            "invalid"
+        );
+    }
+
     #[test]
     fn alias_executable_and_identity_are_inert_explicit_configuration() {
         assert!(WorkspaceSshHost::new(
@@ -574,6 +704,37 @@ mod tests {
             }
         }));
     }
+    #[test]
+    fn ssh_drains_diagnostics_and_checks_for_output_after_the_last_frame() {
+        let mut command = Command::new("/usr/bin/python3");
+        command
+            .args([
+                "-c",
+                r#"
+import os, sys
+sys.stderr.buffer.write(b'x' * (1024 * 1024))
+sys.stderr.flush()
+os.close(2)
+print(42, flush=True)
+sys.stdin.buffer.readline()
+print(43, flush=True)
+"#,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut transport = SshTransport::spawn(&mut command, Duration::from_secs(5)).unwrap();
+        assert_eq!(transport.read::<u8>(3).unwrap(), 42);
+        assert_eq!(transport.diagnostics, vec![b'x'; DIAGNOSTIC_LIMIT]);
+        assert!(transport.pending.is_empty());
+        // Only release the extra frame once read-ahead cannot contain it.
+        transport.write_message(&true, 5).unwrap();
+        assert!(transport
+            .finish()
+            .unwrap_err()
+            .contains("data after its response"));
+    }
+
     #[test]
     fn a_stalled_ssh_child_is_bounded_and_not_retried() {
         use std::os::unix::fs::PermissionsExt;
