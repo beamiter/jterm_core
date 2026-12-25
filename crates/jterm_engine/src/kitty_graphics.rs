@@ -572,6 +572,18 @@ pub fn png_dimensions(bytes: &[u8], caps: &Caps) -> Result<(u32, u32), Error> {
     Ok((layout.width, layout.height))
 }
 
+const INVALID_SEXTET: u8 = u8::MAX;
+const BASE64_VALUES: [u8; 256] = {
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut values = [INVALID_SEXTET; 256];
+    let mut i = 0;
+    while i < alphabet.len() {
+        values[alphabet[i] as usize] = i as u8;
+        i += 1;
+    }
+    values
+};
+
 /// Decode standard-alphabet base64.
 ///
 /// Tolerates ASCII whitespace anywhere and missing or repeated `=` padding at
@@ -583,22 +595,19 @@ pub fn decode_base64(input: &[u8], max_decoded: usize) -> Result<Vec<u8>, Error>
     let mut significant = 0usize;
     let mut padded = false;
     let mut whitespace = false;
+    let index = |byte: u8| BASE64_VALUES[usize::from(byte)];
     for &byte in input {
-        if byte.is_ascii_whitespace() {
+        if index(byte) != INVALID_SEXTET && !padded {
+            significant += 1;
+        } else if byte.is_ascii_whitespace() {
             whitespace = true;
-            continue;
-        }
-        if byte == b'=' {
+        } else if byte == b'=' {
             padded = true;
-            continue;
-        }
-        if padded {
+        } else if padded {
             return Err(Error::Invalid("base64 padding is not at the end"));
-        }
-        if base64_index(byte).is_none() {
+        } else {
             return Err(Error::Invalid("base64 alphabet"));
         }
-        significant += 1;
     }
 
     let remainder = significant % 4;
@@ -619,20 +628,17 @@ pub fn decode_base64(input: &[u8], max_decoded: usize) -> Result<Vec<u8>, Error>
     if !whitespace {
         let mut quartets = input[..significant].chunks_exact(4);
         for quartet in &mut quartets {
-            let word = (base64_index(quartet[0]).unwrap() << 18)
-                | (base64_index(quartet[1]).unwrap() << 12)
-                | (base64_index(quartet[2]).unwrap() << 6)
-                | base64_index(quartet[3]).unwrap();
-            out.extend_from_slice(&[(word >> 16) as u8, (word >> 8) as u8, word as u8]);
+            let a = index(quartet[0]);
+            let b = index(quartet[1]);
+            let c = index(quartet[2]);
+            let d = index(quartet[3]);
+            out.extend_from_slice(&[(a << 2) | (b >> 4), (b << 4) | (c >> 2), (c << 6) | d]);
         }
         match quartets.remainder() {
-            [a, b] => out
-                .push(((base64_index(*a).unwrap() << 2) | (base64_index(*b).unwrap() >> 4)) as u8),
+            [a, b] => out.push((index(*a) << 2) | (index(*b) >> 4)),
             [a, b, c] => {
-                let a = base64_index(*a).unwrap();
-                let b = base64_index(*b).unwrap();
-                let c = base64_index(*c).unwrap();
-                out.extend_from_slice(&[((a << 2) | (b >> 4)) as u8, ((b << 4) | (c >> 2)) as u8]);
+                let (a, b, c) = (index(*a), index(*b), index(*c));
+                out.extend_from_slice(&[(a << 2) | (b >> 4), (b << 4) | (c >> 2)]);
             }
             _ => {}
         }
@@ -641,10 +647,11 @@ pub fn decode_base64(input: &[u8], max_decoded: usize) -> Result<Vec<u8>, Error>
     let mut buffer = 0u32;
     let mut bits = 0u32;
     for &byte in input {
-        let Some(value) = base64_index(byte) else {
+        let value = index(byte);
+        if value == INVALID_SEXTET {
             continue;
-        };
-        buffer = (buffer << 6) | value;
+        }
+        buffer = (buffer << 6) | u32::from(value);
         bits += 6;
         if bits >= 8 {
             bits -= 8;
@@ -875,7 +882,7 @@ impl Assembler {
         }
         command.require_direct_transport()?;
 
-        let mut entry = Pending {
+        let entry = Pending {
             format: command.format,
             compressed: command.get("o") == Some("z"),
             declared: command.declared(),
@@ -886,8 +893,7 @@ impl Assembler {
             quiet: command.quiet,
             encoded: Vec::new(),
         };
-        self.append(&mut entry, command.payload_b64)?;
-        self.settle(slot, entry, command.more)
+        self.settle(slot, entry, command)
     }
 
     fn continue_transfer<'a>(&mut self, command: &Command<'_>) -> Result<Step<'a>, Error> {
@@ -904,22 +910,38 @@ impl Assembler {
         if command.quiet_specified {
             entry.quiet = command.quiet;
         }
-        self.append(&mut entry, command.payload_b64)?;
-        self.settle(slot, entry, command.more)
+        self.settle(slot, entry, command)
     }
 
     /// Buffer or finish `entry` depending on `more`. Any error here has already
     /// removed the entry from its slot, so a failed chunk aborts the transfer.
-    fn settle<'a>(&mut self, slot: Slot, entry: Pending, more: bool) -> Result<Step<'a>, Error> {
-        if more {
+    fn settle<'a>(
+        &mut self,
+        slot: Slot,
+        mut entry: Pending,
+        command: &Command<'_>,
+    ) -> Result<Step<'a>, Error> {
+        let body = command.payload_b64;
+        // A complete packet already fits in the caller's buffer. Only count
+        // whitespace if the unstripped size would exceed either wire cap.
+        if !command.more && entry.encoded.is_empty() {
+            if !self.encoded_fits(body.len())
+                && !self.encoded_fits(body.bytes().filter(|b| !b.is_ascii_whitespace()).count())
+            {
+                return Err(Error::TooLarge);
+            }
+            return self.finish(&entry, body.as_bytes()).map(Step::Ready);
+        }
+        self.append(&mut entry, body)?;
+        if command.more {
             self.store_slot(slot, entry);
             self.current = Some(slot);
             return Ok(Step::NeedMore);
         }
-        Ok(Step::Ready(self.finish(entry)?))
+        self.finish(&entry, &entry.encoded).map(Step::Ready)
     }
 
-    fn finish(&self, entry: Pending) -> Result<Assembled, Error> {
+    fn finish(&self, entry: &Pending, encoded: &[u8]) -> Result<Assembled, Error> {
         // Reject an impossible raw geometry before decoding, so a tiny payload
         // that claims to be a gigapixel image never reaches an allocation.
         let mut declared = None;
@@ -930,7 +952,7 @@ impl Assembler {
             raw_layout(width, height, entry.format, &self.caps)?;
             declared = Some((width, height));
         }
-        let mut bytes = decode_base64(&entry.encoded, self.caps.max_decoded_bytes)?;
+        let mut bytes = decode_base64(encoded, self.caps.max_decoded_bytes)?;
         if entry.compressed {
             let (width, height) = declared.ok_or(Error::Invalid("compressed raw geometry"))?;
             let layout = raw_layout(width, height, entry.format, &self.caps)?;
@@ -952,6 +974,14 @@ impl Assembler {
         })
     }
 
+    fn encoded_fits(&self, len: usize) -> bool {
+        len <= self.caps.max_encoded_bytes
+            && self
+                .pending_bytes
+                .checked_add(len)
+                .is_some_and(|total| total <= self.caps.max_pending_bytes)
+    }
+
     /// Append one chunk's base64, stripping ASCII whitespace some emitters add.
     /// The final length is checked against both caps before anything is
     /// reserved: reserving an attacker-controlled chunk first would briefly
@@ -964,14 +994,7 @@ impl Assembler {
             .len()
             .checked_add(chunk_len)
             .ok_or(Error::TooLarge)?;
-        if encoded_len > self.caps.max_encoded_bytes {
-            return Err(Error::TooLarge);
-        }
-        if self
-            .pending_bytes
-            .checked_add(encoded_len)
-            .is_none_or(|total| total > self.caps.max_pending_bytes)
-        {
+        if !self.encoded_fits(encoded_len) {
             return Err(Error::TooLarge);
         }
         entry
@@ -1040,17 +1063,6 @@ fn read_be_u32(bytes: &[u8]) -> u32 {
         value = (value << 8) | u32::from(byte);
     }
     value
-}
-
-fn base64_index(byte: u8) -> Option<u32> {
-    match byte {
-        b'A'..=b'Z' => Some(u32::from(byte - b'A')),
-        b'a'..=b'z' => Some(u32::from(byte - b'a') + 26),
-        b'0'..=b'9' => Some(u32::from(byte - b'0') + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
 }
 
 pub(crate) mod inline;
@@ -1555,6 +1567,50 @@ mod tests {
         assert_eq!(assembled.bytes, [1, 2, 3, 4]);
     }
 
+    #[test]
+    fn complete_packets_match_every_chunk_split_with_a_pending_upload() {
+        for (max_encoded_bytes, max_pending_bytes) in [(8, 16), (16, 12)] {
+            let caps = Caps {
+                max_encoded_bytes,
+                max_pending_bytes,
+                ..Caps::SCREEN
+            };
+            for (body, expected) in [
+                ("AQ ID\r\nBA= =", Ok(vec![1, 2, 3, 4])),
+                ("AQIDBA==!", Err(Error::TooLarge)),
+                (
+                    "AQIDBA=!",
+                    Err(Error::Invalid("base64 padding is not at the end")),
+                ),
+                ("AQIDB!", Err(Error::Invalid("base64 alphabet"))),
+            ] {
+                let mut single = Assembler::new(caps);
+                single.feed(b"Gi=1,s=1,v=1,m=1;AQID").unwrap();
+                let result = single
+                    .feed(format!("Gi=2,s=1,v=1;{body}").as_bytes())
+                    .map(|step| ready(step).bytes);
+                assert_eq!(result, expected);
+                assert_eq!(single.pending_bytes(), 4);
+                assert_eq!(ready(single.feed(b"Gm=0;BA==").unwrap()).id, Some(1));
+
+                for split in 0..=body.len() {
+                    let (first, last) = body.split_at(split);
+                    let mut chunks = Assembler::new(caps);
+                    chunks.feed(b"Gi=1,s=1,v=1,m=1;AQID").unwrap();
+                    let result = chunks
+                        .feed(format!("Gi=2,s=1,v=1,m=1;{first}").as_bytes())
+                        .and_then(|_| {
+                            chunks
+                                .feed(format!("Gm=0;{last}").as_bytes())
+                                .map(|s| ready(s).bytes)
+                        });
+                    assert_eq!(result, expected, "{body:?} at {split}");
+                    assert_eq!(chunks.pending_bytes(), 4);
+                }
+            }
+        }
+    }
+
     // ---- caps ------------------------------------------------------------
 
     #[test]
@@ -1944,6 +2000,22 @@ mod tests {
 mod quartet_compatibility_tests {
     use super::*;
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    #[test]
+    fn every_byte_has_its_standard_value_or_compatibility_error() {
+        for byte in 0..=u8::MAX {
+            let expected = if let Some(value) = ALPHABET.iter().position(|&b| b == byte) {
+                Ok(vec![(value as u8) << 2, 0, 0])
+            } else if byte.is_ascii_whitespace() {
+                Ok(vec![0, 0])
+            } else if byte == b'=' {
+                Err(Error::Invalid("base64 padding is not at the end"))
+            } else {
+                Err(Error::Invalid("base64 alphabet"))
+            };
+            assert_eq!(decode_base64(&[byte, b'A', b'A', b'A'], 3), expected);
+        }
+    }
 
     #[test]
     fn quartet_and_tail_decoding_match_tolerant_scalar_path() {
