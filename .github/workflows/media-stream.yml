@@ -42,8 +42,27 @@ jobs:
           toolchain: "1.89.0"
       - if: ${{ !inputs.hardware_pool && runner.os == 'Linux' }}
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - if: ${{ !inputs.hardware_pool && runner.os == 'macOS' }}
+      - if: ${{ !inputs.hardware_pool && runner.os == 'macOS' && runner.arch == 'ARM64' }}
         run: brew install ffmpeg
+      - name: Install prebuilt FFmpeg on macOS Intel
+        if: ${{ !inputs.hardware_pool && runner.os == 'macOS' && runner.arch == 'X64' }}
+        shell: bash
+        run: |
+          # Homebrew no longer ships Intel bottles. Do not spend the test
+          # timeout building the entire toolchain on the runner.
+          set -eu
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --retry 3 --max-time 120 \
+            -o micromamba https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-osx-64
+          echo '0d6a447ffb45a422089b10da0ee284a975e3c511e8445d561ce527626c542324  micromamba' | shasum -a 256 -c -
+          chmod +x micromamba
+          export MAMBA_ROOT_PREFIX="$RUNNER_TEMP/mamba"
+          ./micromamba create --yes --no-rc --override-channels -c conda-forge \
+            -p "$RUNNER_TEMP/ffmpeg" 'ffmpeg=9.1.0=gpl_h7d80a67_102'
+          for tool in ffmpeg ffprobe ffplay; do
+            test -x "$RUNNER_TEMP/ffmpeg/bin/$tool"
+          done
+          echo "$RUNNER_TEMP/ffmpeg/bin" >> "$GITHUB_PATH"
       - if: ${{ !inputs.hardware_pool && runner.os == 'Windows' }}
         shell: pwsh
         run: |
