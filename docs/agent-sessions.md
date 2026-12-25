@@ -177,6 +177,11 @@ finding repository roots belongs to the host; query evaluation never reads the
 filesystem or starts Git. Queries over 4,096 bytes or 64 terms return no matches
 rather than ignoring required terms.
 
+The index stores one normalized path per project and links it to the nearest
+cataloged ancestor. It computes project totals from children to parents in
+one pass. An absolute project filter resolves to a contiguous range of project
+slots once per query, even if no session uses that directory directly.
+
 The convenience `catalog.query(&query)` builds a temporary index for one-shot
 callers. GUI event loops should cache `SessionSearchIndex::new(&catalog)` and
 re-query only after text/filter/sort changes or an actual catalog replacement.
@@ -343,12 +348,14 @@ the user to unarchive them in Codex before resuming.
 ## Bounds and limitations
 
 A scan visits at most 32,768 directory entries and selects at most 2,048 newest
-candidate files, using a 128 MiB read/decompression budget. Plain JSONL reads a
-64 KiB prefix and a 64 KiB tail. A large first metadata record can expand the
-prefix to 1 MiB. Where the budget allows, one extra byte before the tail
-identifies whether the first record starts on a line boundary. Adjacent
-samples are rejoined before decoding UTF-8 and JSON. Samples separated by a
-gap are parsed independently.
+candidate files, using a 128 MiB read/decompression budget. Each time the
+candidate list reaches 4,096 paths, the scanner discards the older half.
+Equal modification times use ascending path order throughout selection.
+Plain JSONL reads a 64 KiB prefix and a 64 KiB tail. A large first metadata
+record can expand the prefix to 1 MiB. Where the budget allows, one extra
+byte before the tail identifies whether the first record starts on a line
+boundary. Adjacent samples are rejoined before decoding UTF-8 and JSON.
+Samples separated by a gap are parsed independently.
 
 The zstd decoder bounds compressed input and its window to 8 MiB each. Small
 compressed files may expand up to 2 MiB. Large compressed files normally use

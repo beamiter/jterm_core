@@ -314,7 +314,7 @@ impl SessionCatalog {
             ));
         }
         for home in claude_homes {
-            roots.push((home.join("projects"), SessionProvider::Claude, false, 2));
+            roots.push((home.join("projects"), SessionProvider::Claude, false, 1));
         }
         for (root, provider, archived, depth) in &roots {
             collect(
@@ -327,16 +327,8 @@ impl SessionCatalog {
                 &mut catalog,
             );
         }
-        candidates.sort_by(|a, b| {
-            b.modified
-                .cmp(&a.modified)
-                .then_with(|| a.path.cmp(&b.path))
-        });
-        if candidates.len() > MAX_SESSIONS {
-            catalog
-                .warn("History is large: showing the 2,048 most recently modified session files.");
-            candidates.truncate(MAX_SESSIONS);
-        }
+        keep_newest(&mut candidates, &mut catalog);
+        candidates.sort_unstable_by(Candidate::newest_first);
         let mut bytes_left = MAX_SCAN_BYTES;
         let mut identities = SessionPositions::new();
         for candidate in &candidates {
@@ -487,6 +479,26 @@ struct Candidate {
     modified: u64,
     stamp: (u128, u64),
 }
+impl Candidate {
+    fn newest_first(&self, other: &Self) -> std::cmp::Ordering {
+        other
+            .modified
+            .cmp(&self.modified)
+            .then_with(|| self.path.cmp(&other.path))
+    }
+}
+
+// Once MAX_SESSIONS files outrank a candidate, later directories cannot
+// bring it back into the result. Partition batches so we retain at most
+// twice that many paths and only sort the final selection.
+fn keep_newest(files: &mut Vec<Candidate>, catalog: &mut SessionCatalog) {
+    if files.len() > MAX_SESSIONS {
+        catalog.warn("History is large: showing the 2,048 most recently modified session files.");
+        files.select_nth_unstable_by(MAX_SESSIONS, Candidate::newest_first);
+        files.truncate(MAX_SESSIONS);
+    }
+}
+
 fn collect(
     root: &Path,
     provider: SessionProvider,
@@ -525,7 +537,8 @@ fn collect(
                 queue.push_back((path, level + 1));
                 continue;
             }
-            if !kind.is_file() {
+            // Only projects/<project>/<uuid>.jsonl is a Claude conversation.
+            if !kind.is_file() || (provider == SessionProvider::Claude && level != 1) {
                 continue;
             }
             let compressed = path
@@ -563,6 +576,9 @@ fn collect(
                 modified,
                 stamp,
             });
+            if files.len() == MAX_SESSIONS * 2 {
+                keep_newest(files, catalog);
+            }
         }
     }
 }
@@ -1655,6 +1671,57 @@ mod tests {
             .status
             .label()
             .starts_with("Last recorded:"));
+    }
+    #[test]
+    fn partial_selection_preserves_newest_files_and_breaks_ties_by_path() {
+        let mut candidates = Vec::new();
+        let mut catalog = SessionCatalog::default();
+        let mut expected = Vec::new();
+        for i in (0..(MAX_SESSIONS * 5 + 7)).rev() {
+            let path = PathBuf::from(format!("file-{i}.jsonl"));
+            let modified = (i % 17) as u64;
+            expected.push((std::cmp::Reverse(modified), path.clone()));
+            candidates.push(Candidate {
+                path,
+                provider: SessionProvider::Codex,
+                archived: false,
+                modified,
+                stamp: (0, 0),
+            });
+            if candidates.len() == MAX_SESSIONS * 2 {
+                keep_newest(&mut candidates, &mut catalog);
+                assert_eq!(candidates.len(), MAX_SESSIONS);
+            }
+        }
+        keep_newest(&mut candidates, &mut catalog);
+        candidates.sort_unstable_by(Candidate::newest_first);
+        expected.sort();
+        expected.truncate(MAX_SESSIONS);
+        assert_eq!(
+            candidates
+                .into_iter()
+                .map(|c| (std::cmp::Reverse(c.modified), c.path))
+                .collect::<Vec<_>>(),
+            expected
+        );
+        assert_eq!(catalog.warnings.len(), 1);
+    }
+    #[test]
+    fn claude_discovery_only_accepts_direct_project_histories() {
+        let f = Fixture::new();
+        for (directory, id) in [
+            ("", "22222222-2222-4222-8222-222222222222"),
+            ("project/subagents/", "33333333-3333-4333-8333-333333333333"),
+            ("project/", ID),
+        ] {
+            f.write(
+                &format!("claude/projects/{directory}{id}.jsonl"),
+                &[json!({"type":"user", "sessionId":id, "cwd":f.0, "message":{"content":"Task"}})],
+            );
+        }
+        let catalog = f.catalog();
+        assert_eq!(catalog.sessions.len(), 1);
+        assert_eq!(catalog.sessions[0].id, ID);
     }
     #[test]
     fn claude_sidechains_and_nested_agent_logs_are_excluded() {

@@ -2,7 +2,8 @@
 //! Build once after a changed catalog; queries never inspect the filesystem.
 use super::library::{key as library_key, LibraryMatch, SessionLibraryFacts as LibraryFacts};
 use super::{AgentSession, SessionCatalog, SessionLibrarySnapshot, SessionProvider, SessionStatus};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
 
 /// Longest accepted session search, in UTF-8 bytes. Longer text is rejected
@@ -116,12 +117,14 @@ pub struct SessionSearchIndex {
     /// Entry positions ordered by library identity, so one merge with the
     /// ordered library maps resolves pins and organization for every row.
     library_order: Vec<usize>,
-    /// Cataloged project directories in component order.
-    project_roots: Vec<PathBuf>,
-    /// Flattened project slots per entry: its own directory and every
-    /// cataloged ancestor. Each row's start and end are consecutive offsets.
-    project_links: Vec<u32>,
-    project_link_offsets: Vec<u32>,
+    /// Component order places every ancestor before its descendants.
+    projects: Vec<Project>,
+}
+#[derive(Clone, Debug)]
+struct Project {
+    root: PathBuf,
+    /// Nearest cataloged ancestor, skipping any intermediate directories.
+    parent: Option<usize>,
 }
 #[derive(Clone, Debug)]
 struct SearchEntry {
@@ -137,7 +140,7 @@ struct SearchEntry {
     preview: String,
     provider_name: String,
     activity: &'static str,
-    directory: Option<PathBuf>,
+    project: Option<usize>,
     updated_at_ms: u64,
     live: bool,
 }
@@ -149,7 +152,7 @@ impl SessionSearchIndex {
             .iter()
             .map(|process| (process.provider, process.id.as_str()))
             .collect::<HashSet<_>>();
-        let entries = catalog
+        let mut entries = catalog
             .sessions
             .iter()
             .map(|session| {
@@ -162,40 +165,11 @@ impl SessionSearchIndex {
         let mut library_order = (0..entries.len()).collect::<Vec<_>>();
         library_order
             .sort_by(|left, right| entries[*left].library_key.cmp(&entries[*right].library_key));
-        // Project membership depends only on the catalog. Resolve every
-        // directory's cataloged ancestors once, so summaries need no path
-        // hashing or tree walks when only library organization changes.
-        let mut roots = entries
-            .iter()
-            .filter_map(|entry| entry.directory.as_deref())
-            .collect::<Vec<_>>();
-        roots.sort_unstable();
-        roots.dedup();
-        let slots = roots
-            .iter()
-            .enumerate()
-            .map(|(slot, root)| (*root, slot as u32))
-            .collect::<HashMap<_, _>>();
-        let mut project_links = Vec::new();
-        let mut project_link_offsets = Vec::with_capacity(entries.len() + 1);
-        project_link_offsets.push(0);
-        for entry in &entries {
-            if let Some(directory) = &entry.directory {
-                project_links.extend(
-                    directory
-                        .ancestors()
-                        .filter_map(|ancestor| slots.get(ancestor).copied()),
-                );
-            }
-            project_link_offsets.push(project_links.len() as u32);
-        }
-        let project_roots = roots.into_iter().map(Path::to_path_buf).collect();
+        let projects = index_projects(catalog, &mut entries);
         Self {
             entries,
             library_order,
-            project_roots,
-            project_links,
-            project_link_offsets,
+            projects,
         }
     }
     /// Visit in identity order so one merge resolves both library maps.
@@ -236,17 +210,14 @@ impl SessionSearchIndex {
         self.entries.is_empty()
     }
     pub fn query_error(text: &str) -> Option<String> {
-        parse_query(text).err()
+        parse_query(text, &[]).err()
     }
     pub fn projects(&self, library: &SessionLibrarySnapshot) -> Vec<SessionProjectSummary> {
-        // Only cataloged project directories are exposed; each row counts
-        // toward its own directory and every cataloged ancestor, in the
-        // precomputed component order.
         let mut projects = self
-            .project_roots
+            .projects
             .iter()
-            .map(|root| SessionProjectSummary {
-                root: root.clone(),
+            .map(|project| SessionProjectSummary {
+                root: project.root.clone(),
                 ..Default::default()
             })
             .collect::<Vec<_>>();
@@ -254,20 +225,17 @@ impl SessionSearchIndex {
         // instead of allocating a catalog-sized lookup table.
         let mut accumulate = |index: usize, matched: LibraryMatch<'_>| {
             let entry = &self.entries[index];
+            let Some(slot) = entry.project else { return };
+            let project = &mut projects[slot];
             let facts = matched.facts();
-            let start = self.project_link_offsets[index] as usize;
-            let end = self.project_link_offsets[index + 1] as usize;
-            for &slot in &self.project_links[start..end] {
-                let project = &mut projects[slot as usize];
-                project.updated_at_ms = project.updated_at_ms.max(entry.updated_at_ms);
-                if facts.archived {
-                    project.archived += 1;
-                } else {
-                    project.total += 1;
-                    project.live += usize::from(entry.live);
-                    project.waiting += usize::from(entry.status == SessionStatus::Waiting);
-                    project.pinned += usize::from(facts.pinned);
-                }
+            project.updated_at_ms = project.updated_at_ms.max(entry.updated_at_ms);
+            if facts.archived {
+                project.archived += 1;
+            } else {
+                project.total += 1;
+                project.live += usize::from(entry.live);
+                project.waiting += usize::from(entry.status == SessionStatus::Waiting);
+                project.pinned += usize::from(facts.pinned);
             }
         };
         if library.is_empty() {
@@ -276,6 +244,21 @@ impl SessionSearchIndex {
             }
         } else {
             self.visit_library(library, accumulate);
+        }
+        // Every child is complete by the time we visit its parent. Each
+        // session and project contributes just once, even for deep paths.
+        for (slot, project) in self.projects.iter().enumerate().rev() {
+            if let Some(parent) = project.parent {
+                let (before, rest) = projects.split_at_mut(slot);
+                let parent = &mut before[parent];
+                let child = &rest[0];
+                parent.total += child.total;
+                parent.live += child.live;
+                parent.waiting += child.waiting;
+                parent.pinned += child.pinned;
+                parent.archived += child.archived;
+                parent.updated_at_ms = parent.updated_at_ms.max(child.updated_at_ms);
+            }
         }
         projects
     }
@@ -298,7 +281,7 @@ impl SessionSearchIndex {
         library: Option<&SessionLibrarySnapshot>,
         filter: SessionLibraryFilter,
     ) -> Vec<usize> {
-        let Ok(terms) = parse_query(query.text) else {
+        let Ok(terms) = parse_query(query.text, &self.projects) else {
             return Vec::new();
         };
         let normalized = query.text.trim().to_lowercase();
@@ -314,7 +297,7 @@ impl SessionSearchIndex {
         };
         let project = match query.project {
             Some(path) => match normalized_absolute(path) {
-                Some(path) => Some(path),
+                Some(path) => Some(project_range(&self.projects, &path)),
                 None => return Vec::new(),
             },
             None => None,
@@ -335,11 +318,8 @@ impl SessionSearchIndex {
                     .is_some_and(|provider| entry.provider != provider)
                     || query.status.is_some_and(|status| entry.status != status)
                     || (query.live_only && !entry.live)
-                    || project.as_ref().is_some_and(|root| {
-                        entry
-                            .directory
-                            .as_ref()
-                            .is_none_or(|directory| !directory.starts_with(root))
+                    || project.as_ref().is_some_and(|scope| {
+                        entry.project.is_none_or(|slot| !scope.contains(&slot))
                     })
                 {
                     return None;
@@ -386,6 +366,43 @@ impl SessionSearchIndex {
     }
 }
 
+fn index_projects(catalog: &SessionCatalog, entries: &mut [SearchEntry]) -> Vec<Project> {
+    let mut directories = catalog
+        .sessions
+        .iter()
+        .zip(entries)
+        .filter_map(|(session, entry)| normalized_absolute(&session.cwd).map(|root| (root, entry)))
+        .collect::<Vec<_>>();
+    directories.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let mut projects = Vec::<Project>::new();
+    for (root, entry) in directories {
+        if projects.last().is_some_and(|last| last.root == root) {
+            entry.project = Some(projects.len() - 1);
+            continue;
+        }
+        // A subtree is contiguous in component order. The previous project
+        // and its parents form the only possible ancestors of the next one.
+        let mut parent = projects.len().checked_sub(1);
+        while let Some(slot) = parent {
+            if root.starts_with(&projects[slot].root) {
+                break;
+            }
+            parent = projects[slot].parent;
+        }
+        entry.project = Some(projects.len());
+        projects.push(Project { root, parent });
+    }
+    projects
+}
+
+// A scope need not itself be a cataloged project. Find the first possible
+// descendant, then the end of the contiguous subtree, once per query.
+fn project_range(projects: &[Project], root: &Path) -> Range<usize> {
+    let start = projects.partition_point(|project| project.root.as_path() < root);
+    let count = projects[start..].partition_point(|project| project.root.starts_with(root));
+    start..start + count
+}
+
 struct RankedRow {
     index: usize,
     priority: u64,
@@ -414,14 +431,14 @@ enum SearchField {
 struct SearchTerm {
     field: SearchField,
     value: String,
-    path: Option<PathBuf>,
+    project: Option<Range<usize>>,
     negative: bool,
 }
 
 /// A small bounded query language, not a shell or regex. Unknown prefixes stay
 /// literal (URLs and paths remain searchable). Quotes keep a phrase together;
 /// a leading minus outside quotes excludes a term.
-fn parse_query(text: &str) -> Result<Vec<SearchTerm>, String> {
+fn parse_query(text: &str, projects: &[Project]) -> Result<Vec<SearchTerm>, String> {
     if text.len() > MAX_QUERY_BYTES {
         return Err("Search is limited to 4,096 bytes.".into());
     }
@@ -480,9 +497,10 @@ fn parse_query(text: &str) -> Result<Vec<SearchTerm>, String> {
         if value.is_empty() {
             return Err("Add a value after the search field or inside the quotes.".into());
         }
-        let path = (field == SearchField::Project)
+        let project = (field == SearchField::Project)
             .then(|| normalized_absolute(Path::new(value)))
-            .flatten();
+            .flatten()
+            .map(|root| project_range(projects, &root));
         let value = value.to_lowercase();
         if field == SearchField::Is
             && !matches!(value.as_str(), "live" | "pinned" | "archived" | "resumed")
@@ -492,7 +510,7 @@ fn parse_query(text: &str) -> Result<Vec<SearchTerm>, String> {
         terms.push(SearchTerm {
             field,
             value,
-            path,
+            project,
             negative,
         });
         if terms.len() > MAX_QUERY_TERMS {
@@ -541,7 +559,7 @@ impl SearchEntry {
                 SessionStatus::Unknown => "unknown state",
                 SessionStatus::Archived => "archived",
             },
-            directory: normalized_absolute(&session.cwd),
+            project: None,
             updated_at_ms: session.updated_at_ms,
             live,
         }
@@ -578,12 +596,10 @@ impl SearchEntry {
                 ),
                 SearchField::Id => u64::from(field_score(&self.id, value, 100_000)),
                 SearchField::Provider => u64::from(self.provider_name == value),
-                SearchField::Project => match &term.path {
-                    Some(root) => u64::from(
-                        self.directory
-                            .as_ref()
-                            .is_some_and(|path| path.starts_with(root)),
-                    ),
+                SearchField::Project => match &term.project {
+                    Some(scope) => {
+                        u64::from(self.project.is_some_and(|slot| scope.contains(&slot)))
+                    }
                     None => u64::from(field_score(&self.cwd, value, 5_000)),
                 },
                 SearchField::Branch => u64::from(field_score(&self.branch, value, 5_000)),
@@ -834,6 +850,75 @@ mod tests {
                 ..query
             })
             .is_empty());
+    }
+    #[test]
+    fn project_ranges_and_rollups_match_component_scans_across_missing_ancestors() {
+        let paths = [
+            "/work/repo/skip/branch/src",
+            "/work/repo-other",
+            "/work/Repo",
+            "/Work/repo/src",
+            "relative/path",
+            "/work/repo",
+            "/",
+            "/work/repo/skip/branch",
+            "/work2",
+            "/work/repo/skip/other",
+            "/work/repo/./skip/other",
+            "/work/repo/beta/../alpha",
+            "/工作/相册",
+        ];
+        // Identical timestamps and IDs make the expected order catalog order.
+        let catalog = catalog(
+            paths
+                .iter()
+                .map(|path| session("id", "title", path, "", 42))
+                .collect(),
+        );
+        let index = SessionSearchIndex::new(&catalog);
+        let directories = paths.map(|path| normalized_absolute(Path::new(path)));
+        let mut roots = directories.iter().flatten().cloned().collect::<Vec<_>>();
+        roots.sort();
+        roots.dedup();
+        let summaries = index.projects(&SessionLibrarySnapshot::default());
+        assert_eq!(summaries.len(), roots.len());
+        let members = |root: &Path, exclude: bool| {
+            directories
+                .iter()
+                .enumerate()
+                .filter_map(|(i, path)| {
+                    (path.as_ref().is_some_and(|path| path.starts_with(root)) != exclude)
+                        .then_some(i)
+                })
+                .collect::<Vec<_>>()
+        };
+        for (summary, root) in summaries.iter().zip(&roots) {
+            assert_eq!(&summary.root, root);
+            assert_eq!(summary.total, members(root, false).len(), "{root:?}");
+        }
+        roots.extend(["/work", "/work/repo/skip", "/missing", "/工作", "/z"].map(PathBuf::from));
+        for root in roots {
+            let expected = members(&root, false);
+            assert_eq!(
+                index.query(&SessionQuery {
+                    project: Some(&root),
+                    ..Default::default()
+                }),
+                expected,
+                "{root:?}"
+            );
+            for (prefix, excluded) in [("project:", false), ("-cwd:", true)] {
+                let text = format!("{prefix}{}", root.display());
+                assert_eq!(
+                    index.query(&SessionQuery {
+                        text: &text,
+                        ..Default::default()
+                    }),
+                    members(&root, excluded),
+                    "{text}"
+                );
+            }
+        }
     }
     #[test]
     fn filters_are_composed_and_liveness_is_separate_from_recorded_state() {
