@@ -445,10 +445,14 @@ preview sequencing, life ticks and output rhythm are separate contracts.
    descendant retains a pipe. This ownership requires a waitable `SIGCHLD`
    disposition and no external waiter for that exact child; the final kernel
    wait after a logical deadline may exceed wall time for uninterruptible I/O.
+   On Unix, worktree commands drain stdout and stderr together, including
+   bytes beyond each capture limit, until EOF, cancellation or timeout.
    Repository-configured hooks/FSMonitor programs are disabled. Notebook
-   splitting rejects oversized input and fence storms, and Pango rendering
-   exposes control/invisible/bidirectional formatting instead of displaying a
-   reordered review surface.
+   jobs close stdin after the last write and wake on pipe activity or
+   cancellation. Linux also uses process exit notifications when available.
+   Notebook splitting rejects oversized input and fence storms. Pango
+   exposes control, invisible and bidirectional formatting so the review
+   surface preserves the order of the input.
 10. Review-only text uses one shared visual-spoof predicate (non-ASCII spacing,
     bidi, zero-width, and default-ignorable formatting). Prompt insertion,
     restored argv, history metadata, shell-quoted paths, and theme names fail
