@@ -374,7 +374,7 @@ fn time_query(t: &Terminal, corpus: &str, index: usize, query: &str) {
 
 // The first miss includes the cost of reading a fresh archive. Subsequent
 // searches use distinct literals. Keep result serialization out of the timer.
-fn query_series(smoke: bool) {
+fn query_series(smoke: bool, short: bool) {
     let inputs = &[
         "absent-needle-7ed7606e",
         "timeout waiting for response",
@@ -411,6 +411,11 @@ fn query_series(smoke: bool) {
         "QQQQQQQ",
         "🔴error",
     ];
+    let short_inputs = [
+        "界", "读", "错", "字", "搜", "表", "新", "页", "ERR", "GET", "404", "502", "503", "中",
+        "文", "e\u{301}", "ing", "^", "!",
+    ];
+    let inputs: &[&str] = if short { &short_inputs } else { inputs };
     query_header();
     for style in [false, true] {
         let fixture = fixture(if smoke { 500 } else { 30_000 }, style);
@@ -520,8 +525,9 @@ fn stream_series(smoke: bool, append: bool) {
 
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
-    if std::env::args().any(|argument| argument == "--query-series") {
-        query_series(smoke);
+    let short = std::env::args().any(|argument| argument == "--short-series");
+    if short || std::env::args().any(|argument| argument == "--query-series") {
+        query_series(smoke, short);
         return;
     }
     let append = std::env::args().any(|arg| arg == "--append-series");

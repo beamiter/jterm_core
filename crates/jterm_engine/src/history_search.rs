@@ -191,6 +191,10 @@ fn char_boundary_before(text: &str, mut limit: usize) -> usize {
 }
 
 fn find_literal_back(text: &str, query: &str) -> Option<usize> {
+    if let [byte] = query.as_bytes() {
+        // A one-byte UTF-8 query is ASCII. It cannot start inside a scalar.
+        return text.rfind(char::from(*byte));
+    }
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if query.len() > 1 && text.len() >= query.len() + 31 {
         return find_literal_back_sse2(text, query);

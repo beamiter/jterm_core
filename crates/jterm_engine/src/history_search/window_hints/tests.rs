@@ -114,6 +114,52 @@ fn indexed_history_preserves_cross_window_matches_and_work_charges() {
 }
 
 #[test]
+fn short_queries_keep_utf8_matches_on_both_sides_of_a_soft_wrap() {
+    for (left, right) in [("Z", "é"), ("é", "Z")] {
+        for soft in [true, false] {
+            let mut t = Terminal::new(1, 16).unwrap();
+            t.enable_grapheme_clusters();
+            t.enable_primary_reflow();
+            t.set_history_row_limit(256);
+            t.feed("中\r\n".repeat(63).as_bytes()).unwrap();
+            t.feed(format!("abcdefghijklmno{left}").as_bytes()).unwrap();
+            if !soft {
+                t.feed(b"\r\n").unwrap();
+            }
+            t.feed(format!("{right}中\r\n").as_bytes()).unwrap();
+            t.feed(b"abc\r\n".repeat(63).as_slice()).unwrap();
+            assert_eq!(t.history_rows(), 128);
+            seed(&t);
+            let query = format!("{left}{right}");
+            assert_eq!(compare(&t, &query, 8192), usize::from(soft));
+            t.feed(b"appended\r\n").unwrap();
+            assert_eq!(compare(&t, &query, 8192), usize::from(soft));
+        }
+    }
+}
+
+#[test]
+fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
+    let hints = WindowHints::default();
+    let end = SEARCH_ROWS as u64;
+    let text = "abcdefghijklmnop".repeat(128);
+    let index = || hints.remember(end, false, &text, RowWidths::default());
+    let exclude = |q: &str| hints.excluded_bytes(end, false, text.len(), q, "");
+    // Only the second pass covers all three-byte alignments.
+    for expected in [None, Some(text.len())] {
+        index();
+        for q in ["界", "404"] {
+            assert_eq!(exclude(q), expected);
+        }
+        for phase in 0..SAMPLE_BYTES {
+            for len in MIN_QUERY..=128 {
+                assert_eq!(exclude(&text[phase..phase + len]), None);
+            }
+        }
+    }
+}
+
+#[test]
 fn search_hints_bound_allocation_and_check_slot_aliases() {
     let mut hints = WindowHints::default();
     let end = SEARCH_ROWS as u64;
@@ -328,6 +374,8 @@ fn shifted_windows_keep_byte_charges_and_utf8_seams_after_eviction() {
             assert_eq!(compare(&t, "XYZ中文", 8192), 3 * usize::from(soft));
             for needle in [
                 "absent search subject",
+                "中",
+                "界",
                 "中文 e\u{301}",
                 "xxx",
                 "R0187",
@@ -371,7 +419,7 @@ fn soft_join_preserves_hits_with_mixed_sampling() {
 }
 
 #[test]
-fn suffix_reuse_preserves_every_four_byte_word() {
+fn suffix_reuse_preserves_every_three_byte_word() {
     for n in 0..384 {
         let mut widths = RowWidths::default();
         let mut text = String::new();

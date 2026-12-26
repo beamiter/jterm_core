@@ -96,6 +96,17 @@ with non-default backgrounds and skips wide continuation cells. See the
 [search measurements](../../docs/benchmarks/mapped-and-search-20261217/README.md#scrollback-search)
 for the workloads and API boundaries.
 
+Literal history searches can skip previously visited 64-row windows.
+Fully indexed windows hash every overlapping three-byte sequence, so the
+filter also works for a single Han character or a three-letter word.
+Sampled windows start with disjoint four-byte sequences. The first miss
+pays for building the index. Later searches can reuse it without storing
+queries or text in the filter. A possible match or hash collision triggers
+an ordinary scan. To measure cold and repeat searches on mixed Unicode and
+styled rows, run
+`cargo run --release --locked --example history_operation_baseline -- --short-series`
+on Linux. Each query reports the first match or end and both clocks.
+
 During full-screen upward scrolling the Hosted frame cache tracks a
 distance until a mixed or partial shift needs an explicit source map.
 Recycling a row can preserve certified default padding. The native

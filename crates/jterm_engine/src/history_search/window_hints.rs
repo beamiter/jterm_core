@@ -10,7 +10,10 @@ type Page = Box<[Entry; PAGE]>;
 const WORDS: usize = 16;
 const FILTER_BITS: usize = WORDS * u64::BITS as usize;
 const SUFFIX_BYTES: usize = 16;
-pub(super) const MIN_QUERY: usize = 4;
+// Full coverage includes one Han scalar or a three-letter query. For
+// sampled windows keep four-byte words to avoid saturating the filter.
+pub(super) const MIN_QUERY: usize = 3;
+const SAMPLE_BYTES: usize = 4;
 pub(super) const INDEXED_ROWS: usize = SEARCH_ROWS * SLOTS;
 
 // A shifted range may straddle adjacent visits. Count the exact bytes
@@ -59,7 +62,10 @@ const _: () = assert!(SLOTS * size_of::<Entry>() <= 104 * 1024);
 impl Entry {
     #[inline]
     fn position(bytes: &[u8]) -> (usize, u64) {
-        let word = u32::from_le_bytes(bytes.try_into().unwrap());
+        let word = match bytes {
+            [a, b, c] => u32::from_le_bytes([*a, *b, *c, 0]),
+            _ => u32::from_le_bytes(bytes.try_into().unwrap()),
+        };
         let index = (word.wrapping_mul(0x9e37_79b1) >> 22) as usize;
         (index / 64, 1u64 << (index % 64))
     }
@@ -102,7 +108,7 @@ impl Entry {
         }
         // For long or high-entropy rows sample one disjoint word at a
         // time. Overlapping words could fill the signature on the first scan.
-        for bytes in slice.chunks_exact(MIN_QUERY) {
+        for bytes in slice.chunks_exact(SAMPLE_BYTES) {
             let (word, bit) = Self::position(bytes);
             entry.bits[word] |= bit;
         }
@@ -152,9 +158,9 @@ impl Entry {
                     old -= SUFFIX_BYTES;
                 }
             }
-            // Assign every four-byte word to the row containing its final
+            // Assign every three-byte word to the row containing its final
             // byte. Only words wholly inside an earlier identical suffix
-            // are redundant. Retain three bytes on each side of the change.
+            // are redundant. Retain two bytes on each side of the change.
             let first = start.saturating_sub(MIN_QUERY - 1);
             for bytes in text[first..(until + MIN_QUERY - 1).min(end)].windows(MIN_QUERY) {
                 let (word, bit) = Self::position(bytes);
@@ -166,6 +172,8 @@ impl Entry {
     }
 
     fn refine(&mut self, text: &str) {
+        // The old samples use a different word size.
+        self.bits.fill(0);
         self.all_offsets = true;
         for bytes in text.as_bytes().windows(MIN_QUERY) {
             let (word, bit) = Self::position(bytes);
@@ -183,7 +191,7 @@ impl Entry {
         } else {
             // A match must supply all complete words in at least one
             // phase. An empty phase never proves absence for a short query.
-            (0..MIN_QUERY).all(|phase| query[phase..].chunks_exact(MIN_QUERY).any(absent))
+            (0..SAMPLE_BYTES).all(|phase| query[phase..].chunks_exact(SAMPLE_BYTES).any(absent))
         }
     }
 
