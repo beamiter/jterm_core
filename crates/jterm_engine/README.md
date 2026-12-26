@@ -202,6 +202,11 @@ row's grapheme and image annotations when the row keeps its original
 column positions, all entries fit and the retained byte charge matches.
 Clipped or rebased annotations are rebuilt for the new coordinates.
 
+On x86-64 with AVX2, plain ASCII spans of at least 16 stored bytes use the
+live grid's eight-cell writer to fill the immutable viewport allocation.
+Scalar decoding handles the remainder and other CPUs. The decoder keeps
+printed spaces and explicit occupancy separate from right-side padding.
+
 To measure page jumps on ASCII, mixed text, combining marks and emoji,
 run `cargo run --release --locked --example history_operation_baseline -- --viewport-pages`
 on Linux. The example cycles through four disjoint 40-row viewports at

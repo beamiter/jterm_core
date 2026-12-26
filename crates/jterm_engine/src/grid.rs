@@ -7037,6 +7037,23 @@ impl ScrollbackLine {
         self.retained_cells_in::<true>(columns)
     }
 
+    fn plain_ascii_cells(bytes: &[u8], width: usize, space_flags: u16) -> Arc<[TerminalCell]> {
+        #[cfg(target_arch = "x86_64")]
+        if bytes.len() >= 16 && std::is_x86_feature_detected!("avx2") {
+            // SAFETY: The dispatch checked AVX2. Plain space flags affect
+            // only the high byte of a cell's flags.
+            return unsafe { ascii_avx2::archived_cells(bytes, width, space_flags) };
+        }
+        bytes
+            .iter()
+            .map(|&byte| Self::plain_cell_with_space(char::from(byte), space_flags))
+            .chain(std::iter::repeat_n(
+                TerminalCell::DEFAULT,
+                width - bytes.len(),
+            ))
+            .collect()
+    }
+
     #[inline(never)]
     fn retained_cells_in<const PACKED: bool>(
         &self,
@@ -7052,13 +7069,11 @@ impl ScrollbackLine {
                 let bytes = text.as_bytes();
                 let start = first.min(bytes.len());
                 let stop = end.min(bytes.len());
-                let space_flags = self.plain_space_flags();
-                let trailing = columns.len() - (stop - start);
-                bytes[start..stop]
-                    .iter()
-                    .map(|&byte| Self::plain_cell_with_space(char::from(byte), space_flags))
-                    .chain(std::iter::repeat_n(TerminalCell::DEFAULT, trailing))
-                    .collect()
+                Self::plain_ascii_cells(
+                    &bytes[start..stop],
+                    columns.len(),
+                    self.plain_space_flags(),
+                )
             }
             ScrollbackContent::Plain(..) => return None,
             ScrollbackContent::Encoded(data) => {
@@ -10336,6 +10351,45 @@ mod retained_drawn_space_tests {
                 assert_eq!(line.decompress(), cells);
                 line.decompress_into(&mut scratch);
                 assert_eq!(scratch, cells);
+            }
+        }
+    }
+
+    #[test]
+    fn retained_ascii_spans_match_scalar_cells_at_every_alignment_and_tail() {
+        // Space positions cycle through all eight vector lanes, including
+        // the last typed character before implicit padding.
+        let text: Vec<u8> = (0..264)
+            .map(|i| {
+                if i % 7 == 0 {
+                    b' '
+                } else {
+                    b'!' + (i % 94) as u8
+                }
+            })
+            .collect();
+        for flags in [0, PRINTED_SPACE_BIT, TAB_PADDING_BIT] {
+            for offset in 0..8 {
+                for len in 0..=256 {
+                    let input = &text[offset..offset + len];
+                    let mut reference: Vec<_> = input
+                        .iter()
+                        .map(|&byte| TerminalCell {
+                            character: char::from(byte),
+                            flags: StyleFlags(if byte == b' ' { flags } else { 0 }),
+                            ..TerminalCell::default()
+                        })
+                        .collect();
+                    for padding in [0, 1, 19] {
+                        reference.resize(len + padding, TerminalCell::default());
+                        let cells = ScrollbackLine::plain_ascii_cells(input, len + padding, flags);
+                        assert_eq!(
+                            cells.as_ref(),
+                            &reference,
+                            "{flags} {offset} {len} {padding}"
+                        );
+                    }
+                }
             }
         }
     }

@@ -2,7 +2,8 @@ use super::{
     Color, HyperlinkId, StyleFlags, TerminalCell, DEFAULT_COLOR_TAG, PRINTED_SPACE_BIT,
     TAB_PADDING_BIT,
 };
-use core::mem::{offset_of, size_of};
+use core::mem::{offset_of, size_of, MaybeUninit};
+use std::sync::Arc;
 
 const CELL: usize = 16;
 const CHARACTER: usize = offset_of!(TerminalCell, character);
@@ -29,6 +30,39 @@ const MASK_23: [u8; 2 * CELL] = pair_mask(1);
 const MASK_45: [u8; 2 * CELL] = pair_mask(2);
 const MASK_67: [u8; 2 * CELL] = pair_mask(3);
 
+// Color has an explicit byte discriminant. Build the template without
+// reading padding or inactive enum payload bytes.
+const DEFAULT: [u8; CELL] = {
+    let mut cell = [0; CELL];
+    cell[offset_of!(TerminalCell, foreground)] = DEFAULT_COLOR_TAG;
+    cell[offset_of!(TerminalCell, background)] = DEFAULT_COLOR_TAG;
+    cell
+};
+
+/// Decode a plain history span straight into the immutable row allocation.
+///
+/// # Safety
+/// Requires AVX2. The space flags may only affect the upper byte.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn archived_cells(bytes: &[u8], width: usize, flags: u16) -> Arc<[TerminalCell]> {
+    debug_assert!(matches!(flags, 0 | PRINTED_SPACE_BIT | TAB_PADDING_BIT));
+    let mut cells = Arc::new_uninit_slice(width);
+    let slots = Arc::get_mut(&mut cells).expect("new row is unique");
+    let (text, padding) = slots.split_at_mut(bytes.len());
+    // SAFETY: The caller checked AVX2. DEFAULT is a complete byte template.
+    let (painted, _) = unsafe { write_slots::<false>(text, bytes, DEFAULT, flags) };
+    for (slot, &byte) in text[painted..].iter_mut().zip(&bytes[painted..]) {
+        slot.write(super::ScrollbackLine::plain_cell_with_space(
+            char::from(byte),
+            flags,
+        ));
+    }
+    padding.fill(MaybeUninit::new(TerminalCell::DEFAULT));
+    // SAFETY: The vector loop initializes the first painted slots. The equal
+    // length tails cover the rest of text, and fill initializes all padding.
+    unsafe { cells.assume_init() }
+}
+
 /// The space flags and the scalar remainder table use the same tracking mode.
 ///
 /// # Safety
@@ -40,14 +74,6 @@ pub(super) unsafe fn write_default_cells<const CHECK_SPACES: bool>(
     flags: u16,
     table: &[TerminalCell; 256],
 ) -> bool {
-    // Color has an explicit byte discriminant. Build the template without
-    // reading padding or inactive enum payload bytes.
-    const DEFAULT: [u8; CELL] = {
-        let mut cell = [0; CELL];
-        cell[offset_of!(TerminalCell, foreground)] = DEFAULT_COLOR_TAG;
-        cell[offset_of!(TerminalCell, background)] = DEFAULT_COLOR_TAG;
-        cell
-    };
     debug_assert!(matches!(flags, PRINTED_SPACE_BIT | TAB_PADDING_BIT));
     let len = target.len().min(bytes.len());
     let target = &mut target[..len];
@@ -115,6 +141,25 @@ pub(super) unsafe fn write_styled_cells(
 #[target_feature(enable = "avx2")]
 unsafe fn write_groups<const CHECK_SPACES: bool>(
     target: &mut [TerminalCell],
+    bytes: &[u8],
+    raw: [u8; CELL],
+    delta: u16,
+) -> (usize, bool) {
+    // SAFETY: MaybeUninit has the cell's alignment and layout. write_slots
+    // only overwrites complete cells with initialized representations.
+    unsafe {
+        let slots = std::slice::from_raw_parts_mut(target.as_mut_ptr().cast(), target.len());
+        write_slots::<CHECK_SPACES>(slots, bytes, raw, delta)
+    }
+}
+
+/// # Safety
+/// Same template and CPU requirements as write_groups. Initializes complete
+/// groups of eight slots and returns the number written.
+#[inline]
+#[target_feature(enable = "avx2")]
+unsafe fn write_slots<const CHECK_SPACES: bool>(
+    target: &mut [MaybeUninit<TerminalCell>],
     bytes: &[u8],
     raw: [u8; CELL],
     delta: u16,

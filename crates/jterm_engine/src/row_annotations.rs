@@ -755,7 +755,19 @@ impl RowAnnotations {
     }
 
     fn in_columns(&self, columns: Range<usize>) -> &[Annotation] {
-        &self.cells[self.position(columns.start)..self.position(columns.end)]
+        // Reflow often requests a prefix followed by a suffix of the row.
+        // Their outer boundaries are known without a binary search.
+        let first = if columns.start == 0 {
+            0
+        } else {
+            self.position(columns.start)
+        };
+        let last = if columns.end >= self.end() {
+            self.cells.len()
+        } else {
+            self.position(columns.end)
+        };
+        &self.cells[first..last]
     }
 
     /// Append metadata for a consecutive run of physical cells in a projected row.
@@ -849,6 +861,28 @@ mod tests {
         assert!(size_of::<ClusterText>() <= 24);
         assert!(size_of::<Annotation>() <= 32);
         assert!(size_of::<RowAnnotations>() <= 48);
+    }
+
+    #[test]
+    fn clipped_annotations_follow_half_open_columns_across_both_edges() {
+        let mut source = RowAnnotations::default();
+        for next in [None, Some(0), Some(7), Some(11), Some(13)] {
+            if let Some(column) = next {
+                source.set(column, Arc::from("e\u{301}"));
+            }
+            for start in 0..16 {
+                for end in start..=16 {
+                    let columns = start..end;
+                    let visible: Vec<_> = source.texts_in(columns.clone()).collect();
+                    let expected: Vec<_> = source
+                        .texts()
+                        .filter(|(column, _)| columns.contains(column))
+                        .map(|(column, text)| (column - start, text))
+                        .collect();
+                    assert_eq!(visible, expected, "{columns:?}");
+                }
+            }
+        }
     }
 
     #[test]
