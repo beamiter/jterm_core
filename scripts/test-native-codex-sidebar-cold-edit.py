@@ -178,6 +178,21 @@ class SidebarDisplayTests(unittest.TestCase):
                 image.save(path)
                 self.assertEqual(sidebar.file_links(desktop, "reply"),
                                  [(175, 126), (184, 246)] if valid else None)
+                self.assertIsNone(sidebar.file_links(desktop, "reply", hovered=1))
+                self.assertEqual(bool(sidebar.file_links(desktop, "reply", hovered=0)), valid)
+
+    def test_aether_click_waits_for_the_correct_link_at_the_same_position(self):
+        desktop = mock.Mock(app=None, window="55")
+        point = (184, 246)
+        frames = [None, [(175, 126), (184, 224)], [(175, 126), point]]
+        with mock.patch.object(sidebar, "file_links", side_effect=frames) as probe, \
+             mock.patch.object(sidebar.time, "sleep"):
+            sidebar.click_aether_link(desktop, point, 1)
+        self.assertEqual(probe.call_count, 3)
+        self.assertEqual(probe.call_args.kwargs["hovered"], 1)
+        self.assertEqual(desktop.command.call_args_list, [
+            mock.call("xdotool", "mousemove", "--window", "55", "184", "246"),
+            mock.call("xdotool", "click", "1")])
 
     def run_trace(self, *, unmerged=False, copied=False, stale=False, lost=""):
         source = Path("/fixture/文  档.rs")

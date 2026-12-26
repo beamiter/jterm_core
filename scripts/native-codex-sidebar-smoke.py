@@ -1330,7 +1330,7 @@ def exercise_panes(desktop, app_name, first, second, profiles, split, initial, r
                              "primary_input_isolated": True}}
 
 
-def file_links(desktop, name):
+def file_links(desktop, name, *, hovered=None):
     """Find the two underlined links without a nested 'script' PTY.
 
     A recording proxy would be the foreground job instead of the real Codex
@@ -1360,9 +1360,24 @@ def file_links(desktop, name):
     # Never accept two neutral rules or a lone sidebar button as links.
     for index, (x, y, start, normal) in enumerate(links):
         for xx, yy, left, other in links[index + 1:]:
-            if ((normal or other) and abs(left - start) <= 3
+            if ((normal or other) and (hovered is None or not (normal, other)[hovered])
+                    and abs(left - start) <= 3
                     and 75 <= yy - y <= 240 and 3 <= xx - x <= 20):
                 return [(x, y), (xx, yy)]
+
+
+def click_aether_link(desktop, point, index):
+    # WebKit forwards motion through the PTY. A fixed delay can put the
+    # click on the revision that precedes Codex's hover repaint. Observe
+    # the requested underline turning white before issuing a single click.
+    desktop.command("xdotool", "mousemove", "--window", desktop.window, *map(str, point))
+
+    def at_link():
+        links = file_links(desktop, f"hover-{index}", hovered=index)
+        return links and links[index] == point
+
+    wait_for(at_link, "hover over the requested Codex link", desktop.app)
+    desktop.command("xdotool", "click", "1")
 
 
 def active_file_tab(desktop, name):
@@ -1444,7 +1459,7 @@ def collection_controls(desktop):
     return clipboard, sentinel, gesture, unchanged
 
 
-def check_merge_excerpts(desktop, source, vim, system):
+def check_merge_excerpts(desktop, source, vim, system, *, aether=False):
     """Prove that 9 merges real slots while 0 leaves both ranges intact."""
     app = desktop.app
     clipboard, sentinel, gesture, unchanged = collection_controls(desktop)
@@ -1477,7 +1492,10 @@ def check_merge_excerpts(desktop, source, vim, system):
     desktop.key("Escape")
     time.sleep(.4)
     _, point = wait_for(lambda: file_links(desktop, "merge-links"), "adjacent link", app)
-    desktop.click(*point)
+    if aether:
+        click_aether_link(desktop, point, 1)
+    else:
+        desktop.click(*point)
     # Both links activate the same tab. Its position cannot be used as a
     # witness for the new highlight. Verify the selection via its exact link.
     time.sleep(.65)
@@ -1938,19 +1956,20 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
                 return check_enter_files(desktop, source, page, vim, system)
             if cold_edit:
                 return check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex)
-            desktop.click(*first)
-            # Codex 0.180 highlights a hovered link in white. Move within the
-            # conversation so both blue underlines can be found after opening
-            # the reader, including on hosts whose chat width stays unchanged.
-            desktop.command("xdotool", "mousemove", "--window", desktop.window,
-                            str(first[0] + 180), str(first[1]))
+            if merge and name == "aether":
+                click_aether_link(desktop, first, 0)
+            else:
+                desktop.click(*first)
+                # Leave both underlines blue for the next reader probe.
+                desktop.command("xdotool", "mousemove", "--window", desktop.window,
+                                str(first[0] + 180), str(first[1]))
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
                                  "the first file tab to become active", app, timeout=6)
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
 
             if merge:
-                return check_merge_excerpts(desktop, source, vim, system)
+                return check_merge_excerpts(desktop, source, vim, system, aether=name == "aether")
             if collection:
                 return check_collection(desktop, source, page, link, vim, system, first_tab)
 
