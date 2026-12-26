@@ -46,6 +46,14 @@ impl RowWidths {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Coverage {
+    #[default]
+    Sampled,
+    SampledAscii,
+    Full,
+}
+
 #[derive(Clone, Copy, Default)]
 struct Entry {
     end: u64,
@@ -53,7 +61,7 @@ struct Entry {
     following: bool,
     hard_end: bool,
     edges: u8,
-    all_offsets: bool,
+    coverage: Coverage,
     bits: [u64; WORDS],
     widths: RowWidths,
 }
@@ -107,7 +115,11 @@ impl Entry {
             entry.index_rows(slice);
             return Some(entry);
         }
-        if slice.len() < FILTER_BITS || (slice.len() < FILTER_BITS * 8 && !slice.is_ascii()) {
+        if slice.len() >= FILTER_BITS && slice.is_ascii() {
+            // We already check the alphabet to pick the index strategy.
+            // Keep that proof even if the sampled bits become saturated.
+            entry.coverage = Coverage::SampledAscii;
+        } else if slice.len() < FILTER_BITS * 8 {
             entry.refine(text);
             return Some(entry);
         }
@@ -146,7 +158,7 @@ impl Entry {
     }
 
     fn index_rows(&mut self, text: &[u8]) {
-        self.all_offsets = true;
+        self.coverage = Coverage::Full;
         // Widths are exact u8 counts here. Compact offsets let distinct
         // row lengths reuse separate slots when their suffix hashes collide.
         const _: () = assert!(SEARCH_ROWS * u8::MAX as usize <= u16::MAX as usize);
@@ -179,7 +191,7 @@ impl Entry {
     fn refine(&mut self, text: &str) {
         // The old samples use a different word size.
         self.bits.fill(0);
-        self.all_offsets = true;
+        self.coverage = Coverage::Full;
         self.index_trigrams(text.as_bytes());
     }
 
@@ -206,8 +218,14 @@ impl Entry {
             let (word, bit) = Self::position(bytes);
             self.bits[word] & bit == 0
         };
-        if self.all_offsets {
+        if self.coverage == Coverage::Full {
             query.windows(MIN_QUERY).any(absent)
+        } else if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii()
+        {
+            // Check at most eight bytes per window, even for a long query.
+            // This only rules out an interior match. The caller still
+            // checks the neighboring window and the soft-wrap prefix.
+            true
         } else {
             // A match must supply all complete words in at least one
             // phase. An empty phase never proves absence for a short query.
@@ -315,7 +333,7 @@ impl WindowHints {
         if slot.end == end && slot.following == following {
             // A sampled window that needed a second complete scan can
             // cover every query alignment while its filter is still sparse.
-            if !slot.all_offsets
+            if slot.coverage != Coverage::Full
                 && slot.bits.iter().map(|n| n.count_ones()).sum::<u32>() < (FILTER_BITS / 2) as u32
             {
                 slot.refine(text);
