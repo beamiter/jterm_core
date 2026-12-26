@@ -3,7 +3,7 @@
 use image::{
     codecs::{jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
     metadata::LoopCount,
-    AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, Limits,
+    AnimationDecoder, ColorType, DynamicImage, ImageDecoder, ImageFormat, Limits,
 };
 pub use jterm_engine::terminal::{
     InlineRaster, RasterSample, Terminal, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES,
@@ -44,12 +44,7 @@ pub fn decode_kitty_png(bytes: &[u8], width: u32, height: u32) -> Option<Vec<u8>
         return None;
     }
     frame_limit((width, height), MAX_MEDIA_BYTES)?;
-    Some(
-        DynamicImage::from_decoder(decoder)
-            .ok()?
-            .into_rgba8()
-            .into_raw(),
-    )
+    read_rgba(decoder)
 }
 
 /// Decode PNG/APNG, JPEG, GIF, WebP and VP8 WebM/IVF clips. Reject the whole file
@@ -72,7 +67,7 @@ pub fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                 let size = decoder.dimensions();
                 animation(decoder.apng().ok()?, size, budget)
             } else {
-                still(decoder, budget)
+                still(decoder, budget, read_rgba)
             }
         }
         ImageFormat::WebP => {
@@ -82,13 +77,15 @@ pub fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                 let size = decoder.dimensions();
                 animation(decoder, size, budget)
             } else {
-                still(decoder, budget)
+                // WebP already needs a full-size scratch canvas during decode.
+                // Defer RGB expansion until that canvas has been released.
+                still(decoder, budget, image_rgba)
             }
         }
         ImageFormat::Jpeg => {
             let mut decoder = JpegDecoder::new(reader).ok()?;
             decoder.set_limits(limits).ok()?;
-            still(decoder, budget)
+            still(decoder, budget, read_rgba)
         }
         _ => None,
     }
@@ -102,11 +99,61 @@ fn frame_limit((width, height): (u32, u32), budget: usize) -> Option<usize> {
     (limit > 0).then_some(limit.min(MAX_MEDIA_FRAMES))
 }
 
-fn still(decoder: impl ImageDecoder, budget: usize) -> Option<InlineRaster> {
+fn still<D: ImageDecoder>(
+    decoder: D,
+    budget: usize,
+    read: fn(D) -> Option<Vec<u8>>,
+) -> Option<InlineRaster> {
     let (w, h) = decoder.dimensions();
     frame_limit((w, h), budget)?;
-    let rgba = DynamicImage::from_decoder(decoder).ok()?.into_rgba8();
-    InlineRaster::new(w, h, rgba.into_raw())
+    InlineRaster::new(w, h, read(decoder)?)
+}
+
+fn image_rgba(decoder: impl ImageDecoder) -> Option<Vec<u8>> {
+    Some(
+        DynamicImage::from_decoder(decoder)
+            .ok()?
+            .into_rgba8()
+            .into_raw(),
+    )
+}
+
+fn read_rgba(decoder: impl ImageDecoder) -> Option<Vec<u8>> {
+    match decoder.color_type() {
+        ColorType::Rgb8 => expand(decoder, |[r, g, b]| [r, g, b, 255]),
+        ColorType::L8 => expand(decoder, |[l]| [l, l, l, 255]),
+        ColorType::La8 => expand(decoder, |[l, a]| [l, l, l, a]),
+        _ => image_rgba(decoder),
+    }
+}
+
+// Both callers have already checked the final RGBA size against their budget.
+// Decode into the start of that allocation. Read complete blocks back to
+// front before expanding them so no write overwrites an unread channel.
+fn expand<const C: usize>(
+    decoder: impl ImageDecoder,
+    pixel: impl Fn([u8; C]) -> [u8; 4],
+) -> Option<Vec<u8>> {
+    let (w, h) = decoder.dimensions();
+    let mut end = w as usize * h as usize;
+    let mut rgba = vec![0; end * 4];
+    decoder.read_image(&mut rgba[..end * C]).ok()?;
+
+    // Fixed-size blocks keep the pixel conversions independent for vectorization.
+    const BLOCK: usize = 32;
+    while end >= BLOCK {
+        let input = *rgba[..end * C].as_chunks::<C>().0.last_chunk::<BLOCK>()?;
+        let output = &mut rgba[(end - BLOCK) * 4..end * 4];
+        for (dst, src) in output.as_chunks_mut::<4>().0.iter_mut().zip(input) {
+            *dst = pixel(src);
+        }
+        end -= BLOCK;
+    }
+    for i in (0..end).rev() {
+        let src = *rgba[i * C..].first_chunk::<C>()?;
+        rgba[i * 4..][..4].copy_from_slice(&pixel(src));
+    }
+    Some(rgba)
 }
 
 fn animation<'a>(
