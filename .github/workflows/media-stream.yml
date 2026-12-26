@@ -3,6 +3,10 @@ name: Stream playback
 on:
   workflow_dispatch:
     inputs:
+      long_playback:
+        description: Also check two minutes of moving video and stereo markers per codec
+        default: false
+        type: boolean
       macos_intel:
         description: Use hosted macOS 15 Intel when ARM64 capacity is unavailable
         default: false
@@ -133,10 +137,23 @@ jobs:
           else
             "$py" scripts/stream-benchmark.py --stream-only --runs 5 --out timing.json
           fi
+      - name: Check sustained playback and audio clock recovery
+        if: ${{ inputs.long_playback }}
+        shell: bash
+        run: |
+          set -eu
+          py=python3
+          if [ "$RUNNER_OS" = Windows ]; then py=python; fi
+          verify=(--seconds 120 --motion --check-recovery --audio-markers)
+          # Collect both results even if the first codec regresses.
+          status=0
+          "$py" scripts/stream-e2e.py "${verify[@]}" --av1 --out long-av1.json || status=1
+          "$py" scripts/stream-e2e.py "${verify[@]}" --out long-h264.json || status=1
+          exit "$status"
       - name: Print raw measurements
         if: always()
         shell: bash
         run: |
-          for f in exact-h264.json exact-av1.json h264.json av1.json motion-h264.json motion-av1.json resilience.json timing.json; do
+          for f in exact-h264.json exact-av1.json h264.json av1.json motion-h264.json motion-av1.json resilience.json timing.json long-av1.json long-h264.json; do
             if [ -f "$f" ]; then echo "$f"; cat "$f"; fi
           done
