@@ -647,6 +647,13 @@ pub struct OutputBacklog {
     pub reply_budget_blocked: bool,
 }
 
+// Only a live writer needs process-wide capacity for responses. The reader
+// still owns the ordered output and exit tail after that writer retires.
+enum ReadReplies {
+    Reserved(Charge),
+    Retired,
+}
+
 /// Owns the direct PTY child and its wait status. Other child watchers in
 /// the embedding process must only wait for PIDs they own.
 pub struct Session {
@@ -1021,10 +1028,9 @@ impl Session {
     /// An owner-mode writer may need to retry after EAGAIN without new output.
     pub fn needs_write_retry(&self) -> bool {
         !self.closed
-            && (self.read_budget_blocked
-                || (!self.is_exited()
-                    && self.write_error.is_none()
-                    && (!self.input_idle() || self.has_pending_replies())))
+            && !self.is_exited()
+            && self.write_error.is_none()
+            && (self.read_budget_blocked || !self.input_idle() || self.has_pending_replies())
     }
 
     /// A caller-owned raw suffix cannot advance until its next write arrives.
@@ -1046,7 +1052,7 @@ impl Session {
     pub fn needs_immediate_read_retry(&self) -> bool {
         !self.closed
             && !self.read_eof
-            && !self.read_budget_blocked
+            && (!self.read_budget_blocked || self.is_exited())
             && self.io.as_ref().is_some_and(|io| {
                 (io.output.position() as usize) < io.output.get_ref().len()
                     || !io.actor.events().is_empty()
@@ -1386,7 +1392,7 @@ impl Session {
                 .get_ref()
                 .len()
                 .saturating_sub(io.output.position() as usize),
-            reply_budget_blocked: self.read_budget_blocked,
+            reply_budget_blocked: self.read_budget_blocked && !self.is_exited(),
         })
     }
 
@@ -1647,28 +1653,42 @@ impl Session {
         self.reply_charge.release(pending);
     }
 
-    fn queue_replies(&mut self, replies: Vec<u8>, reservation: &mut Charge) {
-        if self.write_error.is_some() {
-            self.dropped_reply_bytes = self.dropped_reply_bytes.saturating_add(replies.len());
-        } else if self.replies.len() + replies.len() > READ_BUDGET {
-            self.dropped_reply_bytes = self.dropped_reply_bytes.saturating_add(replies.len());
-            self.fail_writer("pending reply byte limit".into());
-        } else {
-            reservation.transfer_to(&mut self.reply_charge, replies.len());
-            self.replies.extend(replies);
+    fn queue_replies(&mut self, replies: Vec<u8>, admission: &mut ReadReplies) {
+        if replies.is_empty() {
+            return;
+        }
+        let error = match admission {
+            ReadReplies::Retired => "PTY input is unavailable",
+            ReadReplies::Reserved(_) if self.replies.len() + replies.len() > READ_BUDGET => {
+                "pending reply byte limit"
+            }
+            ReadReplies::Reserved(reservation) => {
+                reservation.transfer_to(&mut self.reply_charge, replies.len());
+                self.replies.extend(replies);
+                return;
+            }
+        };
+        self.dropped_reply_bytes = self.dropped_reply_bytes.saturating_add(replies.len());
+        if self.write_error.is_none() {
+            self.fail_writer(error.into());
         }
     }
 
-    fn reserve_read_replies(&mut self) -> Option<Charge> {
+    fn reserve_read_replies(&mut self) -> Option<ReadReplies> {
+        // The actor retires input before publishing the exit tail. Waiting
+        // for capacity here could strand even a reply-free tail and its Exit.
+        if self.write_error.is_some() || self.is_exited() {
+            self.read_budget_blocked = false;
+            return Some(ReadReplies::Retired);
+        }
         let mut reservation = self.reply_charge.sibling();
         // Reserve the full remaining reply allowance before removing any
         // bytes from the reader. Under pressure the bounded event channel
         // backs up to the PTY instead of parsing and discarding replies.
-        self.read_budget_blocked = self.write_error.is_none()
-            && reservation
-                .try_add(READ_BUDGET - self.replies.len(), true)
-                .is_err();
-        (!self.read_budget_blocked).then_some(reservation)
+        self.read_budget_blocked = reservation
+            .try_add(READ_BUDGET - self.replies.len(), true)
+            .is_err();
+        (!self.read_budget_blocked).then_some(ReadReplies::Reserved(reservation))
     }
     pub fn take_completed_sync_frame(&mut self) -> Option<CellFrame> {
         self.terminal.engine.take_completed_sync_frame()
@@ -1872,6 +1892,65 @@ mod tests {
         session.clear_replies();
         assert_eq!(budget.usage().reserved_bytes, 0);
         session.close().unwrap();
+    }
+
+    #[test]
+    fn real_pty_retired_writer_drains_exit_under_process_reply_pressure() {
+        use crate::process_input_budget::Budget;
+
+        for (tail, dropped) in [("END", 0), ("\\033[5nEND", 4)] {
+            let argv = [
+                "/bin/sh".into(),
+                "-c".into(),
+                format!("stty -echo; printf START; read line; printf '{tail}'; exit 17").into(),
+            ];
+            let mut session =
+                Session::spawn_command(4, 80, &argv, Some(Path::new("/")), &[]).unwrap();
+            let budget = Arc::new(Budget::new(READ_BUDGET, 0));
+            session.reply_charge = budget.empty_charge();
+            let mut other_owner = budget.empty_charge();
+            other_owner.try_add(1, true).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let wait = || {
+                assert!(
+                    Instant::now() < deadline,
+                    "timed out waiting for PTY progress"
+                );
+                std::thread::sleep(Duration::from_millis(1));
+            };
+
+            // Live readers still need room for any replies before they parse.
+            while !session.needs_immediate_read_retry() {
+                wait();
+            }
+            assert_eq!(session.drive().unwrap(), 0);
+            assert!(session.needs_write_retry());
+            assert!(!session.needs_immediate_read_retry());
+            while session.write(b"\n").unwrap() == 0 {
+                wait();
+            }
+            while !session.is_exited() {
+                wait();
+            }
+            assert!(session.needs_immediate_read_retry());
+            assert!(!session.needs_write_retry());
+
+            // No other owner releases capacity. The retired input route can
+            // no longer send even a status reply, but both outputs must land.
+            while !session.is_drained() {
+                session.drive().unwrap();
+                assert!(!session.output_backlog().unwrap().reply_budget_blocked);
+                wait();
+            }
+            assert!(session.terminal().visible_text().contains("STARTEND"));
+            assert_eq!(session.exit_code(), Some(17));
+            assert_eq!(session.dropped_reply_bytes(), dropped);
+            assert_eq!(session.write_error().is_some(), dropped != 0);
+            assert!(!session.needs_write_retry());
+            assert_eq!(budget.usage().reserved_bytes, 1);
+            session.close().unwrap();
+            await_cleanup(&session);
+        }
     }
 
     #[test]
