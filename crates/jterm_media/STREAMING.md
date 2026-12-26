@@ -189,6 +189,28 @@ scanout. The FFmpeg path supplies CPU frames. The optional GTK GStreamer
 pipeline and native WGPU texture imports can preserve GPU storage when a
 compatible producer and renderer are available.
 
+#### Experimental recovery for sustained audio lag
+
+Set `JTERM_MEDIA_EXPERIMENTAL_AUDIO_RECOVERY=1` in the launching environment
+to try longer waveform matches in the built-in ffplay path. The setting is
+read when each output device starts. All other values keep the default
+matcher. Audio still requires `JTERM_MEDIA_AUDIO=1`. Native players that
+claim the compressed stream manage their own clocks.
+
+When correction is active and projected lag exceeds 350 ms, the experiment
+checks every sample in the overlap on both channels. If no match passes,
+the full block is kept. Unused shortening from recent blocks can pay for a
+match up to 327 frames (6.81 ms), allowing a second period to fit when a
+single period is too short to catch up. Each sliding window of 8 or 50
+complete blocks retains at least 75% of the input frames. The extra credit
+expires when the lag drops out of this range or clock readings go stale.
+
+This can reduce sustained delay on periodic audio. It can also alter
+transients, shorten individual blocks more than the default matcher, or
+leave a slow device behind on irregular signals. Compare picture timing,
+submitted PCM and sound quality on the target output before adopting it.
+Unset the variable and restart playback to return to the default behavior.
+
 ### Reproduction
 
 ```sh

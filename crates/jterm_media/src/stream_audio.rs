@@ -117,6 +117,9 @@ impl Player {
         let mut process = sound()?;
         let sink = process.0.stdin.take().unwrap();
         let pipe = process.0.stderr.take().unwrap();
+        let recovery = super::discipline::Recovery::for_device(
+            std::env::var_os("JTERM_MEDIA_EXPERIMENTAL_AUDIO_RECOVERY").as_deref(),
+        );
         let started = Instant::now();
         {
             let mut state = self.state.lock().unwrap();
@@ -130,7 +133,7 @@ impl Player {
                 return Ok(None);
             }
             debug_assert!(state.device.is_none());
-            state.recovery = Default::default();
+            state.recovery = recovery;
             state.device = Some(Device {
                 generation,
                 started,
