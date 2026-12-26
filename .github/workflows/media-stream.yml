@@ -124,6 +124,10 @@ jobs:
           # paths for both the fixture and SDL output on each host.
           media_dir=$("$py" -c 'import os, sys; sys.stdout.write(os.getcwd())')
           JTERM_MEDIA_FFMPEG_DIR="$ffmpeg_dir" JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk \
+            JTERM_BENCH_MATROSKA="$media_dir/playback.mkv" SDL_DISKAUDIOFILE="$media_dir/preroll.pcm" \
+            cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
+              --lib detach_during_preroll_never_opens_the_device -- --ignored --nocapture
+          JTERM_MEDIA_FFMPEG_DIR="$ffmpeg_dir" JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk \
             JTERM_BENCH_MATROSKA="$media_dir/playback.mkv" SDL_DISKAUDIOFILE="$media_dir/detach.pcm" \
             cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
               --lib detach_and_immediate_resample_stop_pcm_but_keep_video_running -- --ignored --nocapture
