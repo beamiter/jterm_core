@@ -168,7 +168,14 @@ jobs:
         with:
           shared-key: test-${{ matrix.rust }}
       - name: Install test prerequisites
-        run: sudo apt-get update && sudo apt-get install -y curl minisign vim-nox ripgrep ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y curl minisign vim-nox ripgrep ffmpeg python3-pil
+      - name: Test desktop drivers and report validation without a display
+        if: matrix.rust == 'stable'
+        run: |
+          /usr/bin/python3 -B scripts/test-native-desktop-smoke.py
+          /usr/bin/python3 -B scripts/test-native-quick-select-smoke.py
+          /usr/bin/python3 -B scripts/test-native-codex-sidebar-cold-edit.py
+          /usr/bin/python3 -B scripts/test-native-codex-burst-smoke.py
       - name: Test independent engine with its own lockfile
         run: cargo test --manifest-path crates/jterm_engine/Cargo.toml --locked --all-targets
       - name: Test inline media codecs and terminal playback
