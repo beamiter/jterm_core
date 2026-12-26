@@ -165,13 +165,18 @@ v2 is selected only for a peer that has already advertised v2 support.
   retaining their file-data and parent-directory durability barriers. Queued
   writes validate borrowed fields before admission and encode JSON once on
   the worker. Recent lookups start at the last 16 KiB and expand backwards
-  through the 4 MiB window until enough distinct commands are found. Reads and
-  compaction skip malformed records, including invalid UTF-8. A timed-out flush
-  leaves any unacknowledged write error for the next caller.
+  through the 4 MiB window until enough distinct commands are found. Locked
+  compaction scans backwards until the entry or byte limit is full, looking
+  past the interactive window when necessary. It preserves valid duplicates
+  and their original JSONL bytes and skips replacement when every record
+  fits. Both paths skip malformed records, including invalid UTF-8. A timed-out
+  flush leaves any unacknowledged write error for the next caller.
   Completed-command checkpoints validate the version, sequence order and
-  execution identities on both direct Serde decoding and file load. Styled
-  output decoding bounds each card to 512 spans and 128 links, with at most
-  2 KiB per link target.
+  execution identities on both direct Serde decoding and file load. A capture
+  exceeding the 1 MiB per-card limit leaves the card available without its
+  output. Styled output decoding bounds each card to 512 spans and 128 links,
+  with at most 2 KiB per link target. Saves reuse the validated file buffer
+  and limit encoded JSON to 16 MiB before atomic replacement.
   Journal lookups retain the global order of the latest 2,000 Starts.
   Other sessions occupy ID slots without retaining their command or output
   payloads. Delayed Finish, Output and conflict events never refresh a slot.

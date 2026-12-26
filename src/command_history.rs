@@ -7,10 +7,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -950,59 +950,50 @@ fn decode_record(
     Some(record)
 }
 
-fn read_recent_from<R: Read + Seek>(
-    input: &mut R,
+/// Visit candidate JSONL records from newest to oldest. A false return
+/// stops before fetching older chunks. Interactive reads limit the scan to
+/// the tail, while compaction may look farther to recover past corruption.
+fn scan_history_backwards(
+    input: &mut (impl Read + Seek),
     file_len: u64,
-    max_entries: usize,
-) -> io::Result<Vec<CommandHistoryRecord>> {
-    if max_entries == 0 || file_len == 0 {
-        return Ok(Vec::new());
-    }
-
+    byte_limit: u64,
+    mut visit: impl FnMut(&[u8]) -> bool,
+) -> io::Result<()> {
     // Include one byte before the window solely as a possible separator.
     // Only the actual beginning of the file can start a line without one.
-    let lower_bound = file_len.saturating_sub(READ_RECENT_TAIL_BYTES + 1);
+    let lower_bound = file_len.saturating_sub(byte_limit.saturating_add(1));
     let mut offset = file_len;
-    let mut read_size = READ_RECENT_INITIAL_BYTES;
+    let mut chunk_bytes = READ_RECENT_INITIAL_BYTES;
     let mut buffer = Vec::new();
-    // Let the index own each decoded command until the scan ends. A boxed
-    // str plus its output slot takes the same space as a String, without a
-    // second copy of every command or a clone for every duplicate.
-    let mut seen = HashMap::<Box<str>, usize>::new();
-    let mut records = Vec::with_capacity(max_entries.min(256));
-
-    'scan: while offset > lower_bound {
-        let count = read_size.min((offset - lower_bound) as usize);
+    while offset > lower_bound {
+        // Count the unfinished line against the chunk size. Grow when
+        // it leaves less than half a chunk for new bytes, or after four
+        // chunks' worth of scanning to limit seeks on long histories.
+        // Carry never exceeds MAX_RECORD_BYTES, even on a corrupt file.
+        let carry = buffer.len();
+        let scanned = file_len - offset;
+        if carry > chunk_bytes / 2
+            || (chunk_bytes < MAX_RECORD_BYTES && scanned >= 4 * chunk_bytes as u64)
+        {
+            chunk_bytes *= 2;
+        }
+        let count = (offset - lower_bound).min((chunk_bytes - carry) as u64) as usize;
         offset -= count as u64;
         input.seek(SeekFrom::Start(offset))?;
 
-        // Prepend older bytes to the one unfinished line. Doubling each read
-        // keeps the total copying linear even for a long line without breaks.
-        let carry = buffer.len();
         buffer.resize(count + carry, 0);
         buffer.copy_within(..carry, count);
         input.read_exact(&mut buffer[..count])?;
-        read_size *= 2;
 
         let mut end = buffer.len();
         for start in memchr::memrchr_iter(b'\n', &buffer[..count])
             .map(|index| index + 1)
-            .chain((offset == 0 && file_len <= READ_RECENT_TAIL_BYTES).then_some(0))
+            .chain((offset == 0 && file_len <= byte_limit).then_some(0))
         {
             let line = &buffer[start..end];
             end = start;
-            let Some(record) = decode_record(line, |command| seen.contains_key(command)) else {
-                continue;
-            };
-            seen.insert(record.command.into(), records.len());
-            records.push(CommandHistoryRecord {
-                command: String::new(),
-                cwd: record.cwd.map(|cwd| cwd.0.into_owned()),
-                exit_code: record.exit_code,
-                end_time_ms: record.end_time_ms,
-            });
-            if records.len() == max_entries {
-                break 'scan;
+            if !line.is_empty() && !visit(line) {
+                return Ok(());
             }
         }
         buffer.truncate(end);
@@ -1012,6 +1003,37 @@ fn read_recent_from<R: Read + Seek>(
             buffer.clear();
         }
     }
+    Ok(())
+}
+
+fn read_recent_from<R: Read + Seek>(
+    input: &mut R,
+    file_len: u64,
+    max_entries: usize,
+) -> io::Result<Vec<CommandHistoryRecord>> {
+    if max_entries == 0 || file_len == 0 {
+        return Ok(Vec::new());
+    }
+
+    // Let the index own each decoded command until the scan ends. A boxed
+    // str plus its output slot takes the same space as a String, without a
+    // second copy of every command or a clone for every duplicate.
+    let mut seen = HashMap::<Box<str>, usize>::new();
+    let mut records = Vec::with_capacity(max_entries.min(256));
+
+    scan_history_backwards(input, file_len, READ_RECENT_TAIL_BYTES, |line| {
+        let Some(record) = decode_record(line, |command| seen.contains_key(command)) else {
+            return true;
+        };
+        seen.insert(record.command.into(), records.len());
+        records.push(CommandHistoryRecord {
+            command: String::new(),
+            cwd: record.cwd.map(|cwd| cwd.0.into_owned()),
+            exit_code: record.exit_code,
+            end_time_ms: record.end_time_ms,
+        });
+        records.len() < max_entries
+    })?;
     // The slots preserve newest-first order regardless of hash iteration.
     for (command, index) in seen {
         records[index].command = command.into_string();
@@ -1063,53 +1085,63 @@ fn compact_locked(path: &Path, max_entries: usize) -> io::Result<()> {
     compact_locked_with_budget(path, max_entries, MAX_FILE_BYTES)
 }
 
+/// Keep the newest suffix of valid records, including duplicates. Stop
+/// when the next valid record cannot fit: the old forward eviction policy
+/// would also have discarded everything before it. Store the original
+/// bytes in a single buffer without a separate allocation per record.
+fn compacted_tail(
+    input: &mut (impl Read + Seek),
+    file_len: u64,
+    max_entries: usize,
+    max_file_bytes: usize,
+) -> io::Result<Vec<u8>> {
+    let max_file_bytes = max_file_bytes.min(usize::try_from(file_len).unwrap_or(usize::MAX));
+    let mut recent = Vec::new();
+    let mut count = 0;
+    if max_entries == 0 || max_file_bytes == 0 {
+        return Ok(recent);
+    }
+    scan_history_backwards(input, file_len, file_len, |line| {
+        if decode_record(line, |_| false).is_none() {
+            return true;
+        }
+        if line.len() > max_file_bytes - recent.len() {
+            return false;
+        }
+        // Cap geometric growth at the smaller of the file and the budget.
+        let needed = recent.len() + line.len();
+        if needed > recent.capacity() {
+            let capacity = (recent.capacity() * 2).max(needed).min(max_file_bytes);
+            recent.reserve_exact(capacity - recent.len());
+        }
+        recent.extend_from_slice(line);
+        count += 1;
+        count < max_entries && recent.len() < max_file_bytes
+    })?;
+    Ok(recent)
+}
+
 fn compact_locked_with_budget(
     path: &Path,
     max_entries: usize,
     max_file_bytes: usize,
 ) -> io::Result<()> {
-    let input = open_history_for_read(path)?;
-    let mut reader = BufReader::new(input);
-    let mut recent = VecDeque::with_capacity(max_entries.min(16_384));
-    let mut recent_bytes = 0usize;
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let bytes = reader
-            .by_ref()
-            .take((MAX_RECORD_BYTES + 1) as u64)
-            .read_until(b'\n', &mut line)?;
-        if bytes == 0 {
-            break;
-        }
-        if !line.ends_with(b"\n") {
-            // Never allocate the remainder of a corrupt oversized line.
-            reader.skip_until(b'\n')?;
-            continue;
-        }
-        if decode_record(&line, |_| false).is_none() {
-            continue;
-        }
-        recent_bytes = recent_bytes.saturating_add(line.len());
-        recent.push_back(line.clone());
-        // The deque is oldest-to-newest. Evicting from its front preserves the
-        // newest records while keeping their original on-disk order. Enforce
-        // both contracts together so a history with a few very large valid
-        // records cannot remain above MAX_FILE_BYTES after every compaction.
-        while recent.len() > max_entries || recent_bytes > max_file_bytes {
-            let Some(evicted) = recent.pop_front() else {
-                break;
-            };
-            recent_bytes = recent_bytes.saturating_sub(evicted.len());
-        }
+    let mut input = open_history_for_read(path)?;
+    let file_len = input.metadata()?.len();
+    let recent = compacted_tail(&mut input, file_len, max_entries, max_file_bytes)?;
+    // The append and its directory entry are already synced under this
+    // lock. If every byte validated and fit, rewriting would change nothing.
+    if recent.len() as u64 == file_len {
+        return Ok(());
     }
 
     let (output, temp_path) = create_unique_temp_file(path)?;
     let result = (|| {
         {
             let mut writer = BufWriter::new(output);
-            for record in recent {
-                writer.write_all(&record)?;
+            // Restore physical file order without re-encoding JSON or CRLF.
+            for record in recent.split_inclusive(|&byte| byte == b'\n').rev() {
+                writer.write_all(record)?;
             }
             writer.flush()?;
             writer.get_ref().sync_all()?;
@@ -1602,6 +1634,81 @@ mod tests {
     }
 
     #[test]
+    fn compaction_stops_as_soon_as_either_retention_limit_is_full() {
+        let record = b"{\"command\":\"last\",\"exit_code\":1}\r\n";
+        for (entries, budget) in [(2, MAX_FILE_BYTES), (usize::MAX, 2 * record.len())] {
+            let mut data = vec![b'x'; READ_RECENT_TAIL_BYTES as usize];
+            data.push(b'\n');
+            data.extend_from_slice(record);
+            data.extend_from_slice(b"bad\xff\n");
+            data.extend_from_slice(record);
+            data.extend_from_slice(b"incomplete");
+            let len = data.len() as u64;
+            let mut input = CountingCursor {
+                inner: Cursor::new(data),
+                bytes_read: 0,
+            };
+            let tail = compacted_tail(&mut input, len, entries, budget).unwrap();
+            assert_eq!(tail, record.repeat(2));
+            assert_eq!(input.bytes_read, READ_RECENT_INITIAL_BYTES);
+            assert!(tail.capacity() <= budget);
+        }
+    }
+
+    #[test]
+    fn compaction_can_recover_older_records_outside_the_interactive_tail() {
+        let path = temp_path("compact-large-gap");
+        let mut first = b"{\"command\":\"first\",\"exit_code\":0}".to_vec();
+        first.resize(MAX_RECORD_BYTES - 1, b' ');
+        first.push(b'\n');
+        let last = b"{\"command\":\"last\",\"exit_code\":0}\n";
+        let mut contents = first.clone();
+        // A single oversized physical line ends in a valid-looking object.
+        // Its suffix must never be treated as a record on its own.
+        contents.extend(std::iter::repeat_n(
+            b' ',
+            READ_RECENT_TAIL_BYTES as usize + 7,
+        ));
+        contents.extend_from_slice(b"{\"command\":\"not-a-record\",\"exit_code\":0}\n");
+        contents.extend_from_slice(last);
+        write_test_history(&path, contents);
+        assert_eq!(read_recent(&path, 2).unwrap().len(), 1);
+        compact(&path, 2).unwrap();
+        first.extend_from_slice(last);
+        assert_eq!(fs::read(&path).unwrap(), first);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn compaction_does_not_backfill_older_lines_past_a_valid_over_budget_record() {
+        let path = temp_path("compact-contiguous");
+        let old = b"{\"command\":\"old\",\"exit_code\":1}\n";
+        let large = b"{\"command\":\"longer command\",\"exit_code\":2}\n";
+        let last = b"{\"command\":\"new\",\"exit_code\":3}\n";
+        write_test_history(&path, [old.as_slice(), large, last].concat());
+        compact_locked_with_budget(&path, 3, old.len() + last.len()).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), last);
+        cleanup(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn compaction_preserves_the_inode_when_every_record_fits() {
+        use std::os::unix::fs::MetadataExt;
+        let path = temp_path("compact-unchanged");
+        let lines = b"{\"command\":\"same\",\"exit_code\":1}\r\n".repeat(2);
+        write_test_history(&path, &lines);
+        let original = File::open(&path).unwrap();
+        compact(&path, 2).unwrap();
+        assert_eq!(
+            fs::metadata(&path).unwrap().ino(),
+            original.metadata().unwrap().ino()
+        );
+        assert_eq!(fs::read(&path).unwrap(), lines);
+        cleanup(&path);
+    }
+
+    #[test]
     fn compaction_recovers_after_invalid_utf8_and_split_oversized_lines() {
         let path = temp_path("compact-invalid-utf8");
         let first = b"{\"command\":\"first\",\"exit_code\":0}\r\n";
@@ -1979,11 +2086,13 @@ mod tests {
     #[test]
     fn concurrent_processes_keep_every_record_valid_through_compaction() {
         const WORKERS: usize = 2;
-        // Each child crosses COMPACT_EVERY independently, forcing append and
-        // rename transactions from separate processes to contend on the lock.
+        // Each child crosses COMPACT_EVERY independently.
         const RECORDS_PER_WORKER: usize = COMPACT_EVERY as usize + 12;
 
         let path = temp_path("multiprocess");
+        // Force the first compaction to replace the file even when every
+        // valid append fits. The JSON check below also verifies its removal.
+        write_test_history(&path, b"bad\xff\n");
         let executable = std::env::current_exe().unwrap();
         let test_name = "command_history::tests::concurrent_append_child_process";
         let mut children = Vec::new();
