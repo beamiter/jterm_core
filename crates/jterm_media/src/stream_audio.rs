@@ -50,13 +50,6 @@ pub(super) fn decoder() -> io::Result<Process> {
 fn sound() -> io::Result<Process> {
     let path = crate::ffmpeg::program("ffplay").ok_or(io::ErrorKind::NotFound)?;
     let mut cmd = Command::new(path);
-    // Allow PulseAudio to buffer through more than two 2048-frame SDL
-    // callbacks. This hint affects only the child, never selects a driver
-    // and leaves an existing latency request intact.
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("PULSE_LATENCY_MSEC").is_none() {
-        cmd.env("PULSE_LATENCY_MSEC", "140");
-    }
     cmd.env_remove("FFREPORT")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

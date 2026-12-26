@@ -162,10 +162,9 @@ the worker waits with the first PCM block and a bounded decoder pipe.
 Only the owner's first acknowledged picture can open the output device.
 The worker then feeds ffplay up to 320 ms ahead in source time using
 signed 16-bit, 48 kHz stereo PCM. Available data can be sent immediately.
-There is no wait for a full queue. On Linux the ffplay child requests a
-140 ms PulseAudio buffer unless the host already set `PULSE_LATENCY_MSEC`.
-This hint leaves the SDL driver selection unchanged. Driver and server
-buffering can vary and may add latency or discard queued audio at close.
+There is no wait for a full queue. The ffplay child inherits the host's
+audio driver and latency settings. Driver and server buffering can vary
+and may add latency or discard queued audio at close.
 
 If two distinct playback readings show more than 160 ms of lag relative
 to elapsed time after startup, the player shortens 20 ms blocks using a
