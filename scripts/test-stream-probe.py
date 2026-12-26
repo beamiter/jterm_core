@@ -1,6 +1,7 @@
 """Checks for the visible video and SDL continuity probes."""
 from pathlib import Path
 import runpy
+import shlex
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -18,6 +19,19 @@ def scanline(n):
 
 
 class ProbeTest(unittest.TestCase):
+    def test_default_stream_uses_only_the_input_path_and_optional_codec(self):
+        native = runpy.run_path(str(Path(__file__).with_name("native-media-smoke.py")))
+        fixture = native["stream_fixture"]
+        path = Path("/tmp/stream with spaces.mp4")
+        with patch.dict(fixture.__globals__, {"make_fixture": Mock(return_value=path)}):
+            for av1 in (False, True):
+                script = fixture(path.parent, 5, av1, False, 320, 24, 100, False, defaults=True)
+                line = next(line for line in script.splitlines() if "stream_media.py" in line)
+                args = shlex.split(line.split(" && touch")[0])
+                self.assertEqual(args[3:], [str(path)] + (["--av1"] if av1 else []))
+            fixed = fixture(path.parent, 5, False, True, 320, 24, 100, False)
+            self.assertIn("--width 16 --height 6 --stretch --mute", fixed)
+
     def test_all_identifiers(self):
         for n in range(4096):
             self.assertEqual(frame_number(scanline(n)), n)

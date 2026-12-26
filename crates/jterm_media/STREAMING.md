@@ -17,7 +17,11 @@ and receiver can run on different hosts. Stop the sender with Ctrl-C.
 The sender re-encodes to a constant frame rate from 1 to 60 fps, default
 24 fps and at most 640×360 pixels unless changed. Rotation metadata is
 ignored. H.264 uses a 4 Mbit/s VBV limit. AV1 uses low-delay SVT-AV1 CBR
-with a 250 ms rate-control buffer. The default target is 2.4 Mbit/s when
+with a 250 ms rate-control buffer. Up to 2,304,000 pixels per second (for
+example 320×240 at 30 fps), the sender requests preset 10 to preserve
+small screen changes. Higher pixel rates retain preset 12 for speed.
+The encoder may adjust this choice depending on its version and input.
+The default target is 2.4 Mbit/s when
 the sender includes audio, or 3.5 Mbit/s for video alone (including
 `--mute`). A remote sender cannot tell whether device audio was enabled
 on the receiver. Budgeting for two readers reduces backlog at the cost
@@ -219,7 +223,20 @@ colour change is observed. Its sampling and audio buffering affect those
 measurements. `sdl_write_lead_ms` measures the write head relative to
 each nominal second. `sdl_write_minus_frame_pts_ms` instead subtracts the
 actual source timestamp identified by the first observed picture of that
-second. Neither is a measurement at the speakers. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
+second. Neither is a measurement at the speakers.
+
+Use the following command to measure an untuned launch with a 320×180
+source. Repeat with `--av1` for the other codec.
+
+```sh
+python3 scripts/native-media-smoke.py /path/to/ember --stream 120 --defaults --out baseline
+```
+
+`--defaults` keeps the Opus track, clears inherited `JTERM_MEDIA_*` settings,
+uses native placement and leaves the app's renderer, initial size and
+audio policy untouched. It rejects tuning flags and fails if the SDL disk
+sink opens. The regular window probe uses a fixed 16×6 cell box, opts
+in to sound and checks the recorded signal. Use `--wgpu` for Ember or Frost, `--av1` to exercise AV1 or
 `--mute` for video without an audio track. To distinguish slow window
 initialization from playback, use `--settle SECONDS` to delay the sender
 after the shell starts. The default is zero. The delay is recorded
@@ -262,7 +279,9 @@ counts missing pictures as seen. Add `--require-exact` to reject a reference
 with any changed IDs after writing the diagnostics.
 
 A manual GitHub Actions matrix is available in `.github/workflows/media-stream.yml` for headless playback
-on Linux, macOS and Windows.
+on Linux, macOS and Windows. Enable the `long_playback` input to also run
+120 seconds of 640×360 motion per codec with stereo markers, the same
+1.5-second drift ceiling and the full audio recovery checks.
 
 SDL's disk output simulates a device with a delay per callback. On a busy
 host repeated scheduling delays can stretch its clock enough to trigger

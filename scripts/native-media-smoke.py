@@ -293,11 +293,13 @@ def exercise(process, home, out):
 
 
 
-def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms, compact):
+def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms, compact, defaults=False):
     import shlex
     fixture = make_fixture(home, seconds)
     command = [sys.executable, "-B", str(Path(__file__).resolve().with_name("stream_media.py")),
-               str(fixture), "--width", "16", "--height", "6", "--stretch"]
+               str(fixture)]
+    if not defaults:
+        command.extend(["--width", "16", "--height", "6", "--stretch"])
     if width != 320:
         command.extend(["--max-width", str(width)])
     if fps != 24:
@@ -308,8 +310,8 @@ def stream_fixture(home, seconds, av1, mute, width, fps, cluster_ms, compact):
         command.append("--av1")
     if mute:
         command.append("--mute")
-    # Leave room below the six image rows for the sender's final CRLF.
-    row = 2 if compact else 5
+    # Allow room for the native pixel size and the sender's final CRLF.
+    row = 2 if compact or defaults else 5
     return f"""export HISTFILE=/dev/null
 printf '\\033[2J\\033[{row};3H'
 touch "$HOME/ready"
@@ -381,7 +383,7 @@ def capture_numbered(process, home, out, start, meter, fps):
     return bounds, rss
 
 
-def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, meter, fps):
+def exercise_stream(process, home, out, seconds, av1, expect_audio, settle, matches, meter, fps):
     wait_for(process, "PTY launch", lambda: True if (home / "ready").exists() else None,
              out, timeout=85)
     # A WebKit PTY can launch before the view has a running frame clock.
@@ -440,7 +442,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, met
     report = dict(seconds=seconds, codec="av1" if av1 else "h264", bounds=bounds,
                   settle_seconds=settle,
                   transition_seconds=times, gui_rss_kib=rss, sdl_written_seconds=audio_heads)
-    if not mute:
+    if expect_audio:
         report["sdl_write_lead_ms"] = [None if v is None else round(1000 * (v - i), 1)
                                        for i, v in enumerate(audio_heads)]
 
@@ -479,7 +481,7 @@ def exercise_stream(process, home, out, seconds, av1, mute, settle, matches, met
     return report
 
 
-def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms, compact):
+def run(binary, out, wgpu, stream, av1, mute, settle, width, fps, cluster_ms, compact, defaults=False):
     children = adopt_helpers()
     # A short state path keeps the workspace socket inside the disposable
     # profile even when the evidence directory has a long absolute path.
@@ -528,13 +530,18 @@ exec sleep 90
 """)
         if stream:
             (home / ".bash_profile").write_text(
-                stream_fixture(home, stream, av1, mute, width, fps, cluster_ms, compact))
+                stream_fixture(home, stream, av1, mute, width, fps, cluster_ms, compact, defaults))
         env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
                    XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
                    XDG_STATE_HOME=str(home / ".local/state"), XDG_RUNTIME_DIR=str(home),
                    JTERM_WORKSPACE_STATE_DIR=str(home / "workspace"),
                    LIBGL_ALWAYS_SOFTWARE="1", ICED_BACKEND="tiny-skia", JTERM_MEDIA_AUDIO="1",
                    SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE=str(home / "output.pcm"))
+        if defaults:
+            # Retain the sound track and observe the actual opt-in policy.
+            for key in tuple(env):
+                if key.startswith("JTERM_MEDIA_"):
+                    del env[key]
         for key in ("WAYLAND_DISPLAY", "EMBER_SHELL", "FROST_SHELL",
                     "FROST_NATIVE_GRAPHEME_PROFILE",
                     "EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES"):
@@ -567,8 +574,8 @@ exec sleep 90
                     meter = FrameMeter(stream)
                     try:
                         with pixel_probe() as (matches, _):
-                            report = exercise_stream(process, home, out, stream, av1, mute,
-                                                     settle, matches, meter, fps)
+                            report = exercise_stream(process, home, out, stream, av1,
+                                                     not (mute or defaults), settle, matches, meter, fps)
                     except Exception as error:
                         # Retain diagnostic evidence if a one-second marker
                         # is lost. A partial run must never produce a pass.
@@ -609,7 +616,12 @@ exec sleep 90
                                          if t is None]
             report["picture_check"] = (not scan["error"] and not report["missing_seconds"]
                                        and (fps != 24 or scan["last_picture"] == scan["expected_last"]))
-        if stream and not mute:
+        if stream and defaults:
+            pcm = home / "output.pcm"
+            report.update(default_audio=True, default_placement=True,
+                          sdl_bytes=pcm.stat().st_size if pcm.exists() else 0,
+                          audio_check=not pcm.exists())
+        elif stream and not mute:
             pcm = report["pcm"]
             report["audio_check"] = (pcm["longest_gap_ms"] == 0
                                      and pcm["active_blocks"] >= stream * 10 - 2)
@@ -629,6 +641,8 @@ if __name__ == "__main__":
                         help="request a 560×380 Ember or Frost window for a software-rendered stream")
     parser.add_argument("--stream", type=int, metavar="SECONDS",
                         help="test a paced stream instead of individual files (at least 3 seconds)")
+    parser.add_argument("--defaults", action="store_true",
+                        help="send a stream with native placement, receiver audio policy and no tuning")
     parser.add_argument("--settle", type=float, metavar="SECONDS",
                         help="wait after PTY launch and before starting a stream (default 0)")
     parser.add_argument("--stream-width", type=int, choices=(160, 320),
@@ -658,10 +672,14 @@ if __name__ == "__main__":
         parser.error("--cluster-ms requires --stream and a value between 50 and 500")
     if (args.stream is not None and args.stream < 3) or ((args.av1 or args.mute) and not args.stream):
         parser.error("expected --stream SECONDS with at least 3 seconds")
+    if args.defaults and (not args.stream or args.mute or args.compact or args.wgpu
+                          or any(v is not None for v in (args.settle, args.stream_width,
+                                                         args.stream_fps, args.cluster_ms))):
+        parser.error("--defaults requires --stream and accepts only --av1 as a playback override")
     if args.worker:
         run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
             0 if args.settle is None else args.settle, args.stream_width or 320,
-            args.stream_fps or 24, args.cluster_ms or 100, args.compact)
+            args.stream_fps or 24, args.cluster_ms or 100, args.compact, args.defaults)
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         evidence = tempfile.mkdtemp(prefix=exe.name + "-", dir=args.out)
@@ -671,6 +689,7 @@ if __name__ == "__main__":
             __file__, str(exe), "--worker", "--out", evidence,
             *(["--wgpu"] if args.wgpu else []),
             *(["--compact"] if args.compact else []),
+            *(["--defaults"] if args.defaults else []),
             *(["--stream", str(args.stream)] if args.stream else []),
             *(["--settle", str(args.settle)] if args.settle is not None else []),
             *(["--stream-width", str(args.stream_width)] if args.stream_width else []),
