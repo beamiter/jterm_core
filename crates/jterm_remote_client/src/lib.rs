@@ -225,7 +225,7 @@ impl std::fmt::Display for Scaling {
     }
 }
 
-#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[derive(Deserialize)]
 struct Catalog {
     session_id: String,
     source_epoch: String,
@@ -233,7 +233,7 @@ struct Catalog {
     entries: Vec<Source>,
 }
 
-#[derive(Clone, Deserialize, PartialEq, Eq)]
+#[derive(Deserialize)]
 struct Source {
     source_id: u32,
     label: String,
@@ -241,6 +241,7 @@ struct Source {
 
 #[derive(Deserialize)]
 struct Snapshot {
+    protocol: u32,
     state: String,
     failure: Option<Failure>,
     catalog: Option<Catalog>,
@@ -299,21 +300,60 @@ struct Timing {
     mean: Option<f64>,
 }
 
-#[derive(Deserialize)]
-struct Message {
-    protocol: u32,
-    #[serde(flatten)]
-    event: Event,
+impl std::fmt::Display for Timing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.mean {
+            Some(ms) => write!(f, "{ms:.1} ms"),
+            None => f.write_str("—"),
+        }
+    }
 }
 
+// Keep the protocol on each tagged variant. Flattening an outer
+// envelope would buffer the full catalog twice during deserialization.
 #[derive(Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum Event {
     Snapshot(Box<Snapshot>),
     CommandResult {
+        protocol: u32,
         accepted: bool,
         error: Option<String>,
     },
+}
+
+impl Event {
+    fn decode(bytes: &[u8]) -> io::Result<Self> {
+        // The old flattened envelope also admitted numeric variant indices
+        // (0 for snapshot, 1 for command_result). Keep that compatibility
+        // path off the ordinary named-event path.
+        #[derive(Deserialize)]
+        struct Legacy {
+            #[serde(flatten)]
+            event: Event,
+        }
+
+        // Serde also accepts positional arrays for internally tagged enums.
+        // The v1 helper envelope is an object, including for numeric tags.
+        let first = bytes
+            .iter()
+            .find(|&&b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
+        if first != Some(&b'{') {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let event = match serde_json::from_slice(bytes) {
+            Err(error) if error.is_data() => serde_json::from_slice::<Legacy>(bytes)?.event,
+            result => result?,
+        };
+        let protocol = match &event {
+            Event::Snapshot(snapshot) => snapshot.protocol,
+            Event::CommandResult { protocol, .. } => *protocol,
+        };
+        if protocol != 1 {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(event)
+    }
 }
 
 #[derive(Serialize)]
@@ -543,12 +583,9 @@ fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result
         if size as u64 > MAX_EVENT_BYTES || !line.ends_with(b"\n") {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        let message: Message = serde_json::from_slice(&line)?;
-        if message.protocol != 1 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        let event = Event::decode(&line)?;
         let mut update = updates.lock().unwrap();
-        match message.event {
+        match event {
             Event::Snapshot(snapshot) => {
                 if let Some(failure) = &snapshot.failure {
                     update.fail(match failure.category.as_str() {
@@ -583,11 +620,15 @@ fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result
                     update.failed = false;
                     update.message = Some(String::new());
                 }
-                update.latest = Some(snapshot);
+                // Drop a superseded catalog outside the UI's update lock.
+                let previous = update.latest.replace(snapshot);
+                drop(update);
+                drop(previous);
             }
             Event::CommandResult {
                 accepted: false,
                 error,
+                ..
             } if !update.failed => {
                 let message = match error.as_deref() {
                     Some("invalid_or_stale_selection") => {
@@ -628,7 +669,7 @@ pub struct RemoteDesktop {
     request_available: bool,
     closing: bool,
     request_id: u32,
-    catalog: Option<Catalog>,
+    current_source_id: Option<u32>,
     sources: Vec<SourceChoice>,
 }
 
@@ -714,7 +755,7 @@ impl RemoteDesktop {
     }
 
     pub fn current_source(&self) -> Option<&SourceChoice> {
-        let current = self.catalog.as_ref()?.source_id;
+        let current = self.current_source_id?;
         self.sources
             .iter()
             .find(|source| source.selection.source_id == current)
@@ -799,7 +840,7 @@ impl RemoteDesktop {
     }
 
     fn clear_view(&mut self) {
-        self.catalog = None;
+        self.current_source_id = None;
         self.sources.clear();
         self.metrics.clear();
         self.clipboard = None;
@@ -934,26 +975,8 @@ impl RemoteDesktop {
                 }
                 catalog
             });
-            if self.catalog != catalog {
-                self.sources.clear();
-                if let Some(catalog) = catalog.as_ref().filter(|c| !c.entries.is_empty()) {
-                    // The event byte limit counts each identifier only once.
-                    // Share them across choices and queued requests too.
-                    let session_id = Arc::from(catalog.session_id.as_str());
-                    let source_epoch = Arc::from(catalog.source_epoch.as_str());
-                    self.sources
-                        .extend(catalog.entries.iter().map(|source| SourceChoice {
-                            selection: Selection {
-                                session_id: Arc::clone(&session_id),
-                                source_epoch: Arc::clone(&source_epoch),
-                                source_id: source.source_id,
-                            },
-                            label: source.label.clone(),
-                        }));
-                }
-                self.catalog = catalog;
-            }
-            self.metrics = format_metrics(snapshot.metrics, self.catalog.as_ref());
+            format_metrics(&mut self.metrics, snapshot.metrics, catalog.as_ref());
+            self.refresh_sources(catalog);
             self.clipboard = if self.clipboard_requested && live {
                 snapshot.clipboard
             } else {
@@ -964,30 +987,70 @@ impl RemoteDesktop {
             self.feedback = message;
         }
     }
+
+    fn refresh_sources(&mut self, catalog: Option<Catalog>) {
+        self.current_source_id = catalog.as_ref().map(|catalog| catalog.source_id);
+        let Some(catalog) = catalog.filter(|c| !c.entries.is_empty()) else {
+            self.sources.clear();
+            return;
+        };
+        // A source switch alone leaves the allowed choices intact. Use the
+        // choices themselves as the cache instead of retaining another list
+        // of labels and identifiers alongside the display list.
+        if self.sources.len() == catalog.entries.len()
+            && self.sources[0].selection.session_id.as_ref() == catalog.session_id
+            && self.sources[0].selection.source_epoch.as_ref() == catalog.source_epoch
+            && self
+                .sources
+                .iter()
+                .zip(&catalog.entries)
+                .all(|(choice, entry)| {
+                    choice.selection.source_id == entry.source_id && choice.label == entry.label
+                })
+        {
+            return;
+        }
+
+        let session_id = Arc::from(catalog.session_id);
+        let source_epoch = Arc::from(catalog.source_epoch);
+        self.sources.clear();
+        self.sources
+            .extend(catalog.entries.into_iter().map(|source| SourceChoice {
+                selection: Selection {
+                    session_id: Arc::clone(&session_id),
+                    source_epoch: Arc::clone(&source_epoch),
+                    source_id: source.source_id,
+                },
+                label: source.label,
+            }));
+    }
 }
 
-fn format_metrics(metrics: Option<Metrics>, catalog: Option<&Catalog>) -> String {
+fn format_metrics(output: &mut String, metrics: Option<Metrics>, catalog: Option<&Catalog>) {
+    use std::fmt::Write as _;
+
+    output.clear();
     let Some((metrics, catalog)) = metrics.zip(catalog) else {
-        return String::new();
+        return;
     };
     let Some(frame) = metrics.last_decoded_frame.filter(|frame| {
         metrics.session_id == catalog.session_id
             && Some(frame.source_epoch) == catalog.source_epoch.parse().ok()
     }) else {
-        return String::new();
+        return;
     };
     let fps = metrics.presented_frames as f64 * 1000.0 / metrics.window_ms.max(1.0);
-    let timing = |value: Option<f64>| value.map_or("—".into(), |ms| format!("{ms:.1} ms"));
-    format!(
+    let _ = write!(
+        output,
         "{} · {}×{} · {:.1} fps\nDecode {} · Display {}\n{}",
         frame.codec,
         frame.encoded_dimensions[0],
         frame.encoded_dimensions[1],
         fps,
-        timing(metrics.decode_ms.mean),
-        timing(metrics.presentation_completion_ms.mean),
+        metrics.decode_ms,
+        metrics.presentation_completion_ms,
         metrics.last_presentation_path.as_deref().unwrap_or(""),
-    )
+    );
 }
 
 #[cfg(test)]
@@ -1254,6 +1317,90 @@ exit "$2"
     }
 
     #[test]
+    fn snapshot_and_result_tags_keep_the_v1_envelope_and_legacy_indices() {
+        for (snapshot, result) in [("\"snapshot\"", "\"command_result\""), ("0", "1")] {
+            let wire = format!(
+                " \t\r{{\"state\":\"viewing\",\"future\":[1,2],\"protocol\":1,\"event\":{snapshot}}}\n\
+                 {{\"accepted\":false,\"event\":{result},\"error\":\"not_ready\",\"protocol\":1}}\n"
+            );
+            let updates = Mutex::new(Updates::default());
+            read_helper(BufReader::with_capacity(3, wire.as_bytes()), &updates).unwrap();
+            let updates = updates.into_inner().unwrap();
+            assert_eq!(updates.latest.unwrap().state, "viewing");
+            assert_eq!(
+                updates.message.as_deref(),
+                Some("Wait for the current source to finish presenting.")
+            );
+        }
+        for line in [
+            r#"["command_result",1,false,"not_ready"]"#,
+            r#"["snapshot",1,"viewing",null,null,null,null,null,false,null,null]"#,
+            r#"{"event":"snapshot","state":"viewing"}"#,
+            r#"{"event":"snapshot","protocol":1,"protocol":1,"state":"viewing"}"#,
+            r#"{"event":0,"event":0,"protocol":1,"state":"viewing"}"#,
+            r#"{"event":0,"protocol":2,"state":"viewing"}"#,
+            r#"{"event":"command_result","protocol":2,"accepted":false}"#,
+            r#"{"event":1,"protocol":1,"accepted":"false"}"#,
+            r#"{"event":2,"protocol":1,"state":"viewing"}"#,
+        ] {
+            let updates = Mutex::new(Updates::default());
+            assert!(
+                read_helper(format!("{line}\n").as_bytes(), &updates).is_err(),
+                "{line}"
+            );
+            let updates = updates.into_inner().unwrap();
+            assert!(updates.latest.is_none() && updates.message.is_none());
+        }
+    }
+
+    #[test]
+    fn source_switch_keeps_decoded_labels_and_updates_the_current_choice() {
+        let (commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        let event = |current, label: &str| {
+            json!({
+                "protocol":1, "event":"snapshot", "state":"viewing",
+                "catalog":{"session_id":"viewer","source_epoch":"7","source_id":current,
+                    "entries":[{"source_id":1,"label":label},{"source_id":2,"label":"Second"}]}
+            })
+        };
+        let line = format!("{}\n", event(1, "First"));
+        read_helper(line.as_bytes(), &updates).unwrap();
+        let decoded = {
+            let updates = updates.lock().unwrap();
+            let catalog = updates.latest.as_ref().unwrap().catalog.as_ref().unwrap();
+            catalog.entries[0].label.as_ptr()
+        };
+        session.refresh();
+        assert_eq!(session.sources()[0].label.as_ptr(), decoded);
+        let first = session.current_source().unwrap().clone();
+        snapshot(&mut session, &updates, event(2, "First"));
+        assert_eq!(session.current_source().unwrap().label, "Second");
+        assert_eq!(session.sources()[0].label.as_ptr(), decoded);
+        assert!(Arc::ptr_eq(
+            &first.selection.session_id,
+            &session.sources()[0].selection.session_id
+        ));
+
+        snapshot(&mut session, &updates, event(2, "Renamed"));
+        assert_eq!(session.sources()[0].label, "Renamed");
+        session.select_source(&first);
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+        snapshot(&mut session, &updates, event(3, "Renamed"));
+        assert!(session.current_source().is_none());
+    }
+
+    #[test]
     fn choices_share_catalog_ids_and_keep_their_wire_identity_after_refresh() {
         let (commands, receiver) = mpsc::sync_channel(4);
         let updates = Arc::new(Mutex::new(Updates::default()));
@@ -1480,7 +1627,32 @@ exit "$2"
                    "catalog":catalog,"metrics":metrics}),
         );
         assert_eq!(session.sources().len(), 1);
-        assert!(!session.metrics().is_empty());
+        assert_eq!(
+            session.metrics(),
+            "JPEG · 800×600 · 28.0 fps\nDecode 1.0 ms · Display 2.0 ms\nrgb"
+        );
+        let buffer = session.metrics().as_ptr();
+        let mut partial = metrics.clone();
+        partial["decode_ms"]["mean"] = Value::Null;
+        snapshot(
+            &mut session,
+            &updates,
+            json!({"protocol":1,"event":"snapshot","state":"viewing","clipboard":current,
+                   "catalog":catalog,"metrics":partial}),
+        );
+        assert_eq!(session.metrics().as_ptr(), buffer);
+        assert_eq!(
+            session.metrics(),
+            "JPEG · 800×600 · 28.0 fps\nDecode — · Display 2.0 ms\nrgb"
+        );
+        partial["last_decoded_frame"]["source_epoch"] = json!(2);
+        snapshot(
+            &mut session,
+            &updates,
+            json!({"protocol":1,"event":"snapshot","state":"viewing","clipboard":current,
+                   "catalog":catalog,"metrics":partial}),
+        );
+        assert!(session.metrics().is_empty());
         assert_eq!(serde_json::to_value(session.clipboard()).unwrap(), current);
         assert_eq!(
             session.clipboard_summary(),
