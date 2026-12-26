@@ -25,8 +25,8 @@ def pcm_activity(audio):
                 block_ms=100, longest_gap_ms=longest * 100)
 
 
-def check_markers(audio, seconds):
-    """Verify every 440/880 Hz second in the SDL capture, including shortened blocks."""
+def tone_runs(audio):
+    """Return contiguous 440/880 Hz runs starting with 440 Hz."""
     import math
     # Take one stereo sample in five. Each 50 ms window contains an integer
     # number of cycles at both frequencies. Correlate both phases.
@@ -58,8 +58,34 @@ def check_markers(audio, seconds):
                 levels.append(0)
             counts[-1] += 1
             levels[-1] = max(levels[-1], round(level))
+    return counts, levels
+
+
+def check_markers(audio, seconds):
+    """Verify every 440/880 Hz second in the SDL capture, including shortened blocks."""
+    counts, levels = tone_runs(audio)
     # Each source second contributes 750–1000 ms after overlap-add. Allow
     # one partially covered window at a transition or the end of playback.
     if len(counts) != seconds or any(not 14 <= value <= 21 for value in counts):
         raise RuntimeError(f"expected {seconds} alternating tone segments, got {counts}")
     return dict(marker_ms=[50 * value for value in counts], marker_amplitudes=levels)
+
+
+def check_continuous_tone(audio, seconds, frames):
+    """The direct Opus fixture has exactly 48,000 source frames per second."""
+    original = seconds * 48000
+    expected = original
+    if frames is not None:
+        expected = frames["output"]
+        if (frames["rate"] != 48000 or frames["source"] != original
+                or not 3 * original <= 4 * expected <= 4 * original):
+            raise RuntimeError(f"incorrect PCM frame accounting {frames}")
+    counts, _ = tone_runs(audio)
+    if len(counts) != 1:
+        raise RuntimeError(f"expected a continuous 440 Hz tone, got {counts}")
+    # Independently check both the active tone and the whole SDL file.
+    # Allow for SDL's partial final buffer and 50 ms window boundaries.
+    if (abs(counts[0] * 2400 - expected) > 9600
+            or abs(audio.stat().st_size / 4 - expected) > 9600):
+        raise RuntimeError(f"expected {expected} output frames, got {counts[0]} tone windows")
+    return dict(tone_ms=counts[0] * 50, overlap_frames=original - expected)

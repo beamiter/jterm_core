@@ -5,7 +5,7 @@ import struct
 import tempfile
 import unittest
 
-from stream_pcm import check_markers
+from stream_pcm import check_continuous_tone, check_markers
 
 
 def window(hz):
@@ -26,6 +26,19 @@ class Markers(unittest.TestCase):
         self.file.write_bytes(self.quiet + self.a * 20 + self.b * 16 + self.quiet)
         result = check_markers(self.file, 2)
         self.assertEqual(result["marker_ms"], [1000, 800])
+
+    def test_constant_track_requires_both_source_and_output(self):
+        self.file.write_bytes(self.a * 34)
+        frames = dict(source=96000, output=81600, rate=48000)
+        self.assertEqual(check_continuous_tone(self.file, 2, frames)["overlap_frames"], 14400)
+        for invalid in (None, dict(frames, output=96000), dict(frames, source=81600),
+                        dict(frames, output=71000), dict(frames, rate=44100)):
+            with self.subTest(invalid=invalid), self.assertRaises(RuntimeError):
+                check_continuous_tone(self.file, 2, invalid)
+        for bad in (self.b, self.quiet):
+            self.file.write_bytes(self.a * 16 + bad * 2 + self.a * 16)
+            with self.assertRaises(RuntimeError):
+                check_continuous_tone(self.file, 2, frames)
 
     def test_rejects_wrong_first_missing_repeated_gapped_and_truncated(self):
         a, b = self.a * 20, self.b * 20

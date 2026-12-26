@@ -19,7 +19,7 @@ import sys
 import tempfile
 
 from inline_media import packet
-from stream_pcm import pcm_activity
+from stream_pcm import check_continuous_tone, pcm_activity
 from stream_media import MAGIC, CHUNK_SIZE
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,7 +89,14 @@ def measure(exe, wire, audio, directory, seconds, start, stall):
             r["resume_wait_ms"] = round((after[0][1] - resume) / 1000, 2)
     gaps = [(b[1] - a[1]) / 1000 for a, b in zip(samples, samples[1:])]
     r["p95_sample_interval_ms"] = sorted(gaps)[math.ceil(len(gaps) * .95) - 1] if gaps else None
-    r["passed"] = (r["frames"] == seconds * FPS and r["active_ms"] >= seconds * 1000 - 200
+    try:
+        r.update(check_continuous_tone(audio, seconds, r.get("audio_frames")))
+    except (OSError, RuntimeError) as error:
+        r.update(passed=False, error=str(error))
+        return r
+    # A pre-recovery binary still has to deliver the full-duration track.
+    expected_ms = seconds * 1000 - r["overlap_frames"] / 48
+    r["passed"] = (r["frames"] == seconds * FPS and r["active_ms"] >= expected_ms - 200
                    and r["tail_tone"] and r["max_silence_ms"] == 0)
     return r
 
