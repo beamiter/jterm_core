@@ -271,6 +271,52 @@ pub fn same_cell_colors(before: Option<&ColorState>, after: Option<&ColorState>)
         || (0..=u8::MAX).all(|index| before.palette_color(index) == after.palette_color(index))
 }
 
+// A full replacement is sent as a standalone snapshot. Keep the common
+// unchanged-palette path on the engine's sparse row comparison.
+fn delta_rows(base: &CellFrame, frame: &CellFrame) -> Option<Vec<usize>> {
+    let mut changed = base.changed_row_indices(frame).ok()?;
+    if changed.len() == frame.rows().len() {
+        return None;
+    }
+    let before = cell_colors(base);
+    let after = cell_colors(frame);
+    if same_cell_colors(before, after) {
+        return Some(changed);
+    }
+
+    // V3 embeds resolved RGB values. Check palette slots outside the cell
+    // loop and include unchanged raw rows that use a modified color.
+    let before = before.unwrap_or(&WIRE_COLORS);
+    let after = after.unwrap_or(&WIRE_COLORS);
+    let foreground = before.effective_foreground() != after.effective_foreground();
+    let background = before.effective_background() != after.effective_background();
+    let palette: [bool; 256] = std::array::from_fn(|index| {
+        before.palette_color(index as u8) != after.palette_color(index as u8)
+    });
+    let recolored = |color: Color, default_changed| match color {
+        Color::Default => default_changed,
+        _ => color
+            .palette_index()
+            .is_some_and(|i| palette[usize::from(i)]),
+    };
+
+    let dirty = &mut [false; protocol::MAX_ROWS][..frame.rows().len()];
+    for index in changed.drain(..) {
+        dirty[index] = true;
+    }
+    for (dirty, row) in dirty.iter_mut().zip(frame.rows()) {
+        *dirty = *dirty
+            || row.cells.iter().any(|cell| {
+                recolored(cell.foreground, foreground) || recolored(cell.background, background)
+            });
+    }
+    if !dirty.contains(&false) {
+        return None;
+    }
+    changed.extend((0..dirty.len()).filter(|&index| dirty[index]));
+    Some(changed)
+}
+
 /// Produce a v3 snapshot or delta from immutable frames for a native producer.
 pub fn update(
     previous: Option<&CellFrame>,
@@ -279,50 +325,41 @@ pub fn update(
     epoch: u32,
 ) -> Result<Update, String> {
     validate_grid(frame)?;
+    let Some((base, changed)) =
+        previous.and_then(|base| delta_rows(base, frame).map(|rows| (base, rows)))
+    else {
+        return Ok(Update::Snapshot {
+            frame: from_engine(frame, id, epoch)?,
+        });
+    };
     let colors = cell_colors(frame);
-    if let Some((base, changed)) = previous
-        .filter(|previous| same_cell_colors(cell_colors(previous), colors))
-        .and_then(|base| {
-            base.changed_row_indices(frame)
-                .ok()
-                .map(|changed| (base, changed))
-        })
-    {
-        // If the complete grid changed, the snapshot is no larger and retains
-        // its independence from previously accepted state.
-        if changed.len() < frame.rows().len() {
-            let next = frame.stamp();
-            let cursor = frame.cursor();
-            return Ok(Update::Delta {
-                frame: WireDelta {
-                    version: protocol::VERSION,
-                    session: id.to_owned(),
-                    epoch,
-                    base_revision: revision(base.stamp().revision)?,
-                    revision: revision(next.revision)?,
-                    layout: u32::try_from(next.layout).map_err(|_| "layout exhausted")?,
-                    screen: Some(next.screen.into()),
-                    cursor_row: cursor.row,
-                    cursor_col: cursor.col,
-                    cursor_visible: cursor.visible,
-                    cursor_shape: cursor_shape(cursor.shape),
-                    cursor_color: frame
-                        .paint_colors()
-                        .map(|colors| colors.effective_cursor().into()),
-                    pending_wrap: cursor.pending_wrap,
-                    rows: changed
-                        .into_iter()
-                        .map(|index| ChangedRow {
-                            index,
-                            cells: wire_row(frame, index, colors),
-                        })
-                        .collect(),
-                },
-            });
-        }
-    }
-    Ok(Update::Snapshot {
-        frame: from_engine(frame, id, epoch)?,
+    let next = frame.stamp();
+    let cursor = frame.cursor();
+    Ok(Update::Delta {
+        frame: WireDelta {
+            version: protocol::VERSION,
+            session: id.to_owned(),
+            epoch,
+            base_revision: revision(base.stamp().revision)?,
+            revision: revision(next.revision)?,
+            layout: u32::try_from(next.layout).map_err(|_| "layout exhausted")?,
+            screen: Some(next.screen.into()),
+            cursor_row: cursor.row,
+            cursor_col: cursor.col,
+            cursor_visible: cursor.visible,
+            cursor_shape: cursor_shape(cursor.shape),
+            cursor_color: frame
+                .paint_colors()
+                .map(|colors| colors.effective_cursor().into()),
+            pending_wrap: cursor.pending_wrap,
+            rows: changed
+                .into_iter()
+                .map(|index| ChangedRow {
+                    index,
+                    cells: wire_row(frame, index, colors),
+                })
+                .collect(),
+        },
     })
 }
 
