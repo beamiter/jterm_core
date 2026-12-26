@@ -169,3 +169,93 @@ fn detach_and_immediate_resample_stop_pcm_but_keep_video_running() {
     assert!(matches!(state.owner, AudioLease::Released));
     assert!(state.audio.is_none() && !state.awaiting_audio);
 }
+
+#[test]
+#[ignore = "needs ffplay, a fresh SDL disk output and the fixture from scripts/stream-resilience.py"]
+fn hiding_and_returning_resumes_only_the_owner_at_the_live_position() {
+    let image = fixture();
+    let player = &stream(&image).unwrap().player;
+    let hide = Duration::from_millis(
+        std::env::var("JTERM_BENCH_HIDE_MS").map_or(1400, |value| value.parse().unwrap()),
+    );
+    assert!((Duration::from_secs(1)..=Duration::from_secs(30)).contains(&hide));
+    let sink = std::env::var_os("SDL_DISKAUDIOFILE").unwrap();
+    let written = || match std::fs::metadata(&sink) {
+        Ok(meta) => meta.len(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => 0,
+        Err(err) => panic!("reading SDL output size: {err}"),
+    };
+    assert_eq!(written(), 0);
+    let start = Instant::now();
+    let mut visible = VisibleStreamAudio::default();
+    visible.mark((), &image);
+    visible.finish_frame();
+    let first = loop {
+        let frame = sample_stream(&image, Instant::now(), true).unwrap();
+        if frame.index >= 16 && written() > 0 && player.state.lock().unwrap().audio.is_some() {
+            break frame.index;
+        }
+        assert!(frame.next_in.is_some() && start.elapsed() < IDLE);
+        thread::sleep(POLL);
+    };
+
+    let hidden_at = Instant::now();
+    visible.finish_frame();
+    while player.state.lock().unwrap().device.is_some() {
+        assert!(hidden_at.elapsed() < AUDIO_START, "device did not close");
+        thread::sleep(POLL);
+    }
+    let settled = written();
+    assert!(settled > 0);
+    // Let the ordinary visibility watchdog elapse for a long hidden test.
+    // Neither mirror sampling nor a fresh pre-roll may restart sound.
+    thread::sleep(hide);
+    let mirror = sample_stream(&image, Instant::now(), false).unwrap();
+    assert!(mirror.index > first + 10);
+    preroll_stream(&image, Instant::now()).unwrap();
+    thread::sleep(Duration::from_millis(150));
+    assert_eq!(written(), settled);
+    {
+        let state = player.state.lock().unwrap();
+        assert!(matches!(state.owner, AudioLease::Suspended(_)));
+        assert!(state.device.is_none() && state.audio.is_none());
+    }
+    visible.mark((), &image);
+    visible.finish_frame();
+    let returning = Instant::now();
+    let mut resumed = None;
+    let mut head = None;
+    let mut resumed_samples = 0;
+    let last = loop {
+        let now = Instant::now();
+        let frame = sample_stream(&image, now, true).unwrap();
+        if let Some((at, pts)) = player.state.lock().unwrap().audio {
+            if resumed.is_none() {
+                assert!(
+                    pts >= Duration::from_secs_f64((mirror.index - 1) as f64 / 24.0)
+                        .saturating_sub(Duration::from_millis(100))
+                );
+                resumed = Some((returning.elapsed(), pts));
+                head = Some(written());
+            }
+            if now.saturating_duration_since(at) < Duration::from_millis(150) {
+                resumed_samples += 1;
+            }
+        }
+        let Some(delay) = frame.next_in else {
+            break frame.index;
+        };
+        assert!(start.elapsed() < Duration::from_secs(75));
+        thread::sleep(delay.min(POLL));
+    };
+    let (wait, pts) = resumed.expect("visible owner never got a new device clock");
+    assert!(wait < AUDIO_START && resumed_samples >= 10);
+    assert!(last > mirror.index + 24);
+    assert!(written() > head.unwrap() + 48000 * 4);
+    let (source, output) = stream_audio_frames(&image).unwrap();
+    assert!(output > 48000 && source >= output);
+    println!(
+        "hide_frame={first} hidden_pcm={settled} mirror_frame={} resume_ms={} first_audio_pts_ms={} last_frame={last} resumed_pcm={} source={source} output={output}",
+        mirror.index, wait.as_millis(), pts.as_millis(), written()
+    );
+}

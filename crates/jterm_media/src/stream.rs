@@ -1,6 +1,10 @@
 //! Long playback is independent of terminal parsing and snapshot publication.
 use crate::InlineRaster;
 use jterm_engine::terminal::STREAM_MAGIC;
+#[path = "stream_audio.rs"]
+mod audio;
+#[path = "stream_discipline.rs"]
+mod discipline;
 #[path = "stream_input.rs"]
 mod stream_input;
 #[path = "stream_visibility.rs"]
@@ -55,6 +59,15 @@ pub struct StreamIngressStats {
 /// Inspect queue pressure without advancing a reader or renewing playback.
 pub fn stream_ingress_stats(raster: &InlineRaster) -> Option<StreamIngressStats> {
     Some(stream(raster)?.ingress.stats())
+}
+
+/// Source and output stereo PCM frame counts for the current or last built-in
+/// audio device. Each new device starts at zero. These count PCM processed
+/// for delivery, not bytes heard at a physical speaker.
+pub fn stream_audio_frames(raster: &InlineRaster) -> Option<(u64, u64)> {
+    let stream = stream(raster)?;
+    let state = stream.player.state.lock().ok()?;
+    stream.info.has_audio.then(|| state.recovery.counts())
 }
 
 struct Stream {
@@ -168,7 +181,7 @@ fn poll_stream(
     let sample = {
         let mut state = player.state.lock().ok()?;
         state.visible = Instant::now();
-        if audio {
+        if audio && !(preroll && matches!(state.owner, AudioLease::Suspended(_))) {
             player.renew_audio(&mut state);
         }
         let first = state.current.index == 0;
@@ -211,8 +224,18 @@ fn poll_stream(
     Some(sample)
 }
 
-/// Revoke the owner lease immediately. Audio is not restarted from a partial
-/// Matroska stream when the owner returns.
+/// Silence a temporarily hidden built-in stream. A subsequent visible owner
+/// sample can resume at the current media position. Mirrors, pre-roll and
+/// retained frames cannot restart output. The normal progress watchdog and
+/// a bounded hidden lifetime still apply.
+pub fn suspend_stream_audio(raster: &InlineRaster) {
+    if let Some(stream) = stream(raster) {
+        stream.player.suspend_audio();
+    }
+}
+
+/// Permanently revoke a claimed audio lease, including while suspended.
+/// Further samples can still present video but cannot reopen the device.
 pub fn stop_stream_audio(raster: &InlineRaster) {
     if let Some(stream) = stream(raster) {
         stream.player.stop_audio();
@@ -233,6 +256,9 @@ const POLL: Duration = Duration::from_millis(6);
 const LEASE: Duration = Duration::from_secs(5);
 const AUDIO_START: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(10);
+// An explicitly hidden owner may return after the ordinary visibility
+// deadline. Never retain a slot forever, even for a live source.
+const HIDDEN: Duration = Duration::from_secs(60);
 // A full pre-roll queue makes no further progress until the window's first
 // paint (e.g. shader compilation). Keep this wait bounded separately.
 const FIRST_PAINT: Duration = Duration::from_secs(60);
@@ -254,6 +280,7 @@ struct Frame {
 enum AudioLease {
     Unclaimed,
     Active(Instant),
+    Suspended(Instant),
     Released,
 }
 
@@ -262,6 +289,12 @@ struct State {
     visible: Instant,
     progress: Instant,
     owner: AudioLease,
+    // A rapid hide/show must still tear down the previous device. Only the
+    // matching generation can update the clock or release its audio lease.
+    generation: u64,
+    device: Option<audio::Device>,
+    pcm_progress: Option<Instant>,
+    recovery: discipline::Recovery,
     frames_done: bool,
     current: Frame,
     queue: VecDeque<Frame>,
@@ -289,6 +322,11 @@ impl State {
     }
 
     fn idle_remaining(&self, now: Instant) -> Duration {
+        if let AudioLease::Suspended(since) = self.owner {
+            return HIDDEN
+                .saturating_sub(now.saturating_duration_since(since))
+                .min(IDLE.saturating_sub(now.saturating_duration_since(self.progress)));
+        }
         let last = self.visible.min(self.progress);
         self.idle_timeout()
             .saturating_sub(now.saturating_duration_since(last))
@@ -302,6 +340,7 @@ impl State {
         };
         match self.owner {
             AudioLease::Active(ts) => timeout.saturating_sub(now.saturating_duration_since(ts)),
+            AudioLease::Suspended(ts) => HIDDEN.saturating_sub(now.saturating_duration_since(ts)),
             _ => Duration::ZERO,
         }
     }
@@ -340,6 +379,7 @@ impl State {
                 // Acknowledge the pre-roll before switching to the shorter
                 // running watchdog, even if the producer hasn't resumed yet.
                 self.progress = Instant::now();
+                self.pcm_progress = Some(self.progress);
             }
             let position = self.position(now);
             // If a compositor missed its deadline, present the newest frame
@@ -380,6 +420,10 @@ impl Player {
                 visible: now,
                 progress: now,
                 owner: AudioLease::Unclaimed,
+                generation: 0,
+                device: None,
+                pcm_progress: None,
+                recovery: Default::default(),
                 frames_done: false,
                 current: Frame {
                     index: 0,
@@ -411,26 +455,55 @@ impl Player {
         }
     }
 
+    fn suspend_audio(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            if matches!(state.owner, AudioLease::Active(_)) {
+                let now = Instant::now();
+                if state.lease_remaining(now).is_zero() {
+                    self.release_audio(&mut state, now);
+                } else {
+                    state.owner = AudioLease::Suspended(now);
+                    self.retire_device(&mut state, now);
+                }
+            }
+        }
+    }
+
     fn renew_audio(&self, state: &mut State) {
         let now = state.visible;
         match state.owner {
             AudioLease::Released => {}
-            AudioLease::Active(_) if state.lease_remaining(now).is_zero() => {
+            AudioLease::Active(_) | AudioLease::Suspended(_)
+                if state.lease_remaining(now).is_zero() =>
+            {
                 self.release_audio(state, now);
+            }
+            AudioLease::Suspended(_) => {
+                state.owner = AudioLease::Active(now);
+                self.supervisor.notify_one();
+                self.space.notify_all();
             }
             _ => state.owner = AudioLease::Active(now),
         }
     }
 
     fn release_audio(&self, state: &mut State, now: Instant) {
-        if !matches!(state.owner, AudioLease::Active(_)) {
+        if !matches!(
+            state.owner,
+            AudioLease::Active(_) | AudioLease::Suspended(_)
+        ) {
             return;
         }
         // Detach is final even if another poll races ahead of child cleanup.
         // Preserve the device time (or the elapsed part of startup grace)
         // without starting an unacknowledged pre-roll.
         state.owner = AudioLease::Released;
-        if state.awaiting_audio && state.origin.is_some() {
+        self.retire_device(state, now);
+    }
+
+    fn retire_device(&self, state: &mut State, now: Instant) {
+        state.generation += 1;
+        if (state.awaiting_audio || state.audio.is_some()) && state.origin.is_some() {
             let at = state.position(now);
             state.origin = Some((now, at));
         }
@@ -496,41 +569,6 @@ impl Player {
         self.supervisor.notify_one();
     }
 
-    fn audio_clock(&self, pipe: impl Read) {
-        // Bound each diagnostic line; binary container tags must not allocate
-        // arbitrary buffers or set a non-finite presentation time.
-        let mut line = Vec::with_capacity(256);
-        for byte in io::BufReader::new(pipe).bytes().map_while(Result::ok) {
-            match byte {
-                b'\r' | b'\n' => {
-                    if let Some(pts) = audio_timestamp(&line) {
-                        let mut state = self.state.lock().unwrap();
-                        let now = Instant::now();
-                        if state.lease_remaining(now).is_zero() || self.stopped() {
-                            break;
-                        }
-                        let elapsed = state.origin.map_or(Duration::ZERO, |(t, p)| {
-                            p + now.saturating_duration_since(t)
-                        });
-                        if pts <= elapsed + Duration::from_secs(1)
-                            && state.audio.is_none_or(|(_, prev)| pts >= prev)
-                        {
-                            state.audio = Some((now, pts));
-                            self.space.notify_all();
-                        }
-                    }
-                    line.clear();
-                }
-                _ if line.len() < 256 => line.push(byte),
-                _ => {}
-            }
-        }
-        // ffplay owns the only write end of this pipe. EOF also covers
-        // device-open failure before the first playback timestamp.
-        let mut state = self.state.lock().unwrap();
-        self.release_audio(&mut state, Instant::now());
-    }
-
     fn supervise(&self, mut audio: Option<Process>) {
         let mut state = self.state.lock().unwrap();
         loop {
@@ -539,8 +577,29 @@ impl Player {
             if self.stopped() || wait.is_zero() {
                 break;
             }
+            let generation = state.generation;
+            if let Some(device) = state.device.as_mut().filter(|d| d.generation != generation) {
+                // Keep the slot occupied until the old device is fully
+                // reaped. Rapid tab switches must never open two sinks.
+                let process = device.process.take();
+                drop(state);
+                drop(process);
+                state = self.state.lock().unwrap();
+                state.device = None;
+                self.space.notify_all();
+                continue;
+            }
             if audio.is_some() {
-                let lease = state.lease_remaining(now);
+                let mut lease = state.lease_remaining(now);
+                // After first paint both the decoder and the output process
+                // need a progress deadline independent of video or redraws.
+                let last = match state.device.as_ref() {
+                    Some(device) => Some(state.audio.map_or(device.started, |(at, _)| at)),
+                    None => state.pcm_progress,
+                };
+                if let Some(last) = last {
+                    lease = lease.min(IDLE.saturating_sub(now.saturating_duration_since(last)));
+                }
                 if lease.is_zero() {
                     self.release_audio(&mut state, now);
                     // Never kill or wait for a child under the render lock.
@@ -558,6 +617,13 @@ impl Player {
             }
             state = self.supervisor.wait_timeout(state, wait).unwrap().0;
         }
+        // Prevent the PCM worker from publishing a new device between the
+        // watchdog decision and the decoder shutdown.
+        self.stop.store(true, Ordering::Release);
+        let device = state.device.take();
+        drop(state);
+        drop(device);
+        self.space.notify_all();
     }
 }
 
@@ -639,24 +705,6 @@ fn video(size: (u32, u32)) -> io::Result<Process> {
     Ok(Process(cmd.spawn()?))
 }
 
-fn sound() -> io::Result<Process> {
-    let mut cmd = tool("ffplay")?;
-    cmd.stderr(Stdio::piped()).args([
-        "-loglevel",
-        "info",
-        "-stats",
-        "-nodisp",
-        "-autoexit",
-        "-vn",
-        "-sn",
-        "-codec_whitelist",
-        "libopus,opus",
-        "-i",
-        "pipe:0",
-    ]);
-    Ok(Process(cmd.spawn()?))
-}
-
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 struct Slot;
 impl Drop for Slot {
@@ -688,25 +736,26 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
     }
     player.state.lock().unwrap().progress = Instant::now();
     let mut video = video(size)?;
-    let mut audio = if audio { sound().ok() } else { None };
+    let mut audio = if audio { audio::decoder().ok() } else { None };
     let video_in = video.0.stdin.take().unwrap();
     let audio_in = audio.as_mut().and_then(|child| child.0.stdin.take());
     let stdout = video.0.stdout.take().unwrap();
     let bytes = (size.0 * size.1 * 4) as usize;
     // Give sound its own cursor over the bounded encoded data. Neither
-    // ffplay nor FFmpeg can throttle the other on a full OS pipe.
+    // FFmpeg reader can throttle the other on a full OS pipe.
     let mut sound_writer = None;
-    let mut clock = None;
+    let mut pcm = None;
     if let (Some(sink), Some(pipe)) = (
         audio_in,
-        audio.as_mut().and_then(|child| child.0.stderr.take()),
+        audio.as_mut().and_then(|child| child.0.stdout.take()),
     ) {
         {
             let mut state = player.state.lock().unwrap();
-            state.awaiting_audio = !state.lease_remaining(Instant::now()).is_zero();
+            state.awaiting_audio = matches!(state.owner, AudioLease::Active(_))
+                && !state.lease_remaining(Instant::now()).is_zero();
         }
         let owner = player.clone();
-        clock = Some(thread::Builder::new().spawn(move || owner.audio_clock(pipe))?);
+        pcm = Some(thread::Builder::new().spawn(move || owner.play_pcm(pipe))?);
         let owner = player.clone();
         let track = input.audio_reader();
         sound_writer = Some(thread::Builder::new().spawn(move || {
@@ -714,7 +763,9 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
             let state = owner
                 .space
                 .wait_while(state, |s| {
-                    !owner.stopped() && s.awaiting_audio && s.current.index == 0
+                    !owner.stopped()
+                        && !matches!(s.owner, AudioLease::Released)
+                        && s.current.index == 0
                 })
                 .unwrap();
             if state.lease_remaining(Instant::now()).is_zero() || owner.stopped() {
@@ -733,7 +784,7 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
     drop(video);
     let _ = writer.join();
     let _ = frames.join();
-    for worker in [sound_writer, clock].into_iter().flatten() {
+    for worker in [sound_writer, pcm].into_iter().flatten() {
         let _ = worker.join();
     }
     Ok(())

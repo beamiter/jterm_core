@@ -109,9 +109,25 @@ def exercise(args, binary, tmp):
                   motion=args.motion, source_bytes=fixture.stat().st_size,
                   platform=platform.platform(), runner=args.runner)
     if not args.mute:
-        result.update(tone_amplitude=[tone(audio, 1), tone(audio, args.seconds - 2)],
+        expected = args.seconds
+        if args.check_recovery:
+            # Measure the actual output separately from the source timeline.
+            # A shortened file by itself is never proof of clock recovery.
+            frames = result["audio_frames"]
+            original, output = frames["source"], frames["output"]
+            if (frames["rate"] != 48000 or abs(original - args.seconds * 48000) > 1920
+                    or not 3 * original <= 4 * output <= 4 * original):
+                raise RuntimeError(f"incomplete source or invalid time mapping {frames}")
+            expected = output / 48000
+            captured = audio.stat().st_size / 192000
+            if abs(captured - expected) > 0.20:
+                raise RuntimeError(f"PCM duration {captured} does not match submitted {expected}")
+            if max(map(abs, skew)) > 1500:
+                raise RuntimeError(f"wall-clock drift exceeded 1.5 s: {skew}")
+            result.update(overlap_frames=original - output)
+        result.update(tone_amplitude=[tone(audio, 1), tone(audio, expected - 2)],
                       sdl_seconds=audio.stat().st_size / 192000)
-        if result["pcm"]["longest_gap_ms"] or result["pcm"]["active_blocks"] < args.seconds * 10 - 2:
+        if result["pcm"]["longest_gap_ms"] or result["pcm"]["active_blocks"] < expected * 10 - 2:
             raise RuntimeError(f"interrupted or incomplete audio {result['pcm']}")
     elif audio.exists():
         raise RuntimeError("muted stream opened an audio device")
@@ -126,6 +142,8 @@ def main():
     parser.add_argument("--seconds", type=int, default=34)
     parser.add_argument("--av1", action="store_true")
     parser.add_argument("--mute", action="store_true")
+    parser.add_argument("--check-recovery", action="store_true",
+                        help="also check the time map and bound drift during a loaded-device test")
     parser.add_argument("--motion", action="store_true",
                         help="640x360 moving test picture with noise and a red/blue marker")
     parser.add_argument("--timeout", type=int,
@@ -135,6 +153,8 @@ def main():
                         default=ROOT / "crates/jterm_media/target/debug/examples" / default)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.check_recovery and args.mute:
+        parser.error("clock recovery requires audio")
     if not 4 <= args.seconds <= 512:
         parser.error("the test records between 4 and 512 transitions")
     if args.timeout is not None and not args.seconds <= args.timeout <= 1800:

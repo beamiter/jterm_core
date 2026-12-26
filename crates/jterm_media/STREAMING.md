@@ -80,7 +80,8 @@ Use `InlineRaster::is_stream()` to recognize a stable placement. Each
 buffer, frame index and next repaint delay. Index zero is the transparent
 poster. Keep the texture when the index is unchanged. Cache by allocation
 and index to avoid aliasing reused IDs. A `None` delay ends scheduling.
-Only a live owner grants an audio lease. Call `stop_stream_audio` on detach.
+Only a live owner grants an audio lease. Call `suspend_stream_audio` when
+temporarily hidden and `stop_stream_audio` on permanent detach.
 An observer does not renew that lease or start a decoder. The owner must
 still call with `owner=true` for a video-only stream. An owner using a native decoder can claim
 `take_stream_input` once before sampling and read on a worker, retrying
@@ -119,21 +120,23 @@ Players stop on last-owner drop or ten seconds without progress or visible
 sampling. A decoded picture waiting for the first paint gets a separate
 60-second window, including the pending audio owner. This covers cold GPU
 initialization while keeping a silent or stalled input on the shorter timer.
-Once presenting, a 5-second lapse in owner sampling stops
-audio even when an observer is still visible. Explicit detach revokes the
-lease immediately. A missing renewal is a watchdog, not a substitute for
-calling `stop_stream_audio` when hiding or detaching a view. Revocation is
-final for that placement. Immediate resampling continues video from the last
-playback position, ignores late audio reports and cannot reopen the device.
-A new placement is required to play sound again.
+Once presenting, a 5-second lapse in owner sampling releases the device even
+if an observer is visible. When a tab disappears, explicitly suspend it.
+This closes the device and invalidates its clock. The Opus decoder continues
+to read the bounded input and discards sound for elapsed media time. The
+owner can return within 60 seconds while the stream is still progressing.
+Its next sample starts a fresh device near the live picture. A mirror or
+pre-roll cannot resume sound. A device may already have buffered a short
+lead at the point of suspension. Permanent detach and lease expiry prevent
+further audio for this placement. A new placement is then required.
 
 An owning window can use one `VisibleStreamAudio` across its panes. Call
 `mark(pane_id, raster)` for each visible stream sampled during a complete pass
 and `finish_frame()` once after all panes. A pane displaying the same retained
 snapshot can call `hold(&pane_id)` instead. Use `discard_frame()` for a pass
 that will be retried. This keeps the last visible owner through a split-pane
-redraw and avoids revoking stream audio on transient layout changes. The
-tracker holds weak references and does not renew leases by itself.
+redraw and avoids revoking stream audio on transient layout changes. A completed
+pass suspends omitted placements. The tracker holds weak references and does not renew leases by itself.
 
 The decoder supervisor sleeps until the nearest watchdog deadline. First
 paint, explicit detach, cancellation and pipe completion wake it directly.
@@ -142,13 +145,25 @@ Ordinary frame and audio timestamp updates use a separate condition variable.
 Ingress is bounded by unread bytes, so fragmenting the same data into many
 small envelopes does not use up additional queue slots. Each worker reads
 through its own cursor. A blocked video pipe no longer serializes all writes
-to ffplay. The ring reclaims bytes once both readers have consumed them.
+to the audio decoder. The ring reclaims bytes once both readers have consumed them.
 Overflow still closes the stream. The video worker also discards superseded
 frames when the view misses a refresh and retains the latest due picture.
 Dropping the last input reader frees the ring even when history retains
 the placement. Once decoding ends, playback no longer keeps a spare RGBA
 surface for reuse. Queued pictures, the last visible frame, ingress statistics
 and the original budget reservation survive until their normal release.
+
+The built-in player uses a dedicated FFmpeg Opus decoder and sends up to
+180 ms of signed 16-bit, 48 kHz stereo PCM ahead to ffplay. When the playback
+head persistently lags elapsed time by over 160 ms after startup, the player
+shortens 20 ms blocks using a shared stereo waveform match and 5 ms
+crossfade. This removes 2.5 to 5 ms per corrected block and stops once lag
+falls to 80 ms. This can change transient sounds and shorten captured PCM.
+Missing or stale device readings never trigger a splice. Corrections enter
+the video time mapping as the playback head reaches them. The mapping
+keeps at most 64 transitions. `stream_audio_frames` reports source and
+output frame counts for the current or last device, reset upon restart.
+Counts measure data prepared for output and do not prove device delivery.
 
 The sound worker waits until a picture is presented. Playback samples
 ffplay's reported audio clock and extrapolates between observations. It
@@ -172,7 +187,12 @@ python3 scripts/native-media-smoke.py BINARY --stream 34 --out evidence
 
 The headless test feeds the sender's bytes to a real terminal parser,
 checks every one-second colour transition, tests the tone near both ends
-and checks for silent 100 ms blocks throughout SDL disk output. On Windows and macOS use `--stream-only` with the benchmark since the file
+and checks for silent 100 ms blocks throughout SDL disk output. By default
+the test requires PCM covering the full clip. In a separate loaded-device
+run, add `--check-recovery` to require the full source timeline, compare
+captured duration with the shortened output within 200 ms and bound every
+colour transition to 1.5 s from schedule. Report both frame counts and any
+time compression. On Windows and macOS use `--stream-only` with the benchmark since the file
 receiver needs Linux. The Linux benchmark rewraps a fixed set of H.264
 frames in MP4 and Matroska, performs one warmup pair and alternates trial
 order. Times run from the first received chunk to a decoded frame, excluding

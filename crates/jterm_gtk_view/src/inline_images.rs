@@ -707,7 +707,7 @@ impl RasterPaint {
                 player.pause();
                 return;
             }
-            jterm_media::stop_stream_audio(&self.source);
+            jterm_media::suspend_stream_audio(&self.source);
         }
     }
 }

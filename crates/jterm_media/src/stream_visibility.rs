@@ -10,8 +10,8 @@ use std::sync::{Arc, Weak};
 /// [`Self::finish_frame`] once after the entire window has been traversed.
 /// Call [`Self::discard_frame`] instead for a discarded UI pass. Use
 /// [`Self::hold`] when a pane still displays a retained frame. A hidden
-/// stream loses its audio lease permanently, even if scrollback still holds
-/// the raster.
+/// stream silences its device until the visible owner samples it again.
+/// Dropping the tracker permanently releases the remaining visible leases.
 pub struct VisibleStreamAudio<K> {
     players: Vec<VisiblePlayer<K>>,
 }
@@ -88,7 +88,9 @@ impl<K: Eq> VisibleStreamAudio<K> {
                 .panes
                 .retain_mut(|(_, visible)| std::mem::take(visible));
             if entry.panes.is_empty() {
-                entry.release();
+                if let Some(player) = entry.player.upgrade() {
+                    player.suspend_audio();
+                }
                 false
             } else {
                 entry.player.strong_count() != 0
@@ -97,18 +99,12 @@ impl<K: Eq> VisibleStreamAudio<K> {
     }
 }
 
-impl<K> VisiblePlayer<K> {
-    fn release(&self) {
-        if let Some(player) = self.player.upgrade() {
-            player.stop_audio();
-        }
-    }
-}
-
 impl<K> Drop for VisibleStreamAudio<K> {
     fn drop(&mut self) {
         for entry in &self.players {
-            entry.release();
+            if let Some(player) = entry.player.upgrade() {
+                player.stop_audio();
+            }
         }
     }
 }

@@ -160,7 +160,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 String::new()
             };
-            println!("{{\"stream\":{},\"input_bytes\":{},\"charged_bytes\":{},\"feed_us\":{},\"max_feed_us\":{},\"first_us\":{},\"frames\":{},\"shown\":{},\"changes_ms\":{:?}{trace_json}{ingress_json}}}",
+            let audio_json = match jterm_media::stream_audio_frames(image) {
+                Some((source, output)) => format!(
+                    r#","audio_frames":{{"source":{source},"output":{output},"rate":48000}}"#
+                ),
+                None => String::new(),
+            };
+            println!("{{\"stream\":{},\"input_bytes\":{},\"charged_bytes\":{},\"feed_us\":{},\"max_feed_us\":{},\"first_us\":{},\"frames\":{},\"shown\":{},\"changes_ms\":{:?}{trace_json}{ingress_json}{audio_json}}}",
                 image.is_stream(), bytes, image.retained_bytes(), feed.as_micros(), longest.as_micros(),
                 ready.as_micros(), last, shown, changes);
             return Ok(());

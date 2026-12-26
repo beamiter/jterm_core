@@ -35,7 +35,7 @@ fn a_fast_reattach_cannot_reopen_the_audio_gate_or_accept_late_stats() {
     assert_eq!(preroll_stream(&raster, now).unwrap().index, 1);
     assert!(player.state.lock().unwrap().origin.is_none());
     assert_eq!(sample_stream(&raster, now, true).unwrap().index, 1);
-    player.audio_clock(&b"0.55 M-A: 0\r"[..]);
+    player.audio_clock(&b"0.55 M-A: 0\r"[..], 0, (now, Duration::ZERO));
     let mut state = player.state.lock().unwrap();
     assert!(matches!(state.owner, AudioLease::Released));
     assert!(!state.awaiting_audio && state.audio.is_none());
@@ -73,7 +73,7 @@ fn audio_pipe_failure_releases_the_startup_wait_without_a_clock_jump() {
             state.awaiting_audio = true;
             state.origin = Some((start, Duration::ZERO));
         }
-        player.audio_clock(io::empty());
+        player.audio_clock(io::empty(), 0, (start, Duration::ZERO));
         let mut state = player.state.lock().unwrap();
         assert!(!state.awaiting_audio);
         let (at, pts) = state.origin.unwrap();
@@ -154,7 +154,12 @@ fn split_panes_and_retained_frames_keep_a_single_audio_owner_until_hidden() {
     assert!(visible.is_empty());
     assert!(matches!(
         player.state.lock().unwrap().owner,
-        AudioLease::Released
+        AudioLease::Suspended(_)
+    ));
+    sample_stream(&raster, Instant::now(), true).unwrap();
+    assert!(matches!(
+        player.state.lock().unwrap().owner,
+        AudioLease::Active(_)
     ));
 }
 
@@ -174,7 +179,7 @@ fn visibility_tracks_allocations_across_id_reuse_and_window_drop() {
     visible.finish_frame();
     assert!(matches!(
         player.state.lock().unwrap().owner,
-        AudioLease::Released
+        AudioLease::Suspended(_)
     ));
     assert!(matches!(
         replacement.state.lock().unwrap().owner,
@@ -185,6 +190,65 @@ fn visibility_tracks_allocations_across_id_reuse_and_window_drop() {
         replacement.state.lock().unwrap().owner,
         AudioLease::Released
     ));
+}
+
+#[test]
+fn only_a_visible_owner_resumes_and_old_device_eof_cannot_stop_the_new_one() {
+    let raster = claimed_raster();
+    let player = &stream(&raster).unwrap().player;
+    let now = Instant::now();
+    sample_stream(&raster, now, true).unwrap();
+    {
+        let mut state = player.state.lock().unwrap();
+        state.origin = Some((now, Duration::ZERO));
+        state.current.index = 24;
+        state.awaiting_audio = true;
+        state.audio = Some((now, Duration::from_secs(1)));
+    }
+    suspend_stream_audio(&raster);
+    suspend_stream_audio(&raster);
+    sample_stream(&raster, now, false).unwrap();
+    preroll_stream(&raster, now).unwrap();
+    {
+        let mut state = player.state.lock().unwrap();
+        assert!(matches!(state.owner, AudioLease::Suspended(_)));
+        assert_eq!(state.generation, 1);
+        assert!(!state.awaiting_audio && state.audio.is_none());
+        assert_eq!(state.position(now + IDLE), Duration::from_secs(1) + IDLE);
+    }
+    sample_stream(&raster, now, true).unwrap();
+    player.audio_clock(&b"0.02 M-A: 0\r"[..], 0, (now, Duration::ZERO));
+    {
+        let state = player.state.lock().unwrap();
+        assert!(matches!(state.owner, AudioLease::Active(_)));
+        assert!(state.audio.is_none());
+    }
+    suspend_stream_audio(&raster);
+    stop_stream_audio(&raster);
+    sample_stream(&raster, now, true).unwrap();
+    assert!(matches!(
+        player.state.lock().unwrap().owner,
+        AudioLease::Released
+    ));
+}
+
+#[test]
+fn hidden_stream_needs_progress_and_cannot_bypass_the_hidden_deadline() {
+    let player = Player::new(4, 24);
+    let mut state = player.state.lock().unwrap();
+    let start = Instant::now();
+    state.current.index = 1;
+    state.owner = AudioLease::Suspended(start);
+    state.visible = start;
+    state.progress = start;
+    assert!(state.idle_remaining(start + IDLE).is_zero());
+    state.progress = start + IDLE;
+    assert!(!state.idle_remaining(start + IDLE).is_zero());
+    state.visible = start + HIDDEN; // A mirror still sees the video.
+    state.progress = state.visible;
+    assert!(state.idle_remaining(state.visible).is_zero());
+    player.renew_audio(&mut state);
+    assert!(matches!(state.owner, AudioLease::Released));
 }
 
 #[test]
