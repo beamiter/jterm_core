@@ -76,23 +76,102 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     InlineRaster::from_frames(size.0, size.1, frames, NonZeroU32::new(1))
 }
 
-// VP8 I420, BT.601 studio range. Chroma planes can have padded strides.
+// BT.601 studio range. Each pair of adjacent I420 pixels shares its
+// chroma terms. Fold the rounding bias into the common luma term.
+fn chroma(u: u8, v: u8) -> impl Fn(u8) -> [u8; 4] {
+    let u = i32::from(u) - 128;
+    let v = i32::from(v) - 128;
+    let (r, g, b) = (409 * v, -100 * u - 208 * v, 516 * u);
+    move |luma| {
+        let y = 298 * (i32::from(luma) - 16) + 128;
+        let channel = |c: i32| ((y + c) >> 8).clamp(0, 255) as u8;
+        [channel(r), channel(g), channel(b), 255]
+    }
+}
+
 fn rgba(picture: Picture<'_>) -> Vec<u8> {
-    let mut pixels = Vec::with_capacity(picture.width as usize * picture.height as usize * 4);
-    let channel = |v: i32| ((v + 128) >> 8).clamp(0, 255) as u8;
-    for row in 0..picture.height as usize {
-        for col in 0..picture.width as usize {
-            let chroma = row / 2 * picture.uv_stride + col / 2;
-            let y = 298 * (i32::from(picture.y[row * picture.y_stride + col]) - 16);
-            let u = i32::from(picture.u[chroma]) - 128;
-            let v = i32::from(picture.v[chroma]) - 128;
-            pixels.extend_from_slice(&[
-                channel(y + 409 * v),
-                channel(y - 100 * u - 208 * v),
-                channel(y + 516 * u),
-                255,
-            ]);
+    let width = picture.width as usize;
+    let cw = width.div_ceil(2);
+    let mut pixels = vec![0; width * picture.height as usize * 4];
+    for (row, dst) in pixels.chunks_exact_mut(width * 4).enumerate() {
+        // Slice only the visible part of each independently padded plane.
+        let y_start = row * picture.y_stride;
+        let uv_start = row / 2 * picture.uv_stride;
+        let y = &picture.y[y_start..y_start + width];
+        let u = &picture.u[uv_start..uv_start + cw];
+        let v = &picture.v[uv_start..uv_start + cw];
+        let (pairs, tail) = y.as_chunks::<2>();
+        let (colors, last) = dst.as_chunks_mut::<8>();
+        for ((&[left, right], out), (&cb, &cr)) in pairs.iter().zip(colors).zip(u.iter().zip(v)) {
+            let convert = chroma(cb, cr);
+            out[..4].copy_from_slice(&convert(left));
+            out[4..].copy_from_slice(&convert(right));
+        }
+        if let &[luma] = tail {
+            let convert = chroma(u[cw - 1], v[cw - 1]);
+            last.copy_from_slice(&convert(luma));
         }
     }
     pixels
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Scalar oracle using the original per-pixel I420 offsets and rounding.
+    fn reference(p: Picture<'_>) -> Vec<u8> {
+        let channel = |value: i32| ((value + 128) >> 8).clamp(0, 255) as u8;
+        let mut result = Vec::new();
+        for row in 0..p.height as usize {
+            for col in 0..p.width as usize {
+                let offset = row / 2 * p.uv_stride + col / 2;
+                let y = 298 * (i32::from(p.y[row * p.y_stride + col]) - 16);
+                let u = i32::from(p.u[offset]) - 128;
+                let v = i32::from(p.v[offset]) - 128;
+                result.extend_from_slice(&[
+                    channel(y + 409 * v),
+                    channel(y - 100 * u - 208 * v),
+                    channel(y + 516 * u),
+                    255,
+                ]);
+            }
+        }
+        result
+    }
+
+    #[test]
+    fn paired_rgba_matches_scalar_on_odd_edges_and_padded_planes() {
+        for width in [1usize, 2, 3, 15, 16, 17, 63, 64, 65, 257] {
+            for height in [1usize, 2, 3, 16, 17] {
+                for padding in [0, 7] {
+                    let cw = width.div_ceil(2);
+                    let y_stride = width + padding;
+                    let uv_stride = cw + 3 * padding;
+                    // The last row need not have trailing padding.
+                    let y_len = (height - 1) * y_stride + width;
+                    let uv_len = (height.div_ceil(2) - 1) * uv_stride + cw;
+                    let plane = |len, step, start| {
+                        (0..len)
+                            .map(|i: usize| (i * step + start) as u8)
+                            .collect::<Vec<_>>()
+                    };
+                    let picture = Picture {
+                        width: width as u32,
+                        height: height as u32,
+                        y_stride,
+                        uv_stride,
+                        y: &plane(y_len, 71, 16),
+                        u: &plane(uv_len, 17, 0),
+                        v: &plane(uv_len, 99, 255),
+                    };
+                    assert_eq!(
+                        rgba(picture),
+                        reference(picture),
+                        "{width}x{height} + {padding}"
+                    );
+                }
+            }
+        }
+    }
 }
