@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the opt-in continuation and process witness without claiming GUI acceptance."""
+"""Exercise sidebar continuation, process checks and merge traces without claiming GUI acceptance."""
 import http.client
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
@@ -11,6 +11,7 @@ import tempfile
 import threading
 import types
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "sidebar", Path(__file__).with_name("native-codex-sidebar-smoke.py"))
@@ -129,6 +130,116 @@ class ColdEditTests(unittest.TestCase):
             finally:
                 os.close(slave)
                 os.close(master)
+
+
+class SidebarDisplayTests(unittest.TestCase):
+    """Exercise the desktop driver's acceptance conditions without an X server."""
+
+    def test_aether_waits_for_the_welcome_card_to_leave_before_focusing_the_pty(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "view.png"
+            frames = iter(["black", "welcome", "welcome", "black", "shell"])
+            events = []
+
+            def screenshot(_name):
+                frame = next(frames)
+                events.append(frame)
+                image = sidebar.Image.new("L", (1592, 850))
+                if frame != "black":
+                    image.putpixel((130, 160), 200)
+                if frame == "welcome":
+                    sidebar.ImageDraw.Draw(image).rectangle((700, 400, 850, 440), fill=220)
+                image.save(path)
+                return path
+
+            desktop = mock.Mock(app=None)
+            desktop.screenshot.side_effect = screenshot
+            desktop.key.side_effect = events.append
+            desktop.click.side_effect = lambda *_: events.append("focus")
+            with mock.patch.object(sidebar.time, "sleep"):
+                sidebar.open_aether_terminal(desktop)
+            self.assertEqual(events, ["black", "welcome", "ctrl+shift+t",
+                                      "welcome", "black", "shell", "focus"])
+
+    def test_hovered_link_requires_a_second_aligned_blue_link(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "reply.png"
+            desktop = mock.Mock()
+            desktop.screenshot.return_value = path
+            for hover, normal, offset, valid in [
+                    ((119, 129, 138), (78, 104, 143), 0, True),  # GTK
+                    ((217, 229, 239), (137, 180, 250), 0, True),  # WebKit
+                    ((217, 229, 239), (217, 229, 239), 0, False),
+                    ((217, 229, 239), (137, 180, 250), 6, False)]:
+                image = sidebar.Image.new("RGB", (600, 440))
+                draw = sidebar.ImageDraw.Draw(image)
+                draw.line((100, 130, 249, 130), hover)
+                draw.line((100 + offset, 250, 267 + offset, 250), normal)
+                image.save(path)
+                self.assertEqual(sidebar.file_links(desktop, "reply"),
+                                 [(175, 126), (184, 246)] if valid else None)
+
+    def run_trace(self, *, unmerged=False, copied=False, stale=False, lost=""):
+        source = Path("/fixture/文  档.rs")
+        first = "[文  档.rs:42-45](/fixture/文%20%20档.rs#L42-L45)"
+        second = "[文  档.rs:46-49](/fixture/文%20%20档.rs#L46-L49)"
+        merged = "[文  档.rs:42-49](/fixture/文%20%20档.rs#L42-L49)"
+        lines = [f"fn example_0{i}() {{}}\n" for i in range(42, 50)]
+        code = "\n\n```rust\n" + "".join(lines) + "```"
+        portable = "` 文  档.rs:42-49 `" + code
+        slot = "` 文  档.rs:46-49 `\n\n```rust\n" + "".join(lines[4:]) + "```"
+        trace = iter([
+            ("a", None), ("l", first), ("Escape", None), ("y", second),
+            ("a", None), ("l", first + "\n" + second), ("0", "File 1 · " + portable),
+            ("2", slot), ("9", portable if copied else None), ("2", slot if unmerged else None),
+            ("1", portable), ("w", merged + code), ("a", None), ("l", merged + "\n" + second),
+            ("9", None), ("l", merged), ("w", None if stale else merged + code),
+            ("u", None), ("l", merged if lost == "u" else None),
+            ("a", None), ("l", merged + "\n" + second if lost == "ul" else second),
+        ])
+        desktop = mock.Mock(app=None, env={})
+        board = types.SimpleNamespace(stdout=None)
+
+        def key(name):
+            expected, copied_text = next(trace)
+            self.assertEqual(name, expected)
+            if copied_text is not None:
+                board.stdout = copied_text
+
+        def read_now(read, label, *_args, **_kwargs):
+            result = read()
+            if not result:
+                raise TimeoutError(label)
+            return result
+
+        desktop.key.side_effect = key
+        desktop.command.return_value = board
+        with (mock.patch.object(sidebar.time, "sleep"),
+              mock.patch.object(sidebar, "wait_for", read_now),
+              mock.patch.object(sidebar, "file_links", return_value=[(3, 4), (5, 6)]),
+              mock.patch.object(sidebar.subprocess, "run",
+                                side_effect=lambda *a, **kw: setattr(board, "stdout", kw["input"]))):
+            absent = mock.Mock()
+            absent.exists.return_value = False
+            result = sidebar.check_merge_excerpts(desktop, source, absent, absent)
+        desktop.click.assert_called_once_with(5, 6)
+        self.assertIsNone(next(trace, None))
+        return result
+
+    def test_merge_requires_slot_reuse_and_exact_fresh_exports(self):
+        self.assertEqual(self.run_trace()["merged_lines"], [42, 49])
+        with self.assertRaisesRegex(RuntimeError, "released slot"):
+            self.run_trace(unmerged=True)
+        with self.assertRaisesRegex(RuntimeError, "Merging adjacent"):
+            self.run_trace(copied=True)
+        with self.assertRaisesRegex(TimeoutError, "source after overlap"):
+            self.run_trace(stale=True)
+
+    def test_unhandled_drop_and_lost_empty_export_cannot_both_pass(self):
+        with self.assertRaisesRegex(RuntimeError, "Dropping the merged excerpt"):
+            self.run_trace(lost="u")
+        with self.assertRaisesRegex(TimeoutError, "only the second range"):
+            self.run_trace(lost="ul")
 
 
 if __name__ == "__main__":

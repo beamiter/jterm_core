@@ -4,8 +4,9 @@
 Run inside a private Xvfb session, or use --backend wayland on a private
 Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
-supplies its normal PTY identity. Clipboard tests (--open-files, --enter-files, --cold-edit-files, --collection and
---image-clipboard) start their own private Xvfb desktop.
+supplies its normal PTY identity. Clipboard tests (--open-files, --enter-files,
+--cold-edit-files, --collection, --merge-excerpts and --image-clipboard)
+start their own private Xvfb desktop.
 --sandbox-hover also checks the pointer over and beside visible Codex artifact
 links on a private Xvfb display. It requires python-xlib and XFIXES.
 """
@@ -119,7 +120,7 @@ def is_cold_edit_followup(base, body):
 
 
 def preview_response(base, image, second=None, *, inline=False, files=False, sandbox=None,
-                     cold_edit=False):
+                     cold_edit=False, merge=False):
     class SidebarHandler(base.Handler):
         def do_POST(self):
             fixture = self.server.fixture
@@ -183,7 +184,12 @@ def preview_response(base, image, second=None, *, inline=False, files=False, san
             body = f"[{LINK}]({image})"
             if inline:
                 body = f"### New interface\n\n!{body}\n\n- Caption following the preview"
-            if files:
+            if merge:
+                body += ("\n\nCollect lines 42–45."
+                         "\n\nThen collect lines 46–49 from the same source."
+                         "\n\nMerge the two ranges locally."
+                         f"\n\n[{SECOND_LINK}]({second})")
+            elif files:
                 body += ("\n\nOpen the Rust source in Vim."
                          "\n\nQuit Vim to return to this session."
                          "\n\nThen open the TSX file with the desktop viewer."
@@ -482,6 +488,14 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
     env[f"{app_name.upper()}_SHELL"] = env["SHELL"]
     config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
     config_dir.mkdir(mode=0o700)
+    if app_name == "aether":
+        # A private X server has no shared companion coordinator.
+        workbench = config_dir / "workbench.json"
+        workbench.touch(mode=0o600)
+        workbench.write_text(json.dumps({"shared_eva": False}))
+        if backend == "x11":
+            # Xvfb has no DMA-BUF output for the embedded WebKit view.
+            env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
     dimension_type = ".0" if app_name == "ember" else ""
     width, height = initial_size
     config = (f'shell = {json.dumps(env["SHELL"])}\nterminal_mode = "{mode}"\n'
@@ -538,7 +552,11 @@ class NativeWindow:
 
     def screenshot(self, name):
         path = self.output / f"{name}.png"
-        self.command("import", "-window", self.window, str(path))
+        # Xvfb supplies 8-bit RGB. A low PNG compression level keeps frequent
+        # pixel probes from spending most of their timeout encoding the file.
+        self.command("import", "-window", self.window, "-depth", "8",
+                     "-define", "png:compression-level=1", "-define", "png:compression-filter=0",
+                     f"png24:{path}")
         return path
 
     def resize(self, size):
@@ -780,8 +798,7 @@ def exercise(app, app_name, env, output, second_size=None, backend="x11", pointe
 
     if app_name == "aether":
         # Open an ordinary local terminal and launch the fixture shell through it.
-        desktop.key("ctrl+shift+t")
-        time.sleep(1.25)
+        open_aether_terminal(desktop)
         launch = ["env", *(f"{key}={env[key]}" for key in ("CODEX_HOME", "NO_PROXY", "no_proxy")),
                   env["SHELL"]]
         desktop.type(shlex.join(launch), delay="2")
@@ -1052,6 +1069,31 @@ def open_session_preview(desktop, app_name, directory, label, active, inactive, 
             "original_placement": placement, "paint_grid": pixels, "calibration_grid": grid}
 
 
+def open_aether_terminal(desktop):
+    """Wait for WebKit before issuing the shortcut, then focus the new PTY."""
+    def painted(name, terminal=False):
+        with Image.open(desktop.screenshot(name)) as image:
+            gray = image.convert("L")
+        if gray.crop((90, 120, 920, 480)).getextrema()[1] <= 50:
+            return False
+        if not terminal:
+            return True
+        # The welcome card stays on screen during "Opening local shell".
+        # Wait for the empty terminal canvas instead of typing into that card.
+        w, h = gray.size
+        body = gray.crop((w * 35 // 100, h * 30 // 100, w * 85 // 100, h * 75 // 100))
+        return sum(body.histogram()[140:]) < 200
+
+    # The GTK shell can be mapped seconds before the WebKit view accepts
+    # events. Never send the launch command into a blank application window.
+    wait_for(lambda: painted("aether-initial"), "Aether workbench", desktop.app, timeout=40)
+    desktop.key("ctrl+shift+t")
+    time.sleep(1.5)
+    wait_for(lambda: painted("aether-terminal", True), "Aether terminal", desktop.app, timeout=40)
+    desktop.click(610, 315)
+    time.sleep(.3)
+
+
 def launch_aether_session(desktop, profile):
     command = ["env", *(f"{key}={profile[key]}" for key in SESSION_ENV), profile["SHELL"]]
     desktop.type(shlex.join(command), delay="2")
@@ -1072,8 +1114,7 @@ def exercise_sessions(desktop, app_name, first, second, profiles):
         return session
 
     def open_aether_tab(profile):
-        desktop.key("ctrl+shift+t")
-        time.sleep(1.25)
+        open_aether_terminal(desktop)
         launch_aether_session(desktop, profile)
 
     if app_name == "aether":
@@ -1185,8 +1226,7 @@ def exercise_panes(desktop, app_name, first, second, profiles, split, initial, r
         time.sleep(.3)
 
     if app_name == "aether":
-        desktop.key("ctrl+shift+t")
-        time.sleep(1.25)
+        open_aether_terminal(desktop)
     desktop.key("ctrl+shift+d" if stacked else "ctrl+shift+e")
     time.sleep(.85)
     click_pane(True)
@@ -1305,17 +1345,23 @@ def file_links(desktop, name):
         for x in range(image.width * 2 // 3):
             r, g, b = pixels[x, y]
             # GTK can paint an antialiased underline as pale as (83, 109, 151).
-            if b > 125 and b - g > 20 and g - r > 16:
+            blue = b > 125 and b - g > 20 and g - r > 16
+            # Codex 0.180 renders the hovered link in white. WebKit can
+            # retain that hover even after opening the corresponding file.
+            if blue or (105 < r <= g <= b and b - r < 35):
                 if start is None:
                     start = x
+                    normal = blue
             elif start is not None:
                 if x - start > 70 and (not links or y - links[-1][1] > 12):
-                    links.append(((x + start) // 2, y - 4))
+                    links.append(((x + start) // 2, y - 4, start, normal))
                 start = None
-    # The sidebar in Aether has shorter button borders in the same blue.
-    for index, (x, y) in enumerate(links):
-        for xx, yy in links[index + 1:]:
-            if 75 <= yy - y <= 240 and 3 <= xx - x <= 20:
+    # Both labels start in the same column and differ by two characters.
+    # Never accept two neutral rules or a lone sidebar button as links.
+    for index, (x, y, start, normal) in enumerate(links):
+        for xx, yy, left, other in links[index + 1:]:
+            if ((normal or other) and abs(left - start) <= 3
+                    and 75 <= yy - y <= 240 and 3 <= xx - x <= 20):
                 return [(x, y), (xx, yy)]
 
 
@@ -1364,19 +1410,22 @@ def double_click_file_tab(desktop):
     desktop.command("xdotool", "click", "--repeat", "2", "--delay", "175", "1")
 
 
-def check_collection(desktop, source, page, link, vim, system, first_tab):
-    """Start on the highlighted Rust preview with a private clipboard."""
+def collection_controls(desktop):
     app, env = desktop.app, desktop.env
+    marker = None
 
     def clipboard():
         return desktop.command("xclip", "-selection", "clipboard", "-o",
                                check=False).stdout
 
     def sentinel():
-        subprocess.run(["xclip", "-selection", "clipboard"], input="collection-sentinel",
+        nonlocal marker
+        # A previous xclip owner can be visible until the new one claims X11.
+        marker = f"collection-sentinel-{time.monotonic_ns()}"
+        subprocess.run(["xclip", "-selection", "clipboard"], input=marker,
                        text=True, env=env, check=True, stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL, timeout=6)
-        wait_for(lambda: clipboard() == "collection-sentinel",
+        wait_for(lambda: clipboard() == marker,
                  "collection clipboard sentinel", app, timeout=4)
 
     step = 0
@@ -1389,9 +1438,94 @@ def check_collection(desktop, source, page, link, vim, system, first_tab):
         desktop.screenshot(f"collection-{step:02}-{key}")
 
     def unchanged(label):
-        if clipboard() != "collection-sentinel":
+        if clipboard() != marker:
             raise RuntimeError(label + " changed the clipboard")
 
+    return clipboard, sentinel, gesture, unchanged
+
+
+def check_merge_excerpts(desktop, source, vim, system):
+    """Prove that 9 merges real slots while 0 leaves both ranges intact."""
+    app = desktop.app
+    clipboard, sentinel, gesture, unchanged = collection_controls(desktop)
+
+    def reference(first, last):
+        path = str(source).replace(" ", "%20")
+        return f"[{source.name}:{first}-{last}]({path}#L{first}-L{last})"
+
+    def code(first, last):
+        lines = "".join(f"fn example_{n:03}() {{}}\n" for n in range(first, last + 1))
+        return f"\n\n```rust\n{lines}```"
+
+    def expect(key, value, label):
+        # Require a fresh write even if a previous probe copied the same text.
+        sentinel()
+        gesture(key)
+        try:
+            wait_for(lambda: clipboard() == value, label, app, timeout=5)
+        except TimeoutError as error:
+            raise TimeoutError(f"{error}. Private clipboard after {key}: {clipboard()!r}") from error
+
+    first = reference(42, 45)
+    second = reference(46, 49)
+    combined = reference(42, 49)
+    portable = f"` {source.name}:42-49 `" + code(42, 49)
+    sentinel()
+    gesture("a")
+    unchanged("Collecting the first range")
+    expect("l", first, "first range")
+    desktop.key("Escape")
+    time.sleep(.4)
+    _, point = wait_for(lambda: file_links(desktop, "merge-links"), "adjacent link", app)
+    desktop.click(*point)
+    # Both links activate the same tab. Its position cannot be used as a
+    # witness for the new highlight. Verify the selection via its exact link.
+    time.sleep(.65)
+    expect("y", second, "second highlight")
+    sentinel()
+    gesture("a")
+    unchanged("Collecting the adjacent range")
+    expect("l", first + "\n" + second, "two unmerged ranges in order")
+    expect("0", "File 1 · " + portable, "portable export of both ranges")
+    expect("2", f"` {source.name}:46-49 `" + code(46, 49), "second slot after export")
+    sentinel()
+    gesture("9")
+    unchanged("Merging adjacent ranges")
+    gesture("2")
+    unchanged("Copying the released slot")
+    expect("1", portable, "merged slot without a directory")
+    expect("w", combined + code(42, 49), "merged link and exact source lines")
+    # Re-adding the active highlight exercises a contained overlap. The
+    # combined excerpt must survive without duplicate lines or a second slot.
+    sentinel()
+    gesture("a")
+    unchanged("Collecting a contained range")
+    expect("l", combined + "\n" + second, "reused second slot")
+    sentinel()
+    gesture("9")
+    unchanged("Merging overlapping ranges")
+    expect("l", combined, "one remaining link")
+    expect("w", combined + code(42, 49), "merged source after overlap")
+    sentinel()
+    gesture("u")
+    gesture("l")
+    unchanged("Dropping the merged excerpt")
+    # A lost u followed by a lost l would also leave the sentinel intact.
+    # Re-add the still-highlighted range. No merged slot may precede it.
+    gesture("a")
+    unchanged("Re-adding after dropping the merged excerpt")
+    expect("l", second, "only the second range after dropping the merged excerpt")
+    if vim.exists() or system.exists():
+        raise RuntimeError("Merging excerpts launched an editor or viewer")
+    return {"merge_adjacent": True, "merge_overlap": True, "merged_lines": [42, 49],
+            "export_preserved_slots": True, "slot_reused": True,
+            "merge_preserved_clipboard": True, "drop_merged": True}
+
+
+def check_collection(desktop, source, page, link, vim, system, first_tab):
+    """Start on the highlighted Rust preview with a private clipboard."""
+    app = desktop.app
+    clipboard, sentinel, gesture, unchanged = collection_controls(desktop)
     rust_reference = f"[{source.name}:42-45]({link})"
     page_reference = f"[{page.name}:1]({page}#L1)"
     rust_quote = rust_reference + "\n\n```rust\n" + "".join(
@@ -1716,6 +1850,10 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
         time.sleep(.2)
     desktop.key("e")
     desktop.type(COLD_EDIT_PROMPT[1:], delay="60")
+    # Wait for Codex's paste-burst timer to settle before a single Return.
+    # Otherwise a congested desktop can leave the newline in the draft.
+    time.sleep(.35)
+    desktop.screenshot("cold-draft")
     desktop.key("Return")
     fixture.wait_receipt("cold-edit-prompt-received", timeout=12)
     fixture.wait_receipt("cold-edit-completed-flushed", timeout=6)
@@ -1732,17 +1870,20 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
 
 
 def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
-                hover=False, collection_helper=None, enter_files=False, cold_edit=False):
+                hover=False, collection_helper=None, enter_files=False, cold_edit=False, merge=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
-        source = work / "文 档.rs"
+        source = work / ("文  档.rs" if merge else "文 档.rs")
         # A unique row also exercises narrow layouts without line numbers.
         source.write_text("".join(f"fn example_{n:03}() {{}}\n" for n in range(1, 101)))
         page = work / "application.TSX"
         page.write_text("export const App = () => <div />;\n")
         link = str(source).replace(" ", "%20") + "#L42-L45"
         second_link = f"{page}#L1" if collection else page
-        fixture.server.RequestHandlerClass = preview_response(base, link, second_link, files=True, sandbox=sandbox, cold_edit=cold_edit)
+        if merge:
+            second_link = str(source).replace(" ", "%20") + "#L46-L49"
+        fixture.server.RequestHandlerClass = preview_response(
+            base, link, second_link, files=True, sandbox=sandbox, cold_edit=cold_edit, merge=merge)
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
@@ -1776,13 +1917,16 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         with native_app(name, binary, output, env, work, mode, renderer) as (app, env):
             desktop = NativeWindow(app, env, output, (1592, 850))
             if name == "aether":
-                desktop.key("ctrl+shift+t")
-                time.sleep(1.25)
+                open_aether_terminal(desktop)
                 args = ["env", *(f"{key}={env[key]}" for key in ("CODEX_HOME", "NO_PROXY", "no_proxy")),
                         env["SHELL"]]
                 desktop.type(shlex.join(args), delay="2")
                 desktop.key("Return")
-            wait_for(lambda: fixture.claimed, "local Codex response", app)
+                desktop.screenshot("terminal-launch")
+            # Aether adds a cold WebKit shell and a second process launch
+            # before the CLI can contact the private Responses server.
+            wait_for(lambda: fixture.claimed, "local Codex response", app,
+                     timeout=45 if name == "aether" else 22)
             if sandbox:
                 fixture.wait_receipt("response-completed-flushed")
                 time.sleep(2)
@@ -1795,11 +1939,18 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             if cold_edit:
                 return check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex)
             desktop.click(*first)
+            # Codex 0.180 highlights a hovered link in white. Move within the
+            # conversation so both blue underlines can be found after opening
+            # the reader, including on hosts whose chat width stays unchanged.
+            desktop.command("xdotool", "mousemove", "--window", desktop.window,
+                            str(first[0] + 180), str(first[1]))
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
                                  "the first file tab to become active", app, timeout=6)
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
 
+            if merge:
+                return check_merge_excerpts(desktop, source, vim, system)
             if collection:
                 return check_collection(desktop, source, page, link, vim, system, first_tab)
 
@@ -1898,6 +2049,8 @@ def main(*, collection_helper=None):
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--collection", action="store_true",
                        help="collect code ranges, verify bundles and reject changed source files")
+    cases.add_argument("--merge-excerpts", action="store_true",
+                       help="merge real adjacent and overlapping excerpts, then reuse a freed slot")
     cases.add_argument("--sandbox-hover", action="store_true",
                        help="also check artifact pointer feedback with XFIXES")
     cases.add_argument("--sandbox-links", action="store_true",
@@ -1927,8 +2080,9 @@ def main(*, collection_helper=None):
     args = parser.parse_args()
     if args.sandbox_hover:
         args.sandbox_links = True
-    if (args.open_files or args.enter_files or args.cold_edit_files or args.collection
-            or args.image_clipboard or args.sandbox_links):
+    file_case = (args.open_files or args.enter_files or args.cold_edit_files or args.collection
+                 or args.merge_excerpts)
+    if file_case or args.image_clipboard or args.sandbox_links:
         if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
             parser.error("file tests require X11 and clipboard tests also require xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
@@ -1985,10 +2139,11 @@ def main(*, collection_helper=None):
                         path.touch()
                     result.update(check_files(base, name, binary, output / name, cli, args.mode,
                                               args.ember_renderer, sandbox=paths, hover=args.sandbox_hover))
-            elif args.open_files or args.enter_files or args.cold_edit_files or args.collection:
+            elif file_case:
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
                                           collection=args.collection, collection_helper=collection_helper,
-                                          enter_files=args.enter_files, cold_edit=args.cold_edit_files))
+                                          enter_files=args.enter_files, cold_edit=args.cold_edit_files,
+                                          merge=args.merge_excerpts))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,

@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""Offline checks for the desktop suite's result aggregation."""
+import argparse
+import contextlib
+import importlib.util
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("desktop", Path(__file__).with_name("native-desktop-smoke.py"))
+desktop = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(desktop)
+
+
+class DesktopSuite(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = Path(root.name)
+        self.binary = self.root / "test app"
+        self.binary.write_bytes(b"version 1")
+        self.digest = desktop.sha256(self.binary)
+        self.args = argparse.Namespace(output=self.root / "out", codex=None, jvide_root=None)
+        self.quick = dict(binary_sha256=self.digest, pty_bytes=10,
+                          passed="filtered slot url artifact anchor boundary frozen refreshed empty".split())
+
+    def report(self, data, case="typing", digest=None):
+        file = "result.json" if case == "jvide" else "summary.json"
+        (self.root / file).write_text(json.dumps(data))
+        desktop.check_report(self.root, case, "forge", digest or self.digest)
+
+    def test_partial_or_mismatched_results_are_failures(self):
+        row = dict(binary_sha256=self.digest, passed=5, total=5, received_bytes=130, expected_bytes=130)
+        self.report({"forge": row})
+        for change in (dict(passed=4), dict(passed=1, total=1), dict(expected_bytes=0, received_bytes=0),
+                       dict(received_bytes=131), dict(binary_sha256="other")):
+            with self.assertRaises(ValueError):
+                self.report({"forge": {**row, **change}})
+
+    def test_quick_select_requires_each_case_and_return_to_pty(self):
+        self.report({"forge": self.quick}, "quick-select")
+        passed = self.quick["passed"]
+        for change in (dict(passed=[]), dict(passed=["filtered"], pty_bytes=2),
+                       dict(passed=passed[:-1] + [passed[0]]), dict(pty_bytes=len(passed))):
+            with self.assertRaises(ValueError):
+                self.report({"forge": {**self.quick, **change}}, "quick-select")
+
+    def test_sidebar_needs_evidence_for_the_requested_workflow(self):
+        base = dict(sha256=self.digest, status="pass")
+        merge = dict(merge_adjacent=True, merge_overlap=True, merged_lines=[42, 49],
+                     export_preserved_slots=True, slot_reused=True, merge_preserved_clipboard=True,
+                     drop_merged=True)
+        edit = dict(cold_edit_selection="main.rs", returned_to_codex=True, same_cli_pty=True,
+                    followup_received=True, clipboard_preserved=True)
+        for case, evidence, other, wrong in (
+                ("merge-excerpts", merge, edit, dict(merged_lines=[42, 45])),
+                ("cold-edit-files", edit, merge, dict(cold_edit_selection=""))):
+            row = {**base, **evidence}
+            self.report({"frontends": {"forge": row}}, case)
+            for invalid in (base, {**base, **other}, {**row, "sha256": "other"}, {**row, **wrong}):
+                with self.assertRaises(ValueError):
+                    self.report({"frontends": {"forge": invalid}}, case)
+            for field in evidence:
+                with self.subTest(case=case, field=field), self.assertRaises(ValueError):
+                    self.report({"frontends": {"forge": {**row, field: False}}}, case)
+
+    def test_both_vim_sessions_need_the_hosts_palette_and_title(self):
+        tty = dict(host="Forge", project=1, tui=1, bridge=False, title_offer=True, title_sync=True,
+                   focus=True, background="dark", host_background="dark")
+        checks = ["Chinese edit", "saved Chinese text", "jvide reopened at 4:5",
+                  "vim-status exit status 0", "jvide-status exit status 7"]
+        result = dict(host="forge", display="x11", checks=checks, vim=tty, jvide=tty)
+        self.report(result, "jvide")
+        for change in (dict(display="wayland"), dict(checks=checks[:-1]), dict(checks=checks[1:])):
+            with self.assertRaises(ValueError):
+                self.report({**result, **change}, "jvide")
+        for session in ("vim", "jvide"):
+            for change in (dict(title_offer=False), dict(background="light"), dict(host_background=""),
+                           dict(host="other"), dict(bridge=True), dict(project=0)):
+                with self.assertRaises(ValueError):
+                    self.report({**result, session: {**tty, **change}}, "jvide")
+
+    def test_case_failure_preserves_evidence_and_runs_next_case(self):
+        def invoke(command, stdout, **kwargs):
+            output = Path(command[-1])
+            if output.name == "typing":
+                print("example failure", file=stdout)
+                raise subprocess.CalledProcessError(1, command)
+            output.mkdir()
+            (output / "summary.json").write_text(json.dumps({"forge": self.quick}))
+
+        with patch.object(subprocess, "run", side_effect=invoke), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(desktop.run(self.args, {"forge": self.binary}), 1)
+        out = self.args.output
+        results = json.loads((out / "summary.json").read_text())["forge"]["cases"]
+        self.assertEqual(results["typing"]["status"], "fail")
+        self.assertEqual(results["quick-select"]["status"], "pass")
+        self.assertIn("example failure", (out / "forge/typing.log").read_text())
+
+    def test_chinese_keyboard_setup_is_scoped_to_the_private_vim_session(self):
+        destination = self.root / "project's desktop"
+        marker = self.root / "mapping"
+        fake = self.root / "fake xmodmap"
+        fake.write_text('#!/bin/sh\nprintf "%s" "$*" > "$MARKER"\n')
+        fake.chmod(0o700)
+        with patch.dict(os.environ, VIM9_TEST_VIM="/bin/echo"), \
+             patch.object(desktop.shutil, "which", return_value=str(fake)), \
+             desktop.vim_environment(destination) as env:
+            vim = Path(env["VIM9_TEST_VIM"])
+            self.assertEqual(os.environ["VIM9_TEST_VIM"], "/bin/echo")
+            fixture = dict(MARKER=str(marker), TEST_TERMINAL="1",
+                           TEST_ROOT=str(destination / "project"), DISPLAY=":99")
+            for wrong in (dict(TEST_ROOT="/"), dict(TEST_TERMINAL="0"), dict(DISPLAY="remote:1")):
+                result = subprocess.run([vim], env={**fixture, **wrong})
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(marker.exists())
+            self.assertEqual(subprocess.check_output([vim, "a b.py"], env=fixture), b"a b.py\n")
+            for symbol in ("U4E2D", "U6587"):
+                self.assertIn(symbol, marker.read_text())
+        self.assertFalse(vim.exists())
+
+    def test_nested_runner_never_reuses_the_callers_display(self):
+        inherited = dict(DISPLAY=":1", WAYLAND_DISPLAY="wayland-1", PYTHONOPTIMIZE="1",
+                         DBUS_SESSION_BUS_ADDRESS="existing", JTERM_PRIVATE_PTY_TEST="1",
+                         JTERM_PRIVATE_QUICK_SELECT_TEST="1", JTERM_PRIVATE_CLIPBOARD_TEST="1")
+        with patch.dict(os.environ, inherited):
+            env = desktop.driver_environment()
+            self.assertTrue(inherited.keys().isdisjoint(env))
+            self.assertEqual(os.environ["DISPLAY"], ":1")
+
+
+if __name__ == "__main__":
+    unittest.main()

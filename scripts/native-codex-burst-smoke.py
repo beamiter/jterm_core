@@ -68,6 +68,7 @@ def redraw_helper(output, hold_ms=DEFAULT_HOLD_MS):
     # below the native one-second watchdog even for the 450 ms regression.
     timeout_ns = max(180, min(800, 2 * hold_ms)) * 1_000_000
     parent = os.getppid()
+    (output / "pulse.ready").touch()
     while parent > 1 and os.getppid() == parent:
         request = output / "pulse.request"
         if not request.exists():

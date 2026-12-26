@@ -75,6 +75,9 @@ class RedrawTests(unittest.TestCase):
                 stdout=output, stdin=subprocess.DEVNULL)
         self.addCleanup(self.helper.wait, timeout=3)
         self.addCleanup(self.helper.terminate)
+        # Keep cold Python imports out of the two-second PTY pulse deadline.
+        burst.sidebar.wait_for((self.root / "pulse.ready").exists,
+                               "redraw helper startup", self.helper, timeout=15)
         self.keys = []
 
     def enter_tempdir(self):
