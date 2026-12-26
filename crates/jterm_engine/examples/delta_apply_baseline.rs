@@ -1,8 +1,12 @@
 //! Isolate the receiver cost of applying an already constructed frame delta.
+//! Use `--receiver` for sequential updates with and without a retained snapshot.
 //! Measure latency with a normal allocator, then rebuild with
 //! `JTERM_COUNT_ALLOCS=1` to count allocation calls and requested bytes.
 
-use jterm_engine::{frame::Limits, terminal::Terminal};
+use jterm_engine::{
+    frame::{Limits, Receiver},
+    terminal::Terminal,
+};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     hint::black_box,
@@ -82,11 +86,22 @@ fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
     for _ in 0..128 {
         apply();
     }
+    time_updates(rows, cols, scenario, delta.rows.len(), reps, |_| apply());
+}
+
+fn time_updates(
+    rows: usize,
+    cols: usize,
+    scenario: &str,
+    changed_rows: usize,
+    reps: usize,
+    mut apply: impl FnMut(usize),
+) {
     ALLOCS.store(0, Relaxed);
     BYTES.store(0, Relaxed);
     let start = Instant::now();
-    for _ in 0..reps {
-        apply();
+    for step in 0..reps {
+        apply(step);
     }
     let elapsed = start.elapsed().as_nanos();
     let allocations = ALLOCS.load(Relaxed);
@@ -102,9 +117,67 @@ fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
         String::new()
     };
     println!(
-        "{rows},{cols},{scenario},{},{reps},{elapsed},{allocation_calls},{requested_bytes}",
-        delta.rows.len()
+        "{rows},{cols},{scenario},{changed_rows},{reps},{elapsed},{allocation_calls},{requested_bytes}"
     );
+}
+
+// Build consecutive revisions outside the measured loop. Keeping only the
+// deltas leaves the receiver free to reuse uniquely held tables.
+fn measure_receiver(rows: usize, cols: usize, scenario: &str, retained: bool, reps: usize) {
+    let mut terminal = Terminal::new(rows, cols).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    let changed = if scenario == "dense" { rows } else { 1 };
+    let paint = |terminal: &mut Terminal, step| {
+        let (color, mark) = if step % 2 == 0 {
+            (33, '\u{301}')
+        } else {
+            (44, '\u{308}')
+        };
+        let text = match scenario {
+            "plain" => color.to_string(),
+            "underline" => format!("\x1b[4;58;5;{color}me\x1b[0m"),
+            "cluster" => format!("e{mark}"),
+            _ => format!("\x1b[4;58;5;{color}me{mark}\x1b[0m"),
+        };
+        for row in 1..=changed {
+            terminal
+                .feed(format!("\x1b[{row};1H{text}").as_bytes())
+                .unwrap();
+        }
+    };
+    paint(&mut terminal, 0);
+    let initial = terminal.frame().unwrap();
+    let mut previous = initial.clone();
+    let mut deltas = Vec::with_capacity(reps + 1);
+    for step in 1..=reps + 1 {
+        paint(&mut terminal, step);
+        let next = terminal.frame().unwrap();
+        let delta = previous.delta_to(&next).unwrap();
+        assert_eq!(delta.rows.len(), changed);
+        deltas.push(delta);
+        previous = next;
+    }
+    drop(terminal);
+    let limits = Limits {
+        max_rows: rows,
+        max_cols: cols,
+        max_cells: rows * cols,
+    };
+    let mut receiver = Receiver::new(initial.stamp().epoch);
+    receiver.full(initial).unwrap();
+    // Start with an applied delta, as the producer can still share the
+    // initial frame's cell rows when only decorations have changed.
+    let (warmup, deltas) = deltas.split_first().unwrap();
+    receiver.delta(warmup, limits).unwrap();
+    let mode = if retained { "retained" } else { "owned" };
+    let label = format!("{mode}_{scenario}");
+    time_updates(rows, cols, &label, changed, reps, |step| {
+        let snapshot = retained.then(|| receiver.frame().unwrap().clone());
+        receiver.delta(black_box(&deltas[step]), limits).unwrap();
+        drop(black_box(snapshot));
+    });
+    assert_eq!(receiver.frame().unwrap(), &previous);
 }
 
 fn main() {
@@ -117,6 +190,14 @@ fn main() {
         "rows,cols,scenario,changed_rows,repetitions,elapsed_ns,allocation_calls,requested_bytes"
     );
     for (rows, cols) in [(40, 120), (128, 256)] {
+        if std::env::args().any(|arg| arg == "--receiver") {
+            for scenario in ["plain", "underline", "cluster", "combined", "dense"] {
+                for retained in [false, true] {
+                    measure_receiver(rows, cols, scenario, retained, reps.min(256));
+                }
+            }
+            continue;
+        }
         for scenario in [
             "cursor",
             "plain_row",

@@ -370,6 +370,13 @@ verify this distinction; original expected fixtures remain unchanged.
 
 `frame` provides validated immutable raw-cell snapshots with shared rows, complete-row exact-base deltas, and an epoch-bound atomic receiver. It preserves cell/style/hyperlink identifiers and pending-wrap as data; it does not normalize glyphs, resolve URLs/colors, own graphics, or implement history projection. Physical cursor coordinates remain in bounds. Full frames handle layout/screen changes; checked epochs/revisions prevent delayed data from silently replacing newer paint.
 
+After validation, `Receiver::delta` reuses uniquely owned row, underline color
+and grapheme annotation tables. A retained frame keeps its original tables.
+Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --receiver`
+from this crate to compare allocation counts with and without a retained
+snapshot. The measured loop starts after one warmup delta and excludes frame
+capture and delta construction.
+
 `publication` provides a pure per-subscriber acknowledged baseline, one in-flight frame and one coalesced latest frame, with exact acknowledgment/rejection and checked revision allocation. It contains no clock, executor or IPC. Hosts still must bound dimensions, byte allocation and subscriber count; cardinality alone is not a global memory budget. Rejecting a flight requires a newer desired publication before a full resync, never a blind resend of an old revision.
 
 Frost's raw visible cache now stores the engine frame itself, and its existing widget consumes borrowed row slices. Scrolled/transformed views remain application materializations; their provenance and policy do not move into the engine. This is a native rendering boundary, not a Tauri GUI implementation or a complete shared terminal/application core.

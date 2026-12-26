@@ -270,19 +270,23 @@ fn same_shared_table<T: ?Sized>(before: &Option<Arc<T>>, after: &Option<Arc<T>>)
 // each metadata patch belongs to an edited row. A raw row replacement clears
 // its metadata unless the delta explicitly supplies a replacement.
 fn patch_row_metadata<T: ?Sized>(
-    before: Option<&RowMetadata<T>>,
+    table: &mut Option<RowMetadata<T>>,
     edited: &[(usize, Row)],
     patches: &[(usize, Arc<T>)],
     row_count: usize,
-) -> Option<RowMetadata<T>> {
+) {
     if patches.is_empty() {
         if edited.len() == row_count {
-            return None;
+            *table = None;
+            return;
         }
-        if before.is_none_or(|table| edited.iter().all(|(index, _)| table[*index].is_none())) {
-            return before.cloned();
+        if table
+            .as_ref()
+            .is_none_or(|rows| edited.iter().all(|(index, _)| rows[*index].is_none()))
+        {
+            return;
         }
-    } else if let Some(table) = before {
+    } else if let Some(table) = table.as_ref() {
         // Patches are unique and validated against the edit set, even for
         // reordered rows. Every decoration must match, and no other edited
         // row can have a decoration that would be cleared by its replacement.
@@ -295,31 +299,37 @@ fn patch_row_metadata<T: ?Sized>(
             && (patches.len() == edited.len()
                 || patches.len() == edited.iter().filter(|(i, _)| table[*i].is_some()).count())
         {
-            return Some(table.clone());
+            return;
         }
     }
-    // delta_to emits metadata in row order. A complete replacement can
-    // fill the final allocation from the patch values directly.
-    if patches.len() == row_count {
-        return Some(
-            patches
-                .iter()
-                .map(|(_, value)| Some(value.clone()))
-                .collect(),
-        );
-    }
-    let mut table: RowMetadata<T> = before.map_or_else(
-        || (0..row_count).map(|_| None).collect(),
-        |current| Arc::from(current.as_ref()),
-    );
-    let target = Arc::get_mut(&mut table).expect("new metadata table is unique");
-    for (index, _) in edited {
-        target[*index] = None;
+    // A receiver can own these tables independently of the cell rows.
+    // Detach only if a snapshot still shares the table being changed.
+    let target = match table.as_mut().and_then(Arc::get_mut) {
+        Some(rows) => rows,
+        None if patches.len() == row_count => {
+            // delta_to emits metadata in row order. Build a complete
+            // replacement directly without cloning discarded rows.
+            *table = Some(
+                patches
+                    .iter()
+                    .map(|(_, patch)| Some(patch.clone()))
+                    .collect(),
+            );
+            return;
+        }
+        None => Arc::make_mut(table.get_or_insert_with(|| (0..row_count).map(|_| None).collect())),
+    };
+    if patches.len() != edited.len() {
+        for (index, _) in edited {
+            target[*index] = None;
+        }
     }
     for (index, patch) in patches {
         target[*index] = Some(patch.clone());
     }
-    target.iter().any(Option::is_some).then_some(table)
+    if patches.is_empty() && target.iter().all(Option::is_none) {
+        *table = None;
+    }
 }
 
 #[inline(never)]
@@ -1286,18 +1296,6 @@ impl CellFrame {
         }) {
             return Err(Error::Bounds);
         }
-        let copy_suffixes = delta.copy_suffixes.clone().unwrap_or_else(|| {
-            self.copy_suffixes.as_ref().and_then(|suffixes| {
-                let mut suffixes = suffixes.to_vec();
-                for (row, _) in &delta.rows {
-                    suffixes[*row] = None;
-                }
-                suffixes
-                    .iter()
-                    .any(Option::is_some)
-                    .then(|| suffixes.into())
-            })
-        });
         let wrap_provenance = delta.wrap_provenance.unwrap_or_else(|| {
             let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
                 if *row < u128::BITS as usize {
@@ -1352,14 +1350,14 @@ impl CellFrame {
                     .map(|(before, patch)| patch.unwrap_or(before).clone())
                     .collect();
             }
-            self.underline_colors = patch_row_metadata(
-                self.underline_colors.as_ref(),
+            patch_row_metadata(
+                &mut self.underline_colors,
                 &delta.rows,
                 &delta.underline_colors,
                 self.rows.len(),
             );
-            self.annotations = patch_row_metadata(
-                self.annotations.as_ref(),
+            patch_row_metadata(
+                &mut self.annotations,
                 &delta.rows,
                 &delta.annotations,
                 self.rows.len(),
@@ -1377,7 +1375,26 @@ impl CellFrame {
         self.cursor_blink = delta.cursor_blink.unwrap_or(self.cursor_blink);
         self.reverse_video = delta.reverse_video.unwrap_or(self.reverse_video);
         self.wrap_provenance = wrap_provenance;
-        self.copy_suffixes = copy_suffixes;
+        if let Some(replacement) = &delta.copy_suffixes {
+            self.copy_suffixes.clone_from(replacement);
+        } else if let Some(suffixes) = &mut self.copy_suffixes {
+            // Raw row replacements invalidate only their own copy endpoints.
+            // Cursor moves and edits elsewhere leave even shared tables intact.
+            if delta.rows.iter().any(|(row, _)| suffixes[*row].is_some()) {
+                if suffixes
+                    .iter()
+                    .zip(&edited)
+                    .any(|(suffix, patch)| suffix.is_some() && patch.is_none())
+                {
+                    let target = Arc::make_mut(suffixes);
+                    for (row, _) in &delta.rows {
+                        target[*row] = None;
+                    }
+                } else {
+                    self.copy_suffixes = None;
+                }
+            }
+        }
         if let Some(colors) = &delta.paint_colors {
             self.paint_colors.clone_from(colors);
         }
@@ -1725,6 +1742,80 @@ fn retained_link_target_is_released_when_its_last_frame_drops() {
 
 #[cfg(test)]
 #[test]
+fn receiver_reuses_unique_decorations_and_isolates_retained_snapshots() {
+    let limits = Limits {
+        max_rows: 3,
+        max_cols: 12,
+        max_cells: 36,
+    };
+    for changed in [1, 3] {
+        let mut terminal = crate::terminal::Terminal::new(3, 12).unwrap();
+        terminal.enable_underline_colors();
+        terminal.enable_grapheme_clusters();
+        let mut paint = |count, color, mark| {
+            for row in 1..=count {
+                terminal
+                    .feed(format!("\x1b[{row};1H\x1b[4;58;5;{color}me{mark}\x1b[0m").as_bytes())
+                    .unwrap();
+            }
+            terminal.frame().unwrap()
+        };
+        let initial = paint(3, 33, '\u{301}');
+        let first = paint(changed, 44, '\u{308}');
+        let last = paint(changed, 55, '\u{300}');
+        let mut delta = initial.delta_to(&first).unwrap();
+        delta.rows.reverse();
+        let mut receiver = Receiver::new(initial.stamp().epoch);
+        receiver.full(initial).unwrap();
+        let tables = |frame: &CellFrame| {
+            (
+                frame.underline_colors.as_ref().unwrap().as_ptr(),
+                frame.annotations.as_ref().unwrap().as_ptr(),
+            )
+        };
+        let original = tables(receiver.frame().unwrap());
+        receiver.delta(&delta, limits).unwrap();
+        assert_eq!(receiver.frame(), Some(&first));
+        assert_eq!(tables(receiver.frame().unwrap()), original);
+
+        let retained = receiver.frame().unwrap().clone();
+        receiver
+            .delta(&first.delta_to(&last).unwrap(), limits)
+            .unwrap();
+        let updated = tables(receiver.frame().unwrap());
+        assert_ne!(updated.0, original.0);
+        assert_ne!(updated.1, original.1);
+        assert_eq!(receiver.frame(), Some(&last));
+        assert_eq!(retained, first);
+
+        // Raw replacements clear touched rows, dropping each table only
+        // when its last decorated row disappears.
+        for row in 0..3 {
+            let frame = receiver.frame().unwrap();
+            let mut next = frame.stamp();
+            next.revision += 1;
+            let raw = Delta::new(
+                frame.stamp(),
+                next,
+                frame.cursor(),
+                vec![(row, frame.rows()[row].clone())],
+            );
+            receiver.delta(&raw, limits).unwrap();
+            let current = receiver.frame().unwrap();
+            assert!(current.underline_row(row).is_none());
+            assert!(current.row_annotations(row).is_none());
+            if row < 2 {
+                assert_eq!(tables(current), updated);
+            } else {
+                assert!(current.underline_colors.is_none());
+                assert!(current.annotations.is_none());
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
 fn sparse_delta_shares_untouched_underline_and_cluster_tables() {
     let mut terminal = crate::terminal::Terminal::new(6, 16).unwrap();
     terminal.enable_underline_colors();
@@ -1925,6 +2016,52 @@ fn dense_delta_prefix_keeps_later_gaps_and_mixed_row_metadata() {
         max_cells: 384,
     };
     assert_eq!(before.apply(&delta, limits).unwrap(), after);
+}
+
+#[cfg(test)]
+#[test]
+fn raw_delta_invalidates_only_replaced_copy_endpoints() {
+    let limits = Limits {
+        max_rows: 4,
+        max_cols: 10,
+        max_cells: 40,
+    };
+    let mut terminal = crate::terminal::Terminal::new(4, 8).unwrap();
+    terminal
+        .feed(b"\x1b[?1049hABCDEFGHIJKLMNOPQRSTUVWXY")
+        .unwrap();
+    terminal.resize(4, 10).unwrap();
+    let initial = terminal.frame().unwrap();
+    let mut receiver = Receiver::new(initial.stamp().epoch);
+    receiver.full(initial.clone()).unwrap();
+    for row in [None, Some(3), Some(1), Some(0), Some(2)] {
+        let frame = receiver.frame().unwrap();
+        let mut next = frame.stamp();
+        next.revision += 1;
+        let rows = row
+            .into_iter()
+            .map(|i: usize| (i, frame.rows()[i].clone()))
+            .collect();
+        let delta = Delta::new(frame.stamp(), next, frame.cursor(), rows);
+        let table = frame.copy_suffixes().unwrap().as_ptr();
+        receiver.delta(&delta, limits).unwrap();
+        let updated = receiver.frame().unwrap();
+        match row {
+            None | Some(3) => assert_eq!(updated.copy_suffixes().unwrap().as_ptr(), table),
+            Some(1) => {
+                assert_ne!(updated.copy_suffixes().unwrap().as_ptr(), table);
+                assert_eq!(updated.synthetic_copy_suffix_start(1), None);
+                assert_eq!(initial.synthetic_copy_suffix_start(1), Some(8));
+            }
+            Some(0) => {
+                assert_eq!(updated.copy_suffixes().unwrap().as_ptr(), table);
+                assert_eq!(updated.synthetic_copy_suffix_start(0), None);
+                assert_eq!(updated.synthetic_copy_suffix_start(2), Some(8));
+            }
+            Some(2) => assert!(updated.copy_suffixes().is_none()),
+            _ => unreachable!(),
+        }
+    }
 }
 
 #[cfg(test)]
