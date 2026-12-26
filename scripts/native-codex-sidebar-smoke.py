@@ -680,9 +680,11 @@ class WaylandWindow(NativeWindow):
         self.pointer_action("move", x, y)
 
     def press_release(self, x, y):
-        self.pointer_action("down", x, y)
-        time.sleep(.08)
-        self.pointer_action("up", x, y)
+        # The pointer client positions the cursor before each command. A
+        # separate "up" would therefore inject motion with the button held,
+        # which can turn a link click into a drag in the terminal. "click"
+        # sends distinct press and release frames without intervening motion.
+        self.pointer_action("click", x, y)
 
     def key(self, key):
         *modifiers, name = key.split("+")

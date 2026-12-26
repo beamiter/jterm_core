@@ -207,7 +207,7 @@ class SidebarDisplayTests(unittest.TestCase):
             mock.call("xdotool", "mousemove", "--window", "55", "184", "246"),
             mock.call("xdotool", "click", "1")])
 
-    def test_wayland_click_uses_pointer_protocol_and_window_coordinates(self):
+    def test_wayland_click_uses_window_coordinates_without_motion_while_pressed(self):
         desktop = sidebar.WaylandWindow.__new__(sidebar.WaylandWindow)
         desktop.display = {"x": 3, "y": 5}
         desktop.rectangle = mock.Mock(return_value={"x": 11, "y": 13})
@@ -215,7 +215,7 @@ class SidebarDisplayTests(unittest.TestCase):
         with mock.patch.object(sidebar.time, "sleep"):
             desktop.click(184, 246)
         self.assertEqual(desktop.send_pointer.call_args_list, [
-            mock.call(phase, 192, 254) for phase in ("move", "down", "up")])
+            mock.call(phase, 192, 254) for phase in ("move", "click")])
 
     def test_wayland_hover_keeps_the_software_cursor_above_the_measured_underline(self):
         desktop = mock.Mock(spec=sidebar.WaylandWindow, app=None)
