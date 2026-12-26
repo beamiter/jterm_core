@@ -486,8 +486,7 @@ impl HistorySearch {
                 work,
             ));
         }
-        if (self.query.len() >= window_hints::MIN_QUERY || self.query.is_ascii())
-            && window.offset < window_hints::INDEXED_ROWS
+        if window.offset < window_hints::INDEXED_ROWS
             && window.row_count == SEARCH_ROWS
             && matches!(&window.text, WindowText::Owned(_))
         {

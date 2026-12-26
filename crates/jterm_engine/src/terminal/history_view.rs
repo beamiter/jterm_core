@@ -550,6 +550,10 @@ impl Terminal {
         debug_assert!(rows.end <= self.history_rows());
         let row_count = rows.len();
         text.clear();
+        // A one-byte search never needs a prefix across a soft wrap.
+        if PREFIX && limit == 0 {
+            return Some(self.revision);
+        }
         let mut padding = 0;
         // First touch the independent payloads, then the separately allocated
         // grapheme tables. Prefix reads normally stop within one or two rows.

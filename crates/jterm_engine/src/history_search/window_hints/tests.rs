@@ -168,6 +168,7 @@ fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
         entry.bits.fill(u64::MAX);
         assert!(!entry.missing(b"xxx"));
         assert!(entry.missing("界".as_bytes()));
+        assert!(entry.missing("é".as_bytes()));
         let across = "xxxxxxx界".as_bytes();
         assert!(entry.missing(across));
         assert!(!entry.excludes(across, "界".as_bytes(), None));
@@ -207,8 +208,8 @@ fn ascii_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
     let mut entry = Entry::build(64, true, text, RowWidths::default(), false).unwrap();
     assert!(entry.coverage == Coverage::Full);
     let original = entry.bits;
-    entry.index_ascii(text.as_bytes());
-    assert!(entry.coverage == Coverage::FullWithAsciiBytes);
+    entry.index_short_bytes(text.as_bytes());
+    assert!(entry.coverage == Coverage::FullWithShortBytes);
     // Exercise both source words and their destinations.
     for i in 0..2 {
         assert_ne!(original[i], 0);
@@ -221,6 +222,50 @@ fn ascii_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
     for start in 0..text.len() {
         for end in start + 1..=text.len() {
             assert!(!entry.missing(&text.as_bytes()[start..end]));
+        }
+    }
+}
+
+#[test]
+fn short_filter_covers_all_two_byte_leads_without_aliasing_ascii() {
+    for code in 0xa0..=0x7ff {
+        let ch = char::from_u32(code).unwrap();
+        let text = format!("X{ch}界\n");
+        let mut buf = [0; 4];
+        let bytes = ch.encode_utf8(&mut buf).as_bytes();
+        let entry = Entry::build(64, true, &text, RowWidths::default(), true).unwrap();
+        for lead in 0xc2..=0xdf {
+            assert_eq!(entry.missing(&[lead, bytes[1]]), lead != bytes[0]);
+        }
+        for ascii in b' '..=b'~' {
+            assert_eq!(entry.missing(&[ascii]), ascii != b'X');
+        }
+    }
+}
+
+#[test]
+fn indexed_two_byte_queries_match_cold_windows_before_and_after_append() {
+    let mut t = Terminal::new(1, 20).unwrap();
+    t.set_history_row_limit(3 * SEARCH_ROWS);
+    t.feed("mixed 界 e\u{301}\r\n".repeat(3 * SEARCH_ROWS).as_bytes())
+        .unwrap();
+    assert_eq!(compare(&t, "Ω", 8192), 0);
+    for appended in [false, true] {
+        if appended {
+            t.feed("ΩéЯ\r\n".as_bytes()).unwrap();
+        }
+        let end = t.history_extent().end - SEARCH_ROWS as u64;
+        let (_, text) = t
+            .history_search_text(SEARCH_ROWS..2 * SEARCH_ROWS, true, 8192)
+            .unwrap();
+        for needle in ["Ω", "é", "Я"] {
+            let skip = |cap| {
+                t.history_hints()
+                    .excluded_bytes(end, true, cap, needle, "m")
+            };
+            assert_eq!(skip(text.len()), Some(text.len()));
+            assert_eq!(skip(text.len() - 1), None);
+            assert_eq!(compare(&t, needle, 8192), usize::from(appended));
         }
     }
 }

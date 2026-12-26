@@ -100,9 +100,11 @@ Literal history searches can skip previously visited 64-row windows.
 Fully indexed windows hash every overlapping three-byte sequence, so the
 filter also works for a single Han character or a three-letter word.
 Sampled windows start with disjoint four-byte sequences. After a one- or
-two-byte ASCII miss, a window can also record which ASCII bytes it contains.
-The first miss pays for building that set. It shares the existing index
-storage, so longer queries alone incur no extra pass over the text.
+two-byte miss, a window can also record its printable ASCII bytes and the
+lead bytes of its two-byte UTF-8 characters. For example, a search for Ω
+can skip a window with no 0xCE lead. A window containing λ shares that
+lead, so the search still checks the complete character. The set fits in
+the existing index and costs no extra pass for longer queries alone.
 Later searches can reuse the index without storing queries or text in it.
 A possible match or hash collision triggers an ordinary scan. Skipping a
 window preserves byte charges and checks for matches across soft wraps.

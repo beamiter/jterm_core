@@ -52,8 +52,8 @@ enum Coverage {
     Sampled,
     SampledAscii,
     Full,
-    AsciiBytes,
-    FullWithAsciiBytes,
+    ShortBytes,
+    FullWithShortBytes,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -118,7 +118,7 @@ impl Entry {
         };
         if short {
             // A one- or two-byte miss does not need a trigram index.
-            entry.index_ascii(slice);
+            entry.index_short_bytes(slice);
             return Some(entry);
         }
         // Repeated log lines benefit from full coverage without hashing
@@ -226,10 +226,12 @@ impl Entry {
         }
     }
 
-    // Reserve two words for an exact ASCII alphabet only on demand.
+    // Reserve two words for short queries only on demand. Queries exclude
+    // controls, so bits 0..32 can store the two-byte UTF-8 leads 0xc2..=0xdf
+    // alongside printable ASCII. The second byte still needs a normal scan.
     // Fold any existing trigram bits into the last two words. Collisions
     // can require a scan but cannot discard a possible match.
-    fn index_ascii(&mut self, text: &[u8]) {
+    fn index_short_bytes(&mut self, text: &[u8]) {
         let mut seen = [0u64; 4];
         for &byte in text {
             seen[usize::from(byte / 64)] |= 1u64 << (byte % 64);
@@ -237,39 +239,44 @@ impl Entry {
         if self.coverage == Coverage::Full {
             self.bits[WORDS - 2] |= self.bits[0];
             self.bits[WORDS - 1] |= self.bits[1];
-            self.coverage = Coverage::FullWithAsciiBytes;
+            self.coverage = Coverage::FullWithShortBytes;
         } else {
-            self.coverage = Coverage::AsciiBytes;
+            self.coverage = Coverage::ShortBytes;
         }
-        self.bits[..2].copy_from_slice(&seen[..2]);
+        self.bits[0] = (seen[0] & !0xffff_ffff) | (seen[3] & 0xffff_ffff);
+        self.bits[1] = seen[1];
     }
 
     fn missing(&self, query: &[u8]) -> bool {
-        if query.len() < MIN_QUERY || self.coverage == Coverage::AsciiBytes {
+        if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii() {
+            // An interior match is impossible. The caller still checks the
+            // neighboring window and the prefix at a soft wrap.
+            return true;
+        }
+        if query.len() < MIN_QUERY || self.coverage == Coverage::ShortBytes {
             return matches!(
                 self.coverage,
-                Coverage::AsciiBytes | Coverage::FullWithAsciiBytes
+                Coverage::ShortBytes | Coverage::FullWithShortBytes
             ) && query.iter().take(8).any(|&byte| {
-                byte.is_ascii() && self.bits[usize::from(byte / 64)] & (1u64 << (byte % 64)) == 0
+                let slot = match byte {
+                    b' '..=b'~' => usize::from(byte / 64),
+                    0xc2..=0xdf => 0,
+                    _ => return false,
+                };
+                self.bits[slot] & (1u64 << (byte % 64)) == 0
             });
         }
         let absent = |bytes: &[u8]| {
             let (word, bit) = Self::position(bytes);
-            let word = if self.coverage == Coverage::FullWithAsciiBytes && word < 2 {
+            let word = if self.coverage == Coverage::FullWithShortBytes && word < 2 {
                 word + WORDS - 2
             } else {
                 word
             };
             self.bits[word] & bit == 0
         };
-        if matches!(self.coverage, Coverage::Full | Coverage::FullWithAsciiBytes) {
+        if matches!(self.coverage, Coverage::Full | Coverage::FullWithShortBytes) {
             query.windows(MIN_QUERY).any(absent)
-        } else if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii()
-        {
-            // Check at most eight bytes per window, even for a long query.
-            // This only rules out an interior match. The caller still
-            // checks the neighboring window and the soft-wrap prefix.
-            true
         } else {
             // A match must supply all complete words in at least one
             // phase. An empty phase never proves absence for a short query.
@@ -384,7 +391,7 @@ impl WindowHints {
         // A later longer query can replace a byte-only entry.
         if slot.end == end
             && slot.following == following
-            && (short || slot.coverage != Coverage::AsciiBytes)
+            && (short || slot.coverage != Coverage::ShortBytes)
         {
             // A sampled window that needed a second complete scan can
             // cover every query alignment while its filter is still sparse.
@@ -394,7 +401,7 @@ impl WindowHints {
                 slot.refine(text);
             }
             if short && slot.coverage == Coverage::Full {
-                slot.index_ascii(text.as_bytes());
+                slot.index_short_bytes(text.as_bytes());
             }
             return;
         }

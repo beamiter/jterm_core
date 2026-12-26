@@ -413,7 +413,7 @@ fn query_series(smoke: bool, short: bool) {
     ];
     let short_inputs = [
         "界", "读", "错", "字", "搜", "表", "新", "页", "ERR", "GET", "404", "502", "503", "中",
-        "文", "e\u{301}", "ing", "^", "!",
+        "文", "e\u{301}", "ing", "^", "!", "é", "ø", "Ω", "Я", "ش", "\u{301}",
     ];
     let inputs: &[&str] = if short { &short_inputs } else { inputs };
     query_header();
