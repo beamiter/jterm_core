@@ -6,14 +6,16 @@ Sway compositor without Xwayland. Pass frontend binaries as NAME=PATH. The
 Responses fixture uses loopback and a throwaway Codex profile. The frontend
 supplies its normal PTY identity. Clipboard tests (--open-files, --enter-files,
 --cold-edit-files, --collection, --merge-excerpts and --image-clipboard)
-start their own private Xvfb desktop.
+start their own private Xvfb desktop by default. With --backend wayland,
+--enter-files, --cold-edit-files, --collection and --merge-excerpts start
+their own headless Sway session with a native clipboard, keyboard and pointer.
 --sandbox-hover also checks the pointer over and beside visible Codex artifact
 links on a private Xvfb display. It requires python-xlib and XFIXES.
 """
 
 import argparse
 import base64
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 import ctypes
 import hashlib
 import importlib.util
@@ -294,7 +296,7 @@ def direct_children():
         return pids
 
 
-def cleanup(app):
+def cleanup(app, preserved):
     def stop(pid, sig):
         try:
             os.kill(pid, sig)
@@ -308,7 +310,7 @@ def cleanup(app):
     except ProcessLookupError:
         pass
     deadline = time.monotonic() + 5
-    while pids := direct_children():
+    while pids := set(direct_children()) - preserved:
         if time.monotonic() > deadline:
             raise RuntimeError("Private frontend processes did not exit")
         sig = signal.SIGTERM if time.monotonic() < deadline - 2 else signal.SIGKILL
@@ -489,13 +491,12 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
     config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
     config_dir.mkdir(mode=0o700)
     if app_name == "aether":
-        # A private X server has no shared companion coordinator.
+        # A private display has no shared companion coordinator or DMA-BUF
+        # output for the embedded WebKit view.
         workbench = config_dir / "workbench.json"
         workbench.touch(mode=0o600)
         workbench.write_text(json.dumps({"shared_eva": False}))
-        if backend == "x11":
-            # Xvfb has no DMA-BUF output for the embedded WebKit view.
-            env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
+        env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
     dimension_type = ".0" if app_name == "ember" else ""
     width, height = initial_size
     config = (f'shell = {json.dumps(env["SHELL"])}\nterminal_mode = "{mode}"\n'
@@ -516,12 +517,17 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
     argv = [str(binary), "--no-restore"] if app_name in GTK_APPS else [str(binary)]
     seat = wayland_keyboard(output) if backend == "wayland" else nullcontext()
     with seat, (output / "app.log").open("w") as log:
+        # The private Sway compositor, session bus and keyboard may serve
+        # several frontends. Their owning context closes them separately.
+        preserved = set(direct_children())
         app = subprocess.Popen(argv, cwd=work, env=env, stdout=log, stderr=log,
                                start_new_session=True)
         try:
-            yield app, env
+            with ExitStack() as fixtures:
+                app.fixtures = fixtures
+                yield app, env
         finally:
-            cleanup(app)
+            cleanup(app, preserved)
 
 
 def check_frontend(base, app_name, binary, output, codex, mode, ember_renderer,
@@ -564,8 +570,14 @@ class NativeWindow:
 
     def click(self, x, y):
         # Another tab can put its link under the cursor, so there may be no motion event to wait for.
-        self.command("xdotool", "mousemove", "--window", self.window, str(x), str(y))
+        self.move(x, y)
         time.sleep(.12)
+        self.press_release(x, y)
+
+    def move(self, x, y):
+        self.command("xdotool", "mousemove", "--window", self.window, str(x), str(y))
+
+    def press_release(self, x, y):
         self.command("xdotool", "click", "1")
 
     def click_preview(self, grid, match, name):
@@ -590,8 +602,10 @@ class WaylandWindow(NativeWindow):
             raise RuntimeError("Wayland smoke tests require one headless scale-1 output")
         self.display = active[0]["rect"]
         with (output / "virtual-pointer.log").open("w") as log:
-            self.pointer = subprocess.Popen([pointer_client], env=self.env, stdin=subprocess.PIPE,
-                                            stdout=subprocess.PIPE, stderr=log, text=True)
+            self.pointer = app.fixtures.enter_context(subprocess.Popen(
+                [pointer_client], env=self.env, stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, stderr=log, text=True))
+            app.fixtures.callback(self.pointer.terminate)
         self.pointer_reply("ready")
         node = wait_for(self.window_node, "native Wayland window", app)
         self.window = node["id"]
@@ -641,7 +655,7 @@ class WaylandWindow(NativeWindow):
         path = self.output / f"{name}.png"
         rect = self.rectangle()
         crop = f'{rect["x"]},{rect["y"]} {rect["width"]}x{rect["height"]}'
-        self.command("grim", "-g", crop, str(path))
+        self.command("grim", "-l", "1", "-g", crop, str(path))
         return path
 
     def pointer_reply(self, expected):
@@ -662,15 +676,20 @@ class WaylandWindow(NativeWindow):
         self.pointer.stdin.flush()
         self.pointer_reply("done")
 
-    def click(self, x, y):
+    def move(self, x, y):
         self.pointer_action("move", x, y)
-        time.sleep(.12)
+
+    def press_release(self, x, y):
         self.pointer_action("down", x, y)
         time.sleep(.08)
         self.pointer_action("up", x, y)
 
     def key(self, key):
         *modifiers, name = key.split("+")
+        # wtype's -k keymap has a single level. With -M shift the typed
+        # letter can still be lowercase. Use the literal uppercase keysym.
+        if modifiers == ["shift"] and len(name) == 1 and name.isalpha():
+            return self.type(name.upper())
         # Wait for the active client to receive this invocation's keymap.
         chord = ["wtype", "-s", "250"]
         for modifier in modifiers:
@@ -688,6 +707,22 @@ def native_window(app, env, output, backend, size=WINDOW_SIZE, pointer_client=No
     if backend == "wayland":
         return WaylandWindow(app, env, output, size, pointer_client)
     return NativeWindow(app, env, output, size)
+
+
+def read_clipboard(desktop):
+    # wl-paste normally appends a newline. Exact exports include their own
+    # delimiters, so compare the bytes the app actually published.
+    command = (["wl-paste", "--no-newline", "--type", "text"]
+               if isinstance(desktop, WaylandWindow) else ["xclip", "-selection", "clipboard", "-o"])
+    read = subprocess.run(command, env=desktop.env, capture_output=True, timeout=6)
+    return read.stdout.decode("utf-8") if read.returncode == 0 else None
+
+
+def write_clipboard(desktop, text):
+    command = (["wl-copy", "--type", "text/plain;charset=utf-8"]
+               if isinstance(desktop, WaylandWindow) else ["xclip", "-selection", "clipboard"])
+    subprocess.run(command, input=text.encode("utf-8"), env=desktop.env, check=True,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
 
 
 def read_capture(output, name="wire.log"):
@@ -1366,18 +1401,33 @@ def file_links(desktop, name, *, hovered=None):
                 return [(x, y), (xx, yy)]
 
 
-def click_aether_link(desktop, point, index):
-    # WebKit forwards motion through the PTY. A fixed delay can put the
+def file_link_hover(backend, name, merge):
+    # GTK draws an I-beam over a blue link without changing its underline.
+    # Its active tab and exact clipboard exports witness the click instead.
+    return (backend == "wayland" and name not in GTK_APPS) or (merge and name == "aether")
+
+
+def click_file_link(desktop, point, index, *, hover):
+    if not hover:
+        desktop.click(*point)
+        if index == 0:
+            # Leave both underlines visible for the second reader probe.
+            desktop.move(point[0] + 180, point[1])
+        return
+    # The frontend forwards motion through the PTY. A fixed delay can put the
     # click on the revision that precedes Codex's hover repaint. Observe
     # the requested underline turning white before issuing a single click.
-    desktop.command("xdotool", "mousemove", "--window", desktop.window, *map(str, point))
+    # The headless compositor can include the software I-beam cursor in
+    # grim captures. Keep it above the underline, inside the same text row.
+    target = (point[0], point[1] - 7) if isinstance(desktop, WaylandWindow) else point
+    desktop.move(*target)
 
     def at_link():
         links = file_links(desktop, f"hover-{index}", hovered=index)
         return links and links[index] == point
 
     wait_for(at_link, "hover over the requested Codex link", desktop.app)
-    desktop.command("xdotool", "click", "1")
+    desktop.press_release(*target)
 
 
 def active_file_tab(desktop, name):
@@ -1426,20 +1476,17 @@ def double_click_file_tab(desktop):
 
 
 def collection_controls(desktop):
-    app, env = desktop.app, desktop.env
+    app = desktop.app
     marker = None
 
     def clipboard():
-        return desktop.command("xclip", "-selection", "clipboard", "-o",
-                               check=False).stdout
+        return read_clipboard(desktop)
 
     def sentinel():
         nonlocal marker
-        # A previous xclip owner can be visible until the new one claims X11.
+        # A previous owner can be visible until the new one claims the clipboard.
         marker = f"collection-sentinel-{time.monotonic_ns()}"
-        subprocess.run(["xclip", "-selection", "clipboard"], input=marker,
-                       text=True, env=env, check=True, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=6)
+        write_clipboard(desktop, marker)
         wait_for(lambda: clipboard() == marker,
                  "collection clipboard sentinel", app, timeout=4)
 
@@ -1459,7 +1506,7 @@ def collection_controls(desktop):
     return clipboard, sentinel, gesture, unchanged
 
 
-def check_merge_excerpts(desktop, source, vim, system, *, aether=False):
+def check_merge_excerpts(desktop, source, vim, system, *, hover=False):
     """Prove that 9 merges real slots while 0 leaves both ranges intact."""
     app = desktop.app
     clipboard, sentinel, gesture, unchanged = collection_controls(desktop)
@@ -1492,10 +1539,7 @@ def check_merge_excerpts(desktop, source, vim, system, *, aether=False):
     desktop.key("Escape")
     time.sleep(.4)
     _, point = wait_for(lambda: file_links(desktop, "merge-links"), "adjacent link", app)
-    if aether:
-        click_aether_link(desktop, point, 1)
-    else:
-        desktop.click(*point)
+    click_file_link(desktop, point, 1, hover=hover)
     # Both links activate the same tab. Its position cannot be used as a
     # witness for the new highlight. Verify the selection via its exact link.
     time.sleep(.65)
@@ -1540,7 +1584,7 @@ def check_merge_excerpts(desktop, source, vim, system, *, aether=False):
             "merge_preserved_clipboard": True, "drop_merged": True}
 
 
-def check_collection(desktop, source, page, link, vim, system, first_tab):
+def check_collection(desktop, source, page, link, vim, system, first_tab, *, hover=False):
     """Start on the highlighted Rust preview with a private clipboard."""
     app = desktop.app
     clipboard, sentinel, gesture, unchanged = collection_controls(desktop)
@@ -1558,7 +1602,7 @@ def check_collection(desktop, source, page, link, vim, system, first_tab):
     time.sleep(.4)
     _, second = wait_for(lambda: file_links(desktop, "collection-links"),
                          "second file link", app)
-    desktop.click(*second)
+    click_file_link(desktop, second, 1, hover=hover)
     # The second link opens a new tab to the right. On slower renderers
     # the old frame can persist beyond the key delay. Never type into it.
     def second_tab():
@@ -1761,9 +1805,8 @@ def check_enter_files(desktop, source, page, vim, system):
     app = desktop.app
     closed = vim.with_name("vim-closed")
     sentinel = "sidebar-enter"
-    subprocess.run(["xclip", "-selection", "clipboard"], input=sentinel,
-                   text=True, env=desktop.env, check=True, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, timeout=6)
+    write_clipboard(desktop, sentinel)
+    wait_for(lambda: read_clipboard(desktop) == sentinel, "Enter clipboard sentinel", app, timeout=4)
     expected = []
     for index, (path, moves) in enumerate(((source, ("Down", "Down")), (page, ("Up",))), 1):
         # The first chooser starts at New side chat. The second keeps the
@@ -1781,8 +1824,15 @@ def check_enter_files(desktop, source, page, vim, system):
             # A mistaken automatic launch can briefly show the tab before
             # the workbench opens. Let the VimEnter recorder run as well.
             time.sleep(1)
-            if vim.exists() or system.exists() or not active_file_tab(desktop, "preview-only"):
-                raise RuntimeError("Enter did not stay in the Codex preview")
+
+            def preview_only():
+                if vim.exists() or system.exists():
+                    raise RuntimeError("Enter did not stay in the Codex preview")
+                # WebKit can briefly expose only the damaged region while
+                # repainting. Require a second visible tab before editing.
+                return active_file_tab(desktop, "preview-only")
+
+            wait_for(preview_only, "the file preview to stay open after Enter", app, timeout=5)
         # Edit the first file from its preview, the second directly from Files.
         desktop.key("e")
         wait_for(lambda: vim_record_ready(vim, index),
@@ -1805,7 +1855,7 @@ def check_enter_files(desktop, source, page, vim, system):
                  "original conversation and selected file preview", app, timeout=7)
     if source.read_text().splitlines()[0] != "fn example_001() {} // saved":
         raise RuntimeError("Vim did not save to the original file")
-    if desktop.command("xclip", "-selection", "clipboard", "-o").stdout != sentinel:
+    if read_clipboard(desktop) != sentinel:
         raise RuntimeError("Previewing or editing changed the clipboard")
     if system.exists() or vim.read_text().splitlines() != expected:
         raise RuntimeError("Unexpected additional editor or viewer")
@@ -1840,9 +1890,8 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     app = desktop.app
     closed = vim.with_name("vim-closed")
     sentinel = "sidebar-cold-edit"
-    subprocess.run(["xclip", "-selection", "clipboard"], input=sentinel, text=True,
-                   env=desktop.env, check=True, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, timeout=6)
+    write_clipboard(desktop, sentinel)
+    wait_for(lambda: read_clipboard(desktop) == sentinel, "cold edit clipboard sentinel", app, timeout=4)
     before = cli_identity(pid_file, codex)
     original = source.read_bytes()
     if vim.exists() or system.exists() or active_file_tab(desktop, "cold-initial"):
@@ -1887,14 +1936,15 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     if (vim.read_text().splitlines() != expected or system.exists()
             or source.read_bytes() != original):
         raise RuntimeError("Composer e or Enter triggered another file action or edit")
-    if desktop.command("xclip", "-selection", "clipboard", "-o").stdout != sentinel:
+    if read_clipboard(desktop) != sentinel:
         raise RuntimeError("Cold edit changed the clipboard")
     return {"cold_edit_selection": source.name, "returned_to_codex": True,
             "same_cli_pty": True, "followup_received": True, "clipboard_preserved": True}
 
 
 def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
-                hover=False, collection_helper=None, enter_files=False, cold_edit=False, merge=False):
+                hover=False, collection_helper=None, enter_files=False, cold_edit=False, merge=False,
+                backend="x11", pointer_client=None):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / ("文  档.rs" if merge else "文 档.rs")
@@ -1919,6 +1969,11 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         pid_file = output / "fixture-cli-pid"
         if cold_edit:
             prelude += f'printf "%s\\n" "$$" > {shlex.quote(str(pid_file))}\n'
+        if name == "aether":
+            # Aether opens its own shell. Put the fixture environment in
+            # the launcher so WebKit need only type the executable path.
+            variables = [f"{key}={env[key]}" for key in ("CODEX_HOME", "NO_PROXY", "no_proxy")]
+            prelude = shlex.join(["export", *variables]) + "\n" + prelude
         Path(env["SHELL"]).write_text(
             f"#!/bin/sh\ncd {shlex.quote(str(work))} || exit 1\n"
             f"export SHELL=/bin/sh GIT_ALLOW_PROTOCOL=file\n{prelude}exec {launch}\n")
@@ -1938,13 +1993,14 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             "autocmd InsertLeave * call writefile([string(getmatches())], $HOME .. '/vim-edited')\n"
             "autocmd VimLeavePre * call writefile(['closed'], $HOME .. '/vim-closed', 'a')\n")
         vim, system = home / "vim-open", home / "system-open"
-        with native_app(name, binary, output, env, work, mode, renderer) as (app, env):
-            desktop = NativeWindow(app, env, output, (1592, 850))
+        size = (1592, 850)
+        with native_app(name, binary, output, env, work, mode, renderer, backend,
+                        initial_size=size if backend == "wayland" else WINDOW_SIZE) as (app, env):
+            desktop = native_window(app, env, output, backend, size, pointer_client)
+            surface = {"pid": app.pid, "window": desktop.window} if backend == "wayland" else {}
             if name == "aether":
                 open_aether_terminal(desktop)
-                args = ["env", *(f"{key}={env[key]}" for key in ("CODEX_HOME", "NO_PROXY", "no_proxy")),
-                        env["SHELL"]]
-                desktop.type(shlex.join(args), delay="2")
+                desktop.type(shlex.quote(env["SHELL"]), delay="2")
                 desktop.key("Return")
                 desktop.screenshot("terminal-launch")
             # Aether adds a cold WebKit shell and a second process launch
@@ -1959,25 +2015,22 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             time.sleep(.5)
             first, _ = wait_for(lambda: file_links(desktop, "reply"), "settled links", app)
             if enter_files:
-                return check_enter_files(desktop, source, page, vim, system)
+                return surface | check_enter_files(desktop, source, page, vim, system)
             if cold_edit:
-                return check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex)
-            if merge and name == "aether":
-                click_aether_link(desktop, first, 0)
-            else:
-                desktop.click(*first)
-                # Leave both underlines blue for the next reader probe.
-                desktop.command("xdotool", "mousemove", "--window", desktop.window,
-                                str(first[0] + 180), str(first[1]))
+                return surface | check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex)
+            link_hover = file_link_hover(backend, name, merge)
+            click_file_link(desktop, first, 0, hover=link_hover)
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
                                  "the first file tab to become active", app, timeout=6)
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
 
             if merge:
-                return check_merge_excerpts(desktop, source, vim, system, aether=name == "aether")
+                return surface | check_merge_excerpts(desktop, source, vim, system, hover=link_hover)
             if collection:
-                return check_collection(desktop, source, page, link, vim, system, first_tab)
+                # The X11 burst driver supplies its own positional callback.
+                options = {"hover": True} if link_hover else {}
+                return surface | check_collection(desktop, source, page, link, vim, system, first_tab, **options)
 
             def reference_copied():
                 return desktop.command("xclip", "-selection", "clipboard", "-o",
@@ -2107,7 +2160,12 @@ def main(*, collection_helper=None):
         args.sandbox_links = True
     file_case = (args.open_files or args.enter_files or args.cold_edit_files or args.collection
                  or args.merge_excerpts)
-    if file_case or args.image_clipboard or args.sandbox_links:
+    private_sway = args.backend == "wayland" and (args.enter_files or args.cold_edit_files
+                                                   or args.collection or args.merge_excerpts)
+    if private_sway:
+        if not all(shutil.which(tool) for tool in ("wl-copy", "wl-paste")):
+            parser.error("the native Wayland file tests need wl-clipboard")
+    elif file_case or args.image_clipboard or args.sandbox_links:
         if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
             parser.error("file tests require X11 and clipboard tests also require xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
@@ -2118,7 +2176,8 @@ def main(*, collection_helper=None):
             return subprocess.call(["xvfb-run", "-a", "-s", "-noreset -screen 0 1700x1100x24",
                                     "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
     if args.backend == "wayland":
-        if os.environ.get("DISPLAY") or not all(os.environ.get(key) for key in ("WAYLAND_DISPLAY", "SWAYSOCK")):
+        if not private_sway and (os.environ.get("DISPLAY")
+                                 or not all(os.environ.get(k) for k in ("WAYLAND_DISPLAY", "SWAYSOCK"))):
             parser.error("launch inside a private native Sway session with Xwayland disabled")
         if not args.pointer_client or not os.access(args.pointer_client, os.X_OK):
             parser.error("provide the executable Wayland fixture with --pointer-client")
@@ -2141,6 +2200,15 @@ def main(*, collection_helper=None):
     output = args.output.resolve()
     os.umask(0o077)
     output.mkdir(parents=True, exist_ok=False)
+    session = nullcontext()
+    if private_sway:
+        import native_wayland_desktop
+        session = native_wayland_desktop.session(output, args.pointer_client)
+    with session:
+        return run_frontends(args, targets, cli, version, base, output, file_case, collection_helper)
+
+
+def run_frontends(args, targets, cli, version, base, output, file_case, collection_helper):
     results = {}
     for name, binary in targets.items():
         # The Ubuntu 22.04 desktop ships Python 3.10, before hashlib.file_digest.
@@ -2168,7 +2236,8 @@ def main(*, collection_helper=None):
                 result.update(check_files(base, name, binary, output / name, cli, args.mode, args.ember_renderer,
                                           collection=args.collection, collection_helper=collection_helper,
                                           enter_files=args.enter_files, cold_edit=args.cold_edit_files,
-                                          merge=args.merge_excerpts))
+                                          merge=args.merge_excerpts, backend=args.backend,
+                                          pointer_client=args.pointer_client))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,

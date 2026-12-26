@@ -149,6 +149,33 @@ jobs:
         env:
           RUSTDOCFLAGS: -D warnings
 
+  wayland-session:
+    name: Private Wayland compositor and input clients
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Sway and native fixture dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            sway grim wtype wl-clipboard dbus-daemon dbus-bin python3-pil xkb-data \
+            pkg-config libwayland-bin libwayland-dev libxkbcommon-dev
+      - name: Build native clients and check an isolated session
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            https://archive.ubuntu.com/ubuntu/pool/universe/w/wlroots/wlroots_0.17.1.orig.tar.gz -o wlroots.tar.gz
+          echo 'b4b1b08daf0728cd2648fb57660493e5b3eafe4fcc081c138de864895181cdfe  wlroots.tar.gz' | sha256sum --check
+          tar xzf wlroots.tar.gz wlroots-0.17.1/protocol/{input-method-unstable-v2,wlr-virtual-pointer-unstable-v1,virtual-keyboard-unstable-v1}.xml
+          bash "$GITHUB_WORKSPACE/crates/jterm_gtk_view/tests/build-wayland-fixtures.sh" wlroots-0.17.1/protocol clients
+          /usr/bin/python3 -B "$GITHUB_WORKSPACE/scripts/test-native-wayland-session.py" \
+            --clients clients --output wayland-session
+
   test:
     name: Test (Rust ${{ matrix.rust }})
     runs-on: ubuntu-24.04
@@ -173,6 +200,8 @@ jobs:
         if: matrix.rust == 'stable'
         run: |
           /usr/bin/python3 -B scripts/test-native-desktop-smoke.py
+          /usr/bin/python3 -B scripts/test-native-wayland-desktop.py
+          /usr/bin/python3 -B scripts/test-native-pty-burst-smoke.py
           /usr/bin/python3 -B scripts/test-native-quick-select-smoke.py
           /usr/bin/python3 -B scripts/test-native-codex-sidebar-cold-edit.py
           /usr/bin/python3 -B scripts/test-native-codex-burst-smoke.py

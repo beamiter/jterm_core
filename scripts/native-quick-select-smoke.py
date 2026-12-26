@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-r"""Exercise Quick Select in the real Linux GUI, PTY and X11 clipboard.
+r"""Exercise Quick Select in the real Linux GUI, PTY and desktop clipboard.
 
 python3 scripts/native-quick-select-smoke.py --output /tmp/new-quick-select \
   forge=/path/to/forge aether=/path/to/tauri-terminal-lab
 
-Requires Pillow, xvfb-run, dbus-run-session, ImageMagick import, xclip and
-xdotool. Each frontend runs with a fresh profile. The raw fixture records only
-synthetic keystrokes in a private Xvfb session. No model or network is needed.
+X11 requires Pillow, xvfb-run, dbus-run-session, ImageMagick import, xclip and
+xdotool. For a private Sway session use --backend wayland --pointer-client
+/path/to/native-pointer with grim, wtype and wl-clipboard. The raw fixture
+records only synthetic keystrokes. No model or network is needed.
 """
 import argparse
+from contextlib import nullcontext
 import ctypes
 import hashlib
 import importlib.util
@@ -46,6 +48,7 @@ CASES = (
     ("boundary", "type:path safe", "ctrl+Return", "sandbox:/mnt/data/safe.txt\n./safe"),
     ("frozen", "frozen", "Return", OLD),
     ("refreshed", "frozen", "Return", NEW),
+    ("mixed", "type:url,path src .rs", "ctrl+Return", URL + "\n" + FIRST + "\n" + SECOND),
     ("empty", "real", "Return", None),
 )
 SENTINEL = "private-quick-select-sentinel"
@@ -118,18 +121,10 @@ def prepare(out):
     return env, work
 
 
-def clipboard(desktop):
-    read = subprocess.run(["xclip", "-selection", "clipboard", "-o"], env=desktop.env,
-                          capture_output=True, timeout=5)
-    return read.stdout.decode() if read.returncode == 0 else None
-
-
 def trial(desktop, name, query, key, expected):
     app, out = desktop.app, desktop.output
-    subprocess.run(["xclip", "-selection", "clipboard"], input=SENTINEL.encode(),
-                   env=desktop.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                   timeout=5, check=True)
-    sidebar.wait_for(lambda: clipboard(desktop) == SENTINEL, "private clipboard", app, timeout=4)
+    sidebar.write_clipboard(desktop, SENTINEL)
+    sidebar.wait_for(lambda: sidebar.read_clipboard(desktop) == SENTINEL, "private clipboard", app, timeout=4)
     desktop.key("ctrl+shift+space")
     time.sleep(.4)
     desktop.type(query, delay="28")
@@ -146,17 +141,17 @@ def trial(desktop, name, query, key, expected):
         # 'real'. None may write to the clipboard or forward Enter to the PTY.
         for action in ("ctrl+Return", "Escape"):
             time.sleep(.3)
-            if clipboard(desktop) != SENTINEL:
+            if sidebar.read_clipboard(desktop) != SENTINEL:
                 raise RuntimeError("Empty selection changed the clipboard")
             desktop.key(action)
         expected = SENTINEL
     else:
         # WebKit can queue input behind the first paint of the snapshot.
         # Wait for an actual write and still compare every byte below.
-        sidebar.wait_for(lambda: clipboard(desktop) not in (None, SENTINEL),
+        sidebar.wait_for(lambda: sidebar.read_clipboard(desktop) not in (None, SENTINEL),
                          f"{name} clipboard", app, timeout=12)
     time.sleep(.38)
-    actual = clipboard(desktop)
+    actual = sidebar.read_clipboard(desktop)
     if actual != expected:
         raise RuntimeError(f"{name} expected {expected!r}, got {actual!r}")
     if name == "frozen":
@@ -177,8 +172,10 @@ def probe(desktop, prefix, key):
 
 def run(name, binary, out, args):
     env, work = prepare(out)
-    with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer) as (app, env):
-        desktop = sidebar.NativeWindow(app, env, out, (1592, 850))
+    size = (1592, 850)
+    with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer, args.backend,
+                            initial_size=size if args.backend == "wayland" else sidebar.WINDOW_SIZE) as (app, env):
+        desktop = sidebar.native_window(app, env, out, args.backend, size, args.pointer_client)
         try:
             if name == "aether":
                 sidebar.open_aether_terminal(desktop)
@@ -192,11 +189,12 @@ def run(name, binary, out, args):
             for index, case in enumerate(CASES):
                 trial(desktop, *case)
                 sent = probe(desktop, sent, chr(ord("a") + index))
-                if case[3] is None and clipboard(desktop) != SENTINEL:
+                if case[3] is None and sidebar.read_clipboard(desktop) != SENTINEL:
                     raise RuntimeError("Late clipboard write after empty confirmation")
                 passed.append(case[0])
                 print(name, case[0], "ok", flush=True)
-            return {"passed": passed, "pty_bytes": len(sent)}
+            return {"passed": passed, "pty_bytes": len(sent), "backend": args.backend,
+                    "pid": app.pid, "window": desktop.window}
         except Exception:
             if app.poll() is None:
                 desktop.screenshot("failure")
@@ -206,6 +204,8 @@ def run(name, binary, out, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--pointer-client", type=Path, help="native-pointer for a private Wayland seat")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
@@ -216,26 +216,39 @@ def main():
         if name not in sidebar.APPS or name in targets or not Path(path).is_file() or not os.access(path, os.X_OK):
             parser.error(f"invalid frontend executable {entry!r}")
         targets[name] = Path(path).resolve()
-    if not os.environ.pop("JTERM_PRIVATE_QUICK_SELECT_TEST", ""):
+    if args.backend == "wayland":
+        if not args.pointer_client:
+            parser.error("Wayland requires --pointer-client /path/to/native-pointer")
+        args.pointer_client = args.pointer_client.resolve()
+    elif not os.environ.pop("JTERM_PRIVATE_QUICK_SELECT_TEST", ""):
         env = os.environ.copy()
         for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
             env.pop(key, None)
         env["JTERM_PRIVATE_QUICK_SELECT_TEST"] = "1"
         return subprocess.call(["xvfb-run", "-a", "-s", "-noreset -screen 0 1700x1100x24",
                                 "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
-    if os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
+    elif os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
         parser.error("launch inside a private Xvfb session")
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
         raise OSError(ctypes.get_errno(), "Could not become a child subreaper")
     out = args.output.resolve()
     os.umask(0o077)
     out.mkdir(parents=True, exist_ok=False)
+    session = nullcontext()
+    if args.backend == "wayland":
+        import native_wayland_desktop
+        session = native_wayland_desktop.session(out, args.pointer_client)
+    with session:
+        return check_targets(targets, out, args)
+
+
+def check_targets(targets, out, args):
     results = {}
     for name, binary in targets.items():
         try:
             results[name] = run(name, binary, out / name, args)
         except Exception as error:
-            results[name] = {"error": str(error)}
+            results[name] = {"error": str(error), "backend": args.backend}
             print(name, "FAILED", error, file=sys.stderr)
         digest = hashlib.sha256()
         with binary.open("rb") as stream:

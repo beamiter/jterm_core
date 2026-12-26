@@ -65,18 +65,43 @@ class QuickSelectTests(unittest.TestCase):
 
     def test_empty_filter_rejects_a_stale_bulk_copy(self):
         desktop = mock.Mock(output=self.out, app=None)
-        with mock.patch.object(quick.subprocess, "run"), mock.patch.object(quick.time, "sleep"), \
-                mock.patch.object(quick, "clipboard", side_effect=[quick.SENTINEL, quick.SENTINEL, "./bad"]):
+        with mock.patch.object(quick.sidebar, "write_clipboard"), mock.patch.object(quick.time, "sleep"), \
+                mock.patch.object(quick.sidebar, "read_clipboard", side_effect=[quick.SENTINEL, quick.SENTINEL, "./bad"]):
             with self.assertRaisesRegex(RuntimeError, "changed the clipboard"):
                 quick.trial(desktop, "empty", "real", "Return", None)
 
     def test_bulk_copy_preserves_order_and_has_no_trailing_newline(self):
         desktop = mock.Mock(output=self.out, app=None)
         stale = quick.FIRST + "\n" + quick.SECOND + "\n"
-        with mock.patch.object(quick.subprocess, "run"), mock.patch.object(quick.time, "sleep"), \
-                mock.patch.object(quick, "clipboard", side_effect=[quick.SENTINEL, stale, stale]):
+        with mock.patch.object(quick.sidebar, "write_clipboard"), mock.patch.object(quick.time, "sleep"), \
+                mock.patch.object(quick.sidebar, "read_clipboard", side_effect=[quick.SENTINEL, stale, stale]):
             with self.assertRaisesRegex(RuntimeError, "filtered expected"):
                 quick.trial(desktop, *quick.CASES[0])
+
+    def test_multiple_types_keep_first_occurrences_in_screen_order(self):
+        case = next(case for case in quick.CASES if case[0] == "mixed")
+        expected = "\n".join([quick.URL, quick.FIRST, quick.SECOND])
+        self.assertEqual(case, ("mixed", "type:url,path src .rs", "ctrl+Return", expected))
+        desktop = mock.Mock(output=self.out, app=None)
+        for bad in (quick.URL, quick.FIRST + "\n" + quick.SECOND, expected + "\n" + quick.FIRST,
+                    quick.FIRST + "\n" + quick.SECOND + "\n" + quick.URL):
+            with mock.patch.object(quick.sidebar, "write_clipboard"), mock.patch.object(quick.time, "sleep"), \
+                    mock.patch.object(quick.sidebar, "read_clipboard", side_effect=[quick.SENTINEL, bad, bad]):
+                with self.assertRaisesRegex(RuntimeError, "mixed expected"):
+                    quick.trial(desktop, *case)
+
+    def test_wayland_selection_uses_private_clipboard_and_preserves_real_bytes(self):
+        desktop = mock.Mock(spec=quick.sidebar.WaylandWindow, app=None, output=self.out, env={})
+        expected = quick.CASES[0][-1].encode()
+        results = [mock.Mock(returncode=0, stdout=data) for data in
+                   (b"", quick.SENTINEL.encode(), expected, expected)]
+        with mock.patch.object(quick.subprocess, "run", side_effect=results) as command, \
+                mock.patch.object(quick.time, "sleep"):
+            quick.trial(desktop, *quick.CASES[0])
+        actions = [call.args[0][0] for call in command.call_args_list]
+        self.assertEqual(actions, ["wl-copy", "wl-paste", "wl-paste", "wl-paste"])
+        self.assertEqual(command.call_args_list[0].kwargs["input"], quick.SENTINEL.encode())
+        self.assertEqual(desktop.key.call_args_list, [mock.call("ctrl+shift+space"), mock.call("ctrl+Return")])
 
 
 if __name__ == "__main__":

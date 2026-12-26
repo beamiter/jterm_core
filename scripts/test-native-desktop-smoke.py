@@ -25,9 +25,10 @@ class DesktopSuite(unittest.TestCase):
         self.binary = self.root / "test app"
         self.binary.write_bytes(b"version 1")
         self.digest = desktop.sha256(self.binary)
-        self.args = argparse.Namespace(output=self.root / "out", codex=None, jvide_root=None)
-        self.quick = dict(binary_sha256=self.digest, pty_bytes=10,
-                          passed="filtered slot url artifact anchor boundary frozen refreshed empty".split())
+        self.args = argparse.Namespace(output=self.root / "out", codex=None, jvide_root=None,
+                                       backend="x11", terminal_ime=False, pointer_client=None)
+        self.quick = dict(binary_sha256=self.digest, pty_bytes=11,
+                          passed="filtered slot url artifact anchor boundary frozen refreshed mixed empty".split())
 
     def report(self, data, case="typing", digest=None):
         file = "result.json" if case == "jvide" else "summary.json"
@@ -41,6 +42,51 @@ class DesktopSuite(unittest.TestCase):
                        dict(received_bytes=131), dict(binary_sha256="other")):
             with self.assertRaises(ValueError):
                 self.report({"forge": {**row, **change}})
+
+    def test_wayland_rejects_x11_foreign_surfaces_and_missing_key_release(self):
+        session = dict(backend="wayland", xwayland=False, output="HEADLESS-1", compositor="sway", scale=1)
+        node = dict(id=18, pid=101, shell="xdg_shell", window=None)
+        row = dict(backend="wayland", window=18, pid=101, binary_sha256=self.digest,
+                   passed=5, total=5, received_bytes=1092, expected_bytes=1092,
+                   hold_repeats=3, hold_released=True)
+        (self.root / "forge").mkdir()
+        config = self.root / "sway.conf"
+        config.write_text("xwayland disable\n")
+
+        def check(display=session, surface=node, result=row):
+            (self.root / "wayland-session.json").write_text(json.dumps(display))
+            (self.root / "forge/wayland-surface.json").write_text(json.dumps(surface))
+            (self.root / "summary.json").write_text(json.dumps({"forge": result}))
+            desktop.check_report(self.root, "typing", "forge", self.digest, "wayland")
+
+        check()
+        for wrong in (dict(shell="xwayland"), dict(pid=73), dict(id=7), dict(window=500)):
+            with self.assertRaises(ValueError):
+                check(surface={**node, **wrong})
+        for wrong in (dict(backend="x11"), dict(hold_released=False), dict(hold_repeats=0),
+                      dict(expected_bytes=1, received_bytes=1)):
+            with self.assertRaises(ValueError):
+                check(result={**row, **wrong})
+        for wrong in (dict(xwayland=True), dict(output="eDP-1")):
+            with self.assertRaises(ValueError):
+                check(display={**session, **wrong})
+        config.write_text("# xwayland disable\nxwayland enable\n")
+        with self.assertRaises(ValueError):
+            check()
+
+    def test_wayland_commands_route_all_five_cases_without_x11(self):
+        args = argparse.Namespace(backend="wayland", pointer_client=self.root / "native-pointer",
+                                  jvide_root=self.root, terminal_ime=True, codex=self.binary,
+                                  responses_fixture=self.root / "mock.py")
+        commands = dict(desktop.cases(args, "forge", self.binary))
+        self.assertEqual(set(commands), {"typing", "quick-select", "cold-edit-files", "merge-excerpts", "jvide"})
+        editor = commands.pop("jvide")
+        self.assertIn("--wayland", editor)
+        self.assertIn("--terminal-ime", editor)
+        self.assertEqual(editor[editor.index("--input-fixtures") + 1], self.root)
+        for command in commands.values():
+            self.assertEqual(command[command.index("--backend") + 1], "wayland")
+            self.assertEqual(command[command.index("--pointer-client") + 1], args.pointer_client)
 
     def test_quick_select_requires_each_case_and_return_to_pty(self):
         self.report({"forge": self.quick}, "quick-select")
@@ -73,10 +119,12 @@ class DesktopSuite(unittest.TestCase):
         tty = dict(host="Forge", project=1, tui=1, bridge=False, title_offer=True, title_sync=True,
                    focus=True, background="dark", host_background="dark")
         checks = ["Chinese edit", "saved Chinese text", "jvide reopened at 4:5",
+                  "same shell and cwd after :wq", "same shell and cwd after :cq 7",
                   "vim-status exit status 0", "jvide-status exit status 7"]
         result = dict(host="forge", display="x11", checks=checks, vim=tty, jvide=tty)
         self.report(result, "jvide")
-        for change in (dict(display="wayland"), dict(checks=checks[:-1]), dict(checks=checks[1:])):
+        for change in (dict(display="wayland"), dict(checks=checks[:-1]), dict(checks=checks[1:]),
+                       dict(checks=[s for s in checks if not s.startswith("same shell")])):
             with self.assertRaises(ValueError):
                 self.report({**result, **change}, "jvide")
         for session in ("vim", "jvide"):
@@ -84,6 +132,24 @@ class DesktopSuite(unittest.TestCase):
                            dict(host="other"), dict(bridge=True), dict(project=0)):
                 with self.assertRaises(ValueError):
                     self.report({**result, session: {**tty, **change}}, "jvide")
+
+        (self.root / "sway.conf").write_text("xwayland disable\n")
+        drag = ["terminal press landed on line 4", "terminal drag across blank rows", "leave visual"]
+        ime = ["Wayland candidate anchor follows the terminal caret",
+               "visible preedit without editing the buffer", "single terminal Chinese IME commit",
+               "undo one terminal IME commit"]
+
+        def verify(extra, pixels=15):
+            record = dict(result, display="wayland", checks=checks + extra, ime=dict(changed_pixels=pixels))
+            (self.root / "result.json").write_text(json.dumps(record))
+            desktop.check_report(self.root, "jvide", "forge", self.digest, "wayland", True)
+
+        verify(drag + ime)
+        for evidence in (ime, drag, drag + ime[:-1]):
+            with self.assertRaises(ValueError):
+                verify(evidence)
+        with self.assertRaises(ValueError):
+            verify(drag + ime, pixels=0)
 
     def test_case_failure_preserves_evidence_and_runs_next_case(self):
         def invoke(command, stdout, **kwargs):
@@ -128,7 +194,8 @@ class DesktopSuite(unittest.TestCase):
         self.assertFalse(vim.exists())
 
     def test_nested_runner_never_reuses_the_callers_display(self):
-        inherited = dict(DISPLAY=":1", WAYLAND_DISPLAY="wayland-1", PYTHONOPTIMIZE="1",
+        inherited = dict(DISPLAY=":1", WAYLAND_DISPLAY="wayland-1", WAYLAND_SOCKET="6",
+                         SWAYSOCK="/user/sway", PYTHONOPTIMIZE="1",
                          DBUS_SESSION_BUS_ADDRESS="existing", JTERM_PRIVATE_PTY_TEST="1",
                          JTERM_PRIVATE_QUICK_SELECT_TEST="1", JTERM_PRIVATE_CLIPBOARD_TEST="1")
         with patch.dict(os.environ, inherited):

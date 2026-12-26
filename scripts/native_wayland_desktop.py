@@ -1,0 +1,108 @@
+"""Private headless Sway session for serial native terminal test drivers.
+
+The drivers launch their own virtual keyboard and pointer with each frontend.
+Keep the compositor and session bus alive for the driver, even between apps.
+"""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import tempfile
+import time
+
+
+SIZE = (1700, 1100)
+
+
+@contextmanager
+def _service(command, env, log):
+    with log.open("x") as stream:
+        proc = subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
+                                stdout=stream, stderr=stream, start_new_session=True)
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            proc.wait(timeout=5)
+
+
+def _socket(directory, pattern, process):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"{process.args[0]} exited before creating {pattern} (see service log)")
+        for path in directory.glob(pattern):
+            if path.is_socket():
+                return path
+        time.sleep(.05)
+    raise TimeoutError(f"Timed out waiting for private socket {pattern}")
+
+
+def _check_display(outputs):
+    active = [output for output in outputs if output["active"]]
+    if len(active) != 1:
+        raise RuntimeError("Expected one active headless Sway output")
+    display = active[0]
+    width, height = SIZE
+    if (not display["name"].startswith("HEADLESS-") or display["scale"] != 1
+            or display["rect"] != dict(x=0, y=0, width=width, height=height)):
+        raise RuntimeError("Expected a scale-1 headless output at the requested geometry")
+    return {"backend": "wayland", "compositor": "sway", "xwayland": False,
+            "output": display["name"], "scale": display["scale"], "rect": display["rect"]}
+
+
+@contextmanager
+def session(output: Path, pointer_client: Path, *, repeat_probe=False):
+    """Start in an existing evidence directory. Never attach to a caller's seat."""
+    if not pointer_client.is_file() or not os.access(pointer_client, os.X_OK):
+        raise FileNotFoundError("Provide the executable native-pointer fixture")
+    config = output.resolve() / "sway.conf"
+    with config.open("x") as stream:
+        stream.write(f"xwayland disable\noutput * resolution {SIZE[0]}x{SIZE[1]} scale 1\n"
+                     "seat seat0 fallback true\ndefault_border none\n")
+        # Only the raw PTY hold test needs a short, deterministic delay.
+        # Fast repeats can duplicate ordinary wtype taps on a busy compositor.
+        if repeat_probe:
+            stream.write("input type:keyboard repeat_delay 150\ninput type:keyboard repeat_rate 40\n")
+    # The case directory can be too deep for Unix sockets. Pass the display
+    # by absolute path because each tested application has its own runtime dir.
+    with tempfile.TemporaryDirectory(prefix="jterm-wl-", dir="/tmp") as tmp:
+        runtime = Path(tmp)
+        env = {key: os.environ[key] for key in
+               ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES") if key in os.environ}
+        env.update(HOME=tmp, XDG_RUNTIME_DIR=tmp, XDG_SESSION_TYPE="wayland",
+                   LANG="C.UTF-8", GDK_BACKEND="wayland", WINIT_UNIX_BACKEND="wayland",
+                   DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus")
+        bus = ["dbus-daemon", "--session", "--nofork", "--nopidfile",
+               "--address=" + env["DBUS_SESSION_BUS_ADDRESS"]]
+        with _service(bus, env, output / "dbus.log") as daemon:
+            _socket(runtime, "bus", daemon)
+            sway_env = dict(env, WLR_BACKENDS="headless", WLR_HEADLESS_OUTPUTS="1",
+                            WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
+            command = ["sway", "--unsupported-gpu", "-c", str(config)]
+            with _service(command, sway_env, output / "sway.log") as sway:
+                env["WAYLAND_DISPLAY"] = str(_socket(runtime, "wayland-*", sway))
+                env["SWAYSOCK"] = str(_socket(runtime, "sway-ipc.*.sock", sway))
+                data = subprocess.check_output(["swaymsg", "-r", "-t", "get_outputs"],
+                                               env=env, text=True, timeout=6)
+                report = _check_display(json.loads(data))
+                (output / "wayland-session.json").write_text(json.dumps(report, indent=2) + "\n")
+                previous = os.environ.copy()
+                try:
+                    os.environ.clear()
+                    os.environ.update(env)
+                    yield
+                    if sway.poll() is not None or daemon.poll() is not None:
+                        raise RuntimeError("Private Wayland session exited during the test")
+                finally:
+                    os.environ.clear()
+                    os.environ.update(previous)

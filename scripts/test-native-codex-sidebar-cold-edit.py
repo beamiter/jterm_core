@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import types
@@ -193,17 +194,123 @@ class SidebarDisplayTests(unittest.TestCase):
                 self.assertEqual(bool(sidebar.file_links(desktop, "reply", hovered=0)), valid)
 
     def test_aether_click_waits_for_the_correct_link_at_the_same_position(self):
-        desktop = mock.Mock(app=None, window="55")
+        desktop = sidebar.NativeWindow.__new__(sidebar.NativeWindow)
+        desktop.app, desktop.window, desktop.command = None, "55", mock.Mock()
         point = (184, 246)
         frames = [None, [(175, 126), (184, 224)], [(175, 126), point]]
         with mock.patch.object(sidebar, "file_links", side_effect=frames) as probe, \
              mock.patch.object(sidebar.time, "sleep"):
-            sidebar.click_aether_link(desktop, point, 1)
+            sidebar.click_file_link(desktop, point, 1, hover=sidebar.file_link_hover("x11", "aether", True))
         self.assertEqual(probe.call_count, 3)
         self.assertEqual(probe.call_args.kwargs["hovered"], 1)
         self.assertEqual(desktop.command.call_args_list, [
             mock.call("xdotool", "mousemove", "--window", "55", "184", "246"),
             mock.call("xdotool", "click", "1")])
+
+    def test_wayland_click_uses_pointer_protocol_and_window_coordinates(self):
+        desktop = sidebar.WaylandWindow.__new__(sidebar.WaylandWindow)
+        desktop.display = {"x": 3, "y": 5}
+        desktop.rectangle = mock.Mock(return_value={"x": 11, "y": 13})
+        desktop.send_pointer = mock.Mock()
+        with mock.patch.object(sidebar.time, "sleep"):
+            desktop.click(184, 246)
+        self.assertEqual(desktop.send_pointer.call_args_list, [
+            mock.call(phase, 192, 254) for phase in ("move", "down", "up")])
+
+    def test_wayland_hover_keeps_the_software_cursor_above_the_measured_underline(self):
+        desktop = mock.Mock(spec=sidebar.WaylandWindow, app=None)
+        links = [(175, 126), (184, 246)]
+        with mock.patch.object(sidebar, "file_links", return_value=links) as probe:
+            hover = sidebar.file_link_hover("wayland", "aether", True)
+            sidebar.click_file_link(desktop, links[1], 1, hover=hover)
+        probe.assert_called_once_with(desktop, "hover-1", hovered=1)
+        self.assertEqual(desktop.method_calls, [mock.call.move(184, 239), mock.call.press_release(184, 239)])
+
+    def test_wayland_gtk_accepts_two_blue_links_without_waiting_for_a_white_underline(self):
+        links = [(483, 279), (492, 415)]
+        for frontend in ("forge", "anvil"):
+            for merge in (False, True):
+                desktop = mock.Mock(spec=sidebar.WaylandWindow)
+                hover = sidebar.file_link_hover("wayland", frontend, merge)
+                with mock.patch.object(sidebar, "file_links") as probe:
+                    for index, point in enumerate(links):
+                        sidebar.click_file_link(desktop, point, index, hover=hover)
+                probe.assert_not_called()
+                self.assertEqual(desktop.method_calls, [
+                    mock.call.click(483, 279), mock.call.move(663, 279), mock.call.click(492, 415)])
+
+    def test_wayland_vim_append_uses_the_uppercase_keysym_and_shortcuts_keep_modifiers(self):
+        desktop = sidebar.WaylandWindow.__new__(sidebar.WaylandWindow)
+        desktop.command = mock.Mock()
+        desktop.key("shift+a")
+        desktop.key("ctrl+shift+t")
+        self.assertEqual(desktop.command.call_args_list, [
+            mock.call("wtype", "-s", "250", "-d", "15", "--", "A"),
+            mock.call("wtype", "-s", "250", "-M", "ctrl", "-M", "shift", "-k", "t",
+                      "-m", "shift", "-m", "ctrl", "-s", "50")])
+
+    def test_wayland_file_cases_start_one_private_desktop_for_all_requested_hosts(self):
+        tool = Path("/usr/bin/true").resolve()
+        for option in ("--enter-files", "--cold-edit-files", "--collection", "--merge-excerpts"):
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp).resolve() / "evidence"
+                args = ["sidebar", "--output", str(output), "--backend", "wayland", option,
+                        "--pointer-client", str(tool), "--codex", str(tool), f"forge={tool}", f"frost={tool}"]
+                seat = mock.MagicMock()
+                libc = mock.Mock()
+                libc.prctl.return_value = 0
+
+                def check(*_args, **kwargs):
+                    seat.session.return_value.__enter__.assert_called_once()
+                    seat.session.return_value.__exit__.assert_not_called()
+                    self.assertEqual(kwargs["backend"], "wayland")
+                    self.assertEqual(kwargs["pointer_client"], tool)
+                    return {"pid": 123, "window": 42}
+
+                with (mock.patch.object(sys, "argv", args),
+                      mock.patch.dict(sys.modules, native_wayland_desktop=seat),
+                      mock.patch.object(sidebar.shutil, "which", return_value=str(tool)),
+                      mock.patch.object(sidebar.ctypes, "CDLL", return_value=libc),
+                      mock.patch.object(os, "umask"), mock.patch.object(sidebar, "load_fixture"),
+                      mock.patch.object(subprocess, "check_output", return_value="codex fixture"),
+                      mock.patch.object(sidebar, "check_files", side_effect=check) as files,
+                      mock.patch("builtins.print")):
+                    self.assertEqual(sidebar.main(), 0)
+                seat.session.assert_called_once_with(output, tool)
+                seat.session.return_value.__exit__.assert_called_once()
+                self.assertEqual(files.call_count, 2)
+                summary = json.loads((output / "summary.json").read_text())
+                self.assertEqual(summary["backend"], "wayland")
+                self.assertEqual(summary["frontends"]["forge"]["window"], 42)
+                self.assertEqual(summary["frontends"]["frost"]["pid"], 123)
+
+    def test_clipboard_reads_exact_utf8_bytes_and_never_falls_back_to_another_display(self):
+        for window, write, read in [
+                (sidebar.WaylandWindow, "wl-copy", ["wl-paste", "--no-newline", "--type", "text"]),
+                (sidebar.NativeWindow, "xclip", ["xclip", "-selection", "clipboard", "-o"])]:
+            desktop = window.__new__(window)
+            desktop.env = {"HOME": "fixture"}
+            text = "文  档.rs\r\n多行"
+            with mock.patch.object(subprocess, "run") as command:
+                sidebar.write_clipboard(desktop, text)
+                self.assertEqual(command.call_args.args[0][0], write)
+                self.assertEqual(command.call_args.kwargs["input"], text.encode())
+                self.assertIs(command.call_args.kwargs["env"], desktop.env)
+                command.return_value = subprocess.CompletedProcess([], 0, stdout=text.encode())
+                self.assertEqual(sidebar.read_clipboard(desktop), text)
+                self.assertEqual(command.call_args.args[0], read)
+                command.return_value = subprocess.CompletedProcess([], 1)
+                self.assertIsNone(sidebar.read_clipboard(desktop))
+                self.assertEqual(command.call_count, 3)
+
+    def test_cleanup_reaps_test_children_without_stopping_the_private_seat(self):
+        app = mock.Mock(pid=100)
+        with mock.patch.object(sidebar, "direct_children", side_effect=[[101, 102, 103], [101, 102]]), \
+             mock.patch.object(os, "killpg"), mock.patch.object(os, "kill") as stop, \
+             mock.patch.object(os, "waitpid", return_value=(0, 0)) as reap:
+            sidebar.cleanup(app, {101, 102})
+        reap.assert_called_once_with(103, os.WNOHANG)
+        stop.assert_called_once_with(103, sidebar.signal.SIGTERM)
 
     def run_trace(self, *, unmerged=False, copied=False, stale=False, lost=""):
         source = Path("/fixture/文  档.rs")
@@ -239,12 +346,12 @@ class SidebarDisplayTests(unittest.TestCase):
             return result
 
         desktop.key.side_effect = key
-        desktop.command.return_value = board
         with (mock.patch.object(sidebar.time, "sleep"),
               mock.patch.object(sidebar, "wait_for", read_now),
               mock.patch.object(sidebar, "file_links", return_value=[(3, 4), (5, 6)]),
-              mock.patch.object(sidebar.subprocess, "run",
-                                side_effect=lambda *a, **kw: setattr(board, "stdout", kw["input"]))):
+              mock.patch.object(sidebar, "read_clipboard", side_effect=lambda _: board.stdout),
+              mock.patch.object(sidebar, "write_clipboard",
+                                side_effect=lambda _, text: setattr(board, "stdout", text))):
             absent = mock.Mock()
             absent.exists.return_value = False
             result = sidebar.check_merge_excerpts(desktop, source, absent, absent)

@@ -168,10 +168,11 @@ their own coordinate and event contracts.
 ### Linux desktop regression suite
 
 Run the same cases against any subset of the five built executables.
-The runner gives each case a private Xvfb display, profile, PTY and clipboard.
-Use Python 3.10 or later with Pillow, Xvfb, xauth, dbus-run-session, xdotool,
-xclip, ImageMagick import, xset, libXi and libXtst. Install fonts that cover
-CJK and a working software renderer such as Mesa lavapipe for headless runs.
+The runner gives each case a private display, profile, PTY and clipboard.
+Use Python 3.10 or later with Pillow, fonts that cover CJK and a working
+software renderer such as Mesa lavapipe. The default X11 backend uses Xvfb,
+xauth, dbus-run-session, xdotool, xclip, ImageMagick import, xset, libXi and
+libXtst.
 
 ```sh
 python3 scripts/native-desktop-smoke.py --output /path/to/new-evidence \
@@ -180,10 +181,32 @@ python3 scripts/native-desktop-smoke.py --output /path/to/new-evidence \
   frost=/path/to/frost aether=/path/to/tauri-terminal-lab
 ```
 
-- The default checks compare X11 keystrokes with raw PTY bytes and exercise
+For native Wayland, run as a regular user with Sway, grim, wtype,
+wl-clipboard, dbus-daemon and xkb-data. Build the input clients once with
+a C compiler, pkg-config, wayland-scanner, Wayland and xkbcommon development
+headers and the wlroots protocol XML files. Keep the clients together.
+
+```sh
+bash crates/jterm_gtk_view/tests/build-wayland-fixtures.sh \
+  /path/to/wlroots-0.17.1/protocol /path/to/clients
+python3 scripts/native-desktop-smoke.py --backend wayland \
+  --pointer-client /path/to/clients/native-pointer --output /path/to/new-wayland-evidence \
+  --codex /path/to/codex --jvide-root ../JVide --terminal-ime \
+  forge=/path/to/forge anvil=/path/to/anvil ember=/path/to/ember \
+  frost=/path/to/frost aether=/path/to/tauri-terminal-lab
+```
+
+Each Wayland case starts headless Sway with Xwayland disabled. The keyboard,
+Quick Select and sidebar drivers record the output in `wayland-session.json`
+and the frontend's native surface in `NAME/wayland-surface.json`. The runner
+checks the shell type, process and window against the case report. JVide
+starts its own compositor and records its checks in `result.json`.
+
+- The default checks compare keystrokes with raw PTY bytes and exercise
   Quick Select with the system clipboard. The latter checks filtering, exact
-  copies of paths with spaces, invalid links, focus after dismissal and the
-  frozen snapshot across a PTY redraw.
+  copies of paths with spaces, mixed URL and path results, invalid links,
+  focus after dismissal and the frozen snapshot across a PTY redraw. Wayland
+  verifies 1,092 fixed bytes and separately checks key repeat and release.
 - Add `--codex` for the file sidebar. Use a CLI with the file path toggle,
   Vim 9.1+ and the local Responses fixture from the Frost checkout. Override
   its location with `--responses-fixture`. The merge case verifies that
@@ -191,9 +214,12 @@ python3 scripts/native-desktop-smoke.py --output /path/to/new-evidence \
   The cold edit case checks that plain `e` opens the selected file and the
   next message reaches the original CLI session.
 - Add `--jvide-root` for the ordinary shell test from a JVide checkout.
-  The Vim launcher uses `xmodmap` inside the private Xvfb session to keep the
+  On X11 the Vim launcher uses `xmodmap` inside the private Xvfb session to keep the
   two Chinese characters mapped until the frontend processes their key events.
-  This verifies title and focus support, the pane background, editing and
+  Wayland also checks pointer positioning and dragging across blank rows.
+  Use `--terminal-ime` on Wayland to exercise a native test input method,
+  candidate placement, visible preedit, a single Chinese commit and undo.
+  Both backends verify title and focus support, the pane background, editing and
   saving Chinese text, reopening at the requested line and column, and
   returning to the same shell.
 

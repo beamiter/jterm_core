@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
-"""Check native X11 key delivery to a raw PTY, independent of Codex paste handling.
+"""Check native desktop key delivery to a raw PTY, independent of Codex paste handling.
 
 python3 scripts/native-pty-burst-smoke.py --output /tmp/new-bursts anvil=/path/to/anvil
-Needs Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session, xdotool,
-ImageMagick import and xset. Use a fresh output directory. Only the synthetic
-input from this private Xvfb session is captured. No model or shell evaluation
-is involved in the measured input.
+X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
+xdotool, ImageMagick import and xset. For native Wayland pass --backend wayland
+--pointer-client /path/to/native-pointer with native-keyboard in the same
+directory. Only synthetic input on the private seat is captured.
 
 An independent X client counts native key presses, including OS auto-repeat.
+On Wayland the toolkit generates repeats. Report them separately from the
+four fixed-length byte comparisons and verify input after the key release.
 The raw terminal program records bytes before shell or CLI line editing. Compare
 these records with a separate Codex submission test for paste interpretation.
 """
 import argparse
+from contextlib import nullcontext
 import ctypes as c
 import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
+import select
 import shlex
 import subprocess
 import sys
@@ -119,6 +123,8 @@ class XKeyEvent(c.Structure):
 
 
 class NativeKeys(burst.Keyboard):
+    backend = "x11"
+
     def __init__(self, desktop, app_name):
         super().__init__(desktop)
         x = self.x
@@ -192,43 +198,167 @@ class NativeKeys(burst.Keyboard):
         return stamps, codes, observed
 
 
+class WaylandKeys:
+    """One virtual device with a stable US keymap and a roundtrip per transition."""
+
+    backend = "wayland"
+    codes = {"Left": 105, "Right": 106, "Up": 103, "Down": 108,
+             "BackSpace": 14, "Return": 28, "space": 57}
+    for row, start in (("1234567890", 2), ("qwertyuiop", 16), ("asdfghjkl", 30), ("zxcvbnm", 44)):
+        codes.update(zip(row, range(start, start + len(row))))
+
+    def __init__(self, desktop, client):
+        self.desktop = desktop
+        keymap = desktop.output / "keyboard.xkb"
+        keymap.write_text("""xkb_keymap {
+ xkb_keycodes { include "evdev+aliases(qwerty)" };
+ xkb_types { include "complete" };
+ xkb_compatibility { include "complete" };
+ xkb_symbols { include "pc+us+inet(evdev)" };
+};
+""")
+        with (desktop.output / "keyboard.log").open("w") as log:
+            self.device = subprocess.Popen([client, "--stream", keymap], env=desktop.env, text=True,
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
+        try:
+            self.ack("ready")
+        except BaseException:
+            self.close()
+            raise
+
+    def ack(self, expected):
+        stream = self.device.stdout
+        if not select.select([stream], [], [], 5)[0] or stream.readline().strip() != expected:
+            raise RuntimeError(f"Wayland keyboard missed {expected!r}, see keyboard.log")
+
+    def transition(self, code, pressed):
+        self.device.stdin.write(f"{code} {int(pressed)}\n")
+        self.device.stdin.flush()
+        self.ack("ok")
+
+    def focused(self):
+        node = self.desktop.window_node()
+        if (not node or node["id"] != self.desktop.window or not node["focused"]
+                or node["pid"] != self.desktop.app.pid or node["shell"] != "xdg_shell"):
+            raise RuntimeError("Native Wayland window lost keyboard focus")
+
+    def inject(self, keys, hold, *, path=None, offset=0, timeout=12):
+        if hold:
+            raise ValueError("Use the client-side repeat probe on Wayland")
+        self.focused()
+        codes = [self.codes[key] for key in keys]
+        stamps, acknowledged = [], []
+        deadline = clock() + timeout * 1_000_000_000
+        expected = 0
+        for key, code in zip(keys, codes):
+            # Sway's libwayland disconnects a client whose output queue
+            # crosses 4096 bytes. A press/release already costs 48 bytes.
+            # Bound in-flight input without consuming or resetting receipts:
+            # trial() still checks the entire concatenated stream exactly.
+            if path and stamps and len(stamps) % 48 == 0:
+                while sum(len(data) for _, data in receive(path)[offset:]) < expected:
+                    if clock() >= deadline:
+                        raise TimeoutError(f"Wayland PTY stalled at a burst boundary ({expected} bytes)")
+                    time.sleep(.005)
+            stamps.append(clock())
+            self.transition(code, True)
+            self.transition(code, False)
+            acknowledged.append(code)
+            expected += len(SPECIAL.get(key, key.encode()))
+        return stamps, codes, acknowledged
+
+    def close(self):
+        # EOF lets the fixture release any held keys before destroying the device.
+        self.device.stdin.close()
+        try:
+            self.device.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.device.kill()
+            self.device.wait()
+        finally:
+            self.device.stdout.close()
+
+
 def receive(path):
     rows = path.read_bytes().splitlines(keepends=True)
     return [(ns, bytes.fromhex(data)) for ns, data in
             (json.loads(row) for row in rows if row.endswith(b"\n"))]
 
 
+def read_until_quiet(path, offset, minimum, timeout, *, since=0):
+    deadline = clock() + timeout * 1_000_000_000
+    while True:
+        chunks = receive(path)[offset:]
+        got = b"".join(data for _, data in chunks)
+        if len(got) >= minimum and chunks and clock() - max(since, chunks[-1][0]) >= 180_000_000:
+            return chunks, got, True
+        if clock() >= deadline:
+            return chunks, got, False
+        time.sleep(.012)
+
+
+def wayland_hold(board, path, number, offset, timeout):
+    # The compositor sends one press and one release. The toolkit owns the
+    # repeat timer, so there is no independent exact repeat count as on X11.
+    board.focused()
+    board.transition(board.codes["h"], True)
+    try:
+        time.sleep(.65)
+        before_release = b"".join(data for _, data in receive(path)[offset:])
+    finally:
+        board.transition(board.codes["h"], False)
+    # The last PTY read can precede the compositor's release acknowledgement
+    # by several frames. Only a quiet interval *after* release counts.
+    chunks, held, quiet = read_until_quiet(path, offset, 3, timeout, since=clock())
+    offset += len(chunks)
+    # A following distinct key proves delivery resumed and catches repeats
+    # arriving after the release, including when this is the final trial.
+    board.inject(["z"], False)
+    chunks, probe, settled = read_until_quiet(path, offset, 1, timeout)
+    valid = len(before_release) >= 3 and held == b"h" * len(held) and quiet
+    row = dict(case="hold", round=number, physical_presses=1, wayland_acks=1,
+               before_release_hex=before_release.hex(), actual_hex=held.hex(),
+               hold_repeats=max(0, len(held) - 1), after_release_hex=probe.hex(),
+               hold_released=quiet and settled and probe == b"z", timeout_s=timeout)
+    row["ok"] = valid and row["hold_released"]
+    return row, offset + len(chunks)
+
+
 def trial(board, path, name, keys, number, offset, timeout):
     # Carry the exact read position forward. Late or duplicate bytes between
     # two trials must never vanish by resampling the offset before injection.
     hold = name == "hold"
-    stamps, codes, observed = board.inject(keys, hold)
+    if hold and board.backend == "wayland":
+        return wayland_hold(board, path, number, offset, timeout)
+    if board.backend == "wayland":
+        stamps, codes, observed = board.inject(keys, hold, path=path, offset=offset, timeout=timeout)
+    else:
+        stamps, codes, observed = board.inject(keys, hold)
     physical = len(codes)
     if hold:
         codes *= len(observed)
         keys *= len(observed)
     expected = b"".join(SPECIAL.get(k, k.encode()) for k in keys)
-    deadline = clock() + timeout * 1_000_000_000
-    while True:
-        chunks = receive(path)[offset:]
-        got = b"".join(data for _, data in chunks)
-        if clock() >= deadline or (len(got) >= len(expected) and chunks
-                                   and clock() - chunks[-1][0] >= 180_000_000):
-            break
-        time.sleep(.012)
+    chunks, got, quiet = read_until_quiet(path, offset, len(expected), timeout)
     valid = codes == observed and (not hold or len(observed) > 2)
-    row = dict(case=name, round=number, x11_ok=valid, x11_presses=len(observed),
+    row = dict(case=name, round=number,
                physical_presses=physical, expected_hex=expected.hex(), actual_hex=got.hex(),
                expected_bytes=len(expected), received_bytes=len(got), timeout_s=timeout,
                first_to_last_ms=round((chunks[-1][0] - stamps[0]) / 1e6, 3) if chunks else None,
-               ok=valid and got == expected)
+               ok=valid and quiet and got == expected)
+    if board.backend == "wayland":
+        row["wayland_acks"] = len(observed)
+    else:
+        row.update(x11_ok=valid, x11_presses=len(observed))
     return row, offset + len(chunks)
 
 
 def run(name, binary, out, args):
     env, work = prepare(out)
-    with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer) as (app, env):
-        desktop = sidebar.NativeWindow(app, env, out, (1592, 850))
+    size = (1592, 850)
+    with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer, args.backend,
+                            initial_size=size if args.backend == "wayland" else sidebar.WINDOW_SIZE) as (app, env):
+        desktop = sidebar.native_window(app, env, out, args.backend, size, args.pointer_client)
         if name == "aether":
             sidebar.open_aether_terminal(desktop)
             desktop.type(shlex.join(["env", env["SHELL"]]), delay="4")
@@ -238,13 +368,14 @@ def run(name, binary, out, args):
         sidebar.capture_colors(desktop, "pty-ready", (sidebar.MARKS[0],))
         desktop.click(610, 315)
         time.sleep(.3)
-        board = NativeKeys(desktop, name)
+        board = (WaylandKeys(desktop, args.pointer_client.with_name("native-keyboard"))
+                 if args.backend == "wayland" else NativeKeys(desktop, name))
         path = out / "rx.jsonl"
         rows = []
         try:
             _, sent, received = board.inject(["q"], False)
             if sent != received:
-                raise RuntimeError(f"Missing X11 calibration event: {sent} != {received}")
+                raise RuntimeError(f"Missing calibration event: {sent} != {received}")
             warmup = sidebar.wait_for(lambda: receive(path), "raw PTY warmup", app, timeout=6)
             if b"".join(data for _, data in warmup) != b"q":
                 raise RuntimeError("Unexpected raw PTY warmup bytes")
@@ -255,18 +386,29 @@ def run(name, binary, out, args):
                         row, offset = trial(board, path, case, keys, number, offset, args.timeout)
                         rows.append(row)
                         log.write(json.dumps(row) + "\n")
-                        print(name, case, row["x11_presses"], row["expected_bytes"], row["received_bytes"],
-                              "ok" if row["ok"] else "FAILED", flush=True)
+                        counts = ((row["hold_repeats"], "repeats") if "hold_repeats" in row else
+                                  (row.get("x11_presses", row.get("wayland_acks")),
+                                   row["expected_bytes"], row["received_bytes"]))
+                        print(name, case, *counts, "ok" if row["ok"] else "FAILED", flush=True)
         finally:
             board.close()
-        return {"passed": sum(r["ok"] for r in rows), "total": len(rows),
-                "expected_bytes": sum(r["expected_bytes"] for r in rows),
-                "received_bytes": sum(r["received_bytes"] for r in rows)}
+        fixed = [r for r in rows if "expected_bytes" in r]
+        summary = {"passed": sum(r["ok"] for r in rows), "total": len(rows),
+                   "expected_bytes": sum(r["expected_bytes"] for r in fixed),
+                   "received_bytes": sum(r["received_bytes"] for r in fixed),
+                   "backend": args.backend, "pid": app.pid, "window": desktop.window}
+        if args.backend == "wayland":
+            holds = [r for r in rows if r["case"] == "hold"]
+            summary.update(hold_repeats=min(r["hold_repeats"] for r in holds),
+                           hold_released=all(r["hold_released"] for r in holds))
+        return summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--pointer-client", type=Path, help="native-pointer beside native-keyboard")
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=12, help="read deadline per trial, seconds")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
@@ -278,23 +420,40 @@ def main():
     targets = {}
     for entry in args.frontends:
         name, sep, path = entry.partition("=")
-        if not sep or name not in sidebar.APPS or name in targets or not os.access(path, os.X_OK):
+        if (not sep or name not in sidebar.APPS or name in targets
+                or not Path(path).is_file() or not os.access(path, os.X_OK)):
             parser.error(f"invalid frontend executable {entry!r}")
         targets[name] = Path(path).resolve()
-    if not os.environ.pop("JTERM_PRIVATE_PTY_TEST", ""):
+    if args.backend == "wayland":
+        if not args.pointer_client:
+            parser.error("Wayland requires --pointer-client /path/to/native-pointer")
+        args.pointer_client = args.pointer_client.resolve()
+        keyboard = args.pointer_client.with_name("native-keyboard")
+        if not keyboard.is_file() or not os.access(keyboard, os.X_OK):
+            parser.error("Wayland requires native-keyboard beside native-pointer")
+    elif not os.environ.pop("JTERM_PRIVATE_PTY_TEST", ""):
         env = os.environ.copy()
         for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
             env.pop(key, None)
         env["JTERM_PRIVATE_PTY_TEST"] = "1"
         return subprocess.call(["xvfb-run", "-a", "-s", "-noreset -screen 0 1700x1100x24",
                                 "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
-    if os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
+    elif os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
         parser.error("launch inside a private Xvfb session")
     if c.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0):
         raise OSError(c.get_errno(), "Could not become a child subreaper")
     output = args.output.resolve()
     os.umask(0o077)
     output.mkdir(parents=True, exist_ok=False)
+    session = nullcontext()
+    if args.backend == "wayland":
+        import native_wayland_desktop
+        session = native_wayland_desktop.session(output, args.pointer_client, repeat_probe=True)
+    with session:
+        return check_targets(targets, output, args)
+
+
+def check_targets(targets, output, args):
     results = {}
     for name, binary in targets.items():
         digest = hashlib.sha256()

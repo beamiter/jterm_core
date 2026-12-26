@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a Linux desktop regression suite against the supplied terminal binaries.
 
-Each case owns a fresh Xvfb display, profile and output directory. Run serially
+Each case owns a fresh Xvfb or headless Sway display, profile and output directory. Run serially
 so the keyboard tests do not compete with a renderer in another test. Preserve
 failed logs and continue to the other cases and hosts.
 """
@@ -20,7 +20,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 HOSTS = {"forge", "anvil", "ember", "frost", "aether"}
 QUICK_SELECT_CASES = ["filtered", "slot", "url", "artifact", "anchor", "boundary",
-                      "frozen", "refreshed", "empty"]
+                      "frozen", "refreshed", "mixed", "empty"]
 
 
 def sha256(path):
@@ -33,27 +33,58 @@ def sha256(path):
 
 def cases(args, name, executable):
     target = f"{name}={executable}"
-    yield "typing", [HERE / "native-pty-burst-smoke.py", target]
-    yield "quick-select", [HERE / "native-quick-select-smoke.py", target]
+    display = ["--backend", args.backend]
+    if args.backend == "wayland":
+        display.extend(["--pointer-client", args.pointer_client])
+    yield "typing", [HERE / "native-pty-burst-smoke.py", *display, target]
+    yield "quick-select", [HERE / "native-quick-select-smoke.py", *display, target]
     if args.codex:
         for feature in ("merge-excerpts", "cold-edit-files"):
-            yield feature, [HERE / "native-codex-sidebar-smoke.py", "--codex", args.codex,
+            yield feature, [HERE / "native-codex-sidebar-smoke.py", *display, "--codex", args.codex,
                             "--responses-fixture", args.responses_fixture, "--" + feature, target]
     if args.jvide_root:
-        yield "jvide", [args.jvide_root / "test/terminal_native.py", name,
-                        "--binary", executable, "--terminal"]
+        command = [args.jvide_root / "test/terminal_native.py", name, "--binary", executable, "--terminal"]
+        if args.backend == "wayland":
+            command.extend(["--wayland", "--input-fixtures", args.pointer_client.parent])
+            if args.terminal_ime:
+                command.append("--terminal-ime")
+        yield "jvide", command
 
 
-def check_report(directory, case, host, digest):
+def check_surface(directory, host, row):
+    session = json.loads((directory / "wayland-session.json").read_text())
+    if not (session["backend"] == "wayland" and session["compositor"] == "sway"
+            and session["xwayland"] is False and str(session["output"]).startswith("HEADLESS-")
+            and session["scale"] == 1):
+        raise ValueError("missing private headless Wayland session")
+    node = json.loads((directory / host / "wayland-surface.json").read_text())
+    if not (node["shell"] == "xdg_shell" and node.get("window") is None
+            and type(node["pid"]) is int and node["pid"] == row["pid"] > 0
+            and type(node["id"]) is int and node["id"] == row["window"] > 0):
+        raise ValueError("the native Wayland surface does not match the frontend")
+
+
+def check_report(directory, case, host, digest, backend="x11", terminal_ime=False):
     filename = "result.json" if case == "jvide" else "summary.json"
     report = json.loads((directory / filename).read_text())
+    if backend == "wayland" and "xwayland disable" not in (directory / "sway.conf").read_text().splitlines():
+        raise ValueError("the test compositor must disable Xwayland")
     if case == "jvide":
         # The upstream test also supports older hosts. Here the JVide title
         # offer and the palette from this exact local pane are required.
-        if report["host"] != host or report["display"] != "x11":
+        if report["host"] != host or report["display"] != backend:
             raise ValueError("unexpected JVide host or display")
         required = {"Chinese edit", "saved Chinese text", "jvide reopened at 4:5",
+                    "same shell and cwd after :wq", "same shell and cwd after :cq 7",
                     "vim-status exit status 0", "jvide-status exit status 7"}
+        if backend == "wayland":
+            required.update({"terminal press landed on line 4", "terminal drag across blank rows", "leave visual"})
+        if terminal_ime:
+            required.update({"Wayland candidate anchor follows the terminal caret",
+                             "visible preedit without editing the buffer",
+                             "single terminal Chinese IME commit", "undo one terminal IME commit"})
+            if backend != "wayland" or report["ime"]["changed_pixels"] <= 0:
+                raise ValueError("missing visible Wayland preedit")
         if not required.issubset(report["checks"]):
             raise ValueError("incomplete JVide edit, reopen or shell exit checks")
         for session in ("vim", "jvide"):
@@ -72,11 +103,16 @@ def check_report(directory, case, host, digest):
             if not (row["passed"] == row["total"] == 5
                     and row["expected_bytes"] == row["received_bytes"] > 0):
                 raise ValueError("incomplete keyboard delivery")
+            if backend == "wayland" and not (row["expected_bytes"] == 1092
+                                             and row["hold_repeats"] >= 2 and row["hold_released"] is True):
+                raise ValueError("missing Wayland keyboard repeat or release")
         # Quick Select probes the PTY before the first dialog and after each case.
         elif row["passed"] != QUICK_SELECT_CASES or row.get("pty_bytes") != len(QUICK_SELECT_CASES) + 1:
             raise ValueError("incomplete Quick Select or PTY focus checks")
     else:
         row = report["frontends"][host]
+        if report.get("backend", "x11") != backend:
+            raise ValueError("incorrect sidebar backend")
         if row["status"] != "pass" or row["sha256"] != digest or row.get("error"):
             raise ValueError("sidebar failure or inconsistent binary")
         # The sidebar runner emits status=pass for several distinct workflows.
@@ -96,6 +132,11 @@ def check_report(directory, case, host, digest):
         for key in checks:
             if row.get(key) is not True:
                 raise ValueError(f"{case} did not confirm {key}")
+    if case != "jvide":
+        if row.get("backend", report.get("backend", "x11")) != backend:
+            raise ValueError("incorrect frontend backend")
+        if backend == "wayland":
+            check_surface(directory, host, row)
 
 
 def driver_environment():
@@ -103,7 +144,7 @@ def driver_environment():
     # Even a nested launch must allocate a new display and clipboard.
     environment = os.environ.copy()
     for key in ("JTERM_PRIVATE_PTY_TEST", "JTERM_PRIVATE_QUICK_SELECT_TEST",
-                "JTERM_PRIVATE_CLIPBOARD_TEST", "DISPLAY", "WAYLAND_DISPLAY",
+                "JTERM_PRIVATE_CLIPBOARD_TEST", "DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK",
                 "DBUS_SESSION_BUS_ADDRESS", "PYTHONOPTIMIZE"):
         environment.pop(key, None)
     return environment
@@ -149,18 +190,18 @@ def run(args, targets):
     for name, binary in targets.items():
         digest = sha256(binary)
         results = {}
-        summary[name] = {"binary_sha256": digest, "cases": results}
+        summary[name] = {"binary_sha256": digest, "backend": args.backend, "cases": results}
         folder = output / name
         folder.mkdir()
         for case, command in cases(args, name, binary):
             destination = folder / case
             try:
-                environment = (vim_environment(destination) if case == "jvide"
+                environment = (vim_environment(destination) if case == "jvide" and args.backend == "x11"
                                else contextlib.nullcontext(driver_environment()))
                 with (folder / f"{case}.log").open("x") as log, environment as env:
                     subprocess.run([sys.executable, "-B", *command, "--output", destination],
                                    stdout=log, stderr=subprocess.STDOUT, env=env, check=True)
-                check_report(destination, case, name, digest)
+                check_report(destination, case, name, digest, args.backend, args.terminal_ime)
                 if sha256(binary) != digest:
                     raise ValueError("binary changed during test")
                 results[case] = {"status": "pass"}
@@ -175,12 +216,30 @@ def run(args, targets):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new evidence directory")
+    parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--pointer-client", type=Path, help="Wayland native-pointer beside native-keyboard")
+    parser.add_argument("--terminal-ime", action="store_true", help="also verify Wayland preedit and commit in JVide")
     parser.add_argument("--codex", type=Path, help="also run sidebar merge and cold editor tests")
     parser.add_argument("--responses-fixture", type=Path,
                         default=HERE.parents[1] / "frost/scripts/native_codex_responses_fixture.py")
     parser.add_argument("--jvide-root", type=Path, help="also run JVide's ordinary shell test")
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if args.terminal_ime and (not args.jvide_root or args.backend != "wayland"):
+        parser.error("--terminal-ime requires --backend wayland and --jvide-root")
+    if args.backend == "wayland":
+        if not args.pointer_client or args.pointer_client.name != "native-pointer":
+            parser.error("provide --pointer-client with the path to native-pointer")
+        args.pointer_client = args.pointer_client.absolute()
+        clients = ["native-pointer", "native-keyboard"]
+        if args.terminal_ime:
+            clients.append("native-ime-client")
+        for name in clients:
+            client = args.pointer_client.with_name(name)
+            if not client.is_file() or not os.access(client, os.X_OK):
+                parser.error(f"missing executable fixture {client}")
+    elif args.pointer_client:
+        parser.error("--pointer-client requires --backend wayland")
     if args.codex and not (args.codex.is_file() and os.access(args.codex, os.X_OK)
                            and args.responses_fixture.is_file()):
         parser.error("provide an executable Codex CLI and the local responses fixture")
