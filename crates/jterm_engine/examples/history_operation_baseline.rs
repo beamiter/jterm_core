@@ -523,8 +523,59 @@ fn stream_series(smoke: bool, append: bool) {
     assert_eq!(process_history_usage().retained_bytes, 0);
 }
 
+// Page jumps exercise materialization rather than repeated cache hits.
+// Narrower widths split or join the original annotation coordinates.
+fn viewport_pages(smoke: bool) {
+    let iterations = if smoke { 8 } else { 1024 };
+    println!("corpus,columns,iterations,page_rows,wall_ns,thread_cpu_ns,clusters,delivery_bytes");
+    for (corpus, fragment) in [
+        ("ascii", "status"),
+        ("mixed", "e\u{301} café"),
+        (
+            "combining",
+            "e\u{301}a\u{308}o\u{302}i\u{301}u\u{308}n\u{303}",
+        ),
+        ("emoji", "👩\u{200d}💻👍🏽🇨🇳"),
+    ] {
+        let mut terminal = Terminal::new(40, 120).unwrap();
+        terminal.enable_grapheme_clusters();
+        for index in 0..240 {
+            let line = format!("{index:04} {}\r\n", fragment.repeat(16));
+            terminal.feed(line.as_bytes()).unwrap();
+        }
+        for columns in [120, 67] {
+            terminal.resize(40, columns).unwrap();
+            let layout = terminal.history_layout_for_viewport().unwrap();
+            let read = |i: usize| {
+                terminal
+                    .projected_history_viewport_rows(&layout, (i % 4) * 40, 40)
+                    .unwrap()
+            };
+            let page = read(3);
+            let clusters: usize = (0..page.row_count)
+                .map(|i| page.row_clusters(i).count())
+                .sum();
+            assert_eq!(page.row_count, 40);
+            assert_eq!(clusters == 0, corpus == "ascii");
+            let clock = OperationClock::start();
+            for i in 0..iterations {
+                black_box(read(i));
+            }
+            let (wall, cpu) = clock.finish();
+            println!(
+                "{corpus},{columns},{iterations},40,{wall},{cpu},{clusters},{}",
+                page.retained_delivery_bytes()
+            );
+        }
+    }
+}
+
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|arg| arg == "--viewport-pages") {
+        viewport_pages(smoke);
+        return;
+    }
     let short = std::env::args().any(|argument| argument == "--short-series");
     if short || std::env::args().any(|argument| argument == "--query-series") {
         query_series(smoke, short);

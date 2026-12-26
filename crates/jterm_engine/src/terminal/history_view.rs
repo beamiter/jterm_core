@@ -1105,9 +1105,11 @@ impl<'a> HistoryReader<'a> {
         })
     }
 
-    // Paint publishes immutable cells.
+    // Keep the plain ASCII path in the page reader even with the
+    // extra fallback for annotated rows.
+    #[inline(always)]
     fn direct_cells(
-        &self,
+        &mut self,
         line: &ScrollbackLine,
         index: usize,
         columns: Range<usize>,
@@ -1120,10 +1122,20 @@ impl<'a> HistoryReader<'a> {
                 .get(index)
                 .is_none_or(|columns| columns.is_empty())
             && line.underline_color_runs().is_empty()
-            && columns.end <= source_columns(line)
         {
-            if columns.start == 0 && columns.end == source_columns(line) {
-                return line.paint_cells_in(columns);
+            let source_end = source_columns(line);
+            if columns.end > source_end {
+                return None;
+            }
+            if columns.start == 0 && columns.end == source_end {
+                if let Some(cells) = line.paint_cells_in(columns) {
+                    return Some(cells);
+                }
+                // Some codecs need a scratch buffer even for an intact
+                // row. Its immutable annotations can still be shared.
+                line.decompress_prefix_into(source_end, &mut self.decoded);
+                self.cached = Some(index);
+                return Some(Arc::from(self.decoded.as_slice()));
             }
             return line.ascii_cells_in(columns);
         }
@@ -1137,17 +1149,19 @@ impl<'a> HistoryReader<'a> {
         let index = (row.anchor.row - self.first) as usize;
         let column = usize::from(row.anchor.column);
         let line = &self.raw[index];
-        if line.row_annotations().is_none() {
-            if let Some(cells) =
-                self.direct_cells(line, index, column..column + usize::from(row.cells))
-            {
+        let end = column + usize::from(row.cells);
+        let annotations = line.row_annotations();
+        // A nonzero origin would require rebasing every annotation. Slices
+        // ending before the last entry must clip the source map instead.
+        if annotations.is_none_or(|map| column == 0 && map.can_share_in_prefix(end)) {
+            if let Some(cells) = self.direct_cells(line, index, column..end) {
                 return HistoryCopyRow {
                     row: Row {
                         cells,
                         wrapped: row.wrapped,
                     },
                     underline_colors: None,
-                    annotations: None,
+                    annotations: annotations.cloned(),
                     hyperlink_ids: None,
                     synthetic_gap: None,
                     synthetic_copy_suffix: None,
@@ -1973,6 +1987,68 @@ mod underline_projection_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn viewport_keeps_completed_grapheme_rows_shared_and_rebases_split_rows() {
+        let mut terminal = Terminal::new(1, 96).unwrap();
+        terminal.enable_grapheme_clusters();
+        for fragment in ["e\u{301}a\u{308}", "👩\u{200d}💻👍🏽", "e\u{301} café "] {
+            terminal
+                .feed(format!("{}\r\n", fragment.repeat(8)).as_bytes())
+                .unwrap();
+        }
+        let raw = &terminal.history;
+        assert_eq!(raw.len(), 3);
+        for width in [96, 9, 1] {
+            let layout = HistoryLayout::new(raw, 0..3, width);
+            let mut reader = HistoryReader::new(raw, &layout);
+            let mut reference = HistoryReader::new(raw, &layout);
+            for index in 0..layout.len() {
+                let row = layout.projected_row(index).unwrap();
+                let source = raw[row.anchor.row as usize].row_annotations().unwrap();
+                let actual = reader.read_visible(row);
+                let expected = reference.read(row);
+                assert_eq!(actual.row, expected.row);
+                assert_eq!(actual.annotations, expected.annotations);
+                assert_eq!(
+                    actual
+                        .annotations
+                        .as_deref()
+                        .map(RowAnnotations::retained_bytes),
+                    expected
+                        .annotations
+                        .as_deref()
+                        .map(RowAnnotations::retained_bytes)
+                );
+                if width == 96 {
+                    assert!(Arc::ptr_eq(source, actual.annotations.as_ref().unwrap()));
+                } else if let Some(map) = actual.annotations {
+                    assert!(!Arc::ptr_eq(source, &map));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn viewport_does_not_inherit_spare_capacity_from_erased_annotations() {
+        let mut map = RowAnnotations::default();
+        for column in 0..64 {
+            map.set(column, Arc::from("e\u{301}"));
+        }
+        map.erase(1..64);
+        let mut cells = [TerminalCell::default(); 64];
+        cells[0].character = 'e';
+        let mut line = ScrollbackLine::compress(&cells, false);
+        line.attach_decorations(Vec::new(), Some(Arc::new(map)));
+        let raw = VecDeque::from([line]);
+        let layout = HistoryLayout::new(&raw, 0..1, 64);
+        let mut reader = HistoryReader::new(&raw, &layout);
+        let projected = reader.read_visible(layout.projected_row(0).unwrap());
+        let source = raw[0].row_annotations().unwrap();
+        let retained = projected.annotations.unwrap();
+        assert_eq!(retained.as_ref(), source.as_ref());
+        assert!(retained.retained_bytes() < source.retained_bytes());
     }
 
     #[test]

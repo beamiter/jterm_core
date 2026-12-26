@@ -197,7 +197,15 @@ Physical history pages made entirely of hard lines reuse the retained
 export formatter. A page containing a soft wrap uses the selection path
 so that internal padding and the last page boundary stay correct.
 Projection decodes only the columns participating in reflow, including
-drawn spaces and underline coverage. See the [read and X11 measurements](../../docs/benchmarks/visible-and-history-20261217/README.md).
+drawn spaces and underline coverage. A projected page can share an archived
+row's grapheme and image annotations when the row keeps its original
+column positions, all entries fit and the retained byte charge matches.
+Clipped or rebased annotations are rebuilt for the new coordinates.
+
+To measure page jumps on ASCII, mixed text, combining marks and emoji,
+run `cargo run --release --locked --example history_operation_baseline -- --viewport-pages`
+on Linux. The example cycles through four disjoint 40-row viewports at
+the original width and after a resize. See the [read and X11 measurements](../../docs/benchmarks/visible-and-history-20261217/README.md).
 
 ## Validation
 

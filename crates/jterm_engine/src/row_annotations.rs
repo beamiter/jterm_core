@@ -415,6 +415,15 @@ impl RowAnnotations {
         self.cells.is_empty()
     }
 
+    // Keep the same byte charge as projecting into a fresh SmallVec.
+    // append_columns_from reserves the exact entry count rounded up to a
+    // power of two. Edits or earlier copy-on-write can leave other capacities.
+    pub(crate) fn can_share_in_prefix(&self, end: usize) -> bool {
+        !self.is_empty()
+            && self.end() <= end
+            && self.cells.capacity() == self.cells.len().next_power_of_two()
+    }
+
     pub(crate) fn has_text(&self) -> bool {
         self.text_bytes != 0
     }
