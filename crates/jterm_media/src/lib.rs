@@ -1,7 +1,7 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 use image::{
-    codecs::{gif::GifDecoder, jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
+    codecs::{jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
     metadata::LoopCount,
     AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, Limits,
 };
@@ -9,8 +9,9 @@ pub use jterm_engine::terminal::{
     InlineRaster, RasterSample, Terminal, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES,
     MAX_MEDIA_PIXELS_BYTES,
 };
-use std::{io::Cursor, num::NonZeroU32, time::Duration};
+use std::{io::Cursor, time::Duration};
 
+mod gif_animation;
 mod video;
 mod webm;
 
@@ -64,23 +65,12 @@ pub fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     let limits = image_limits();
     let reader = Cursor::new(bytes);
     match image::guess_format(bytes).ok()? {
-        ImageFormat::Gif => {
-            // GIF stores repeat count after the initial play. image maps an
-            // absent loop extension to infinity, so read the header directly.
-            let loops = match gif::Decoder::new(bytes).ok()?.repeat() {
-                gif::Repeat::Infinite => LoopCount::Infinite,
-                gif::Repeat::Finite(n) => LoopCount::Finite(NonZeroU32::new(u32::from(n) + 1)?),
-            };
-            let mut decoder = GifDecoder::new(reader).ok()?;
-            decoder.set_limits(limits).ok()?;
-            let size = decoder.dimensions();
-            animation(decoder, size, budget, Some(loops))
-        }
+        ImageFormat::Gif => gif_animation::decode(bytes, budget),
         ImageFormat::Png => {
             let decoder = PngDecoder::with_limits(reader, limits).ok()?;
             if decoder.is_apng().ok()? {
                 let size = decoder.dimensions();
-                animation(decoder.apng().ok()?, size, budget, None)
+                animation(decoder.apng().ok()?, size, budget)
             } else {
                 still(decoder, budget)
             }
@@ -90,7 +80,7 @@ pub fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             decoder.set_limits(limits).ok()?;
             if decoder.has_animation() {
                 let size = decoder.dimensions();
-                animation(decoder, size, budget, None)
+                animation(decoder, size, budget)
             } else {
                 still(decoder, budget)
             }
@@ -123,10 +113,9 @@ fn animation<'a>(
     decoder: impl AnimationDecoder<'a>,
     size: (u32, u32),
     budget: usize,
-    loops: Option<LoopCount>,
 ) -> Option<InlineRaster> {
     let limit = frame_limit(size, budget)?;
-    let plays = match loops.unwrap_or_else(|| decoder.loop_count()) {
+    let plays = match decoder.loop_count() {
         LoopCount::Infinite => None,
         LoopCount::Finite(n) => Some(n),
     };

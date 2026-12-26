@@ -1,0 +1,121 @@
+use super::{frame_limit, image_limits, InlineRaster};
+use gif::{Decoder, DisposalMethod, Repeat};
+use image::ColorType;
+use std::{num::NonZeroU32, time::Duration};
+
+#[derive(Clone, Copy)]
+struct Rect {
+    left: usize,
+    top: usize,
+    width: usize,
+    height: usize,
+}
+
+impl Rect {
+    // A GIF can extend beyond the logical screen. Clip only when painting,
+    // keeping the encoded row stride for the index stream.
+    fn rows(self, rgba: &mut [u8], width: usize) -> impl Iterator<Item = &mut [u8]> {
+        let start = self.left.min(width) * 4;
+        let end = (self.left + self.width).min(width) * 4;
+        rgba.chunks_exact_mut(width * 4)
+            .skip(self.top)
+            .take(self.height)
+            .map(move |row| &mut row[start..end])
+    }
+}
+
+// Missing palette entries leave the initialized RGBA decoder buffer at
+// transparent black. Like the declared transparent index, they preserve
+// the underlying canvas when composited.
+fn palette(rgb: &[u8], transparent: Option<u8>) -> [[u8; 4]; 256] {
+    let mut colors = [[0; 4]; 256];
+    for (rgba, &[r, g, b]) in colors.iter_mut().zip(rgb.as_chunks::<3>().0) {
+        *rgba = [r, g, b, 255];
+    }
+    if let Some(index) = transparent {
+        colors[usize::from(index)] = [0; 4];
+    }
+    colors
+}
+
+pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
+    let mut decoder = Decoder::new(bytes).ok()?;
+    let (w, h) = (u32::from(decoder.width()), u32::from(decoder.height()));
+    let limit = frame_limit((w, h), budget)?;
+    let mut limits = image_limits();
+    limits.reserve_buffer(w, h, ColorType::Rgba8).ok()?;
+    // No loop extension means one play. A finite count excludes the first play.
+    let plays = match decoder.repeat() {
+        Repeat::Infinite => None,
+        Repeat::Finite(n) => NonZeroU32::new(u32::from(n) + 1),
+    };
+
+    let mut frames: Vec<(Vec<u8>, Duration)> = Vec::new();
+    let mut indices = Vec::new();
+    // The next canvas is a retained frame with at most one pending clear.
+    // Previous leaves both unchanged, even across consecutive restores.
+    let mut base: Option<(usize, Option<Rect>)> = None;
+    while let Some(frame) = decoder.next_frame_info().ok()? {
+        if frames.len() == limit {
+            return None;
+        }
+        let rect = Rect {
+            left: usize::from(frame.left),
+            top: usize::from(frame.top),
+            width: usize::from(frame.width),
+            height: usize::from(frame.height),
+        };
+        let full = rect.left == 0
+            && rect.top == 0
+            && rect.width == w as usize
+            && rect.height == h as usize;
+        let dispose = frame.dispose;
+        let delay = Duration::from_millis(u64::from(frame.delay.max(1)) * 10);
+        let transparent = frame.transparent;
+
+        // Preserve the image decoder's dimension and scratch limits even
+        // though indexed decoding now needs only one byte per patch pixel.
+        let mut local = limits.clone();
+        local
+            .reserve_buffer(frame.width.into(), frame.height.into(), ColorType::Rgba8)
+            .ok()?;
+        if !full {
+            local.reserve_buffer(w, h, ColorType::Rgba8).ok()?;
+        }
+
+        indices.resize(rect.width * rect.height, 0);
+        decoder.read_into_buffer(&mut indices).ok()?;
+        let colors = palette(decoder.palette().ok()?, transparent);
+        let mut rgba = if let Some((index, clear)) = base {
+            let mut pixels = frames[index].0.clone();
+            if let Some(clear) = clear {
+                for row in clear.rows(&mut pixels, w as usize) {
+                    row.fill(0);
+                }
+            }
+            pixels
+        } else {
+            vec![0; w as usize * h as usize * 4]
+        };
+        for (dst, src) in rect
+            .rows(&mut rgba, w as usize)
+            .zip(indices.chunks_exact(rect.width.max(1)))
+        {
+            for (pixel, &index) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src) {
+                let color = colors[usize::from(index)];
+                if color[3] != 0 {
+                    *pixel = color;
+                }
+            }
+        }
+
+        base = match dispose {
+            DisposalMethod::Any | DisposalMethod::Keep => Some((frames.len(), None)),
+            DisposalMethod::Background if full => None,
+            DisposalMethod::Background => Some((frames.len(), Some(rect))),
+            DisposalMethod::Previous => base,
+        };
+        frames.push((rgba, delay));
+    }
+    InlineRaster::from_frames(w, h, frames, plays)
+}

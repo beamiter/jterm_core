@@ -1,0 +1,120 @@
+use gif::{DisposalMethod, Encoder, Frame, Repeat};
+use image::{codecs::gif::GifDecoder, AnimationDecoder};
+use jterm_media::{decode, InlineRaster, MAX_MEDIA_FRAMES};
+use std::{io::Cursor, num::NonZeroU32, time::Duration};
+
+fn encode(width: u16, height: u16, frames: &[Frame<'_>]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder =
+        Encoder::new(&mut bytes, width, height, &[10, 20, 30, 210, 215, 220]).unwrap();
+    encoder.set_repeat(Repeat::Finite(2)).unwrap();
+    for frame in frames {
+        encoder.write_frame(frame).unwrap();
+    }
+    drop(encoder);
+    bytes
+}
+
+#[test]
+fn patches_match_composited_frames_across_disposal_and_clipping() {
+    use DisposalMethod::{Any, Background, Keep, Previous};
+
+    // Include consecutive Previous frames after Background, so the pending
+    // clear must survive both restores. Some patches cross the right/bottom
+    // edge and one lies entirely outside the logical screen.
+    let patches = [
+        (0, 0, 7, 5, Keep),
+        (1, 1, 3, 2, Background),
+        (0, 2, 4, 3, Previous),
+        (5, 1, 4, 3, Previous),
+        (3, 4, 2, 3, Any),
+        (8, 2, 2, 2, Background),
+        (0, 0, 7, 5, Background),
+        (1, 0, 2, 4, Keep),
+    ];
+    let mut frames = Vec::new();
+    for (i, (left, top, width, height, dispose)) in patches.into_iter().enumerate() {
+        let pixels: Vec<u8> = (0..width * height).map(|n| (n % 3 != 1) as u8).collect();
+        frames.push(Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            transparent: (i != 0).then_some(1),
+            palette: (i % 2 == 1).then(|| vec![123, 45, 67, 200, 19, 35]),
+            interlaced: i == 2,
+            delay: i as u16,
+            buffer: pixels.into(),
+            ..Frame::default()
+        });
+    }
+
+    let bytes = encode(7, 5, &frames);
+    let reference = GifDecoder::new(Cursor::new(&bytes))
+        .unwrap()
+        .into_frames()
+        .map(|frame| {
+            let frame = frame.unwrap();
+            let delay = Duration::from(frame.delay()).max(Duration::from_millis(10));
+            (frame.into_buffer().into_raw(), delay)
+        })
+        .collect();
+    let expected = InlineRaster::from_frames(7, 5, reference, NonZeroU32::new(3)).unwrap();
+    let budget = expected.retained_bytes();
+    assert_eq!(decode(&bytes, budget).unwrap(), expected);
+    assert!(decode(&bytes, budget - 1).is_none());
+}
+
+#[test]
+fn excess_frames_and_oversized_patches_reject_the_whole_gif() {
+    let pixel = Frame {
+        width: 1,
+        height: 1,
+        buffer: (&[1][..]).into(),
+        ..Frame::default()
+    };
+    let mut frames = vec![pixel.clone(); MAX_MEDIA_FRAMES];
+    let bytes = encode(1, 1, &frames);
+    assert_eq!(
+        decode(&bytes, usize::MAX).unwrap().frame_count(),
+        MAX_MEDIA_FRAMES
+    );
+    frames.push(pixel.clone());
+    assert!(decode(&encode(1, 1, &frames), usize::MAX).is_none());
+
+    // The prior decoder charged two 32 MiB canvases plus the patch.
+    // Keep that allocation cutoff even when the patch itself is one pixel.
+    let tiny_patch = encode(4096, 2048, std::slice::from_ref(&pixel));
+    assert!(decode(&tiny_patch, usize::MAX).is_none());
+
+    let oversized = Frame {
+        width: 4097,
+        buffer: vec![0; 4097].into(),
+        ..pixel.clone()
+    };
+    assert!(decode(&encode(1, 1, &[pixel, oversized]), usize::MAX).is_none());
+}
+
+#[test]
+fn missing_palette_entries_keep_the_prior_pixel_and_truncation_rejects_the_clip() {
+    let poster = Frame {
+        width: 2,
+        height: 1,
+        buffer: (&[1, 1][..]).into(),
+        ..Frame::default()
+    };
+    // The global palette has just two colors. The original RGBA decoder
+    // leaves an out-of-table pixel transparent, even without a declared key.
+    let patch = Frame {
+        buffer: (&[255, 0][..]).into(),
+        ..poster.clone()
+    };
+    let bytes = encode(2, 1, &[poster, patch]);
+    let raster = decode(&bytes, 16).unwrap();
+    let second = raster.sample(Duration::from_millis(10));
+    assert_eq!(second.rgba, [210, 215, 220, 255, 10, 20, 30, 255]);
+    for end in 0..bytes.len() {
+        assert!(decode(&bytes[..end], 16).is_none(), "cut at {end}");
+    }
+}
