@@ -87,7 +87,7 @@ impl Mode {
         );
         if audio {
             pipeline.push_str(&format!(
-                " demux.audio_0 ! audio/x-opus ! {queue} ! opusdec ! audioconvert ! audioresample ! autoaudiosink"
+                " demux.audio_0 ! audio/x-opus ! {queue} ! opusdec ! audioconvert ! audioresample ! volume name=audio_gate mute=true ! autoaudiosink"
             ));
         }
         pipeline
@@ -232,7 +232,8 @@ pub(super) struct Player {
     _watch: gst::bus::BusWatchGuard,
     paintable: gdk::Paintable,
     stopped: Arc<AtomicBool>,
-    playing: Cell<bool>,
+    visible: Rc<Cell<bool>>,
+    audio_gate: Option<gst::Element>,
     trace: Option<Trace>,
     last: Rc<RefCell<Option<gdk::Paintable>>>,
     size: (u32, u32),
@@ -305,9 +306,16 @@ impl Player {
         let paintable: gdk::Paintable = sink.property::<Option<gdk::Paintable>>("paintable")?;
         let decoder = pipeline.by_name("decoder")?.static_pad("src")?;
         let input = sink.static_pad("sink")?;
+        let audio_gate = if audio {
+            Some(pipeline.by_name("audio_gate")?)
+        } else {
+            None
+        };
+        let visible = Rc::new(Cell::new(false));
+        let redraw = visible.clone();
         let weak = canvas.downgrade();
         paintable.connect_invalidate_contents(move |_| {
-            if let Some(canvas) = weak.upgrade().filter(|c| c.is_mapped()) {
+            if let Some(canvas) = weak.upgrade().filter(|c| redraw.get() && c.is_mapped()) {
                 canvas.queue_draw();
             }
         });
@@ -353,7 +361,8 @@ impl Player {
             paintable,
             stopped,
             trace: trace.then(Trace::default),
-            playing: Cell::new(false),
+            visible,
+            audio_gate,
             last,
             size,
         };
@@ -375,14 +384,23 @@ impl Player {
     }
 
     pub(super) fn resume(&self) {
-        if !self.stopped.load(Ordering::Acquire) && !self.playing.replace(true) {
-            let _ = self.pipeline.set_state(gst::State::Playing);
+        if self.stopped.load(Ordering::Acquire) || self.visible.replace(true) {
+            return;
         }
+        if let Some(gate) = &self.audio_gate {
+            gate.set_property("mute", false);
+        }
+        let _ = self.pipeline.set_state(gst::State::Playing);
     }
 
-    pub(super) fn pause(&self) {
-        if !self.stopped.load(Ordering::Acquire) && self.playing.replace(false) {
-            let _ = self.pipeline.set_state(gst::State::Paused);
+    pub(super) fn suspend(&self) {
+        // JTS is a one-shot, paced input. Pausing the pipeline would stop
+        // the appsrc reader, fill the compressed ring and strand playback
+        // behind the live position. Keep both sinks on the pipeline clock.
+        if self.visible.replace(false) {
+            if let Some(gate) = &self.audio_gate {
+                gate.set_property("mute", true);
+            }
         }
     }
 
@@ -620,7 +638,8 @@ mod tests {
                 let with_audio = mode.launch(av1, true, 320, 240);
                 assert!(with_audio.contains("audio/x-opus"));
                 assert!(with_audio.contains("opusdec"));
-                assert!(with_audio.contains("autoaudiosink"));
+                assert!(with_audio.contains("volume name=audio_gate mute=true ! autoaudiosink"));
+                assert!(!description.contains("audio_gate"));
             }
         }
     }
@@ -628,13 +647,27 @@ mod tests {
 
 #[cfg(test)]
 fn fixture(file: &str, flag: u8, audio: bool, hardware: bool) -> InlineRaster {
+    repeated_fixture(file, flag, audio, hardware, 0)
+}
+
+#[cfg(test)]
+fn repeated_fixture(file: &str, flag: u8, audio: bool, hardware: bool, loops: u8) -> InlineRaster {
     use jterm_engine::terminal::STREAM_MAGIC;
     use std::process::Command;
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../jterm_media/tests/data")
         .join(file);
     let mut encoder = Command::new("ffmpeg");
-    encoder.args(["-v", "error", "-nostdin", "-i"]).arg(fixture);
+    encoder
+        .args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-stream_loop",
+            &loops.to_string(),
+            "-i",
+        ])
+        .arg(fixture);
     encoder.args(if audio {
         &["-c:a", "libopus"][..]
     } else {
@@ -726,6 +759,70 @@ fn unsupported_renderer_preserves_input_for_ffmpeg() {
             context.iteration(false);
             std::thread::sleep(Duration::from_millis(2));
         }
+    }
+    window.close();
+}
+
+#[test]
+#[ignore = "requires GTK, JTERM_MEDIA_GTK=gl, JTERM_MEDIA_AUDIO=1 and a clocked audio sink"]
+fn hidden_native_stream_mutes_pcm_and_keeps_the_live_clock() {
+    use std::sync::Mutex;
+    gtk4::init().unwrap();
+    let canvas: Canvas = glib::Object::new();
+    let window = gtk4::Window::builder().child(&canvas).build();
+    window.present();
+    let context = glib::MainContext::default();
+    let wait = |ready: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !ready() {
+            assert!(Instant::now() < deadline, "native playback stalled");
+            context.iteration(false);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    wait(&|| canvas.is_mapped());
+    for (file, flag) in [("colors.mp4", 0), ("colors-av1.webm", 2)] {
+        let raster = repeated_fixture(file, flag, true, false, 2);
+        let player = Player::open(&canvas, &raster).unwrap();
+        let gate = player.audio_gate.as_ref().unwrap();
+        let samples = Arc::new(Mutex::new(Vec::new()));
+        let pcm = samples.clone();
+        gate.static_pad("src")
+            .unwrap()
+            .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+                if let Some(buffer) = info.buffer() {
+                    if let Ok(map) = buffer.map_readable() {
+                        pcm.lock()
+                            .unwrap()
+                            .push(map.as_slice().iter().any(|b| *b != 0));
+                    }
+                }
+                gst::PadProbeReturn::Ok
+            });
+        let frames = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = frames.clone();
+        player
+            .pipeline
+            .by_name("video")
+            .unwrap()
+            .static_pad("sink")
+            .unwrap()
+            .add_probe(gst::PadProbeType::BUFFER, move |_, _| {
+                count.fetch_add(1, Ordering::Relaxed);
+                gst::PadProbeReturn::Ok
+            });
+        player.resume();
+        wait(&|| samples.lock().unwrap().contains(&true) && frames.load(Ordering::Relaxed) >= 2);
+        player.suspend();
+        let video = frames.load(Ordering::Relaxed);
+        wait(&|| {
+            frames.load(Ordering::Relaxed) >= video + 4
+                && samples.lock().unwrap().ends_with(&[false; 8])
+        });
+        let hidden = samples.lock().unwrap().len();
+        player.resume();
+        wait(&|| samples.lock().unwrap()[hidden..].contains(&true));
+        assert!(!player.stopped.load(Ordering::Acquire));
     }
     window.close();
 }

@@ -704,7 +704,7 @@ impl RasterPaint {
         if self.source.is_stream() && owner {
             #[cfg(all(feature = "gstreamer", target_os = "linux"))]
             if let Some(Some(player)) = self.native.get() {
-                player.pause();
+                player.suspend();
                 return;
             }
             jterm_media::suspend_stream_audio(&self.source);

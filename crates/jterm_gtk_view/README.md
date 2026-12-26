@@ -58,7 +58,7 @@ GDK_BACKEND=x11 GSK_RENDERER=cairo xvfb-run -a \
 Anvil and Forge both offer a `gstreamer` Cargo feature. Enable it in the chosen
 application with `cargo build --locked --features gstreamer`. This requires
 the GStreamer core and base development packages. Install the Matroska,
-videoparsersbad, Opus and GTK4 paintable sink plugins at runtime. In the
+videoparsersbad, Opus, volume and GTK4 paintable sink plugins at runtime. In the
 launching environment set `JTERM_MEDIA_GTK` to select the video path.
 
 | Value | Video path |
@@ -101,9 +101,10 @@ compressed bytes through an appsrc, with a fixed Matroska demuxer and
 explicit decoder selection. No URI, path or pipeline description comes
 from the PTY. If plugins are missing at setup, the input remains available
 to FFmpeg. A later negotiation or decoder failure stops that stream because
-its compressed input cannot be replayed. Hiding the pane pauses the native
-pipeline. A sender that keeps writing while the pane is paused can overflow
-the finite JTS queue.
+its compressed input cannot be replayed. Hiding the pane mutes the native
+audio branch and suppresses redraw requests. The pipeline keeps consuming packets on its live clock,
+so returning to the pane restores sound without replaying buffered history.
+Hidden playback still uses decoder resources until EOS or removal.
 
 To check both codecs, Opus timestamps and the frozen frame at end of
 stream, run the native fixture with an isolated GStreamer audio sink.
@@ -124,6 +125,12 @@ GST_PLUGIN_FEATURE_RANK=fakeaudiosink:MAX JTERM_MEDIA_AUDIO=1 \
   JTERM_MEDIA_GTK=gl JTERM_MEDIA_TRACE=1 GSK_RENDERER=opengl \
   xvfb-run -a cargo test --locked --features gstreamer --lib \
   native_paintable_keeps_last_valid_frame_on_eos -- --ignored --nocapture
+
+# Check video progress and PCM mute / unmute without pausing the stream.
+GST_PLUGIN_FEATURE_RANK=fakeaudiosink:MAX JTERM_MEDIA_AUDIO=1 \
+  JTERM_MEDIA_GTK=gl GSK_RENDERER=opengl \
+  xvfb-run -a cargo test --locked --features gstreamer --lib \
+  hidden_native_stream_mutes_pcm_and_keeps_the_live_clock -- --ignored --nocapture
 
 # Exercise FFmpeg fallback for both codecs with an incompatible renderer.
 JTERM_MEDIA_GTK=auto JTERM_MEDIA_TRACE=1 GSK_RENDERER=cairo \
