@@ -226,9 +226,9 @@ class SidebarDisplayTests(unittest.TestCase):
         probe.assert_called_once_with(desktop, "hover-1", hovered=1)
         self.assertEqual(desktop.method_calls, [mock.call.move(184, 239), mock.call.press_release(184, 239)])
 
-    def test_wayland_gtk_accepts_two_blue_links_without_waiting_for_a_white_underline(self):
+    def test_wayland_native_renderers_accept_two_blue_links_without_waiting_for_a_white_underline(self):
         links = [(483, 279), (492, 415)]
-        for frontend in ("forge", "anvil"):
+        for frontend in ("forge", "anvil", "ember", "frost"):
             for merge in (False, True):
                 desktop = mock.Mock(spec=sidebar.WaylandWindow)
                 hover = sidebar.file_link_hover("wayland", frontend, merge)
@@ -237,7 +237,33 @@ class SidebarDisplayTests(unittest.TestCase):
                         sidebar.click_file_link(desktop, point, index, hover=hover)
                 probe.assert_not_called()
                 self.assertEqual(desktop.method_calls, [
-                    mock.call.click(483, 279), mock.call.move(663, 279), mock.call.click(492, 415)])
+                    mock.call.click(483, 279), mock.call.click(492, 415)])
+
+    def test_draft_wait_restarts_on_new_text_but_ignores_the_blinking_caret(self):
+        desktop = mock.Mock(spec=sidebar.WaylandWindow)
+        desktop.app = None
+        with tempfile.TemporaryDirectory() as folder:
+            def frame(name, letters, caret):
+                path = Path(folder) / name
+                image = sidebar.Image.new("RGB", (100, 60), (45, 51, 58))
+                for x in range(letters):
+                    image.putpixel((30 + x, 45), (215, 223, 230))
+                if caret:
+                    image.putpixel((30 + letters, 45), (154, 198, 255))
+                image.save(path)
+                return path
+
+            first = frame("partial.png", 4, True)
+            final = frame("final.png", 8, True)
+            blink = frame("blink.png", 8, False)
+            desktop.screenshot.side_effect = [first, final, blink, final]
+            # Fake time only between observations, not during image loading.
+            now = iter([0, .4, .8, 1.2])
+            def observe(predicate, *args, **kwargs):
+                self.assertEqual([predicate() for _ in range(4)], [False, False, False, True])
+            with mock.patch.object(sidebar, "wait_for", side_effect=observe), \
+                 mock.patch.object(sidebar.time, "monotonic", side_effect=now):
+                sidebar.wait_for_draft(desktop)
 
     def test_wayland_vim_append_uses_the_uppercase_keysym_and_shortcuts_keep_modifiers(self):
         desktop = sidebar.WaylandWindow.__new__(sidebar.WaylandWindow)

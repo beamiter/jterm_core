@@ -1402,15 +1402,16 @@ def file_links(desktop, name, *, hovered=None):
 
 
 def file_link_hover(backend, name, merge):
-    # GTK draws an I-beam over a blue link without changing its underline.
-    # Its active tab and exact clipboard exports witness the click instead.
-    return (backend == "wayland" and name not in GTK_APPS) or (merge and name == "aether")
+    # Only WebKit reliably paints the CLI's white hover underline. Other
+    # renderers keep the link blue even with the pointer over its glyphs.
+    # Verify each click through the active tab and exact clipboard exports.
+    return name == "aether" and (backend == "wayland" or merge)
 
 
 def click_file_link(desktop, point, index, *, hover):
     if not hover:
         desktop.click(*point)
-        if index == 0:
+        if index == 0 and not isinstance(desktop, WaylandWindow):
             # Leave both underlines visible for the second reader probe.
             desktop.move(point[0] + 180, point[1])
         return
@@ -1885,6 +1886,28 @@ def cli_identity(pid_file, codex):
     return pid, start, device.st_dev, device.st_ino, device.st_rdev
 
 
+def wait_for_draft(desktop):
+    # A compositor acknowledgement can precede WebKit rendering the end of
+    # the prompt by several frames. Return during that burst inserts a newline.
+    # Observe stable light text in the lower pane, ignoring the blue caret.
+    previous = None
+    changed = 0
+
+    def settled():
+        nonlocal previous, changed
+        with Image.open(desktop.screenshot("cold-draft")) as frame:
+            w, h = frame.size
+            text = frame.crop((w // 5, h * 2 // 3, w * 2 // 3, h)).getchannel("R")
+            pixels = text.point(lambda r: 255 if r > 175 else 0, "1").tobytes()
+        now = time.monotonic()
+        if previous != pixels:
+            previous, changed = pixels, now
+            return False
+        return now - changed >= .6
+
+    wait_for(settled, "composer to finish painting the follow-up", desktop.app, timeout=12)
+
+
 def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     """Direct e from a fresh chooser, then a real second turn in the same CLI."""
     app = desktop.app
@@ -1926,7 +1949,10 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     # Wait for Codex's paste-burst timer to settle before a single Return.
     # Otherwise a congested desktop can leave the newline in the draft.
     time.sleep(.35)
-    desktop.screenshot("cold-draft")
+    if isinstance(desktop, WaylandWindow):
+        wait_for_draft(desktop)
+    else:
+        desktop.screenshot("cold-draft")
     desktop.key("Return")
     fixture.wait_receipt("cold-edit-prompt-received", timeout=12)
     fixture.wait_receipt("cold-edit-completed-flushed", timeout=6)
@@ -2022,6 +2048,10 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             click_file_link(desktop, first, 0, hover=link_hover)
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
                                  "the first file tab to become active", app, timeout=6)
+            if backend == "wayland" and not link_hover:
+                # Iced can read the final cursor position for a whole input
+                # batch. Move off the underline only after observing the click.
+                desktop.move(first[0] + 180, first[1])
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
 
