@@ -86,6 +86,7 @@ fn bounded_lines(snapshot: OutputSnapshot<'_>) -> BoundedLines<'_> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Kind {
     Same,
     Removed,
@@ -133,7 +134,7 @@ fn sparse_distance(old: &[&str], new: &[&str], matches: &mut [u16]) -> Option<(u
 
 /// Append only a complete shortest path. On exhaustion the caller can safely
 /// fall back to a single coarse replacement without undoing partial edits.
-fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a str)>) -> bool {
+fn align_sparse(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
     if old.len().abs_diff(new.len()) > MAX_SPARSE_EDITS {
         return false;
     }
@@ -141,7 +142,6 @@ fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a
     let Some((mut removed, mut added)) = sparse_distance(old, new, &mut matches) else {
         return false;
     };
-    let (mut i, mut j) = (0, 0);
     while removed + added > 0 {
         let cell = removed * SPARSE_WIDTH + added;
         // Prefer deletions on ties, as in the dense alignment.
@@ -152,22 +152,18 @@ fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a
         } else {
             cell - 1
         };
-        for _ in matches[previous_cell]..matches[cell] {
-            edits.push((Kind::Same, old[i]));
-            i += 1;
-            j += 1;
-        }
+        let same = usize::from(matches[cell] - matches[previous_cell]);
+        edits.extend(std::iter::repeat_n(Kind::Same, same));
         if delete {
-            edits.push((Kind::Removed, old[i]));
-            i += 1;
+            edits.push(Kind::Removed);
             removed -= 1;
         } else {
-            edits.push((Kind::Added, new[j]));
-            j += 1;
+            edits.push(Kind::Added);
             added -= 1;
         }
     }
-    edits.extend(old[i..].iter().map(|line| (Kind::Same, *line)));
+    // The zero-edit frontier holds the initial run matched from the end.
+    edits.extend(std::iter::repeat_n(Kind::Same, usize::from(matches[0])));
     true
 }
 
@@ -175,7 +171,7 @@ fn align_sparse<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a
 /// old[old.len() - 1 - k] increases the LCS with new[j..] by one. At a
 /// mismatch that means inserting is strictly better than deleting. A clear
 /// bit preserves the existing deletion-first tie break.
-fn align_dense<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a str)>) {
+fn align_dense(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) {
     let words = old.len().div_ceil(64);
     let mut bits = vec![0u64; (new.len() + 1) * words];
 
@@ -226,22 +222,22 @@ fn align_dense<'a>(old: &[&'a str], new: &[&'a str], edits: &mut Vec<(Kind, &'a 
     while i < old.len() && j < new.len() {
         let k = old.len() - 1 - i;
         if old[i] == new[j] {
-            edits.push((Kind::Same, old[i]));
+            edits.push(Kind::Same);
             i += 1;
             j += 1;
         } else if bits[j * words + k / 64] & (1 << (k % 64)) != 0 {
-            edits.push((Kind::Added, new[j]));
+            edits.push(Kind::Added);
             j += 1;
         } else {
-            edits.push((Kind::Removed, old[i]));
+            edits.push(Kind::Removed);
             i += 1;
         }
     }
-    edits.extend(old[i..].iter().map(|line| (Kind::Removed, *line)));
-    edits.extend(new[j..].iter().map(|line| (Kind::Added, *line)));
+    edits.extend(std::iter::repeat_n(Kind::Removed, old.len() - i));
+    edits.extend(std::iter::repeat_n(Kind::Added, new.len() - j));
 }
 
-fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bool) {
+fn align(before: &[&str], after: &[&str]) -> (Vec<Kind>, bool) {
     let common = before.len().min(after.len());
     let mut prefix = 0;
     while prefix < common && before[prefix] == after[prefix] {
@@ -255,30 +251,46 @@ fn align<'a>(before: &[&'a str], after: &[&'a str]) -> (Vec<(Kind, &'a str)>, bo
     }
     // A shared line occupies only one entry in the edit script.
     let mut edits = Vec::with_capacity(before.len() + after.len() - prefix - suffix);
-    edits.extend(before[..prefix].iter().map(|line| (Kind::Same, *line)));
+    edits.resize(prefix, Kind::Same);
     let old = &before[prefix..before.len() - suffix];
     let new = &after[prefix..after.len() - suffix];
     let mut alignment_limited = false;
 
     if old.is_empty() {
-        edits.extend(new.iter().map(|line| (Kind::Added, *line)));
+        edits.extend(std::iter::repeat_n(Kind::Added, new.len()));
     } else if new.is_empty() {
-        edits.extend(old.iter().map(|line| (Kind::Removed, *line)));
+        edits.extend(std::iter::repeat_n(Kind::Removed, old.len()));
     } else if (old.len() + 1) * (new.len() + 1) <= MAX_ALIGNMENT_CELLS {
         align_dense(old, new, &mut edits);
     } else if !align_sparse(old, new, &mut edits) {
         // Preserve every bounded line, with an explicit non-minimal alignment
         // notice. Common prefix/suffix still provide useful surrounding context.
         alignment_limited = true;
-        edits.extend(old.iter().map(|line| (Kind::Removed, *line)));
-        edits.extend(new.iter().map(|line| (Kind::Added, *line)));
+        edits.extend(std::iter::repeat_n(Kind::Removed, old.len()));
+        edits.extend(std::iter::repeat_n(Kind::Added, new.len()));
     }
-    edits.extend(
-        before[before.len() - suffix..]
-            .iter()
-            .map(|line| (Kind::Same, *line)),
-    );
+    edits.extend(std::iter::repeat_n(Kind::Same, suffix));
     (edits, alignment_limited)
+}
+
+// Each edit consumes the next line of one or both inputs. Only store the
+// operation (at most 8192 bytes), without a second set of string references.
+fn edit_lines<'a>(
+    edits: &'a [Kind],
+    before: &'a [&'a str],
+    after: &'a [&'a str],
+) -> impl Iterator<Item = (Kind, &'a str)> + 'a {
+    let (mut i, mut j) = (0, 0);
+    edits.iter().map(move |&kind| {
+        let line = if kind == Kind::Added {
+            after[j]
+        } else {
+            before[i]
+        };
+        i += usize::from(kind != Kind::Added);
+        j += usize::from(kind != Kind::Removed);
+        (kind, line)
+    })
 }
 
 struct ReportWriter {
@@ -287,53 +299,77 @@ struct ReportWriter {
 }
 
 impl ReportWriter {
-    fn new() -> Self {
+    fn new(raw_bytes: usize) -> Self {
+        // Include room for the headings and an optional final-line notice.
+        let capacity = (raw_bytes + 256).min(MAX_RENDER_BYTES);
         Self {
-            text: String::new(),
+            text: String::with_capacity(capacity),
             clipped: false,
         }
+    }
+
+    // Keep room for the notice and cap geometric growth even when control
+    // escapes expand a small input far beyond the initial estimate.
+    fn take_budget(&mut self, bytes: usize) -> usize {
+        let remaining = MAX_RENDER_BYTES - RENDER_LIMIT_NOTICE.len() - self.text.len();
+        self.clipped = bytes > remaining;
+        let count = bytes.min(remaining);
+        let needed = self.text.len() + count;
+        if needed > self.text.capacity() {
+            let capacity = (2 * self.text.capacity()).max(needed).min(MAX_RENDER_BYTES);
+            self.text.reserve_exact(capacity - self.text.len());
+        }
+        count
     }
 
     fn push(&mut self, text: &str) {
         if self.clipped {
             return;
         }
-        let remaining =
-            (MAX_RENDER_BYTES - RENDER_LIMIT_NOTICE.len()).saturating_sub(self.text.len());
-        let mut end = text.len().min(remaining);
+        let mut end = self.take_budget(text.len());
         while !text.is_char_boundary(end) {
             end -= 1;
         }
         self.text.push_str(&text[..end]);
-        self.clipped = end < text.len();
     }
 
     fn line(&mut self, kind: Kind, line: &str) {
-        if self.clipped {
-            return;
-        }
         self.push(match kind {
             Kind::Same => " ",
             Kind::Removed => "-",
             Kind::Added => "+",
         });
+        if self.clipped {
+            return;
+        }
         let contents = line.strip_suffix('\n').unwrap_or(line);
         // Copy ordinary UTF-8 runs together, keeping escaping and the
         // display cap at the same boundary as individual control characters.
+        // Printable ASCII except backslash can be copied without decoding.
+        // The first other byte always begins a UTF-8 scalar.
+        let plain = contents
+            .bytes()
+            .position(|b| !(b' '..=b'~').contains(&b) || b == b'\\')
+            .unwrap_or(contents.len());
         let mut start = 0;
-        for (offset, character) in contents.char_indices() {
+        for (index, character) in contents[plain..].char_indices() {
+            let offset = plain + index;
             if character == '\\'
                 || character.is_control()
                 || crate::review_input::is_terminal_visual_spoofing_character(character)
             {
-                self.push(&contents[start..offset]);
-                start = offset + character.len_utf8();
-                // escape_default is bounded (at most ten ASCII bytes). Unicode
-                // letters remain readable; control/bidi text cannot hide edits.
-                for escaped in character.escape_default() {
-                    let mut buffer = [0_u8; 4];
-                    self.push(escaped.encode_utf8(&mut buffer));
+                if start != offset {
+                    self.push(&contents[start..offset]);
+                    if self.clipped {
+                        return;
+                    }
                 }
+                start = offset + character.len_utf8();
+                // escape_default only produces ASCII, so each escaped
+                // character takes exactly one byte of display budget.
+                let escape = character.escape_default();
+                let count = self.take_budget(escape.len());
+                self.text.extend(escape.take(count));
                 if self.clipped {
                     return;
                 }
@@ -348,6 +384,7 @@ impl ReportWriter {
 
     fn finish(mut self) -> (String, bool) {
         if self.clipped {
+            self.text.reserve_exact(RENDER_LIMIT_NOTICE.len());
             self.text.push_str(RENDER_LIMIT_NOTICE);
         }
         (self.text, self.clipped)
@@ -365,17 +402,22 @@ pub fn compare(before: OutputSnapshot<'_>, after: OutputSnapshot<'_>) -> OutputC
     let before = bounded_lines(before);
     let after = bounded_lines(after);
     let (edits, alignment_limited) = align(&before.lines, &after.lines);
+    // Each common line uses one edit instead of two. Compute counts up
+    // front so clipping never requires traversing the rest of the script.
+    let unchanged_lines = before.lines.len() + after.lines.len() - edits.len();
     let mut report = OutputComparison {
         text: String::new(),
-        added_lines: 0,
-        removed_lines: 0,
-        unchanged_lines: 0,
+        added_lines: after.lines.len() - unchanged_lines,
+        removed_lines: before.lines.len() - unchanged_lines,
+        unchanged_lines,
         before_limited: before.limited,
         after_limited: after.limited,
         alignment_limited,
         rendering_limited: false,
     };
-    let mut writer = ReportWriter::new();
+    let lines = || edit_lines(&edits, &before.lines, &after.lines);
+    let raw_bytes = lines().map(|(_, line)| 1 + line.len()).sum();
+    let mut writer = ReportWriter::new(raw_bytes);
     writer.push("--- Earlier retained output\n+++ Later retained output\n");
     if before.limited {
         writer.push("[Earlier output is partial: capture or comparison input limit reached.]\n");
@@ -395,13 +437,11 @@ pub fn compare(before: OutputSnapshot<'_>, after: OutputSnapshot<'_>) -> OutputC
         usize::from(!after.lines.is_empty()),
         after.lines.len()
     ));
-    for (kind, line) in edits {
-        match kind {
-            Kind::Same => report.unchanged_lines += 1,
-            Kind::Removed => report.removed_lines += 1,
-            Kind::Added => report.added_lines += 1,
-        }
+    for (kind, line) in lines() {
         writer.line(kind, line);
+        if writer.clipped {
+            break;
+        }
     }
     if report.added_lines == 0 && report.removed_lines == 0 {
         writer.push(if before.limited || after.limited {
@@ -579,7 +619,7 @@ mod tests {
         let old = vec!["old\n"; MAX_SPARSE_EDITS / 2];
         for extra in [0, 1] {
             let new = vec!["new\n"; MAX_SPARSE_EDITS / 2 + extra];
-            let mut edits = vec![(Kind::Same, "prefix\n")];
+            let mut edits = vec![Kind::Same];
             assert_eq!(align_sparse(&old, &new, &mut edits), extra == 0);
             assert_eq!(
                 edits.len(),
@@ -604,17 +644,16 @@ mod tests {
                 let mut sparse = Vec::new();
                 assert!(align_sparse(old, new, &mut sparse));
                 let (dense, _) = align(old, new);
-                let matches = |edits: &[(Kind, &str)]| {
+                let matches = |edits: &[Kind]| {
                     edits
                         .iter()
-                        .filter(|(kind, _)| matches!(kind, Kind::Same))
+                        .filter(|kind| matches!(kind, Kind::Same))
                         .count()
                 };
                 assert_eq!(matches(&sparse), matches(&dense));
                 for (source, omitted) in [(old, Kind::Added), (new, Kind::Removed)] {
-                    let recovered: Vec<_> = sparse
-                        .iter()
-                        .filter_map(|(kind, line)| (*kind != omitted).then_some(*line))
+                    let recovered: Vec<_> = edit_lines(&sparse, old, new)
+                        .filter_map(|(kind, line)| (kind != omitted).then_some(line))
                         .collect();
                     assert_eq!(&recovered, source);
                 }
@@ -649,6 +688,69 @@ mod tests {
     }
 
     #[test]
+    fn printable_prefix_preserves_escaping_at_every_ascii_boundary() {
+        for ch in (0..=127u8)
+            .map(char::from)
+            .chain(['界', '\u{2066}', '\u{fff9}', '\u{80}'])
+        {
+            if ch == '\n' {
+                continue;
+            }
+            let escaped = if ch == '\\'
+                || ch.is_control()
+                || crate::review_input::is_terminal_visual_spoofing_character(ch)
+            {
+                ch.escape_default().to_string()
+            } else {
+                ch.to_string()
+            };
+            let line = format!(" ~prefix{ch}\\end\n");
+            let report = compare(snapshot(""), snapshot(&line));
+            assert!(
+                report
+                    .text
+                    .ends_with(&format!("+ ~prefix{escaped}\\\\end\n")),
+                "{ch:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn clipping_keeps_full_counts_and_bounds_the_retained_buffer() {
+        let huge = "\u{1b}".repeat(MAX_INPUT_BYTES / 2);
+        let before = format!("{huge}\nold\nsame\n");
+        let after = format!("{huge}\nnew\nsame\n");
+        let report = compare(snapshot(&before), snapshot(&after));
+        assert!(report.rendering_limited);
+        assert!(!report.text.contains("new"));
+        assert_eq!(
+            (
+                report.removed_lines,
+                report.added_lines,
+                report.unchanged_lines
+            ),
+            (1, 1, 2)
+        );
+        assert_eq!(report.text.len(), MAX_RENDER_BYTES);
+        assert!(report.text.capacity() <= MAX_RENDER_BYTES);
+        assert!(report.text.ends_with(RENDER_LIMIT_NOTICE));
+    }
+
+    #[test]
+    fn clipped_unicode_and_escape_runs_use_the_remaining_bytes_exactly() {
+        for (input, expected) in [("a界", "a"), ("a\t", "a\\"), ("\u{2066}", "\\u")] {
+            let mut writer = ReportWriter::new(MAX_RENDER_BYTES);
+            let pad = MAX_RENDER_BYTES - RENDER_LIMIT_NOTICE.len() - 3;
+            writer.push(&"x".repeat(pad));
+            writer.line(Kind::Added, input);
+            let (text, clipped) = writer.finish();
+            assert!(clipped);
+            assert_eq!(&text[pad..], format!("+{expected}{RENDER_LIMIT_NOTICE}"));
+            assert!(text.capacity() <= MAX_RENDER_BYTES);
+        }
+    }
+
+    #[test]
     fn expanded_controls_cannot_exceed_render_budget() {
         let hostile = "\u{1b}".repeat(MAX_INPUT_BYTES);
         let report = compare(snapshot(""), snapshot(&hostile));
@@ -671,6 +773,8 @@ mod tests {
                 let after_lines = bounded_lines(snapshot(after));
                 let (edits, limited) = align(&before_lines.lines, &after_lines.lines);
                 assert!(!limited);
+                let edits: Vec<_> =
+                    edit_lines(&edits, &before_lines.lines, &after_lines.lines).collect();
                 let recovered_before: String = edits
                     .iter()
                     .filter(|(kind, _)| !matches!(kind, Kind::Added))

@@ -50,10 +50,15 @@ lines of a 4096-line capture keeps all 4094 intervening lines as context.
 If the search runs out of budget, it discards the partial path and shows
 the entire middle as removed and added with a coarse-alignment notice.
 
-Expanded display text is
-capped at 512 KiB, including its clipping notice. These bounds limit individual
-work, but do not establish measured desktop latency on every machine; hosts may
-use an existing bounded worker when appropriate.
+The edit script uses one byte per operation, at most 8 KiB. It references the
+original line arrays in order. Counts cover both bounded inputs even when
+rendering stops early. Printable ASCII runs can be copied directly up to a
+backslash, control or non-ASCII character. Backslashes and unsafe characters
+are escaped, and the report never splits a UTF-8 scalar.
+
+Expanded display text is capped at 512 KiB, including its clipping notice.
+The writer limits buffer growth to the same budget. Hosts may use an existing
+bounded worker when appropriate.
 
 Run focused regression coverage with:
 
