@@ -148,15 +148,57 @@ fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
     // Only the second pass covers all three-byte alignments.
     for expected in [None, Some(text.len())] {
         index();
-        for q in ["界", "404"] {
-            assert_eq!(exclude(q), expected);
-        }
+        assert_eq!(exclude("404"), expected);
+        // The first scan already checked every byte for ASCII.
+        assert_eq!(exclude("界"), Some(text.len()));
         for phase in 0..SAMPLE_BYTES {
             for len in MIN_QUERY..=128 {
                 assert_eq!(exclude(&text[phase..phase + len]), None);
             }
         }
     }
+}
+
+#[test]
+fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
+    for len in [FILTER_BITS, FILTER_BITS * 8] {
+        let text = "x".repeat(len);
+        let mut entry = Entry::build(64, true, &text, RowWidths::default()).unwrap();
+        // Even a saturated bitmap can rule out a non-ASCII interior match.
+        entry.bits.fill(u64::MAX);
+        assert!(!entry.missing(b"xxx"));
+        assert!(entry.missing("界".as_bytes()));
+        let across = "xxxxxxx界".as_bytes();
+        assert!(entry.missing(across));
+        assert!(!entry.excludes(across, "界".as_bytes(), None));
+
+        // A multibyte tail is outside the disjoint four-byte samples.
+        let mixed = Entry::build(128, true, &(text + "界"), RowWidths::default()).unwrap();
+        assert!(!mixed.missing("界".as_bytes()));
+        assert!(!entry.excludes("界".as_bytes(), b"", Some(&mixed)));
+    }
+}
+
+#[test]
+fn shifted_ascii_samples_keep_byte_charges_after_a_unicode_append() {
+    let mut t = Terminal::new(1, 40).unwrap();
+    t.set_history_row_limit(3 * SEARCH_ROWS);
+    for i in 0..3 * SEARCH_ROWS {
+        t.feed(format!("ASCII event row {i:04} {}\r\n", "p".repeat(i % 7)).as_bytes())
+            .unwrap();
+    }
+    seed(&t);
+    t.feed("界 arrived\r\n".as_bytes()).unwrap();
+
+    // The middle window now spans two sampled ASCII windows.
+    let end = t.history_extent().end - SEARCH_ROWS as u64;
+    let (_, text) = t
+        .history_search_text(SEARCH_ROWS..2 * SEARCH_ROWS, true, 8192)
+        .unwrap();
+    let skip = |cap| t.history_hints().excluded_bytes(end, true, cap, "界", "");
+    assert_eq!(skip(text.len()), Some(text.len()));
+    assert_eq!(skip(text.len() - 1), None);
+    assert_eq!(compare(&t, "界", 8192), 1);
 }
 
 #[test]
@@ -397,10 +439,10 @@ fn soft_join_preserves_hits_with_mixed_sampling() {
     let padding = "x".repeat(FILTER_BITS * 8);
     let variants = |end, text: &str| {
         let sampled = Entry::build(end, true, text, RowWidths::default()).unwrap();
-        assert!(!sampled.all_offsets);
+        assert!(sampled.coverage != Coverage::Full);
         let mut refined = sampled;
         refined.refine(text);
-        assert!(refined.all_offsets);
+        assert!(refined.coverage == Coverage::Full);
         [sampled, refined]
     };
     for split in string.char_indices().map(|(i, _)| i).skip(1) {
