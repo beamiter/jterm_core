@@ -192,7 +192,11 @@ the test requires PCM covering the full clip. In a separate loaded-device
 run, add `--check-recovery` to require the full source timeline, compare
 captured duration with the shortened output within 200 ms and bound every
 colour transition to 1.5 s from schedule. Report both frame counts and any
-time compression. On Windows and macOS use `--stream-only` with the benchmark since the file
+time compression. With `--audio-markers`, the fixture alternates 440 and
+880 Hz every second. The checker requires every tone in order and measures
+its captured duration in 50 ms windows. The workflow runs separate
+fixed-duration controls as well as 34-second marked trials with both
+codecs and both video patterns. On Windows and macOS use `--stream-only` with the benchmark since the file
 receiver needs Linux. The Linux benchmark rewraps a fixed set of H.264
 frames in MP4 and Matroska, performs one warmup pair and alternates trial
 order. Times run from the first received chunk to a decoded frame, excluding

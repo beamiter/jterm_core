@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-from stream_pcm import pcm_activity
+from stream_pcm import check_markers, pcm_activity
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,6 +45,9 @@ def exercise(args, binary, tmp):
         raise RuntimeError("install FFmpeg and ffprobe on the test host")
     fixture = tmp / "input.mp4"
     audio = tmp / "output.pcm"
+    signal = "sine=frequency=440:sample_rate=48000"
+    if args.audio_markers:
+        signal = r"aevalsrc=0.125*sin(2*PI*t*(440+440*mod(floor(t)\,2))):s=48000"
     source = "color=red:s=320x180:r=24,drawbox=c=blue:t=fill:enable='mod(trunc(t),2)'"
     if args.motion:
         # Force substantial compressed traffic while retaining a precisely
@@ -54,7 +57,7 @@ def exercise(args, binary, tmp):
                   "drawbox=w=64:h=64:c=blue:t=fill:enable='mod(trunc(t),2)'")
     subprocess.run([
         ffmpeg, "-v", "error", "-f", "lavfi", "-i", source,
-        "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+        "-f", "lavfi", "-i", signal,
         "-t", str(args.seconds), "-threads", "1", "-c:v", "libx264",
         "-preset", "ultrafast", "-c:a", "aac", str(fixture)
     ], check=True)
@@ -125,8 +128,11 @@ def exercise(args, binary, tmp):
             if max(map(abs, skew)) > 1500:
                 raise RuntimeError(f"wall-clock drift exceeded 1.5 s: {skew}")
             result.update(overlap_frames=original - output)
-        result.update(tone_amplitude=[tone(audio, 1), tone(audio, expected - 2)],
-                      sdl_seconds=audio.stat().st_size / 192000)
+        result.update(sdl_seconds=audio.stat().st_size / 192000)
+        if args.audio_markers:
+            result.update(check_markers(audio, args.seconds))
+        else:
+            result.update(tone_amplitude=[tone(audio, 1), tone(audio, expected - 2)])
         if result["pcm"]["longest_gap_ms"] or result["pcm"]["active_blocks"] < expected * 10 - 2:
             raise RuntimeError(f"interrupted or incomplete audio {result['pcm']}")
     elif audio.exists():
@@ -142,6 +148,8 @@ def main():
     parser.add_argument("--seconds", type=int, default=34)
     parser.add_argument("--av1", action="store_true")
     parser.add_argument("--mute", action="store_true")
+    parser.add_argument("--audio-markers", action="store_true",
+                        help="check every second of alternating 440/880 Hz audio against the clip")
     parser.add_argument("--check-recovery", action="store_true",
                         help="also check the time map and bound drift during a loaded-device test")
     parser.add_argument("--motion", action="store_true",
@@ -153,8 +161,8 @@ def main():
                         default=ROOT / "crates/jterm_media/target/debug/examples" / default)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    if args.check_recovery and args.mute:
-        parser.error("clock recovery requires audio")
+    if (args.audio_markers or args.check_recovery) and args.mute:
+        parser.error("clock recovery and tone markers require audio")
     if not 4 <= args.seconds <= 512:
         parser.error("the test records between 4 and 512 transitions")
     if args.timeout is not None and not args.seconds <= args.timeout <= 1800:
