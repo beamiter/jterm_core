@@ -33,6 +33,18 @@ class SenderTest(unittest.TestCase):
         self.assertNotIn("-svtav1-params", h264)
         self.assertEqual(h264[h264.index("-maxrate") + 1], "4M")
 
+    def test_small_av1_streams_preserve_detail_within_a_pixel_rate_budget(self):
+        for size, fps, expected in (((320, 180), 24, "10"), ((240, 320), 30, "10"),
+                                    ((320, 240), 31, "12"), ((640, 360), 24, "12")):
+            for audio in (False, True):
+                with self.subTest(size=size, fps=fps, audio=audio):
+                    args = stream_media.encoder(Path("in"), size, fps, audio, True)
+                    self.assertEqual(args[args.index("-preset") + 1], expected)
+                    self.assertEqual(args[args.index("-g") + 1], str(fps))
+                    self.assertIn("pred-struct=1", args[args.index("-svtav1-params") + 1].split(":"))
+        h264 = stream_media.encoder(Path("in"), (320, 180), 24, True, False)
+        self.assertEqual(h264[h264.index("-preset") + 1], "veryfast")
+
     def test_av1_rate_override_is_typed_and_keeps_one_rate_controller(self):
         for rate in (128, 2000, 2400, 3500):
             for audio in (False, True):

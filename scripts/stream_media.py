@@ -65,7 +65,11 @@ def encoder(path, size, fps, audio, av1, cluster_ms=100, av1_kbps=None):
         # At 640x360 and 24 fps the audio-enabled ring has room for about 17 seconds
         # at the lower target before container overhead.
         kbps = av1_kbps if av1_kbps is not None else (2400 if audio else 3500)
-        args += ["-c:v", "libsvtav1", "-preset", "12", "-svtav1-params",
+        # At small sizes SVT's fastest low-delay modes can reuse stale
+        # blocks for subtle text changes. Spend the extra search budget
+        # on small streams only, keeping larger live encodes inexpensive.
+        preset = "10" if w * h * fps <= 320 * 240 * 30 else "12"
+        args += ["-c:v", "libsvtav1", "-preset", preset, "-svtav1-params",
                  f"lp=2:pred-struct=1:rc=2:tbr={kbps}:buf-sz=250:buf-initial-sz=150:buf-optimal-sz=170"]
     else:
         args += ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
