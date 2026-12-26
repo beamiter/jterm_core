@@ -179,6 +179,11 @@ fn poll_reader_and_child(
     }))
 }
 
+// A nonzero remainder must still block for at least one poll tick.
+fn poll_ms(wait: Duration) -> i32 {
+    wait.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32
+}
+
 fn poll_with<const N: usize>(
     descriptors: [RawFd; N],
     timeout: i32,
@@ -202,10 +207,7 @@ fn poll_with<const N: usize>(
                     if elapsed >= budget {
                         return Ok(None);
                     }
-                    remaining = (budget - elapsed)
-                        .as_nanos()
-                        .div_ceil(1_000_000)
-                        .min(i32::MAX as u128) as i32;
+                    remaining = poll_ms(budget - elapsed);
                 }
             }
             Err(error) => return Err(error),
@@ -262,7 +264,7 @@ impl ReadScratch {
 
 const BATCH_CAP: usize = 1024 * 1024;
 pub(crate) const EXIT_TAIL_BYTES: usize = 1024 * 1024;
-const PROBE_MS: i32 = 200;
+const PROBE_INTERVAL: Duration = Duration::from_millis(200);
 
 /// Drain the PTY bytes already readable after the leader has exited. Read in
 /// 32 KiB chunks for existing application-owned PTYs, including blocking masters.
@@ -370,6 +372,34 @@ pub(crate) struct ObservedChild<'a> {
     pub exit_notification: Option<BorrowedFd<'a>>,
 }
 
+struct Hangup {
+    started: Instant,
+    delay: Duration,
+}
+
+impl Hangup {
+    fn next(previous: Option<Self>, had_output: bool) -> Self {
+        // A reopened slave can write and close again between probes. Even
+        // when one read batch ends in EIO, its bytes break the old hangup.
+        if let Some(mut prior) = previous.filter(|_| !had_output) {
+            prior.delay = (prior.delay * 2).min(Duration::from_millis(250));
+            prior
+        } else {
+            Self {
+                started: Instant::now(),
+                delay: Duration::from_millis(50),
+            }
+        }
+    }
+
+    fn wait_ms(&self, now: Instant, limit: Option<Duration>) -> Option<i32> {
+        let remaining = limit.map_or(self.delay, |limit| {
+            limit.saturating_sub(now.duration_since(self.started))
+        });
+        (!remaining.is_zero()).then(|| poll_ms(self.delay.min(remaining)))
+    }
+}
+
 pub(crate) fn run_observed(
     master: BorrowedFd<'_>,
     shutdown: BorrowedFd<'_>,
@@ -388,11 +418,10 @@ pub(crate) fn run_observed(
     let mut scratch = ReadScratch::new(batch_bytes);
     let mut probe_at = Instant::now();
     let mut child_ready = false;
-    let mut hangup_delay = None;
-    let mut hangup_started = None;
+    let mut hangup: Option<Hangup> = None;
     loop {
         if child_ready
-            || hangup_delay.is_some()
+            || hangup.is_some()
             || (exit_notification.is_none() && Instant::now() >= probe_at)
         {
             match poll_reader(-1, shutdown.as_raw_fd(), 0) {
@@ -442,20 +471,17 @@ pub(crate) fn run_observed(
                 exit_notification = None;
                 child_ready = false;
             }
-            probe_at = Instant::now() + Duration::from_millis(PROBE_MS as u64);
+            probe_at = Instant::now() + PROBE_INTERVAL;
         }
 
-        let (fd, timeout) = if let Some(delay) = hangup_delay {
-            if hangup_started
-                .zip(limits.hangup_timeout)
-                .is_some_and(|(started, limit): (Instant, Duration)| started.elapsed() >= limit)
-            {
+        let (fd, timeout) = if let Some(retry) = &hangup {
+            let Some(delay) = retry.wait_ms(Instant::now(), limits.hangup_timeout) else {
                 send(PtyReadEvent::Error(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "PTY hung up while its child was still running",
                 )));
                 return;
-            }
+            };
             // A hung-up master remains readable. Exclude it until the next
             // retry while keeping both cancellation and leader exit active.
             (-1, delay)
@@ -465,7 +491,9 @@ pub(crate) fn run_observed(
                 if exit_notification.is_some() {
                     -1
                 } else {
-                    PROBE_MS
+                    // Output just before a fallback probe must not postpone
+                    // observing the leader by another full interval.
+                    poll_ms(probe_at.saturating_duration_since(Instant::now()))
                 },
             )
         };
@@ -475,7 +503,7 @@ pub(crate) fn run_observed(
                 child_ready = true;
                 continue;
             }
-            Ok((ReaderPoll::Timeout, false)) if hangup_delay.is_none() => continue,
+            Ok((ReaderPoll::Timeout, false)) if hangup.is_none() => continue,
             Ok(_) => {}
             Err(error) => {
                 send(PtyReadEvent::Error(error));
@@ -491,21 +519,22 @@ pub(crate) fn run_observed(
             &mut send,
             reply_owner.as_ref(),
         ) {
-            Some(true) => {
-                hangup_started.get_or_insert_with(Instant::now);
-                hangup_delay = Some(hangup_delay.map_or(50, |delay| (delay * 2).min(250)));
+            Some(BatchEnd::Hangup { had_output }) => {
+                hangup = Some(Hangup::next(hangup, had_output))
             }
-            Some(false) => {
-                hangup_started = None;
-                hangup_delay = None;
-            }
+            Some(BatchEnd::Open) => hangup = None,
             None => return,
         }
     }
 }
 
-/// None means the consumer disconnected or the stream failed. The bool
-/// distinguishes slave hangup from ordinary batch completion.
+#[derive(Debug, PartialEq, Eq)]
+enum BatchEnd {
+    Open,
+    Hangup { had_output: bool },
+}
+
+/// None means the consumer disconnected or the stream failed.
 fn publish_ready(
     master: BorrowedFd<'_>,
     buffer: &mut [u8],
@@ -513,7 +542,7 @@ fn publish_ready(
     take_output: &mut impl FnMut() -> Vec<u8>,
     send: &mut impl FnMut(PtyReadEvent) -> bool,
     reply_owner: Option<&crate::reply_owner::SharedReplyAuthority>,
-) -> Option<bool> {
+) -> Option<BatchEnd> {
     let mut bytes = Vec::new();
     let mut read_at = None;
     let mut hangup = false;
@@ -560,7 +589,13 @@ fn publish_ready(
         send(PtyReadEvent::Error(error));
         return None;
     }
-    Some(hangup)
+    Some(if hangup {
+        BatchEnd::Hangup {
+            had_output: read_at.is_some(),
+        }
+    } else {
+        BatchEnd::Open
+    })
 }
 
 #[cfg(test)]
@@ -628,7 +663,7 @@ mod reader_poll_tests {
                 &mut receive,
                 None
             ),
-            Some(false)
+            Some(BatchEnd::Open)
         );
         assert_eq!(checkouts.get(), 1);
         assert_eq!(
@@ -640,7 +675,7 @@ mod reader_poll_tests {
                 &mut receive,
                 None
             ),
-            Some(false)
+            Some(BatchEnd::Open)
         );
         assert_eq!(checkouts.get(), 2);
         assert_eq!(
@@ -652,7 +687,7 @@ mod reader_poll_tests {
                 &mut receive,
                 None
             ),
-            Some(false)
+            Some(BatchEnd::Open)
         );
         assert_eq!(checkouts.get(), 2, "empty reads must not acquire storage");
         assert_eq!(received, [b"abcde".to_vec(), b"fgh".to_vec()]);
@@ -683,7 +718,7 @@ mod reader_poll_tests {
                     },
                     None,
                 ),
-                Some(false)
+                Some(BatchEnd::Open)
             );
             let bytes = output.unwrap();
             assert_eq!(bytes, payload[index * 128..][..128]);
@@ -712,6 +747,29 @@ mod reader_poll_tests {
 
     fn interrupted() -> std::io::Result<i32> {
         Err(std::io::Error::from_raw_os_error(libc::EINTR))
+    }
+
+    #[test]
+    fn hangup_backoff_obeys_the_remaining_timeout_and_resets_on_output() {
+        let mut retry = Hangup::next(None, false);
+        let start = retry.started;
+        for delay in [50, 100, 200, 250, 250] {
+            assert_eq!(retry.started, start);
+            assert_eq!(retry.wait_ms(start, None), Some(delay));
+            retry = Hangup::next(Some(retry), false);
+        }
+        let at = |ms| start + Duration::from_millis(ms);
+        let limit = Some(Duration::from_millis(500));
+        assert_eq!(retry.wait_ms(at(301), limit), Some(199));
+        assert_eq!(
+            retry.wait_ms(at(500) - Duration::from_nanos(1), limit),
+            Some(1)
+        );
+        assert_eq!(retry.wait_ms(at(500), limit), None);
+        assert_eq!(retry.wait_ms(at(501), limit), None);
+        let retry = Hangup::next(Some(retry), true);
+        assert_eq!(retry.wait_ms(retry.started, limit), Some(50));
+        assert_eq!(retry.wait_ms(retry.started, Some(Duration::ZERO)), None);
     }
 
     #[test]
@@ -1017,8 +1075,7 @@ mod reader_poll_tests {
         ));
     }
 
-    #[test]
-    fn reader_poll_kernel_real_pty_data_and_hangup_remain_data() {
+    fn real_pty() -> (OwnedFd, OwnedFd) {
         let (mut master, mut slave) = (-1, -1);
         assert_eq!(
             unsafe {
@@ -1045,6 +1102,78 @@ mod reader_poll_tests {
                 0
             );
         }
+        (master, slave)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn output_between_slave_hangups_restarts_the_timeout() {
+        use std::process::{Command, Stdio};
+
+        let (master, slave) = real_pty();
+        let (shutdown, _keep_open) = pipe();
+        let mut name = [0 as libc::c_char; 128];
+        // SAFETY: the owned master stays live and name is writable for its full length.
+        assert_eq!(
+            unsafe { libc::ptsname_r(master.as_raw_fd(), name.as_mut_ptr(), name.len()) },
+            0
+        );
+        assert_eq!(
+            unsafe { libc::fcntl(master.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) },
+            0
+        );
+        write_byte(&slave);
+        drop(slave);
+
+        // Keep a real child alive until the last hangup has timed out.
+        let mut child = Command::new("/bin/cat")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut received = Vec::new();
+        let mut failure = None;
+        run_observed(
+            master.as_fd(),
+            shutdown.as_fd(),
+            ObservedChild {
+                pid: child.id() as i32,
+                exit_notification: None,
+            },
+            ReadLimits {
+                hangup_timeout: Some(Duration::from_millis(50)),
+                ..ReadLimits::default()
+            },
+            || unreachable!(),
+            Vec::new,
+            |event| {
+                match event {
+                    PtyReadEvent::Output { bytes, .. } => {
+                        received.extend(bytes);
+                        if received.len() < 4 {
+                            // Reopen, write, and close before the next probe. The
+                            // reader will see data followed by EIO in one batch.
+                            let flags = libc::O_RDWR | libc::O_NOCTTY | libc::O_CLOEXEC;
+                            // SAFETY: ptsname_r filled name with a terminated path.
+                            let fd = unsafe { libc::open(name.as_ptr(), flags) };
+                            assert!(fd >= 0);
+                            // SAFETY: successful open transferred this descriptor.
+                            write_byte(&unsafe { OwnedFd::from_raw_fd(fd) });
+                        }
+                    }
+                    PtyReadEvent::Error(error) => failure = Some(error.kind()),
+                    PtyReadEvent::Exit { .. } => unreachable!(),
+                }
+                true
+            },
+        );
+        assert!(child.wait().unwrap().success());
+        assert_eq!(received, b"xxxx");
+        assert_eq!(failure, Some(io::ErrorKind::TimedOut));
+    }
+
+    #[test]
+    fn reader_poll_kernel_real_pty_data_and_hangup_remain_data() {
+        let (master, slave) = real_pty();
         let (shutdown, _keep_open) = pipe();
         write_byte(&slave);
         assert!(matches!(

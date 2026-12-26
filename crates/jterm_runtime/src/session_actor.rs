@@ -98,7 +98,9 @@ pub trait SessionTransport: AsFd + Send + 'static {
     fn exit_after_tail(&mut self) -> Result<Option<i32>, String> {
         Ok(self.try_reap())
     }
-    /// Hosts may limit a hangup when the launched child cannot reopen a slave.
+    /// Hosts may limit how long a slave can stay hung up while the child
+    /// remains alive. New output restarts the limit even if the slave has
+    /// already closed again by the time the reader drains that output.
     fn hangup_timeout(&self) -> Option<Duration> {
         None
     }
