@@ -1,4 +1,8 @@
 //! Terminal Channel frames with inline rasters, row moves, and packed rows.
+//!
+//! Screen, cursor shape and underline names are always serialized as strings.
+//! Channel updates and standalone stamps, cells and packed styles also read
+//! the legacy single-key forms `{"name":null}` and `{"name":{}}` for those names.
 
 use crate::terminal::{self, Attachment, CursorShape, RgbColor, SessionStatus, WireFrame};
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
@@ -238,7 +242,11 @@ pub struct CellData<Text, Paint> {
     /// bold=1, italic=2, strike=8, dim=16, blink=32, protected=64.
     /// Version 8 additionally uses bits 2 and 7 for conceal and overline.
     pub style: u8,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "decode_update::optional_underline",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub underline: Option<Underline>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<Paint>,
@@ -276,7 +284,11 @@ pub struct PackedStyle<Paint> {
     pub foreground: Paint,
     pub background: Paint,
     pub style: u8,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "decode_update::optional_underline",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub underline: Option<Underline>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub underline_color: Option<Paint>,
@@ -342,12 +354,14 @@ pub struct Stamp {
     pub epoch: Counter,
     pub revision: Counter,
     pub layout: Counter,
+    #[serde(deserialize_with = "decode_update::unit_variant")]
     pub screen: Screen,
     /// Hyperlink and image IDs are immutable for one owner incarnation.
     pub resource_generation: Counter,
     pub cursor_row: u16,
     pub cursor_col: u16,
     pub cursor_visible: bool,
+    #[serde(deserialize_with = "decode_update::unit_variant")]
     pub cursor_shape: CursorShape,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor_color: Option<RgbColor>,
@@ -361,10 +375,12 @@ pub struct Hyperlink {
     pub target: String,
 }
 
+mod decode_update;
+
 pub type Update = UpdateData<Cell>;
 pub type UpdateData<C> = UpdateRows<RowData<C>>;
 
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(
     rename = "Update",
     tag = "kind",
