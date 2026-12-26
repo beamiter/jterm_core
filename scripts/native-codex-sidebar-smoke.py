@@ -1750,6 +1750,12 @@ def check_sandbox_links(desktop, paths, opened, hover=False):
             "cursor_samples": hover_samples}
 
 
+def vim_record_ready(path, index=1):
+    # Vim opens the append-only file before writing the path, project and
+    # line number. Don't decode a partial UTF-8 path or accept an empty file.
+    return path.is_file() and path.read_bytes().count(b"\n") >= 3 * index
+
+
 def check_enter_files(desktop, source, page, vim, system):
     """Enter previews, e edits from either the reader or the chooser."""
     app = desktop.app
@@ -1779,7 +1785,7 @@ def check_enter_files(desktop, source, page, vim, system):
                 raise RuntimeError("Enter did not stay in the Codex preview")
         # Edit the first file from its preview, the second directly from Files.
         desktop.key("e")
-        wait_for(lambda: vim.exists() and len(vim.read_text().splitlines()) >= 3 * index,
+        wait_for(lambda: vim_record_ready(vim, index),
                  f"Vim after e on {path.name}", app, timeout=8)
         desktop.screenshot(f"vim-{index}")
         expected.extend([str(path), str(source.parent), "1"])
@@ -1848,7 +1854,7 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     if vim.exists() or system.exists():
         raise RuntimeError("Browsing the cold chooser opened a file")
     desktop.key("e")
-    wait_for(vim.is_file, "Vim after direct e on cold chooser", app, timeout=8)
+    wait_for(lambda: vim_record_ready(vim), "Vim after direct e on cold chooser", app, timeout=8)
     expected = [str(source), str(source.parent), "1"]
     if vim.read_text().splitlines() != expected or system.exists():
         raise RuntimeError("Cold e did not open just the exact project file in Vim")
@@ -1986,7 +1992,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             desktop.key("o")
             time.sleep(.6)
             desktop.screenshot("editor")
-            wait_for(vim.is_file, "native Vim with user's vimrc", app, timeout=7)
+            wait_for(lambda: vim_record_ready(vim), "native Vim with user's vimrc", app, timeout=7)
             expected = [str(source), str(work), "42"]
             if vim.read_text().splitlines() != expected or system.exists():
                 raise RuntimeError("Vim did not open the original source at line 42 in the right project")
@@ -2027,7 +2033,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
                 raise RuntimeError("The folder action did not open the parent directory exactly once")
             time.sleep(.5)
             desktop.key("e")
-            wait_for(lambda: len(vim.read_text().splitlines()) >= 6, "explicit TSX edit", app, timeout=7)
+            wait_for(lambda: vim_record_ready(vim, 2), "explicit TSX edit", app, timeout=7)
             if vim.read_text().splitlines() != expected + [str(page), str(work), "1"]:
                 raise RuntimeError("The explicit edit action did not open the TSX source")
             if (home / "vim-view").read_text().splitlines()[-1] != "typescriptreact":
@@ -2109,7 +2115,7 @@ def main(*, collection_helper=None):
             for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
                 env.pop(key, None)
             env["JTERM_PRIVATE_CLIPBOARD_TEST"] = "1"
-            return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 1700x1100x24",
+            return subprocess.call(["xvfb-run", "-a", "-s", "-noreset -screen 0 1700x1100x24",
                                     "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
     if args.backend == "wayland":
         if os.environ.get("DISPLAY") or not all(os.environ.get(key) for key in ("WAYLAND_DISPLAY", "SWAYSOCK")):

@@ -221,7 +221,7 @@ def main():
         for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
             env.pop(key, None)
         env["JTERM_PRIVATE_QUICK_SELECT_TEST"] = "1"
-        return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 1700x1100x24",
+        return subprocess.call(["xvfb-run", "-a", "-s", "-noreset -screen 0 1700x1100x24",
                                 "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
     if os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
         parser.error("launch inside a private Xvfb session")

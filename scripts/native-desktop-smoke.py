@@ -117,9 +117,16 @@ def vim_environment(destination):
     # once a client is connected, before execing the selected real Vim.
     vim = os.environ.get("VIM9_TEST_VIM") or shutil.which("vim", path="/usr/local/bin:/usr/bin:/bin")
     xmodmap = shutil.which("xmodmap")
-    if not vim or not xmodmap:
-        raise FileNotFoundError("the JVide case needs Vim 9.1+ and xmodmap")
+    xvfb = shutil.which("Xvfb")
+    if not vim or not xmodmap or not xvfb:
+        raise FileNotFoundError("the JVide case needs Vim 9.1+, Xvfb and xmodmap")
     with tempfile.TemporaryDirectory(dir=destination.parent) as tmp:
+        # JVide prepends the Vim directory to its private PATH. Keep that
+        # display alive between xdotool's first window query and GTK/winit
+        # connecting, even if the query was the last X11 client.
+        display = Path(tmp) / "Xvfb"
+        display.write_text(f'#!/bin/sh\nexec {shlex.quote(xvfb)} -noreset "$@"\n')
+        display.chmod(0o700)
         launcher = Path(tmp) / "vim"
         launcher.write_text(f"""#!/bin/sh
 set -eu

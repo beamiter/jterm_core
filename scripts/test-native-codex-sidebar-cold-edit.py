@@ -135,6 +135,17 @@ class ColdEditTests(unittest.TestCase):
 class SidebarDisplayTests(unittest.TestCase):
     """Exercise the desktop driver's acceptance conditions without an X server."""
 
+    def test_vim_append_must_finish_all_three_fields_before_reading(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "vim-open"
+            record = "文 档.rs\n/project\n1\n".encode()
+            self.assertFalse(sidebar.vim_record_ready(path))
+            for n in (0, 1, len(record) - 1, len(record)):
+                path.write_bytes(record[:n])
+                self.assertEqual(sidebar.vim_record_ready(path), n == len(record))
+                path.write_bytes(record + record[:n])
+                self.assertEqual(sidebar.vim_record_ready(path, 2), n == len(record))
+
     def test_aether_waits_for_the_welcome_card_to_leave_before_focusing_the_pty(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "view.png"

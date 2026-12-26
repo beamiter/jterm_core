@@ -230,14 +230,7 @@ def run(name, binary, out, args):
     with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer) as (app, env):
         desktop = sidebar.NativeWindow(app, env, out, (1592, 850))
         if name == "aether":
-            desktop.key("ctrl+shift+t")
-            time.sleep(1.5)
-
-            def ready():
-                with burst.Image.open(desktop.screenshot("initial")) as im:
-                    return im.convert("L").crop((90, 120, 920, 480)).getextrema()[1] > 50
-
-            sidebar.wait_for(ready, "Aether terminal", app, timeout=40)
+            sidebar.open_aether_terminal(desktop)
             desktop.type(shlex.join(["env", env["SHELL"]]), delay="4")
             desktop.key("Return")
         (out / "go").touch()
@@ -293,7 +286,7 @@ def main():
         for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
             env.pop(key, None)
         env["JTERM_PRIVATE_PTY_TEST"] = "1"
-        return subprocess.call(["xvfb-run", "-a", "-s", "-screen 0 1700x1100x24",
+        return subprocess.call(["xvfb-run", "-a", "-s", "-noreset -screen 0 1700x1100x24",
                                 "dbus-run-session", "--", sys.executable, *sys.argv], env=env)
     if os.environ.get("DISPLAY", "").split(":")[-1].split(".")[0] in {"", "0"}:
         parser.error("launch inside a private Xvfb session")

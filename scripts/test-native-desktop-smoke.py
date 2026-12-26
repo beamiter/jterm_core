@@ -115,6 +115,9 @@ class DesktopSuite(unittest.TestCase):
             self.assertEqual(os.environ["VIM9_TEST_VIM"], "/bin/echo")
             fixture = dict(MARKER=str(marker), TEST_TERMINAL="1",
                            TEST_ROOT=str(destination / "project"), DISPLAY=":99")
+            subprocess.run([vim.with_name("Xvfb"), "-displayfd", "3"], env=fixture, check=True)
+            self.assertEqual(marker.read_text(), "-noreset -displayfd 3")
+            marker.unlink()
             for wrong in (dict(TEST_ROOT="/"), dict(TEST_TERMINAL="0"), dict(DISPLAY="remote:1")):
                 result = subprocess.run([vim], env={**fixture, **wrong})
                 self.assertNotEqual(result.returncode, 0)
