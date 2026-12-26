@@ -56,7 +56,18 @@ impl Fixture {
     }
     fn script(&self, name: &str, body: &str) -> PathBuf {
         let script = self.root.join(name);
-        std::fs::write(&script, format!("#!/usr/bin/python3\n{body}\n")).unwrap();
+        // A parallel fork can inherit the writer until exec, making an
+        // immediate launch fail with ETXTBSY. Only cp opens the executable
+        // for writing, and it exits before the fixture can be used.
+        let source = script.with_extension("py");
+        std::fs::write(&source, format!("#!/usr/bin/python3\n{body}\n")).unwrap();
+        let copied = Command::new("/bin/cp")
+            .arg("--")
+            .arg(source)
+            .arg(&script)
+            .status()
+            .unwrap();
+        assert!(copied.success(), "copying the SSH stub failed");
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
         script
     }
