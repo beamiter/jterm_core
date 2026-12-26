@@ -39,6 +39,7 @@
 //!   part of an intentional program-input protocol. Marker removal has no such
 //!   tradeoff.
 
+use memchr::{memchr2, memchr_iter};
 use std::borrow::Cow;
 
 /// Start of a bracketed paste (DECSET 2004 framing).
@@ -160,79 +161,73 @@ impl Paste {
 /// alone would let a payload bypass both the newline check a frontend does for
 /// confirmation and the first-line truncation below.
 fn normalize_newlines(text: &str) -> Cow<'_, str> {
-    if !text.as_bytes().contains(&b'\r') {
-        Cow::Borrowed(text)
-    } else {
-        Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+    let mut breaks = memchr_iter(b'\r', text.as_bytes());
+    let Some(first) = breaks.next() else {
+        return Cow::Borrowed(text);
+    };
+    let mut normalized = String::with_capacity(text.len());
+    let mut start = 0;
+    for index in std::iter::once(first).chain(breaks) {
+        normalized.push_str(&text[start..index]);
+        normalized.push('\n');
+        start = index + 1 + usize::from(text.as_bytes().get(index + 1) == Some(&b'\n'));
     }
+    normalized.push_str(&text[start..]);
+    Cow::Owned(normalized)
 }
 
-/// Remove paste-bracket markers, then optionally C0/C1, recording what was
-/// found. Markers go first: stripping ESC first would leave a literal `[201~`
-/// behind, which is harmless but wrong to echo back into an editor model.
+/// Remove paste-bracket markers before control stripping. Only a tilde
+/// can complete a marker, so copy whole spans up to each potential end.
 ///
-/// Removal checks the **tail of the output** after appending each character,
-/// rather than scanning the input for markers. Scanning the input is what an
-/// obvious implementation does, and it is exploitable: deleting a marker splices
-/// what was in front of it onto what followed, and those halves can spell a live
-/// marker that a forward scan has already walked past. `ESC[ ESC[ ESC[201~ 201~`
-/// is the shortest example — remove the one real match and the leading `ESC[`
-/// joins the trailing `201~`. Checking the output tail catches every marker the
-/// splice creates, in one pass, because a marker can only ever be completed by
-/// the character just appended.
-fn defang(text: &str, strip_controls: bool) -> (String, bool, bool) {
-    // Keep short pastes on the original sanitizer entry. For longer valid
-    // UTF-8 text, ASCII controls/DEL and a C2 lead cover every possible marker
-    // prefix and C1 control. C2 may conservatively stop at harmless Latin text.
-    // Each matching byte is a character boundary, so the prefix is safe to copy.
-    let first_control = if text.len() < 128 {
-        0
-    } else {
-        let Some(first) = text
-            .as_bytes()
-            .iter()
-            .position(|&byte| matches!(byte, 0..=8 | 11..=31 | 127 | 0xc2))
-        else {
-            return (text.to_owned(), false, false);
-        };
-        first
+/// Once the first marker is removed, deleting it may join two spans
+/// into another marker. Check every subsequent tilde against the rewritten
+/// tail, including any prefix that preceded the first removal.
+fn without_markers(text: &str) -> Option<String> {
+    memchr2(0x1b, 0xc2, text.as_bytes())?;
+    let mut ends = memchr_iter(b'~', text.as_bytes()).map(|i| i + 1);
+    let (mut start, len) =
+        ends.find_map(|end| marker_len_at_end_str(&text[..end]).map(|len| (end, len)))?;
+    let mut stripped = text[..start - len].to_owned();
+    for end in ends {
+        stripped.push_str(&text[start..end]);
+        if let Some(len) = marker_len_at_end_str(&stripped) {
+            stripped.truncate(stripped.len() - len);
+        }
+        start = end;
+    }
+    stripped.push_str(&text[start..]);
+    Some(stripped)
+}
+
+/// Keep unmodified text borrowed through preflight and first-line selection.
+/// Report the whole normalized body before any truncation or explicit submit.
+fn prepare_paste(text: &str, strip_controls: bool) -> (Cow<'_, str>, PasteRisk) {
+    let mut body = normalize_newlines(text);
+    let stripped = without_markers(&body);
+    let had_marker = stripped.is_some();
+    if let Some(stripped) = stripped {
+        body = Cow::Owned(stripped);
+    }
+    // C0 (except TAB/LF), DEL and UTF-8 C1. A C2 lead can also
+    // introduce ordinary Latin-1 characters, so check its scalar.
+    let removable = |ch: char| ch.is_control() && !matches!(ch, '\t' | '\n');
+    let had_controls = body
+        .bytes()
+        .any(|b| matches!(b, 0..=8 | 11..=31 | 127 | 0xc2))
+        && body.chars().any(removable);
+    if strip_controls && had_controls {
+        body.to_mut().retain(|ch| !removable(ch));
+    }
+    let risk = PasteRisk {
+        lines: 1 + memchr_iter(b'\n', body.as_bytes()).count(),
+        bytes: body.len(),
+        had_embedded_paste_marker: had_marker,
+        had_controls,
+        had_visual_spoofing: crate::review_input::contains_noncontrol_visual_spoofing(&body),
+        exceeded_review_limit: body.len() > crate::review_input::MAX_REVIEW_INPUT_BYTES,
+        truncated_to_first_line: false,
     };
-    // Pass 1 — markers. Must run before control stripping: removing the ESC
-    // first would leave a literal `[201~` behind, which is inert but wrong to
-    // echo into an editor model.
-    let mut stripped = String::with_capacity(text.len());
-    stripped.push_str(&text[..first_control]);
-    let mut had_marker = false;
-    for ch in text[first_control..].chars() {
-        stripped.push(ch);
-        // A marker ends in `~`, so only that character can complete one; every
-        // other byte skips the check.
-        if ch == '~' {
-            if let Some(len) = marker_len_at_end_str(&stripped) {
-                had_marker = true;
-                stripped.truncate(stripped.len() - len);
-            }
-        }
-    }
-
-    // Pass 2 — controls. No marker can reappear here: every marker spelling
-    // begins with a control (ESC or 0x9B), so if controls are being stripped
-    // none can survive, and if they are not, this pass changes nothing.
-    let mut had_controls = false;
-    let mut out = String::with_capacity(stripped.len());
-    for ch in stripped.chars() {
-        let is_control = matches!(ch, '\u{0}'..='\u{8}' | '\u{b}'..='\u{1f}' | '\u{7f}')
-            || matches!(ch, '\u{80}'..='\u{9f}');
-        if is_control {
-            had_controls = true;
-            if strip_controls {
-                continue;
-            }
-        }
-        out.push(ch);
-    }
-
-    (out, had_marker, had_controls)
+    (body, risk)
 }
 
 /// Length of a paste-bracket marker ending at the tail of a byte stream. Both
@@ -282,14 +277,27 @@ fn opening_marker_len(data: &[u8]) -> Option<usize> {
     None
 }
 
-/// Length of a closing paste-bracket marker at the head of `data`.
-fn closing_marker_len(data: &[u8]) -> Option<usize> {
-    for marker in [PASTE_END, C1_PASTE_END_UTF8, C1_PASTE_END] {
-        if data.starts_with(marker) {
-            return Some(marker.len());
+/// Locate complete markers in an unchanged byte slice. Look for the
+/// shared CSI byte of the two C1 spellings and include its UTF-8 lead
+/// when present. No marker contains another marker prefix.
+fn marker_spans(data: &[u8]) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    memchr::memchr2_iter(0x1b, 0x9b, data).filter_map(move |i| {
+        let (start, open, close) = if data[i] == 0x1b {
+            (i, PASTE_START, PASTE_END)
+        } else if i > 0 && data[i - 1] == 0xc2 {
+            (i - 1, C1_PASTE_START_UTF8, C1_PASTE_END_UTF8)
+        } else {
+            (i, C1_PASTE_START, C1_PASTE_END)
+        };
+        let tail = &data[start..];
+        if tail.starts_with(open) {
+            Some(start..start + open.len())
+        } else if tail.starts_with(close) {
+            Some(start..start + close.len())
+        } else {
+            None
         }
-    }
-    None
+    })
 }
 
 /// Editor semantics of bytes that actually crossed the PTY admission boundary.
@@ -330,64 +338,57 @@ pub fn admitted_input(data: &[u8], initially_in_frame: bool) -> AdmittedInput {
         had_framing: initially_in_frame,
         ..AdmittedInput::default()
     };
+    if let [byte] = data {
+        result.editor_bytes = vec![*byte];
+        result.submits_line = !initially_in_frame && matches!(byte, b'\r' | b'\n');
+        return result;
+    }
     let mut in_frame = initially_in_frame;
     let mut paired_newline = None;
-    let mut index = 0;
-    while index < data.len() {
-        if let Some(len) = opening_marker_len(&data[index..]) {
-            in_frame = true;
-            result.had_framing = true;
-            index += len;
-            continue;
+    let mut start = 0;
+    let mut record = |bytes: &[u8], framed: bool| {
+        result.editor_bytes.extend_from_slice(bytes);
+        if result.input_after_submission || bytes.is_empty() {
+            return;
         }
-        if let Some(len) = closing_marker_len(&data[index..]) {
-            in_frame = false;
-            result.had_framing = true;
-            index += len;
-            continue;
-        }
-
-        let byte = data[index];
-        result.editor_bytes.push(byte);
-        index += 1;
-        if in_frame || !matches!(byte, b'\r' | b'\n') {
-            if result.submits_line && !matches!(byte, 0x03 | 0x04) {
-                result.input_after_submission = true;
-            }
-            if !matches!(byte, b'\r' | b'\n') {
-                paired_newline = None;
-            }
-            continue;
-        }
-
+        let mut tail = bytes;
         if !result.submits_line {
+            if framed {
+                return;
+            }
+            let Some(first) = memchr2(b'\r', b'\n', bytes) else {
+                return;
+            };
             result.submits_line = true;
-            paired_newline = Some(if byte == b'\r' { b'\n' } else { b'\r' });
-        } else if paired_newline == Some(byte) {
-            paired_newline = None;
-        } else {
-            result.input_after_submission = true;
-            paired_newline = Some(if byte == b'\r' { b'\n' } else { b'\r' });
+            paired_newline = Some(if bytes[first] == b'\r' { b'\n' } else { b'\r' });
+            tail = &bytes[first + 1..];
         }
+        // Only the immediately paired LF/CR outside a frame belongs to
+        // the first submit. Framing bytes alone do not break that pair.
+        for &byte in tail {
+            if paired_newline.take() == Some(byte) && !framed {
+                continue;
+            }
+            if !matches!(byte, 0x03 | 0x04) {
+                result.input_after_submission = true;
+                break;
+            }
+        }
+    };
+
+    for marker in marker_spans(data) {
+        record(&data[start..marker.start], in_frame);
+        start = marker.end;
+        in_frame = opening_marker_len(&data[marker]).is_some();
+        result.had_framing = true;
     }
+    record(&data[start..], in_frame);
     result
 }
 
 /// Describe a payload without building it, for a pre-flight confirmation.
 pub fn classify_paste(text: &str) -> PasteRisk {
-    let normalized = normalize_newlines(text);
-    let (body, had_marker, had_controls) = defang(&normalized, false);
-    let had_visual_spoofing = crate::review_input::contains_noncontrol_visual_spoofing(&body);
-    let exceeded_review_limit = body.len() > crate::review_input::MAX_REVIEW_INPUT_BYTES;
-    PasteRisk {
-        lines: body.split('\n').count(),
-        bytes: body.len(),
-        had_embedded_paste_marker: had_marker,
-        had_controls,
-        had_visual_spoofing,
-        exceeded_review_limit,
-        truncated_to_first_line: false,
-    }
+    prepare_paste(text, false).1
 }
 
 /// Whether a payload deserves a confirmation prompt.
@@ -410,54 +411,69 @@ pub fn should_confirm(risk: &PasteRisk, threshold_bytes: usize) -> bool {
 /// Pure: a caller may re-run it with the same arguments and get the same bytes,
 /// which is what ember's all-or-nothing backpressure retry depends on.
 pub fn encode_paste(text: &str, modes: PasteModes, policy: PastePolicy) -> Paste {
-    let normalized = normalize_newlines(text);
-    let (body, had_marker, had_controls) = defang(&normalized, policy.strip_controls);
-    let had_visual_spoofing = crate::review_input::contains_noncontrol_visual_spoofing(&body);
-    let exceeded_review_limit = body.len() > crate::review_input::MAX_REVIEW_INPUT_BYTES;
+    encode(text, modes, policy, Destination::Clipboard)
+}
 
-    let mut risk = PasteRisk {
-        lines: body.split('\n').count(),
-        bytes: body.len(),
-        had_embedded_paste_marker: had_marker,
-        had_controls,
-        had_visual_spoofing,
-        exceeded_review_limit,
-        truncated_to_first_line: false,
-    };
+enum Destination {
+    Clipboard,
+    Prompt { clear_line_first: bool },
+}
 
-    let mut body = body;
+fn encode(text: &str, modes: PasteModes, policy: PastePolicy, target: Destination) -> Paste {
+    let (body, mut risk) = prepare_paste(text, policy.strip_controls);
+    let mut end = body.len();
     if !modes.bracketed && policy.unbracketed_multiline == UnbracketedMultiline::FirstLineOnly {
-        if let Some(first) = body.split('\n').next() {
-            if first.len() != body.len() {
-                body.truncate(first.len());
-                risk.truncated_to_first_line = true;
-            }
+        if let Some(first) = memchr::memchr(b'\n', body.as_bytes()) {
+            end = first;
+            risk.truncated_to_first_line = true;
         }
     }
 
-    if policy.submit {
-        // The frame's own trailing newline would be submitted by the CR below,
-        // so drop it rather than running a blank line.
-        if let Some(trimmed) = body.strip_suffix('\n') {
-            body.truncate(trimmed.len());
-        }
+    // Avoid submitting a blank line in addition to the explicit CR.
+    if policy.submit && body[..end].ends_with('\n') {
+        end -= 1;
     }
-
-    if body.is_empty() {
+    let prompt = matches!(target, Destination::Prompt { .. });
+    if end == 0 || (prompt && (risk.had_visual_spoofing || risk.exceeded_review_limit)) {
+        // A rejected command should retain neither the full text nor a
+        // second allocation containing the bytes that would have been sent.
         return Paste {
             bytes: Vec::new(),
-            echo_text: body,
+            echo_text: String::new(),
             risk,
         };
     }
-
-    let mut bytes = Vec::with_capacity(body.len() + PASTE_START.len() + PASTE_END.len() + 1);
+    let body = match body {
+        // Reuse normalized text unless stripping or truncation would
+        // leave more unused capacity than the entire editor echo.
+        Cow::Owned(mut text) if text.capacity() - end <= end => {
+            text.truncate(end);
+            text
+        }
+        text => text[..end].to_owned(),
+    };
+    let clear = matches!(
+        target,
+        Destination::Prompt {
+            clear_line_first: true
+        }
+    );
+    let framing = if modes.bracketed {
+        PASTE_START.len() + PASTE_END.len()
+    } else {
+        0
+    };
+    let mut bytes =
+        Vec::with_capacity(end + framing + usize::from(clear) + usize::from(policy.submit));
+    if clear {
+        bytes.push(KILL_LINE);
+    }
     if modes.bracketed {
         bytes.extend_from_slice(PASTE_START);
-        bytes.extend_from_slice(body.as_bytes());
+    }
+    bytes.extend_from_slice(body.as_bytes());
+    if modes.bracketed {
         bytes.extend_from_slice(PASTE_END);
-    } else {
-        bytes.extend_from_slice(body.as_bytes());
     }
     if policy.submit {
         // Outside the frame: readline does not execute newlines contained in a
@@ -485,16 +501,12 @@ pub fn encode_prompt_insert(
     policy: PastePolicy,
     clear_line_first: bool,
 ) -> Paste {
-    let mut paste = encode_paste(command, modes, policy);
-    if paste.risk.had_visual_spoofing || paste.risk.exceeded_review_limit {
-        paste.bytes.clear();
-        paste.echo_text.clear();
-        return paste;
-    }
-    if clear_line_first && !paste.bytes.is_empty() {
-        paste.bytes.insert(0, KILL_LINE);
-    }
-    paste
+    encode(
+        command,
+        modes,
+        policy,
+        Destination::Prompt { clear_line_first },
+    )
 }
 
 /// The PTY-boundary net for writes that did **not** come from [`encode_paste`].
@@ -536,7 +548,8 @@ impl InputGuard {
         modes: PasteModes,
         policy: PastePolicy,
     ) -> Cow<'a, [u8]> {
-        if data.is_empty() {
+        // One keystroke cannot contain a marker or an internal line break.
+        if data.len() <= 1 {
             return Cow::Borrowed(data);
         }
 
@@ -561,48 +574,29 @@ impl InputGuard {
                 && ends_with_terminator(&data[..data.len() - 1]),
         );
         let frame_end = data.len() - submit_len;
-        let trailing_close = framed && ends_with_terminator(&data[..frame_end]);
+        let closer_len = framed
+            .then(|| terminator_len_at_end(&data[..frame_end]))
+            .flatten();
 
-        let mut out: Vec<u8> = Vec::new();
-        let mut changed = false;
-
-        let body_end = match terminator_len_at_end(&data[..frame_end]) {
-            Some(len) if trailing_close => frame_end - len,
-            _ => data.len(),
-        };
+        let body_end = closer_len.map_or(data.len(), |len| frame_end - len);
         let body_start = opener_len.map_or(0, |len| prefix_len + len);
+        self.in_frame = framed && closer_len.is_none();
 
-        // Same tail-check rule as `defang`, and for the same reason: removing a
-        // marker splices its neighbours together and those halves can spell a
-        // live marker. `out` holds the rewritten prefix once anything changes,
-        // so the tail being checked is always post-splice.
-        let mut i = body_start;
-        while i < body_end {
-            let byte = data[i];
-            i += 1;
-            if changed {
-                out.push(byte);
-                if byte == b'~' {
-                    if let Some(len) = marker_len_at_end(&out) {
-                        out.truncate(out.len() - len);
-                    }
+        if let Some(first) = marker_spans(&data[body_start..body_end]).next() {
+            let mut out = data[..body_start + first.start].to_vec();
+            let rest = body_start + first.end;
+            let mut start = rest;
+            // After the first removal, check the rewritten tail at each
+            // possible end, just as in the UTF-8 path.
+            for offset in memchr_iter(b'~', &data[rest..body_end]) {
+                let end = rest + offset + 1;
+                out.extend_from_slice(&data[start..end]);
+                if let Some(len) = marker_len_at_end(&out) {
+                    out.truncate(out.len() - len);
                 }
-                continue;
+                start = end;
             }
-            if byte == b'~' {
-                if let Some(len) = marker_len_at_end(&data[body_start..i]) {
-                    // First marker in this chunk: copy the clean prefix, drop
-                    // the marker, and switch to the owned path.
-                    out.extend_from_slice(&data[..i - len]);
-                    changed = true;
-                }
-            }
-        }
-
-        self.in_frame = if trailing_close { false } else { framed };
-
-        if changed {
-            out.extend_from_slice(&data[body_end..]);
+            out.extend_from_slice(&data[start..]);
             if framed {
                 return Cow::Owned(out);
             }
@@ -640,10 +634,7 @@ impl InputGuard {
         } else {
             data.len()
         };
-        let Some(first_break) = data[..scan_end]
-            .iter()
-            .position(|&byte| byte == b'\r' || byte == b'\n')
-        else {
+        let Some(first_break) = memchr2(b'\r', b'\n', &data[..scan_end]) else {
             return Cow::Borrowed(data);
         };
 
@@ -764,6 +755,50 @@ mod tests {
         };
         let paste = encode_paste("a\x1b[201~b", modes, policy);
         assert_eq!(paste.echo_text, "ab");
+    }
+
+    #[test]
+    fn preflight_borrows_clean_text_and_computes_risk_before_truncation() {
+        let clean = format!("a\n{}\n©\t文", "~".repeat(8192));
+        let (body, risk) = prepare_paste(&clean, true);
+        assert!(matches!(body, Cow::Borrowed(_)));
+        assert_eq!(risk, classify_paste(&clean));
+        assert_eq!(risk.lines, 3);
+        assert!(!risk.had_controls);
+        for ending in ["\r", "\n", "\r\n"] {
+            let text = format!("tiny{ending}{clean}");
+            let policy = PastePolicy::clipboard(UnbracketedMultiline::FirstLineOnly);
+            let paste = encode_paste(&text, PasteModes::default(), policy);
+            assert_eq!(paste.echo_text, "tiny");
+            assert!(paste.echo_text.capacity() < clean.len());
+            assert_eq!(paste.risk.bytes, 5 + clean.len());
+            assert_eq!(paste.risk.lines, 4);
+            assert!(paste.risk.truncated_to_first_line);
+        }
+        assert_eq!(normalize_newlines("a\r\r\n\n\r"), "a\n\n\n\n");
+        let (modes, policy) = clipboard(true);
+        let text = format!("ok{}", "\x01".repeat(8192));
+        let paste = encode_paste(&text, modes, policy);
+        assert_eq!(paste.echo_text, "ok");
+        assert!(paste.echo_text.capacity() < 128);
+    }
+
+    #[test]
+    fn rejected_prompt_does_not_retain_an_oversized_input_or_framing() {
+        let text = format!(
+            "abc\n{}",
+            "z".repeat(crate::review_input::MAX_REVIEW_INPUT_BYTES)
+        );
+        let mut policy = PastePolicy::prompt_insert(UnbracketedMultiline::FirstLineOnly);
+        policy.submit = true;
+        for bracketed in [true, false] {
+            let paste = encode_prompt_insert(&text, PasteModes { bracketed }, policy, true);
+            assert_eq!(paste.bytes.capacity(), 0);
+            assert_eq!(paste.echo_text.capacity(), 0);
+            assert!(paste.risk.exceeded_review_limit);
+            assert_eq!(paste.risk.truncated_to_first_line, !bracketed);
+            assert_eq!(paste.risk.bytes, text.len());
+        }
     }
 
     #[test]
@@ -1047,6 +1082,32 @@ mod tests {
 
         let filtered_empty = admitted_input(b"", false);
         assert_eq!(filtered_empty, AdmittedInput::default());
+    }
+
+    #[test]
+    fn admission_preserves_adjacent_bytes_and_pairing_across_empty_frames() {
+        for (open, close) in [
+            (PASTE_START, PASTE_END),
+            (C1_PASTE_START, C1_PASTE_END),
+            (C1_PASTE_START_UTF8, C1_PASTE_END_UTF8),
+        ] {
+            let input = [b"~\x1b\r".as_slice(), open, close, b"\n"].concat();
+            let admitted = admitted_input(&input, false);
+            assert_eq!(admitted.editor_bytes, b"~\x1b\r\n");
+            assert!(admitted.had_framing && admitted.submits_line);
+            assert!(!admitted.input_after_submission);
+
+            let input = [b"\x1b".as_slice(), open, b"\r\n", close, b"\n\r"].concat();
+            let admitted = admitted_input(&input, false);
+            assert_eq!(admitted.editor_bytes, b"\x1b\r\n\n\r");
+            assert!(admitted.submits_line && !admitted.input_after_submission);
+
+            let input = [b"\r".as_slice(), open, b"\n", close].concat();
+            assert!(admitted_input(&input, false).input_after_submission);
+        }
+        assert!(!admitted_input(b"\r", true).submits_line);
+        assert!(admitted_input(b"\n", false).submits_line);
+        assert!(admitted_input(b"\r\x04\n", false).input_after_submission);
     }
 
     #[test]

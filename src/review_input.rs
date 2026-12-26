@@ -73,8 +73,11 @@ pub fn contains_visual_spoofing(text: &str) -> bool {
 /// to reject bidi controls, default-ignorables, non-breaking spaces, and line
 /// separators.
 pub fn contains_noncontrol_visual_spoofing(text: &str) -> bool {
-    text.chars()
-        .any(|ch| !ch.is_control() && is_visual_spoofing_character(ch))
+    // ASCII whitespace other than plain space consists only of controls.
+    !text.is_ascii()
+        && text
+            .chars()
+            .any(|ch| !ch.is_control() && is_visual_spoofing_character(ch))
 }
 
 /// Render untrusted text for one display line without letting controls, bidi
@@ -303,6 +306,16 @@ mod tests {
         assert_eq!(safe_inline_display("abcdefgh", 6), "abc…");
         assert!(safe_inline_display(&"界".repeat(100), 32).len() <= 32);
         assert!(safe_inline_display("abc", 0).is_empty());
+    }
+
+    #[test]
+    fn noncontrol_ascii_shortcut_agrees_with_the_shared_policy() {
+        for ch in (0..=127u8).map(char::from) {
+            assert_eq!(
+                contains_noncontrol_visual_spoofing(&ch.to_string()),
+                !ch.is_control() && is_visual_spoofing_character(ch)
+            );
+        }
     }
 
     #[test]
