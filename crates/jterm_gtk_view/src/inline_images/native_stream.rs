@@ -69,14 +69,20 @@ impl Mode {
             Self::Gl => "glupload ! glcolorconvert ! video/x-raw(memory:GLMemory),format=RGBA",
             Self::System => "videoconvert ! video/x-raw,format=RGBA",
         };
-        let video = format!("{decoder} name=decoder{threads} ! {output}");
+        let caps = format!("{output},width={w},height={h}");
+        let link = if self.dmabuf() {
+            format!(r#"capsfilter name=direct caps="{caps}""#)
+        } else {
+            caps
+        };
+        let video = format!("{decoder} name=decoder{threads} ! {link}");
         // Keep the compressed queues short. appsrc blocks only our reader
         // thread. Clocked audio and video sinks share the pipeline base time.
         let queue = "queue max-size-buffers=12 max-size-bytes=524288 max-size-time=300000000";
         let mut pipeline = format!(
             "appsrc name=input format=bytes block=true max-bytes=131072 max-buffers=8 ! matroskademux name=demux \
              demux.video_0 ! video/x-{codec},width={w},height={h} ! {queue} ! {codec}parse ! \
-             {video},width={w},height={h} ! gtk4paintablesink name=video sync=true \
+             {video} ! gtk4paintablesink name=video sync=true \
              max-lateness=40000000 enable-last-sample=false"
         );
         if audio {
@@ -91,7 +97,7 @@ impl Mode {
 // Query the *opened* device and the instantiated GTK sink. Pad templates
 // alone can advertise DMA-BUF even on an unsupported display. Don't accept
 // wildcard caps, system memory or mutually exclusive format/modifier lists.
-fn compatible_dmabuf(src: &gst::CapsRef, sink: &gst::CapsRef, size: (u32, u32)) -> bool {
+fn direct_caps(src: &gst::CapsRef, sink: &gst::CapsRef, size: (u32, u32)) -> Option<gst::Caps> {
     let required = gst::Caps::builder("video/x-raw")
         .features(["memory:DMABuf"])
         .field("format", "DMA_DRM")
@@ -100,15 +106,21 @@ fn compatible_dmabuf(src: &gst::CapsRef, sink: &gst::CapsRef, size: (u32, u32)) 
         .build();
     let explicit = |caps: &gst::CapsRef| {
         caps.iter_with_features()
-            .filter(|(_, features)| !features.is_any() && features.contains("memory:DMABuf"))
+            // A missing field is a wildcard in a caps intersection. Check
+            // each alternative on each pad *before* intersecting so it
+            // cannot inherit a modifier only the other pad advertises.
+            .filter(|(s, features)| {
+                !features.is_any()
+                    && features.contains("memory:DMABuf")
+                    && s.has_field("drm-format")
+            })
             .map(|(s, f)| (s.to_owned(), f.to_owned()))
             .collect::<gst::Caps>()
     };
-    explicit(src)
+    let common = explicit(src)
         .intersect(&explicit(sink))
-        .intersect(&required)
-        .iter()
-        .any(|s| s.has_field("drm-format"))
+        .intersect(&required);
+    (!common.is_empty()).then_some(common)
 }
 
 // The hardware link has just a capsfilter between decoder and sink. Keep a
@@ -346,10 +358,14 @@ impl Player {
             size,
         };
         player.pipeline.set_state(gst::State::Ready).ok()?;
-        if mode.dmabuf()
-            && !compatible_dmabuf(&decoder.query_caps(None), &input.query_caps(None), size)
-        {
-            return None;
+        if mode.dmabuf() {
+            let caps = direct_caps(&decoder.query_caps(None), &input.query_caps(None), size)?;
+            // Keep the actual link inside the set validated in READY.
+            // The stream is single-use once the worker starts feeding it.
+            player
+                .pipeline
+                .by_name("direct")?
+                .set_property("caps", &caps);
         }
         if let Some(trace) = &player.trace {
             eprintln!("jterm GTK video prepared {}", mode.decoder(info.av1));
@@ -521,7 +537,10 @@ mod tests {
         let display =
             caps("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=(string){ NV12, P010 }");
         let size = (640, 360);
-        assert!(compatible_dmabuf(&src, &display, size));
+        let matched = direct_caps(&src, &display, size).unwrap();
+        assert_eq!(matched, src);
+        let compatible_dmabuf =
+            |a: &gst::Caps, b: &gst::Caps, size| direct_caps(a, b, size).is_some();
         assert!(!compatible_dmabuf(&src, &display, (320, 180)));
         for other in [
             "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=(string)NV12:0x0100000000000002",
@@ -538,6 +557,45 @@ mod tests {
         }
         let unqualified = caps("video/x-raw(memory:DMABuf),format=DMA_DRM");
         assert!(!compatible_dmabuf(&unqualified, &unqualified, size));
+        assert!(!compatible_dmabuf(&unqualified, &display, size));
+        assert!(!compatible_dmabuf(&src, &unqualified, size));
+        let mixed = caps("video/x-raw(memory:DMABuf),format=DMA_DRM; video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=P010");
+        assert!(!compatible_dmabuf(&src, &mixed, size));
+        assert!(!compatible_dmabuf(&mixed, &src, size));
+        let matched = direct_caps(&mixed, &display, size).unwrap();
+        assert_eq!(
+            matched,
+            caps("video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=P010,width=640,height=360")
+        );
+    }
+
+    #[test]
+    fn direct_filter_constrains_the_live_link_without_a_converter() {
+        gst::init().unwrap();
+        // The same capsfilter and linking syntax work without a GPU.
+        let desc = Mode::Va.launch(false, false, 640, 360);
+        let link = desc
+            .split("name=decoder ! ")
+            .nth(1)
+            .unwrap()
+            .split(" ! gtk4")
+            .next()
+            .unwrap();
+        let pipeline = gst::parse::launch(&format!("fakesrc ! {link} ! fakesink"))
+            .unwrap()
+            .downcast::<gst::Pipeline>()
+            .unwrap();
+        let filter = pipeline.by_name("direct").unwrap();
+        let offered = filter.property::<gst::Caps>("caps");
+        let nv12 = "video/x-raw(memory:DMABuf),format=DMA_DRM,drm-format=NV12";
+        let src = nv12.parse::<gst::Caps>().unwrap();
+        let incompatible = nv12.replace("NV12", "P010").parse::<gst::Caps>().unwrap();
+        assert!(offered.can_intersect(&incompatible));
+        let agreed = direct_caps(&src, &src, (640, 360)).unwrap();
+        filter.set_property("caps", &agreed);
+        let actual = filter.static_pad("src").unwrap().query_caps(None);
+        assert_eq!(actual, agreed);
+        assert!(!actual.can_intersect(&incompatible));
     }
 
     #[test]

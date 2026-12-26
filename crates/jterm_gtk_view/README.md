@@ -74,7 +74,9 @@ The chooser tests the installed H.264 or AV1 decoder factories in the
 GStreamer `va` and `v4l2codecs` plugins. It opens each candidate in READY
 and intersects decoder and GTK sink caps with the requested geometry and
 `video/x-raw(memory:DMABuf),format=DMA_DRM`. A matching DRM format and
-modifier are required. Only then can a decoder claim the compressed stream.
+modifier must be explicit on both pads. The link is restricted to this common
+set for playback. A wildcard on one pad cannot qualify a format from the other.
+Only then can a decoder claim the compressed stream.
 The GL path needs GStreamer OpenGL. The two software options use
 `avdec_h264` from libav or `av1dec` from aom.
 
