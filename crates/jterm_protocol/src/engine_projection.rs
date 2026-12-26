@@ -251,19 +251,24 @@ pub fn paint_color(c: Color, foreground: bool, colors: Option<&ColorState>) -> S
     }
 }
 
-/// A cursor-only paint change never requires resending the cell rows.
+/// Compare rendered colors. A cursor-only change or an explicit override
+/// equal to its inherited color never requires resending the cell rows.
 pub fn same_cell_colors(before: Option<&ColorState>, after: Option<&ColorState>) -> bool {
-    match (before, after) {
-        (None, None) => true,
-        (Some(before), Some(after)) => {
-            std::ptr::eq(before, after)
-                || (before.effective_foreground() == after.effective_foreground()
-                    && before.effective_background() == after.effective_background()
-                    && before.default_colors.ansi == after.default_colors.ansi
-                    && before.palette_overrides() == after.palette_overrides())
-        }
-        _ => false,
+    let before = before.unwrap_or(&WIRE_COLORS);
+    let after = after.unwrap_or(&WIRE_COLORS);
+    if std::ptr::eq(before, after) {
+        return true;
     }
+    if before.effective_foreground() != after.effective_foreground()
+        || before.effective_background() != after.effective_background()
+    {
+        return false;
+    }
+    // Only resolve the palette when its representation actually changed.
+    // An OSC 4 override can mask a theme edit or repeat a built-in color.
+    (before.default_colors.ansi == after.default_colors.ansi
+        && before.palette_overrides() == after.palette_overrides())
+        || (0..=u8::MAX).all(|index| before.palette_color(index) == after.palette_color(index))
 }
 
 /// Produce a v3 snapshot or delta from immutable frames for a native producer.
