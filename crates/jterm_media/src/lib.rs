@@ -11,6 +11,7 @@ pub use jterm_engine::terminal::{
 };
 use std::{io::Cursor, time::Duration};
 
+mod apng;
 mod gif_animation;
 mod video;
 mod webm;
@@ -65,7 +66,12 @@ pub fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             let decoder = PngDecoder::with_limits(reader, limits).ok()?;
             if decoder.is_apng().ok()? {
                 let size = decoder.dimensions();
-                animation(decoder.apng().ok()?, size, budget)
+                if matches!(decoder.color_type(), ColorType::Rgb8 | ColorType::Rgba8) {
+                    drop(decoder);
+                    apng::decode(bytes, size, budget)
+                } else {
+                    animation(decoder.apng().ok()?, size, budget)
+                }
             } else {
                 still(decoder, budget, read_rgba)
             }
@@ -135,10 +141,19 @@ fn expand<const C: usize>(
     pixel: impl Fn([u8; C]) -> [u8; 4],
 ) -> Option<Vec<u8>> {
     let (w, h) = decoder.dimensions();
-    let mut end = w as usize * h as usize;
+    let end = w as usize * h as usize;
     let mut rgba = vec![0; end * 4];
     decoder.read_image(&mut rgba[..end * C]).ok()?;
 
+    expand_pixels(&mut rgba, pixel)?;
+    Some(rgba)
+}
+
+fn expand_pixels<const C: usize>(
+    rgba: &mut [u8],
+    pixel: impl Fn([u8; C]) -> [u8; 4],
+) -> Option<()> {
+    let mut end = rgba.len() / 4;
     // Fixed-size blocks keep the pixel conversions independent for vectorization.
     const BLOCK: usize = 32;
     while end >= BLOCK {
@@ -153,7 +168,7 @@ fn expand<const C: usize>(
         let src = *rgba[i * C..].first_chunk::<C>()?;
         rgba[i * 4..][..4].copy_from_slice(&pixel(src));
     }
-    Some(rgba)
+    Some(())
 }
 
 fn animation<'a>(

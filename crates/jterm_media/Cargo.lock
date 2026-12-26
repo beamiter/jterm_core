@@ -147,6 +147,7 @@ dependencies = [
  "gif",
  "image",
  "jterm_engine",
+ "png",
  "rustix",
  "vp8-decoder",
 ]
