@@ -149,8 +149,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   after an error without reporting an exit code, ordered consumers receive
   a final wake to collect the unknown-status exit.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
-  context between widely separated edits in long command outputs. It marks
-  coarse results when exact alignment exceeds the work budget.
+  context between widely separated edits in long command outputs. Logs with
+  more than 128 edits can still align exactly when their changed region has
+  at most 16,384 matching line pairs. Coarse results carry a visible notice.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.

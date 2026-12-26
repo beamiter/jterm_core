@@ -8,7 +8,7 @@
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 /// Maximum physical lines examined from either snapshot.
 pub const MAX_INPUT_LINES: usize = 4096;
-/// Maximum logical cells for exact middle-region alignment.
+/// Maximum logical cells for dense alignment and comparisons for Myers search.
 pub const MAX_ALIGNMENT_CELLS: usize = 1024 * 1024;
 /// Maximum insertions plus deletions tried when the full matrix would be too large.
 const MAX_SPARSE_EDITS: usize = 128;
@@ -167,6 +167,83 @@ fn align_sparse(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
     true
 }
 
+// Hunt–Szymanski LCS handles logs with many edits but few equal line pairs.
+// Index later positions as descending lists in one flat array. Count pairs
+// before building any paths so repeated lines cannot cause quadratic work.
+const MAX_MATCH_PAIRS: usize = 16 * 1024;
+const _: () = assert!(MAX_MATCH_PAIRS <= u16::MAX as usize);
+
+fn align_pairs(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
+    const NONE: u16 = u16::MAX;
+    let mut lists = std::collections::HashMap::with_capacity(new.len());
+    let mut prev = Vec::with_capacity(new.len());
+    for (j, &line) in new.iter().enumerate() {
+        let (head, count) = lists.entry(line).or_insert((NONE, 0u16));
+        prev.push(*head);
+        *head = j as u16;
+        *count += 1;
+    }
+    let mut starts = Vec::with_capacity(old.len());
+    let mut pairs = 0;
+    for line in old {
+        let (head, count) = lists.get(line).copied().unwrap_or((NONE, 0));
+        pairs += usize::from(count);
+        if pairs > MAX_MATCH_PAIRS {
+            return false;
+        }
+        starts.push(head);
+    }
+    drop(lists);
+
+    // tails[k] points at the smallest later index ending a subsequence of
+    // length k + 1. Descending positions prevent reusing an earlier line.
+    struct Link {
+        old: u16,
+        new: u16,
+        parent: u16,
+    }
+    let mut links: Vec<Link> = Vec::with_capacity(pairs);
+    let mut tails: Vec<u16> = Vec::with_capacity(old.len().min(new.len()).min(pairs));
+    for (i, mut j) in starts.into_iter().enumerate() {
+        while j != NONE {
+            let k = tails.partition_point(|&id| links[id as usize].new < j);
+            let id = links.len() as u16;
+            links.push(Link {
+                old: i as u16,
+                new: j,
+                parent: if k == 0 { NONE } else { tails[k - 1] },
+            });
+            if k == tails.len() {
+                tails.push(id);
+            } else {
+                tails[k] = id;
+            }
+            j = prev[j as usize];
+        }
+    }
+
+    // Walk the longest path backwards. Reverse only this middle and emit
+    // deletions before insertions in the final display order.
+    let start = edits.len();
+    let (mut i, mut j) = (old.len(), new.len());
+    let mut id = tails.last().copied().unwrap_or(NONE);
+    while id != NONE {
+        let link = &links[id as usize];
+        edits.extend(std::iter::repeat_n(Kind::Added, j - link.new as usize - 1));
+        edits.extend(std::iter::repeat_n(
+            Kind::Removed,
+            i - link.old as usize - 1,
+        ));
+        edits.push(Kind::Same);
+        (i, j) = (link.old as usize, link.new as usize);
+        id = link.parent;
+    }
+    edits.extend(std::iter::repeat_n(Kind::Added, j));
+    edits.extend(std::iter::repeat_n(Kind::Removed, i));
+    edits[start..].reverse();
+    true
+}
+
 /// Bit-parallel suffix LCS. In column j, bit k records whether including
 /// old[old.len() - 1 - k] increases the LCS with new[j..] by one. At a
 /// mismatch that means inserting is strictly better than deleting. A clear
@@ -262,7 +339,7 @@ fn align(before: &[&str], after: &[&str]) -> (Vec<Kind>, bool) {
         edits.extend(std::iter::repeat_n(Kind::Removed, old.len()));
     } else if (old.len() + 1) * (new.len() + 1) <= MAX_ALIGNMENT_CELLS {
         align_dense(old, new, &mut edits);
-    } else if !align_sparse(old, new, &mut edits) {
+    } else if !align_sparse(old, new, &mut edits) && !align_pairs(old, new, &mut edits) {
         // Preserve every bounded line, with an explicit non-minimal alignment
         // notice. Common prefix/suffix still provide useful surrounding context.
         alignment_limited = true;
@@ -396,7 +473,8 @@ impl ReportWriter {
 ///
 /// The common prefix/suffix is found in linear time. The middle is aligned by
 /// LCS within a fixed cell budget. Larger middles get a bounded shortest-edit
-/// search before falling back to marked coarse edits.
+/// search, then an exact search over a bounded number of matching line
+/// pairs before falling back to marked coarse edits.
 /// All limits apply before expensive alignment or expanded display allocation.
 pub fn compare(before: OutputSnapshot<'_>, after: OutputSnapshot<'_>) -> OutputComparison {
     let before = bounded_lines(before);
@@ -629,7 +707,7 @@ mod tests {
     }
 
     #[test]
-    fn sparse_alignment_matches_dense_lcs_and_reconstructs_both_inputs() {
+    fn sparse_and_pair_alignments_match_dense_lcs_and_reconstruct_both_inputs() {
         // All binary sequences through length five, including repeated,
         // shifted and reordered lines. Optimal scripts need not be unique.
         let inputs: Vec<Vec<_>> = (1..64u32)
@@ -641,33 +719,85 @@ mod tests {
             .collect();
         for old in &inputs {
             for new in &inputs {
-                let mut sparse = Vec::new();
-                assert!(align_sparse(old, new, &mut sparse));
                 let (dense, _) = align(old, new);
-                let matches = |edits: &[Kind]| {
-                    edits
-                        .iter()
-                        .filter(|kind| matches!(kind, Kind::Same))
-                        .count()
-                };
-                assert_eq!(matches(&sparse), matches(&dense));
-                for (source, omitted) in [(old, Kind::Added), (new, Kind::Removed)] {
-                    let recovered: Vec<_> = edit_lines(&sparse, old, new)
-                        .filter_map(|(kind, line)| (kind != omitted).then_some(line))
-                        .collect();
-                    assert_eq!(&recovered, source);
+                for search in [align_sparse, align_pairs] {
+                    let mut sparse = Vec::new();
+                    assert!(search(old, new, &mut sparse));
+                    let matches = |edits: &[Kind]| {
+                        edits
+                            .iter()
+                            .filter(|kind| matches!(kind, Kind::Same))
+                            .count()
+                    };
+                    assert_eq!(matches(&sparse), matches(&dense));
+                    for (source, omitted) in [(old, Kind::Added), (new, Kind::Removed)] {
+                        let recovered: Vec<_> = edit_lines(&sparse, old, new)
+                            .filter_map(|(kind, line)| (kind != omitted).then_some(line))
+                            .collect();
+                        assert_eq!(&recovered, source);
+                    }
                 }
             }
         }
     }
 
     #[test]
-    fn large_middle_uses_explicit_bounded_fallback() {
+    fn pair_limit_is_inclusive_and_failure_preserves_prefix() {
+        let old = vec!["x"; 128];
+        let mut new = vec!["x"; MAX_MATCH_PAIRS / old.len()];
+        let mut edits = vec![Kind::Removed];
+        assert!(align_pairs(&old, &new, &mut edits));
+        assert!(edits[0] == Kind::Removed);
+        assert_eq!(edits.len(), 129);
+        assert!(edits[1..].iter().all(|e| *e == Kind::Same));
+        new.push("x");
+        assert!(!align_pairs(&old, &new, &mut edits));
+        assert_eq!(edits.len(), 129);
+    }
+
+    #[test]
+    fn disjoint_large_middles_have_a_known_exact_edit_count() {
         let before = format!("start\n{}end\n", "old\n".repeat(1024));
         let after = format!("start\n{}end\n", "new\n".repeat(1024));
         let report = compare(snapshot(&before), snapshot(&after));
-        assert!(report.alignment_limited);
+        assert!(report.is_complete());
         assert_eq!((report.added_lines, report.removed_lines), (1024, 1024));
+        assert_eq!(report.unchanged_lines, 2);
+        assert!(!report.text.contains("Coarse comparison"));
+    }
+
+    #[test]
+    fn widespread_changes_keep_unchanged_log_lines() {
+        let mut before = String::new();
+        let mut after = String::new();
+        for i in 0..MAX_INPUT_LINES {
+            let line = format!("step {i} passed\n");
+            before.push_str(&line);
+            if i % 3 == 0 {
+                after.push_str(&format!("step {i} failed\n"));
+            } else {
+                after.push_str(&line);
+            }
+        }
+        let report = compare(snapshot(&before), snapshot(&after));
+        assert!(report.is_complete());
+        assert_eq!((report.added_lines, report.removed_lines), (1366, 1366));
+        assert_eq!(report.unchanged_lines, 2730);
+        assert!(report
+            .text
+            .contains(" step 1 passed\n step 2 passed\n-step 3 passed\n+step 3 failed\n"));
+        assert!(report
+            .text
+            .ends_with("-step 4095 passed\n+step 4095 failed\n"));
+    }
+
+    #[test]
+    fn repetitive_large_middle_uses_explicit_bounded_fallback() {
+        let before = format!("start\n{}{}end\n", "old\n".repeat(1024), "x\n".repeat(1024));
+        let after = format!("start\n{}{}end\n", "x\n".repeat(1024), "new\n".repeat(1024));
+        let report = compare(snapshot(&before), snapshot(&after));
+        assert!(report.alignment_limited);
+        assert_eq!((report.added_lines, report.removed_lines), (2048, 2048));
         assert_eq!(report.unchanged_lines, 2);
         assert!(report.text.contains("not a minimal edit distance"));
         assert!(report.text.len() <= MAX_RENDER_BYTES);

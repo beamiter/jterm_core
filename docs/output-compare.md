@@ -47,8 +47,22 @@ deletions combined, with at most 1,048,576 line comparisons. It stores one
 `u16` per pair of edit counts in a 129 × 129 table. A replacement counts as
 one deletion and one insertion. For example, changing just the first and last
 lines of a 4096-line capture keeps all 4094 intervening lines as context.
-If the search runs out of budget, it discards the partial path and shows
-the entire middle as removed and added with a coarse-alignment notice.
+
+When the edit search runs out of budget, a Hunt–Szymanski LCS search can
+still align logs with many distinct lines. It first counts equal line pairs
+using an index of the later lines. Each occurrence counts separately, so
+128 copies of one line on each side use the full 16,384-pair budget. Up to
+that limit, the search processes each earlier line's matches in descending
+order, keeping the earliest possible ending position for each subsequence
+length. It releases the index before allocating the path table, which uses
+at most 96 KiB (three `u16` values per pair). No matching pairs means an
+exact replacement of the whole middle.
+
+For example, if every third line starting at line one changes in a 4096-line
+log with unique step numbers, the report keeps 2730 unchanged lines and
+shows 1366 removals and 1366 additions. If the pair count exceeds the budget,
+the comparison keeps the common prefix and suffix and shows the entire middle
+as removed and added with a coarse-alignment notice.
 
 The edit script uses one byte per operation, at most 8 KiB. It references the
 original line arrays in order. Counts cover both bounded inputs even when
@@ -69,5 +83,5 @@ cargo test --locked --lib output_compare
 Coverage includes inserted lines, repeated/reordered content, reconstruction of
 both sources, empty output, CRLF/final-newline differences, Unicode, upstream
 truncation, input limits, coarse fallback, and expansion by control characters.
-The sparse path is checked against dense LCS lengths and both source texts
+Both large-input paths are checked against dense LCS lengths and both source texts
 for every pair of binary line sequences through length five.
