@@ -148,6 +148,11 @@ v2 is selected only for a peer that has already advertised v2 support.
   stop the session reader and close the input queue. If workers disconnect
   after an error without reporting an exit code, ordered consumers receive
   a final wake to collect the unknown-status exit.
+- Finished output normalizes CRLF directly into the archived text buffer.
+  Line filtering merges overlapping context ranges and keeps UTF-8 offsets
+  in the original text until it remaps styles, hyperlinks and file reference
+  restrictions. Case-insensitive literal searches reuse an ASCII buffer and
+  lowercase non-ASCII lines only if the lowercase query has no exact match.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
   context between widely separated edits in long command outputs. Logs with
   more than 128 edits can still align exactly when their changed region has

@@ -11,7 +11,7 @@ use jterm_engine::archived_text::{
     ArchivedText, MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS,
 };
 use jterm_engine::grid::{Color as GridColor, StyleFlags, UnderlineStyle};
-use std::{borrow::Cow, ops::Range};
+use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
 
 // The view retains a text buffer plus indexing and layout for each paragraph.
@@ -19,6 +19,7 @@ use unicode_width::UnicodeWidthChar;
 // unbounded GTK document. The host retains the original capture separately.
 const MAX_LAYOUT_UNITS: usize = 256 * 1024;
 const UNITS_PER_PARAGRAPH: usize = 64;
+const EXTRA_TAB_UNITS: usize = 7; // one visible tab can occupy eight cells
 pub(super) const MAX_SPANS: usize = 512;
 pub(super) const MAX_LINKS: usize = 128;
 
@@ -26,7 +27,7 @@ fn literal_run_layout_units(text: &str) -> usize {
     text.bytes().fold(text.len(), |cost, byte| {
         cost + match byte {
             b'\n' => UNITS_PER_PARAGRAPH,
-            b'\t' => 7, // one visible tab can occupy eight cells
+            b'\t' => EXTRA_TAB_UNITS,
             _ => 0,
         }
     })
@@ -40,10 +41,26 @@ fn is_literal_char(ch: char) -> bool {
     matches!(ch, '\n' | '\t' | ' '..='~') || is_literal_archive_unicode(ch)
 }
 
+fn checked_literal_units(text: &str) -> Option<usize> {
+    if !text.is_ascii() {
+        return is_literal_run(text).then(|| literal_run_layout_units(text));
+    }
+    let mut units = text.len();
+    for byte in text.bytes() {
+        match byte {
+            b' '..=b'~' => {}
+            b'\n' => units += UNITS_PER_PARAGRAPH,
+            b'\t' => units += EXTRA_TAB_UNITS,
+            _ => return None,
+        }
+    }
+    Some(units)
+}
+
 pub(super) fn is_bounded_document_text(text: &str) -> bool {
     text.len() <= MAX_LAYOUT_UNITS
-        && literal_run_layout_units(text) + UNITS_PER_PARAGRAPH <= MAX_LAYOUT_UNITS
-        && is_literal_run(text)
+        && checked_literal_units(text)
+            .is_some_and(|units| units + UNITS_PER_PARAGRAPH <= MAX_LAYOUT_UNITS)
 }
 
 /// Project a bounded finalized capture of plain text and supported SGR into
@@ -317,6 +334,33 @@ fn project_literal_archive(capture: &str) -> Option<ArchivedText> {
     project_literal_runs(capture, true)
 }
 
+// A CRLF costs one byte plus a paragraph, so the original byte count
+// is a lower bound even before normalization. Only the final string needs
+// storage. A rejected run discards the entire partial projection.
+fn append_literal_run(output: &mut String, raw: &str, units: &mut usize) -> Option<()> {
+    if raw.len() > MAX_LAYOUT_UNITS - *units {
+        return None;
+    }
+    let mut start = 0;
+    for end in memchr::memchr_iter(b'\r', raw.as_bytes()).chain(std::iter::once(raw.len())) {
+        if end < raw.len() && raw.as_bytes().get(end + 1) != Some(&b'\n') {
+            return None;
+        }
+        // Leave the LF at the start of the next slice for layout accounting.
+        let part = &raw[start..end];
+        *units += checked_literal_units(part)?;
+        if *units > MAX_LAYOUT_UNITS {
+            return None;
+        }
+        if start == 0 {
+            output.reserve(raw.len());
+        }
+        output.push_str(part);
+        start = end + 1;
+    }
+    Some(())
+}
+
 fn project_literal_runs(capture: &str, strip_final_line_end: bool) -> Option<ArchivedText> {
     if capture.len() > MAX_COMPLETED_CAPTURE_BYTES {
         return None;
@@ -365,22 +409,8 @@ fn project_literal_runs(capture: &str, strip_final_line_end: bool) -> Option<Arc
         if end == 0 {
             return None;
         }
-        let raw = &rest[..end];
-        // Normalizing CRLF can at most halve the length of the run.
-        if raw.len() > 2 * (MAX_LAYOUT_UNITS - layout_units) {
-            return None;
-        }
-        let run = if raw.contains('\r') {
-            Cow::Owned(raw.replace("\r\n", "\n"))
-        } else {
-            Cow::Borrowed(raw)
-        };
-        layout_units += literal_run_layout_units(&run);
-        if layout_units > MAX_LAYOUT_UNITS || !is_literal_run(&run) {
-            return None;
-        }
         let start = output.text.len();
-        output.text.push_str(&run);
+        append_literal_run(&mut output.text, &rest[..end], &mut layout_units)?;
         if let Some(target) = link {
             if let Some(previous) = output
                 .links
@@ -459,6 +489,37 @@ fn project_color(color: Color) -> GridColor {
     }
 }
 
+// Merge overlapping or adjacent context windows in source order. Each
+// match extends at most one range even when its context covers every line.
+fn retained_line_ranges(
+    text: &str,
+    context: usize,
+    mut keep: impl FnMut(&str) -> bool,
+) -> Option<Vec<Range<usize>>> {
+    // Include the final, possibly empty line just like split('\n').
+    let ends: Vec<_> = memchr::memchr_iter(b'\n', text.as_bytes())
+        .chain(std::iter::once(text.len()))
+        .collect();
+    let line_start = |i: usize| if i == 0 { 0 } else { ends[i - 1] + 1 };
+    let mut retained: Vec<Range<usize>> = Vec::new();
+    for (index, &end) in ends.iter().enumerate() {
+        if !keep(&text[line_start(index)..end]) {
+            continue;
+        }
+        let first = line_start(index.saturating_sub(context));
+        let last = ends[index.saturating_add(context).min(ends.len() - 1)];
+        if let Some(previous) = retained.last_mut().filter(|range| first <= range.end + 1) {
+            previous.end = last;
+        } else {
+            retained.push(first..last);
+        }
+        if last == text.len() && retained.len() == 1 && retained[0].start == 0 {
+            return None; // Every line is already covered.
+        }
+    }
+    Some(retained)
+}
+
 /// Filter the same logical lines that the document presents. Offsets are
 /// translated from the immutable source, so a removed line cannot reset
 /// inherited colors or leave an OSC 8 link open over another result.
@@ -473,46 +534,45 @@ pub fn filter_archived_output(
     if query.is_empty() || document.text.is_empty() {
         return Ok(None);
     }
-    let matcher = use_regex
-        .then(|| {
-            regex::RegexBuilder::new(query)
-                .case_insensitive(!case_sensitive)
-                .build()
+    let retained = if use_regex {
+        let matcher = regex::RegexBuilder::new(query)
+            .case_insensitive(!case_sensitive)
+            .build()?;
+        retained_line_ranges(&document.text, context, |line| {
+            matcher.is_match(line) ^ invert
         })
-        .transpose()?;
-    let lower_query = (!use_regex && !case_sensitive).then(|| query.to_lowercase());
-    let lines: Vec<_> = document.text.split('\n').collect();
-    let mut keep = vec![false; lines.len()];
-    for (index, line) in lines.iter().enumerate() {
-        let matched = match (&matcher, &lower_query) {
-            (Some(matcher), _) => matcher.is_match(line),
-            (_, Some(query)) => line.to_lowercase().contains(query),
-            _ => line.contains(query),
-        };
-        if matched ^ invert {
-            let first = index.saturating_sub(context);
-            let last = index.saturating_add(context).min(lines.len() - 1);
-            keep[first..=last].fill(true);
-        }
-    }
-    if keep.iter().all(|&kept| kept) {
-        return Ok(None);
-    }
-
-    let mut filtered = ArchivedText::default();
-    let mut retained: Vec<Range<usize>> = Vec::new();
-    let mut offset = 0;
-    for (index, (line, kept)) in lines.into_iter().zip(keep.iter()).enumerate() {
-        let end = offset + line.len();
-        if *kept {
-            if index > 0 && keep[index - 1] {
-                retained.last_mut().expect("previous retained line").end = end;
+    } else {
+        let lower = (!case_sensitive).then(|| query.to_lowercase());
+        let finder = memchr::memmem::Finder::new(lower.as_deref().unwrap_or(query));
+        let mut scratch = String::new();
+        retained_line_ranges(&document.text, context, |line| {
+            let haystack = if case_sensitive {
+                line
+            } else if line.is_ascii() {
+                scratch.clear();
+                scratch.push_str(line);
+                scratch.make_ascii_lowercase();
+                &scratch
             } else {
-                retained.push(offset..end);
-            }
-        }
-        offset = end + 1;
-    }
+                // A verbatim match of the *lowercase* needle survives
+                // lowercasing. On a miss convert the whole line, since
+                // final sigma depends on surrounding characters.
+                if finder.find(line.as_bytes()).is_some() {
+                    return !invert;
+                }
+                scratch = line.to_lowercase();
+                &scratch
+            };
+            finder.find(haystack.as_bytes()).is_some() ^ invert
+        })
+    };
+    let Some(retained) = retained else {
+        return Ok(None);
+    };
+    let mut filtered = ArchivedText::default();
+    filtered
+        .text
+        .reserve(retained.iter().map(Range::len).sum::<usize>() + retained.len().saturating_sub(1));
     for (index, source) in retained.into_iter().enumerate() {
         if index > 0 {
             filtered.text.push('\n');
@@ -777,6 +837,85 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(filter_archived_output(&archive, "[", true, true, false, 0).is_err());
+    }
+
+    #[test]
+    fn normalized_runs_charge_tabs_and_crlf_at_the_exact_document_limit() {
+        let suffix = "\r\n\t界";
+        let normalized = "\n\t界";
+        let remaining =
+            MAX_LAYOUT_UNITS - UNITS_PER_PARAGRAPH - literal_run_layout_units(normalized);
+        let prefix = "x".repeat(remaining);
+        let capture = format!("{prefix}\x1b[31m{suffix}\x1b[m\r\n");
+        let doc = project_bounded_archive(&capture).unwrap();
+        assert!(is_bounded_document_text(&doc.text));
+        assert_eq!(&doc.text[doc.spans[0].bytes.clone()], normalized);
+        assert_eq!(doc.spans[0].bytes.start, remaining);
+        assert!(project_bounded_archive(&format!("x{capture}")).is_none());
+        for text in [
+            "\r\r\nx",
+            "\r\nx\r",
+            "\r\x1b[m\n",
+            "\r\n\u{202e}",
+            "\r\n\x7f",
+        ] {
+            assert!(project_bounded_archive(text).is_none(), "{text:?}");
+        }
+        for byte in 0..=127u8 {
+            let text = char::from(byte).to_string();
+            assert_eq!(
+                checked_literal_units(&text),
+                is_literal_run(&text).then(|| literal_run_layout_units(&text))
+            );
+        }
+    }
+
+    #[test]
+    fn filtering_merges_adjacent_context_and_keeps_empty_boundary_lines() {
+        let doc = ArchivedText {
+            text: "\nA\n1\n2\na\n3\ndrop\n4\nA\n".into(),
+            ..ArchivedText::default()
+        };
+        let filter = |q, regex, invert, context| {
+            filter_archived_output(&doc, q, regex, false, invert, context)
+                .unwrap()
+                .map(|result| result.text)
+        };
+        assert_eq!(
+            filter("a", false, false, 1).unwrap(),
+            "\nA\n1\n2\na\n3\n4\nA\n"
+        );
+        assert_eq!(filter("^$", true, false, 0).unwrap(), "\n");
+        assert_eq!(filter("^$", true, true, 0).unwrap(), doc.text.trim());
+        assert_eq!(filter("A", false, false, usize::MAX), None);
+        assert_eq!(filter("missing", false, false, usize::MAX).unwrap(), "");
+        assert_eq!(filter("A\n1", false, false, 0).unwrap(), "");
+    }
+
+    #[test]
+    fn unicode_filter_preserves_original_byte_offsets_for_blocked_references() {
+        let mut doc = project_bounded_archive("drop\r\nİ.py\r\nΟΣ\r\nI.PY").unwrap();
+        let start = doc.text.find('İ').unwrap();
+        doc.file_reference_blockers.push(start..doc.text.len());
+        let filter = |q| {
+            filter_archived_output(&doc, q, false, false, false, 0)
+                .unwrap()
+                .unwrap()
+        };
+        let filtered = filter("i");
+        assert_eq!(filtered.text, "İ.py\nI.PY");
+        assert_eq!(filtered.file_reference_blockers, [0..5, 6..10]);
+        assert_eq!(filter("i\u{307}").text, "İ.py");
+        assert_eq!(filter("ος").text, "ΟΣ");
+        // A raw uppercase sigma can occur in a final position even when
+        // the needle alone would lowercase to the non-final form.
+        assert_eq!(filter("Σ").text, "");
+        assert_eq!(filter("İ").text, "İ.py");
+        let mixed = project_bounded_archive("中文 ABC\n中文 abc\nother").unwrap();
+        let inverse = filter_archived_output(&mixed, "中文 abc", false, false, true, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(inverse.text, "other");
     }
 
     #[test]
