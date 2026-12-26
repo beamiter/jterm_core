@@ -39,9 +39,15 @@ impl Buffer {
             self.bytes = VecDeque::new();
             return;
         };
-        self.bytes.drain(..n);
-        for offset in self.cursor.iter_mut().flatten() {
-            *offset -= n;
+        if n != 0 {
+            self.bytes.drain(..n);
+            for offset in self.cursor.iter_mut().flatten() {
+                *offset -= n;
+            }
+        }
+        // Native decoders may retain their input handle after reading EOF.
+        if self.next.is_none() && self.bytes.is_empty() {
+            self.bytes = VecDeque::new();
         }
     }
 }
@@ -102,19 +108,26 @@ impl Ingress {
             None
         };
         let valid = b.rejection.is_none();
+        // Only a reader caught up to the old end can be sleeping.
+        let wake = b.cursor.contains(&Some(b.bytes.len()));
         if valid && !data.is_empty() {
             b.bytes.extend(data);
             b.high_water = b.high_water.max(b.bytes.len());
             b.next = Some(seq + 1);
+        } else {
+            b.release();
         }
         drop(b);
-        self.ready.notify_all();
+        if wake {
+            self.ready.notify_all();
+        }
         valid
     }
 
     pub(super) fn close(&self) {
         if let Ok(mut b) = self.buffer.lock() {
             b.next = None;
+            b.release();
         }
         self.ready.notify_all();
     }
@@ -208,6 +221,42 @@ mod tests {
         assert_eq!(stats.high_water_bytes, 5);
         assert!(!stats.rejected);
         assert_eq!(stats.overflow_unread, None);
+    }
+
+    #[test]
+    fn closed_ring_is_freed_when_both_readers_finish_even_if_handles_live_on() {
+        for clean in [false, true] {
+            let (source, mut video) = Ingress::open(4);
+            let mut audio = video.audio_reader();
+            assert!(source.append(1, b"data"));
+            video.read_exact(&mut [0; 4]).unwrap();
+            assert_eq!(source.append(2, if clean { b"" } else { b"!" }), clean);
+            let stats = source.stats();
+            let mut buf = [0; 4];
+            audio.read_exact(&mut buf).unwrap();
+            assert_eq!(&buf, b"data");
+            assert_eq!(source.buffer.lock().unwrap().bytes.capacity(), 0);
+            assert_eq!(audio.read(&mut buf).unwrap(), 0);
+            assert_eq!(video.read(&mut buf).unwrap(), 0);
+            assert_eq!(source.stats(), stats);
+        }
+    }
+
+    #[test]
+    fn closing_an_already_drained_ring_releases_it_immediately() {
+        for explicit in [false, true] {
+            let (source, mut input) = Ingress::open(4);
+            assert!(source.append(1, b"data"));
+            input.read_exact(&mut [0; 4]).unwrap();
+            assert!(source.buffer.lock().unwrap().bytes.capacity() >= 4);
+            if explicit {
+                source.close();
+            } else {
+                assert!(source.append(2, b""));
+            }
+            assert_eq!(source.buffer.lock().unwrap().bytes.capacity(), 0);
+            assert_eq!(input.read(&mut [0]).unwrap(), 0);
+        }
     }
 
     #[test]

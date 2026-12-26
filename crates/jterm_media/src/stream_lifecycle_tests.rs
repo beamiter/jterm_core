@@ -275,6 +275,31 @@ fn discarded_pass_defers_revocation_until_the_next_complete_frame() {
 }
 
 #[test]
+fn holding_a_pane_keeps_only_its_last_completed_placements() {
+    let painted = claimed_raster();
+    let moved = claimed_raster();
+    let new = claimed_raster();
+    let mut visible = VisibleStreamAudio::default();
+    for (pane, raster) in [(1, &painted), (2, &moved)] {
+        sample_stream(raster, Instant::now(), true).unwrap();
+        visible.mark(pane, raster);
+    }
+    visible.finish_frame();
+    // The layout was retried twice. Neither attempt replaced pane 1.
+    for raster in [&moved, &new] {
+        sample_stream(raster, Instant::now(), true).unwrap();
+        visible.mark(1, raster);
+        visible.discard_frame();
+    }
+    visible.hold(&1);
+    visible.finish_frame();
+    let lease = |raster| stream(raster).unwrap().player.state.lock().unwrap().owner;
+    assert!(matches!(lease(&painted), AudioLease::Active(_)));
+    assert!(matches!(lease(&moved), AudioLease::Suspended(_)));
+    assert!(matches!(lease(&new), AudioLease::Suspended(_)));
+}
+
+#[test]
 fn audio_headroom_preserves_small_and_budget_constrained_admission() {
     let cap = |pixels, fps, sound| ingress_capacity(pixels, fps, sound, 32 * MIB).unwrap();
     assert_eq!(cap(320 * 180, 24, true), 2 * MIB);

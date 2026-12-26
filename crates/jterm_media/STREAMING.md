@@ -138,9 +138,10 @@ An owning window can use one `VisibleStreamAudio` across its panes. Call
 `mark(pane_id, raster)` for each visible stream sampled during a complete pass
 and `finish_frame()` once after all panes. A pane displaying the same retained
 snapshot can call `hold(&pane_id)` instead. Use `discard_frame()` for a pass
-that will be retried. This keeps the last visible owner through a split-pane
-redraw and avoids revoking stream audio on transient layout changes. A completed
-pass suspends omitted placements. The tracker holds weak references and does not renew leases by itself.
+that will be retried. A subsequent `hold` preserves only the streams in
+that pane's last completed pass. The next completed pass suspends omitted
+placements, including those sampled only during a discarded redraw. The
+tracker holds weak references and does not renew leases by itself.
 
 The decoder supervisor sleeps until the nearest watchdog deadline. First
 paint, explicit detach, cancellation and pipe completion wake it directly.
@@ -152,8 +153,9 @@ through its own cursor. A blocked video pipe no longer serializes all writes
 to the audio decoder. The ring reclaims bytes once both readers have consumed them.
 Overflow still closes the stream. The video worker also discards superseded
 frames when the view misses a refresh and retains the latest due picture.
-Dropping the last input reader frees the ring even when history retains
-the placement. Once decoding ends, playback no longer keeps a spare RGBA
+The ring is freed when the last reader drops or all readers drain the
+closed input, even if history retains the placement or a native decoder
+keeps its input handle. Once decoding ends, playback no longer keeps a spare RGBA
 surface for reuse. Queued pictures, the last visible frame, ingress statistics
 and the original budget reservation survive until their normal release.
 

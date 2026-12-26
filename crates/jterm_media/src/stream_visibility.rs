@@ -18,6 +18,9 @@ pub struct VisibleStreamAudio<K> {
 
 struct VisiblePlayer<K> {
     player: Weak<Player>,
+    // mark() appends new panes. Only the prefix from the last completed
+    // pass can still be on screen when an attempted redraw is discarded.
+    painted: usize,
     panes: Vec<(K, bool)>,
 }
 
@@ -56,6 +59,7 @@ impl<K: Eq> VisibleStreamAudio<K> {
         } else {
             self.players.push(VisiblePlayer {
                 player: Arc::downgrade(player),
+                painted: 0,
                 panes: vec![(key, true)],
             });
         }
@@ -65,7 +69,10 @@ impl<K: Eq> VisibleStreamAudio<K> {
     /// does not renew a lease or extend the normal decoder watchdog.
     pub fn hold(&mut self, key: &K) {
         for entry in &mut self.players {
-            if let Some((_, visible)) = entry.panes.iter_mut().find(|(k, _)| k == key) {
+            if let Some((_, visible)) = entry.panes[..entry.painted]
+                .iter_mut()
+                .find(|(k, _)| k == key)
+            {
                 *visible = true;
             }
         }
@@ -74,11 +81,13 @@ impl<K: Eq> VisibleStreamAudio<K> {
     /// Clear visibility marks after an incomplete pass. Track even newly
     /// sampled players until the next complete pass can decide their fate.
     pub fn discard_frame(&mut self) {
-        for entry in &mut self.players {
+        self.players.retain_mut(|entry| {
+            entry.panes.truncate(entry.painted);
             for (_, visible) in &mut entry.panes {
                 *visible = false;
             }
-        }
+            entry.player.strong_count() != 0
+        });
     }
 
     /// Revoke sound only when the last visible placement disappears.
@@ -87,6 +96,7 @@ impl<K: Eq> VisibleStreamAudio<K> {
             entry
                 .panes
                 .retain_mut(|(_, visible)| std::mem::take(visible));
+            entry.painted = entry.panes.len();
             if entry.panes.is_empty() {
                 if let Some(player) = entry.player.upgrade() {
                     player.suspend_audio();
