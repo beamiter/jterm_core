@@ -8,7 +8,7 @@ fn every_interior_and_straddling_utf8_match_remains_possible() {
     text.push_str(&"AÉ界🚇z".repeat(9));
     for split in text.char_indices().map(|(n, _)| n).chain([text.len()]) {
         let (left, right) = text.split_at(split);
-        let entry = Entry::build(99, true, left, RowWidths::default()).unwrap();
+        let entry = Entry::build(99, true, left, RowWidths::default(), false).unwrap();
         for (start, _) in left.char_indices() {
             for end in (start + MIN_QUERY)..=text.len().min(start + 128) {
                 if !text.is_char_boundary(end) {
@@ -143,7 +143,7 @@ fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
     let hints = WindowHints::default();
     let end = SEARCH_ROWS as u64;
     let text = "abcdefghijklmnop".repeat(128);
-    let index = || hints.remember(end, false, &text, RowWidths::default());
+    let index = || hints.remember(end, false, &text, RowWidths::default(), false);
     let exclude = |q: &str| hints.excluded_bytes(end, false, text.len(), q, "");
     // Only the second pass covers all three-byte alignments.
     for expected in [None, Some(text.len())] {
@@ -163,7 +163,7 @@ fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
 fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
     for len in [FILTER_BITS, FILTER_BITS * 8] {
         let text = "x".repeat(len);
-        let mut entry = Entry::build(64, true, &text, RowWidths::default()).unwrap();
+        let mut entry = Entry::build(64, true, &text, RowWidths::default(), false).unwrap();
         // Even a saturated bitmap can rule out a non-ASCII interior match.
         entry.bits.fill(u64::MAX);
         assert!(!entry.missing(b"xxx"));
@@ -173,7 +173,7 @@ fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
         assert!(!entry.excludes(across, "界".as_bytes(), None));
 
         // A multibyte tail is outside the disjoint four-byte samples.
-        let mixed = Entry::build(128, true, &(text + "界"), RowWidths::default()).unwrap();
+        let mixed = Entry::build(128, true, &(text + "界"), RowWidths::default(), false).unwrap();
         assert!(!mixed.missing("界".as_bytes()));
         assert!(!entry.excludes("界".as_bytes(), b"", Some(&mixed)));
     }
@@ -202,11 +202,77 @@ fn shifted_ascii_samples_keep_byte_charges_after_a_unicode_append() {
 }
 
 #[test]
+fn ascii_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
+    let text = "中早 éØ []_Z foo 言字🔵 !";
+    let mut entry = Entry::build(64, true, text, RowWidths::default(), false).unwrap();
+    assert!(entry.coverage == Coverage::Full);
+    let original = entry.bits;
+    entry.index_ascii(text.as_bytes());
+    assert!(entry.coverage == Coverage::FullWithAsciiBytes);
+    // Exercise both source words and their destinations.
+    for i in 0..2 {
+        assert_ne!(original[i], 0);
+        let target = WORDS - 2 + i;
+        assert_eq!(entry.bits[target], original[target] | original[i]);
+    }
+    for byte in b' '..=b'~' {
+        assert_eq!(entry.missing(&[byte]), !text.as_bytes().contains(&byte));
+    }
+    for start in 0..text.len() {
+        for end in start + 1..=text.len() {
+            assert!(!entry.missing(&text.as_bytes()[start..end]));
+        }
+    }
+}
+
+#[test]
+fn short_ascii_filter_preserves_search_work_and_matches_across_appends() {
+    for soft in [true, false] {
+        let mut t = Terminal::new(1, 16).unwrap();
+        t.enable_grapheme_clusters();
+        t.enable_primary_reflow();
+        t.set_history_row_limit(128);
+        t.feed(b"older row\r\n".repeat(63).as_slice()).unwrap();
+        t.feed(b"abcdefghijklmnOX").unwrap();
+        if !soft {
+            t.feed(b"\r\n").unwrap();
+        }
+        t.feed("Yé中\r\n".as_bytes()).unwrap();
+        t.feed(b"newer row\r\n".repeat(63).as_slice()).unwrap();
+        assert_eq!(t.history_rows(), 128);
+        assert_eq!(compare(&t, "!", 8192), 0);
+        let verify = |t: &Terminal| {
+            let end = t.history_extent().end - SEARCH_ROWS as u64;
+            let (_, text) = t.history_search_text(0..SEARCH_ROWS, true, 8192).unwrap();
+            for query in ["?", "?X"] {
+                let skip = |cap| t.history_hints().excluded_bytes(end, true, cap, query, "Y");
+                assert_eq!(skip(text.len()), Some(text.len()));
+                assert_eq!(skip(text.len() - 1), None);
+                assert_eq!(compare(t, query, 8192), 0);
+            }
+            for query in ["X", "Y", "é", "OX"] {
+                assert_eq!(compare(t, query, 8192), 1);
+            }
+            assert_eq!(compare(t, "XY", 8192), usize::from(soft));
+        };
+        verify(&t);
+        t.feed(b"appended\r\n").unwrap();
+        verify(&t);
+    }
+}
+
+#[test]
 fn search_hints_bound_allocation_and_check_slot_aliases() {
     let mut hints = WindowHints::default();
     let end = SEARCH_ROWS as u64;
     let absent = "missing subject";
-    hints.remember(end, false, "public information", RowWidths::default());
+    hints.remember(
+        end,
+        false,
+        "public information",
+        RowWidths::default(),
+        false,
+    );
     assert_eq!(hints.0.lock().unwrap().iter().flatten().count(), 1);
     assert!(hints.excluded_bytes(end, false, 200, absent, "").is_some());
     for count in 2..=2 * SLOTS {
@@ -215,6 +281,7 @@ fn search_hints_bound_allocation_and_check_slot_aliases() {
             false,
             "new folder directory",
             RowWidths::default(),
+            false,
         );
     }
     assert!(hints.excluded_bytes(end, false, 200, absent, "").is_none());
@@ -438,7 +505,7 @@ fn soft_join_preserves_hits_with_mixed_sampling() {
     // avoids automatic full indexing even when both sides contain Unicode.
     let padding = "x".repeat(FILTER_BITS * 8);
     let variants = |end, text: &str| {
-        let sampled = Entry::build(end, true, text, RowWidths::default()).unwrap();
+        let sampled = Entry::build(end, true, text, RowWidths::default(), false).unwrap();
         assert!(sampled.coverage != Coverage::Full);
         let mut refined = sampled;
         refined.refine(text);
@@ -535,19 +602,19 @@ fn uncertain_widths_cannot_shift_the_search_window() {
     let miss = "not present here";
     let first = "message\n".repeat(SEARCH_ROWS);
     let widths = RowWidths([8; SEARCH_ROWS]);
-    hints.remember(64, true, &first, widths);
+    hints.remember(64, true, &first, widths, false);
     let mut end = 128;
     for (size, pending) in [(0, 0), (256, 0), (7, 1)] {
         let mut partial = widths;
         partial.record(17, size, pending);
-        hints.remember(end, true, &first, partial);
+        hints.remember(end, true, &first, partial, false);
         assert_eq!(hints.excluded_bytes(end - 1, true, 1024, miss, ""), None);
         assert_eq!(
             hints.excluded_bytes(end, true, 1024, miss, ""),
             Some(first.len())
         );
         end += 64;
-        hints.remember(end, true, &first, widths);
+        hints.remember(end, true, &first, widths, false);
         assert_eq!(hints.excluded_bytes(end - 1, true, 1024, miss, ""), None);
         end += 64;
     }
