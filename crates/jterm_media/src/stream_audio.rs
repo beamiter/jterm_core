@@ -14,7 +14,10 @@ use std::{
 const RATE: usize = 48000;
 const FRAME_BYTES: usize = 4;
 const BLOCK: usize = RATE * FRAME_BYTES / 50; // 20 ms
-const LEAD: Duration = Duration::from_millis(180);
+
+// Cap the source lead at sixteen blocks. Even at maximum overlap this
+// allows 240 ms of PCM for device buffering and scheduling delays.
+const LEAD: Duration = Duration::from_millis(320);
 
 pub(super) fn decoder() -> io::Result<Process> {
     let mut cmd = tool("ffmpeg")?;
@@ -31,6 +34,8 @@ pub(super) fn decoder() -> io::Result<Process> {
         "-vn",
         "-sn",
         "-dn",
+        "-filter_threads",
+        "1",
         "-ar",
         "48000",
         "-ac",
@@ -45,6 +50,13 @@ pub(super) fn decoder() -> io::Result<Process> {
 fn sound() -> io::Result<Process> {
     let path = crate::ffmpeg::program("ffplay").ok_or(io::ErrorKind::NotFound)?;
     let mut cmd = Command::new(path);
+    // Allow PulseAudio to buffer through more than two 2048-frame SDL
+    // callbacks. This hint affects only the child, never selects a driver
+    // and leaves an existing latency request intact.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("PULSE_LATENCY_MSEC").is_none() {
+        cmd.env("PULSE_LATENCY_MSEC", "140");
+    }
     cmd.env_remove("FFREPORT")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -184,7 +196,18 @@ impl Player {
             }
             let end = pts + Duration::from_secs_f64(n as f64 / (FRAME_BYTES * RATE) as f64);
             loop {
-                let mut state = self.state.lock().unwrap();
+                let state = self.state.lock().unwrap();
+                // The bounded decoder pipe can fill during pre-roll. Do
+                // not start a clock, progress deadline or device before
+                // the owner acknowledges the first real picture.
+                let mut state = self
+                    .space
+                    .wait_while(state, |s| {
+                        s.current.index == 0
+                            && !self.stopped()
+                            && !matches!(s.owner, AudioLease::Released)
+                    })
+                    .unwrap();
                 let now = Instant::now();
                 if self.stopped() || state.lease_remaining(now).is_zero() {
                     return Ok(());
@@ -263,10 +286,8 @@ impl Player {
                         {
                             break;
                         }
-                        let pts = state.recovery.source_time(pts);
-                        if let Some(pts) =
-                            super::discipline::observed(now, origin, state.audio, origin.1, pts)
-                        {
+                        let last = state.audio;
+                        if let Some(pts) = state.recovery.observe(now, origin, last, pts) {
                             state.audio = Some((now, pts));
                             self.space.notify_all();
                         }

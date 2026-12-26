@@ -153,21 +153,30 @@ the placement. Once decoding ends, playback no longer keeps a spare RGBA
 surface for reuse. Queued pictures, the last visible frame, ingress statistics
 and the original budget reservation survive until their normal release.
 
-The built-in player uses a dedicated FFmpeg Opus decoder and sends up to
-180 ms of signed 16-bit, 48 kHz stereo PCM ahead to ffplay. When the playback
-head persistently lags elapsed time by over 160 ms after startup, the player
-shortens 20 ms blocks using a shared stereo waveform match and 5 ms
-crossfade. This removes 2.5 to 5 ms per corrected block and stops once lag
-falls to 80 ms. This can change transient sounds and shorten captured PCM.
-Missing or stale device readings never trigger a splice. Corrections enter
-the video time mapping as the playback head reaches them. The mapping
-keeps at most 64 transitions. `stream_audio_frames` reports source and
+The built-in player decodes Opus in parallel with video. During pre-roll,
+the worker waits with the first PCM block and a bounded decoder pipe.
+Only the owner's first acknowledged picture can open the output device.
+The worker then feeds ffplay up to 320 ms ahead in source time using
+signed 16-bit, 48 kHz stereo PCM. Available data can be sent immediately.
+There is no wait for a full queue. On Linux the ffplay child requests a
+140 ms PulseAudio buffer unless the host already set `PULSE_LATENCY_MSEC`.
+This hint leaves the SDL driver selection unchanged. Driver and server
+buffering can vary and may add latency or discard queued audio at close.
+
+If two distinct playback readings show more than 160 ms of lag relative
+to elapsed time after startup, the player shortens 20 ms blocks using a
+shared stereo waveform match and 5 ms crossfade. This removes 2.5 to 5 ms
+per corrected block and can alter transients and shorten captured PCM.
+Correction stops when the projected lag falls to 80 ms.
+The projection credits corrections still in the output queue. Corrections
+enter the video time mapping only when the playback head reaches them.
+Missing or stale device readings never trigger a splice. The mapping keeps
+at most 64 transitions. `stream_audio_frames` reports source and
 output frame counts for the current or last device, reset upon restart.
 Counts measure data prepared for output and do not prove device delivery.
 
-The sound worker waits until a picture is presented. Playback samples
-ffplay's reported audio clock and extrapolates between observations. It
-waits up to two seconds for the first device timestamp, then advances from
+The worker samples ffplay's reported audio clock and extrapolates between
+observations. It waits up to two seconds for the first timestamp, then advances from
 zero on a monotonic clock if no device timestamp arrived. A failed device
 open releases the wait on process exit. This is
 a software clock estimate. It cannot measure sound at a speaker or display
@@ -255,6 +264,12 @@ with any changed IDs after writing the diagnostics.
 A manual GitHub Actions matrix is available in `.github/workflows/media-stream.yml` for headless playback
 on Linux, macOS and Windows.
 
+SDL's disk output simulates a device with a delay per callback. On a busy
+host repeated scheduling delays can stretch its clock enough to trigger
+time compression even when the decoder keeps up. Compare the source count,
+submitted count, captured duration and elapsed time separately. A clocked
+sink monitor can also reveal gaps after SDL has accepted the samples.
+
 To also stress input size independently of duration, run the following
 with a quiet CPU. The motion generator overlays a small changing marker on
 a 640×360 moving test pattern with noise. The recorded size of the wire
@@ -282,6 +297,10 @@ JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$PWD/detach.pcm" \
   JTERM_BENCH_MATROSKA="$PWD/sample.mkv" \
   cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
   --lib detach_and_immediate_resample -- --ignored --nocapture
+JTERM_MEDIA_AUDIO=1 SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE="$PWD/never-open.pcm" \
+  JTERM_BENCH_MATROSKA="$PWD/sample.mkv" \
+  cargo test --manifest-path crates/jterm_media/Cargo.toml --locked --features ffmpeg \
+  --lib detach_during_preroll -- --ignored --nocapture
 ```
 
 The stress harness prebuffers a fixed input and separately delays view

@@ -5,32 +5,23 @@ use std::time::{Duration, Instant};
 
 type Head = (Instant, Duration);
 
-pub(super) fn observed(
-    now: Instant,
-    origin: Head,
-    last: Option<Head>,
-    offset: Duration,
-    pts: Duration,
-) -> Option<Duration> {
-    let pts = offset.checked_add(pts)?;
-    let maximum = origin
-        .1
-        .saturating_add(now.saturating_duration_since(origin.0))
-        .saturating_add(Duration::from_secs(1));
-    (pts <= maximum && last.is_none_or(|(_, previous)| pts > previous)).then_some(pts)
-}
-
 const RATE: u64 = 48_000;
 const STRIDE: usize = 4; // signed 16-bit stereo, little endian
 const BLOCK: usize = RATE as usize / 50;
+
+fn duration(frames: u64) -> Duration {
+    Duration::from_secs(frames / RATE) + Duration::from_nanos(frames % RATE * 1_000_000_000 / RATE)
+}
 
 // The mapping follows the *played* samples, never the end of the write queue.
 #[derive(Default)]
 pub(super) struct Recovery {
     first: Option<Head>,
+    late_since: Option<Instant>,
     correcting: bool,
     sent: u64,
     saved: u64,
+    played_savings: Duration,
     changes: VecDeque<(u64, u64)>,
 }
 
@@ -39,7 +30,27 @@ impl Recovery {
         (self.sent + self.saved, self.sent)
     }
 
-    pub(super) fn source_time(&self, pts: Duration) -> Duration {
+    pub(super) fn observe(
+        &mut self,
+        now: Instant,
+        origin: Head,
+        last: Option<Head>,
+        pts: Duration,
+    ) -> Option<Duration> {
+        let source = self.source_time(pts);
+        let position = origin.1.checked_add(source)?;
+        let maximum = origin
+            .1
+            .saturating_add(now.saturating_duration_since(origin.0))
+            .saturating_add(Duration::from_secs(1));
+        if position > maximum || last.is_some_and(|(_, previous)| position <= previous) {
+            return None;
+        }
+        self.played_savings = source - pts;
+        Some(position)
+    }
+
+    fn source_time(&self, pts: Duration) -> Duration {
         let frame = pts.as_nanos() * u128::from(RATE) / 1_000_000_000;
         let Some((_, saved)) = self
             .changes
@@ -49,21 +60,33 @@ impl Recovery {
         else {
             return pts;
         };
-        pts.saturating_add(Duration::from_secs(*saved / RATE))
-            .saturating_add(Duration::from_nanos(*saved % RATE * 1_000_000_000 / RATE))
+        pts.saturating_add(duration(*saved))
     }
 
     fn slow(&mut self, now: Instant, audio: Option<Head>) -> bool {
-        let Some((at, pts)) = audio else { return false };
-        if now.saturating_duration_since(at) > Duration::from_millis(500) {
+        let Some((at, pts)) = audio
+            .filter(|(at, _)| now.saturating_duration_since(*at) <= Duration::from_millis(500))
+        else {
+            self.late_since = None;
+            self.correcting = false;
             return false;
-        }
+        };
         let (start, base) = *self.first.get_or_insert((at, pts));
+        // The playback head has not reached splices queued ahead of it.
+        // Count those once when deciding whether more correction is needed.
+        let pending = duration(self.saved).saturating_sub(self.played_savings);
         let lag = at
             .saturating_duration_since(start)
-            .saturating_sub(pts.saturating_sub(base));
-        // Hysteresis accommodates SDL buffering and coarse ffplay timestamps.
-        self.correcting = lag > Duration::from_millis(if self.correcting { 80 } else { 160 });
+            .saturating_sub(pts.saturating_sub(base))
+            .saturating_sub(pending);
+        // Several writes may share one delayed stats line. Require a
+        // second late reading before changing the waveform.
+        if lag <= Duration::from_millis(if self.correcting { 80 } else { 160 }) {
+            self.late_since = None;
+            self.correcting = false;
+        } else if !self.correcting {
+            self.correcting = at > *self.late_since.get_or_insert(at);
+        }
         self.correcting
     }
 
@@ -137,7 +160,7 @@ mod tests {
         let origin = (t, offset);
         let later = t + Duration::from_secs(1);
         let last = Some((t, offset + Duration::from_millis(10)));
-        let observe = |pts| observed(later, origin, last, offset, pts);
+        let observe = |pts| Recovery::default().observe(later, origin, last, pts);
         assert_eq!(
             observe(Duration::from_secs(1)),
             Some(Duration::from_secs(91))
@@ -173,6 +196,34 @@ mod tests {
     }
 
     #[test]
+    fn ignores_single_late_reports_and_credits_queued_corrections() {
+        let t = Instant::now();
+        let ms = Duration::from_millis;
+        let origin = (t, ms(0));
+        let mut rec = Recovery::default();
+        let mut pcm = [0; BLOCK * STRIDE];
+        let mut deliver = |wall, raw, blocks| {
+            let at = t + ms(wall);
+            let pts = rec.observe(at, origin, None, ms(raw)).unwrap();
+            let before = rec.saved;
+            for _ in 0..blocks {
+                rec.process(at, Some((at, pts)), &mut pcm);
+            }
+            duration(rec.saved - before)
+        };
+        assert_eq!(deliver(0, 0, 16), ms(0));
+        // One late report, used for several writes, followed by a catch-up.
+        assert_eq!(deliver(200, 20, 2), ms(0));
+        assert_eq!(deliver(240, 230, 4), ms(0));
+        // A sustained stall starts correction. Two blocks of silence
+        // shed 8 ms after 460 ms. At 430 ms those queued savings bring
+        // the projected 87 ms delay below the 80 ms stop threshold.
+        assert_eq!(deliver(460, 270, 1), ms(0));
+        assert_eq!(deliver(480, 290, 2), ms(8));
+        assert_eq!(deliver(517, 430, 1), ms(0));
+    }
+
+    #[test]
     fn slow_device_catches_up_and_changes_only_reach_the_played_head() {
         let mut rec = Recovery::default();
         let t = Instant::now();
@@ -182,9 +233,9 @@ mod tests {
         // Exercise hundreds of splices and several complete history wraps.
         for i in 0..2400 {
             let device = Duration::from_secs_f64(rec.sent as f64 / RATE as f64);
-            let pts = rec.source_time(device);
-            peak = peak.max(wall.saturating_sub(pts));
             let at = t + wall;
+            let pts = rec.observe(at, (t, Duration::ZERO), None, device).unwrap();
+            peak = peak.max(wall.saturating_sub(pts));
             let n = rec.process(at, Some((at, pts)), &mut pcm);
             assert_eq!(rec.source_time(device), pts);
             let speed = if i < 2200 { 1.1 } else { 1.0 };

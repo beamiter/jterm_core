@@ -759,19 +759,8 @@ fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) 
         let owner = player.clone();
         let track = input.audio_reader();
         sound_writer = Some(thread::Builder::new().spawn(move || {
-            let state = owner.state.lock().unwrap();
-            let state = owner
-                .space
-                .wait_while(state, |s| {
-                    !owner.stopped()
-                        && !matches!(s.owner, AudioLease::Released)
-                        && s.current.index == 0
-                })
-                .unwrap();
-            if state.lease_remaining(Instant::now()).is_zero() || owner.stopped() {
-                return;
-            }
-            drop(state);
+            // Decode Opus concurrently with the first picture. The PCM
+            // worker gates device creation on that picture's presentation.
             feed_pipe(&owner, track, sink);
         })?);
     }

@@ -125,6 +125,45 @@ fn reported_audio_clock_after_an_interrupted_render_loop() {
 
 #[test]
 #[ignore = "needs ffplay, a fresh SDL disk output and the fixture from scripts/stream-resilience.py"]
+fn detach_during_preroll_never_opens_the_device() {
+    let image = fixture();
+    let player = &stream(&image).unwrap().player;
+    let sink = std::env::var_os("SDL_DISKAUDIOFILE").unwrap();
+    let start = Instant::now();
+    loop {
+        let sample = preroll_stream(&image, Instant::now()).unwrap();
+        if sample.index != 0 {
+            break;
+        }
+        assert!(sample.next_in.is_some() && start.elapsed() < IDLE);
+        thread::sleep(POLL);
+    }
+    // Give a prebuffered decoder time to fill its pipe without a draw.
+    thread::sleep(Duration::from_millis(300));
+    {
+        let state = player.state.lock().unwrap();
+        assert!(state.origin.is_none() && state.pcm_progress.is_none());
+        assert!(state.awaiting_audio && state.device.is_none());
+    }
+    stop_stream_audio(&image);
+    let last = loop {
+        let sample = sample_stream(&image, Instant::now(), true).unwrap();
+        let Some(delay) = sample.next_in else {
+            break sample.index;
+        };
+        assert!(start.elapsed() < Duration::from_secs(75));
+        thread::sleep(delay.min(POLL));
+    };
+    assert!(last >= 24 * 7);
+    assert_eq!(stream_audio_frames(&image), Some((0, 0)));
+    assert!(!std::path::Path::new(&sink).try_exists().unwrap());
+    let state = player.state.lock().unwrap();
+    assert!(matches!(state.owner, AudioLease::Released));
+    assert!(state.device.is_none() && state.audio.is_none());
+}
+
+#[test]
+#[ignore = "needs ffplay, a fresh SDL disk output and the fixture from scripts/stream-resilience.py"]
 fn detach_and_immediate_resample_stop_pcm_but_keep_video_running() {
     let image = fixture();
     let media = stream(&image).unwrap();
