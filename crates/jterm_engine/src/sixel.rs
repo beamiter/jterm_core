@@ -8,6 +8,7 @@
 
 use crate::colors::Rgb;
 
+pub(crate) const MAX_HEADER_BYTES: usize = 33;
 /// Encoded DCS payload limit, including the parameters and final `q`.
 pub const MAX_PAYLOAD_BYTES: usize = 4 * 1024 * 1024;
 /// Largest dimension in pixels.
@@ -91,14 +92,14 @@ pub fn is_sixel(payload: &[u8]) -> bool {
 
 fn header(payload: &[u8]) -> Option<(bool, &[u8])> {
     let mut fields = [0; 3];
-    let mut input = &payload[..payload.len().min(33)];
+    let mut input = &payload[..payload.len().min(MAX_HEADER_BYTES)];
     for field in &mut fields {
         if input.first()?.is_ascii_digit() {
             *field = number(&mut input)?;
         }
         match take(&mut input)? {
             b'q' => {
-                let header_len = payload.len().min(33) - input.len();
+                let header_len = payload.len().min(MAX_HEADER_BYTES) - input.len();
                 return (fields[1] <= 2).then_some((fields[1] == 1, &payload[header_len..]));
             }
             b';' => (),

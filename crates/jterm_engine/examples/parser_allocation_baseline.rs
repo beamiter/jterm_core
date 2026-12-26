@@ -2,6 +2,8 @@
 //!
 //! The allocator observes only this single-threaded synthetic replay. Instrumented
 //! durations include counter and carry sampling overhead and have a separate scope.
+//! Pass --large-strings to measure exact-limit and oversized DCS packets with
+//! reads ending immediately before ST, inside ST or after the complete packet.
 use jterm_engine::parser::{Parser, ParserLimits, ParserProfile, PendingKind};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
@@ -75,10 +77,12 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn replay(data: &[u8], chunk: usize, profile: ParserProfile) -> (u64, usize) {
+const PAYLOAD_LIMIT: usize = 1024 * 1024;
+
+fn replay(data: &[u8], chunk: usize, profile: ParserProfile) -> (u64, usize, u64) {
     let mut parser = Parser::with_bounded_profile(
         ParserLimits {
-            pending_bytes: 1024 * 1024,
+            pending_bytes: PAYLOAD_LIMIT,
             kitty_recovery_bytes: 4096,
         },
         profile,
@@ -111,8 +115,7 @@ fn replay(data: &[u8], chunk: usize, profile: ParserProfile) -> (u64, usize) {
         }
     }
     assert_eq!(parser.pending_kind(), PendingKind::None);
-    assert_eq!(parser.rejected_count(), 0);
-    (events, carry_peak)
+    (events, carry_peak, parser.rejected_count())
 }
 
 fn main() {
@@ -132,25 +135,39 @@ fn main() {
         ("dcs_query", b"\x1bP$qm\x1b\\\x1b[6nZ"),
     ];
     println!("corpus,profile,mode,chunk,bytes,sample,nanoseconds,events,rejections,allocations,allocated_bytes,peak_live_bytes,carry_peak_bytes,live_bytes_after_replay");
-    for (name, unit) in units {
-        let data = unit.repeat(target.div_ceil(unit.len()));
+    let measure = |name: &str, data: &[u8], chunks: &[usize], expected_rejections: u64| {
         for (profile_name, profile) in [
             ("ember", ParserProfile::EmberV1),
             ("frost", ParserProfile::FrostLegacyV1),
         ] {
-            for chunk in [1, 4096] {
-                black_box(replay(&data, chunk, profile));
+            for &chunk in chunks {
+                black_box(replay(data, chunk, profile));
                 for sample in 0..samples {
                     COUNTS.with(|slot| slot.set(Some(Counts::default())));
                     let start = Instant::now();
-                    let (events, carry_peak) = replay(black_box(&data), chunk, profile);
+                    let (events, carry_peak, rejections) = replay(black_box(data), chunk, profile);
                     let elapsed = start.elapsed().as_nanos();
                     let counts = COUNTS.with(|slot| slot.replace(None).unwrap());
+                    assert_eq!(rejections, expected_rejections);
                     assert_eq!(counts.live_bytes, 0, "replay retained parser allocations");
-                    println!("{name},{profile_name},bounded-instrumented,{chunk},{},{sample},{elapsed},{events},0,{},{},{},{carry_peak},{}",
+                    println!("{name},{profile_name},bounded-instrumented,{chunk},{},{sample},{elapsed},{events},{rejections},{},{},{},{carry_peak},{}",
                         data.len(), counts.allocations, counts.allocated_bytes, counts.peak_live_bytes, counts.live_bytes);
                 }
             }
+        }
+    };
+    if std::env::args().any(|arg| arg == "--large-strings") {
+        for (name, excess) in [("dcs_limit", 0), ("dcs_oversized", 1)] {
+            let mut data = b"\x1bP".to_vec();
+            data.resize(2 + PAYLOAD_LIMIT + excess, b'x');
+            data.extend_from_slice(b"\x1b\\");
+            let chunks = [4096, data.len() - 2, data.len() - 1, data.len()];
+            measure(name, &data, &chunks, excess as u64);
+        }
+    } else {
+        for (name, unit) in units {
+            let data = unit.repeat(target.div_ceil(unit.len()));
+            measure(name, &data, &[1, 4096], 0);
         }
     }
 }

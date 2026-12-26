@@ -397,6 +397,9 @@ enum State {
     String {
         kind: StringKind,
         data: Vec<u8>,
+        // Bounded mode keeps the possible first byte of ST outside
+        // the payload, avoiding growth just to append and pop ESC.
+        pending_st: bool,
     },
     DiscardApc {
         previous_escape: bool,
@@ -495,8 +498,33 @@ struct StringExtensions {
 }
 
 impl StringExtensions {
+    // A packet-specific cap can be smaller than the ordinary cap. Before
+    // copying a long continuation, join a split header on the stack so we
+    // know which cap applies. Short reads can defer this until enough bytes
+    // arrive to reach the end of a header or the ordinary limit.
+    fn carried_limit(&self, ordinary: usize, kind: StringKind, data: &[u8], tail: &[u8]) -> usize {
+        const OSC_HEADER: usize = crate::terminal::inline_media::PREFIX.len();
+        const _: () =
+            assert!(b"52;".len() <= OSC_HEADER && OSC_HEADER <= crate::sixel::MAX_HEADER_BYTES);
+        let header_len = match kind {
+            StringKind::Osc if self.clipboard || self.inline_media => OSC_HEADER,
+            StringKind::Dcs if self.sixel => crate::sixel::MAX_HEADER_BYTES,
+            _ => 0,
+        }
+        .min(ordinary);
+        if data.len() < header_len && tail.len() >= header_len - data.len() {
+            let mut header = [0; crate::sixel::MAX_HEADER_BYTES];
+            header[..data.len()].copy_from_slice(data);
+            header[data.len()..header_len].copy_from_slice(&tail[..header_len - data.len()]);
+            self.limit(ordinary, kind, &header[..header_len])
+        } else {
+            self.limit(ordinary, kind, data)
+        }
+    }
+
     #[inline]
     fn limit(&self, ordinary: usize, kind: StringKind, prefix: &[u8]) -> usize {
+        let prefix = &prefix[..prefix.len().min(ordinary)];
         match kind {
             StringKind::Apc if self.kitty => 64 * 1024,
             StringKind::Osc if self.clipboard && prefix.starts_with(b"52;") => {
@@ -651,6 +679,7 @@ impl Parser {
         self.state = State::String {
             kind,
             data: Vec::new(),
+            pending_st: false,
         };
         self.string_carried = false;
         None
@@ -726,12 +755,13 @@ impl Parser {
         if let State::String {
             kind: StringKind::Osc,
             data,
+            pending_st,
         } = &self.state
         {
-            if !data.starts_with(b"52;") && !b"52;".starts_with(data) {
+            if !data.starts_with(b"52;") && (*pending_st || !b"52;".starts_with(data)) {
                 return;
             }
-            let previous_escape = data.last() == Some(&0x1b);
+            let previous_escape = *pending_st || data.last() == Some(&0x1b);
             self.state = State::DiscardString {
                 kind: StringKind::Osc,
                 previous_escape,
@@ -1209,7 +1239,11 @@ impl Parser {
                 result.pending_escape.extend(params);
                 result.pending_escape.extend(intermediates);
             }
-            State::String { kind, data } => {
+            State::String {
+                kind,
+                data,
+                pending_st,
+            } => {
                 let (target, intro) = match kind {
                     StringKind::Osc => (&mut result.pending_osc, b']'),
                     StringKind::Apc => (&mut result.pending_apc, b'_'),
@@ -1219,6 +1253,9 @@ impl Parser {
                 };
                 target.extend([0x1b, intro]);
                 target.extend(data);
+                if *pending_st {
+                    target.push(0x1b);
+                }
             }
             State::DiscardString { .. } | State::DiscardEscape | State::DiscardCsi => {}
             State::DiscardApc { previous_escape } => {
@@ -1264,7 +1301,9 @@ impl Parser {
                     params,
                     intermediates,
                 } => params.len() + intermediates.len() + 2,
-                State::String { data, .. } => data.len() + 2,
+                State::String {
+                    data, pending_st, ..
+                } => data.len() + 2 + usize::from(*pending_st),
                 _ => 0,
             }
     }
@@ -1432,6 +1471,7 @@ impl Parser {
                                 self.state = State::String {
                                     kind,
                                     data: Vec::new(),
+                                    pending_st: false,
                                 };
                                 self.string_carried = false;
                                 if let Some(capture) = self.capture.as_mut() {
@@ -1544,7 +1584,7 @@ impl Parser {
                         }
                     }
                 }
-                State::String { kind, data }
+                State::String { kind, data, .. }
                     if !self.bounded
                         && input.len() - at == 1
                         && data.last() != Some(&0x1b)
@@ -1565,19 +1605,32 @@ impl Parser {
                     at = input.len();
                     abandon!(None);
                 }
-                State::String { kind, data }
-                    if self.bounded && !data.is_empty() && data.last() != Some(&0x1b) =>
-                {
-                    let limit = self
-                        .extensions
-                        .limit(self.limits.pending_bytes, *kind, data);
-                    let available = limit.saturating_sub(data.len());
+                State::String {
+                    kind,
+                    data,
+                    pending_st: false,
+                } if self.bounded && !data.is_empty() => {
                     let remaining = &input[at..];
-                    let scan_len = remaining.len().min(available);
+                    let limit = self.extensions.carried_limit(
+                        self.limits.pending_bytes,
+                        *kind,
+                        data,
+                        remaining,
+                    );
+                    let available = limit.saturating_sub(data.len());
+                    let scan_len = remaining.len().min(available + 1);
                     let ordinary =
                         string_boundary_position(&remaining[..scan_len], *kind == StringKind::Osc)
                             .unwrap_or(scan_len);
-                    if ordinary > 0 {
+                    if ordinary > available {
+                        // Leave the first excess byte to the rejection path.
+                        at += available;
+                    } else if ordinary > 0 {
+                        // Geometric growth near the cap could reserve
+                        // twice the largest admissible payload.
+                        if ordinary > data.capacity() - data.len() && data.capacity() > limit / 2 {
+                            data.reserve_exact(available);
+                        }
                         data.extend_from_slice(&remaining[..ordinary]);
                         at += ordinary;
                         continue;
@@ -1658,102 +1711,98 @@ impl Parser {
                     self.state = discarded;
                     abandon!(None);
                 }
-                State::String { kind, mut data } if self.bounded => {
-                    // Borrow a complete fresh payload only after scanning its
-                    // first framing-sensitive byte inside the exact payload
-                    // bound. Cancellation, fresh ESC, split ST and overflow
-                    // still use the scalar state machine below unchanged.
-                    // This avoids per-byte state moves/allocations for common
-                    // short OSC titles without accepting any unchecked tail.
-                    if data.is_empty() {
-                        let remaining = &input[at..];
+                State::String {
+                    kind,
+                    mut data,
+                    pending_st,
+                } if self.bounded => {
+                    let remaining = &input[at..];
+                    // The carried path above has already consumed ordinary
+                    // bytes. Scan a fresh packet once through the first
+                    // framing byte or the first byte beyond its payload cap.
+                    let fresh = data.is_empty() && !pending_st;
+                    let end = if fresh {
                         let limit =
                             self.extensions
                                 .limit(self.limits.pending_bytes, kind, remaining);
                         let scan_len = remaining.len().min(limit + 1);
-                        if let Some(end) = string_boundary_position(
+                        match string_boundary_position(
                             &remaining[..scan_len],
                             kind == StringKind::Osc,
                         ) {
-                            let bel = kind == StringKind::Osc && remaining[end] == 7;
-                            let st =
-                                remaining[end] == 0x1b && remaining.get(end + 1) == Some(&b'\\');
-                            if bel || st {
-                                at += end + if bel { 1 } else { 2 };
-                                if matches!(kind, StringKind::Sos | StringKind::Pm) {
-                                    abandon!(Some(Event::Boundary));
-                                }
-                                emit!(Event::String {
+                            Some(end) => end,
+                            None if remaining.len() <= limit => {
+                                data.extend_from_slice(remaining);
+                                at = input.len();
+                                self.state = State::String {
                                     kind,
-                                    payload: Cow::Borrowed(&remaining[..end]),
-                                    bel_terminated: bel
-                                });
+                                    data,
+                                    pending_st: false,
+                                };
+                                abandon!(None);
                             }
-                        } else if scan_len >= 32 {
-                            // Reuse the completed scan for a long partial
-                            // payload. Leave the first excess byte to the
-                            // scalar path.
-                            let ordinary = scan_len.min(limit);
-                            data.extend_from_slice(&remaining[..ordinary]);
-                            at += ordinary;
+                            // No need to copy any prefix of a rejected packet.
+                            None => limit,
                         }
-                    }
-                    let Some(&byte) = input.get(at) else {
-                        self.state = State::String { kind, data };
-                        abandon!(None);
+                    } else {
+                        0
                     };
-                    let previous_escape = data.last() == Some(&0x1b);
-                    if previous_escape && byte == b'\\' {
-                        data.pop();
+                    at += end;
+                    let byte = input[at];
+                    let bel = !pending_st && kind == StringKind::Osc && byte == 7;
+                    if bel {
                         at += 1;
-                        if matches!(kind, StringKind::Sos | StringKind::Pm) {
-                            abandon!(Some(Event::Boundary));
+                    } else if pending_st || byte == 0x1b {
+                        at += usize::from(!pending_st);
+                        match input.get(at) {
+                            Some(b'\\') => at += 1,
+                            None => {
+                                data.extend_from_slice(&remaining[..end]);
+                                self.state = State::String {
+                                    kind,
+                                    data,
+                                    pending_st: true,
+                                };
+                                abandon!(None);
+                            }
+                            next => {
+                                // CAN/SUB cancel the whole string. Any other
+                                // byte begins a replacement ESC sequence.
+                                if matches!(next, Some(0x18 | 0x1a)) {
+                                    at += 1;
+                                } else {
+                                    self.state = State::Escape(Vec::new());
+                                }
+                                abandoned_apc = kind == StringKind::Apc;
+                                abandon!(Some(Event::Boundary));
+                            }
                         }
-                        emit!(Event::String {
-                            kind,
-                            payload: Cow::Owned(data),
-                            bel_terminated: false
-                        });
-                    }
-                    if matches!(byte, 0x18 | 0x1a) {
-                        abandoned_apc = kind == StringKind::Apc;
+                    } else {
                         at += 1;
+                        abandoned_apc = kind == StringKind::Apc;
+                        if !matches!(byte, 0x18 | 0x1a) {
+                            self.rejected = self.rejected.saturating_add(1);
+                            self.state = State::DiscardString {
+                                kind,
+                                previous_escape: false,
+                            };
+                        }
                         abandon!(Some(Event::Boundary));
                     }
-                    if previous_escape {
-                        abandoned_apc = kind == StringKind::Apc;
-                        // Before overflow, preserve normal fresh-ESC restart.
-                        self.state = State::Escape(Vec::new());
+                    if matches!(kind, StringKind::Sos | StringKind::Pm) {
                         abandon!(Some(Event::Boundary));
                     }
-                    if kind == StringKind::Osc && byte == 7 {
-                        at += 1;
-                        emit!(Event::String {
-                            kind,
-                            payload: Cow::Owned(data),
-                            bel_terminated: true
-                        });
-                    }
-                    if byte != 0x1b
-                        && data.len()
-                            >= self
-                                .extensions
-                                .limit(self.limits.pending_bytes, kind, &data)
-                    {
-                        abandoned_apc = kind == StringKind::Apc;
-                        at += 1;
-                        self.rejected = self.rejected.saturating_add(1);
-                        self.state = State::DiscardString {
-                            kind,
-                            previous_escape: false,
-                        };
-                        abandon!(Some(Event::Boundary));
-                    }
-                    data.push(byte);
-                    at += 1;
-                    self.state = State::String { kind, data };
+                    emit!(Event::String {
+                        kind,
+                        payload: if fresh {
+                            Cow::Borrowed(&remaining[..end])
+                        } else {
+                            Cow::Owned(data)
+                        },
+                        bel_terminated: bel
+                    });
                 }
-                State::String { kind, mut data } => {
+                State::String { kind, mut data, .. } => {
                     let remaining = &input[at..];
                     let previous_escape = data.last() == Some(&0x1b);
                     let boundary =
@@ -1868,7 +1917,11 @@ impl Parser {
                         abandon!(None);
                     }
                     data.extend_from_slice(remaining);
-                    self.state = State::String { kind, data };
+                    self.state = State::String {
+                        kind,
+                        data,
+                        pending_st: false,
+                    };
                     at = input.len();
                     abandon!(None);
                 }
@@ -1991,6 +2044,7 @@ impl Parser {
                                 self.state = State::String {
                                     kind,
                                     data: Vec::new(),
+                                    pending_st: false,
                                 };
                                 self.string_carried = false;
                                 if let Some(capture) = self.capture.as_mut() {
@@ -2605,6 +2659,9 @@ mod frozen_f243;
 #[cfg(test)]
 #[path = "../tests/support/framing_f243_frozen.rs"]
 mod frozen_f243_framing;
+
+#[cfg(test)]
+mod string_tests;
 
 #[cfg(test)]
 mod hot_path_parity {

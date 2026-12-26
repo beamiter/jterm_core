@@ -533,9 +533,22 @@ that scheduling quota. Diagnostic snapshots allocate copies and are not a runtim
 history store. This parser policy does not bound images, titles, scrollback or
 other application-owned resources.
 
-The configured cap is a payload-length/retained-content bound, not an exact heap
-allocation-byte guarantee: `Vec` capacity growth and an optional pending ESC add
-bounded overhead. CSI keeps its existing fixed parameter/intermediate bounds and
+When enabled, OSC 52, OSC 1337 File and SIXEL use their protocol limits only
+if the identifying header fits in `pending_bytes`. This also applies when a
+header spans reads or the protocol limit is smaller than the ordinary limit.
+A split ST keeps its leading ESC outside the payload buffer. Snapshots and
+`retained_bytes()` still account for that byte. A complete oversized packet
+can be rejected directly from the input without copying its payload.
+
+The configured cap bounds retained content. Heap usage also depends on buffer
+capacity. To measure allocations for 1 MiB DCS payloads at and just past the
+limit, run the following from the engine crate directory.
+
+```sh
+cargo run --release --locked --example parser_allocation_baseline -- --large-strings --smoke
+```
+
+CSI keeps its existing fixed parameter/intermediate bounds and
 legacy truncation semantics; this change is not a claim that every VT command or
 host side effect is validated. Bounded discard retains the existing
 `PendingKind::String(kind)` or `Escape` category without adding public enum variants; `rejected_count()` identifies resource
