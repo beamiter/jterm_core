@@ -172,6 +172,89 @@ fn equivalent_palette_changes_only_send_modified_rows_and_cursor() {
 }
 
 #[cfg(feature = "engine-projection")]
+fn check_recolored_rows(
+    terminal: &mut jterm_engine::terminal::Terminal,
+    changes: &[(&[u8], &[usize])],
+) {
+    use jterm_protocol::engine_projection::{from_engine, update};
+
+    let mut base = terminal.frame().unwrap();
+    let mut rows = from_engine(&base, "a", 1).unwrap().rows;
+    for &(bytes, indices) in changes {
+        terminal.feed(bytes).unwrap();
+        let next = terminal.frame().unwrap();
+        let packet = update(Some(&base), &next, "a", 1).unwrap();
+        let Update::Delta { frame } = packet else {
+            panic!("a sparse color edit should not replace the entire viewport");
+        };
+        assert_eq!(frame.base_revision, base.stamp().revision as u32);
+        assert_eq!(
+            frame.rows.iter().map(|row| row.index).collect::<Vec<_>>(),
+            indices
+        );
+        for row in frame.rows {
+            rows[row.index] = row.cells;
+        }
+        let full = from_engine(&next, "a", 1).unwrap();
+        assert_eq!(rows, full.rows);
+        assert_eq!(frame.cursor_color, full.cursor_color);
+        base = next;
+    }
+}
+
+#[cfg(feature = "engine-projection")]
+#[test]
+fn palette_edits_merge_with_text_changes_without_resending_direct_rgb() {
+    use jterm_protocol::engine_projection::WIRE_COLOR_DEFAULTS;
+    use jterm_protocol::terminal::MAX_ROWS;
+
+    let mut terminal = jterm_engine::terminal::Terminal::new(MAX_ROWS, 8).unwrap();
+    terminal.set_color_defaults(WIRE_COLOR_DEFAULTS);
+    terminal.enable_grapheme_clusters();
+    // The literal RGB in row 1 initially matches the named red in row 0.
+    // Row 2 uses the same palette slot as an inverse indexed background.
+    terminal
+        .feed(
+            concat!(
+                "\x1b[31me\u{301}",
+                "\x1b[2;1H\x1b[38;2;205;49;49mRGB",
+                "\x1b[3;1H\x1b[0;7;48;5;1m界",
+                "\x1b[128;1H\x1b[0;38;5;255mZ\x1b[0m"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    check_recolored_rows(
+        &mut terminal,
+        &[
+            (b"\x1b]4;1;#123456\x07", &[0, 2]),
+            (b"\x1b]4;248;#112233\x07", &[]),
+            (b"\x1b]4;255;#abcdef\x07", &[127]),
+            (b"\x1b]104;1;255\x07\x1b[3;5H!\x1b[2;6HX", &[0, 1, 2, 127]),
+        ],
+    );
+}
+
+#[cfg(feature = "engine-projection")]
+#[test]
+fn default_foreground_background_and_reverse_only_repaint_dependent_rows() {
+    let mut terminal = jterm_engine::terminal::Terminal::new(4, 4).unwrap();
+    terminal.set_color_defaults(jterm_protocol::engine_projection::WIRE_COLOR_DEFAULTS);
+    terminal
+        .feed(b"D\x1b[2;1H\x1b[31mABCD\x1b[3;1H\x1b[0;42mEFGH\x1b[4;1H\x1b[31mIJKL")
+        .unwrap();
+    check_recolored_rows(
+        &mut terminal,
+        &[
+            (b"\x1b]10;#112233\x07", &[0, 2]),
+            (b"\x1b]11;#445566\x07", &[0, 1]),
+            (b"\x1b[?5h", &[0, 1, 2]),
+            (b"\x1b[?5l", &[0, 1, 2]),
+        ],
+    );
+}
+
+#[cfg(feature = "engine-projection")]
 #[test]
 fn palette_overrides_may_hide_theme_changes_but_never_hide_color_changes() {
     use jterm_engine::colors::ColorState;

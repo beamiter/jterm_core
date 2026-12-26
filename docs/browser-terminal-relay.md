@@ -49,6 +49,12 @@ browser should render and acknowledge offered revisions using the existing
 version 3 receiver. The Workspace host retains responsibility for ANSI parsing
 and input encoding.
 
+Version 3 cells carry resolved colors. A palette edit can update a row
+even when its text is unchanged. It can also produce a delta with no rows
+when the edited color is unused. Apply the cursor fields and acknowledge
+the new revision in both cases. A change affecting every row can arrive
+as a full snapshot.
+
 ## Bounds and lifecycle
 
 - Initial and resized grids use 1–120 rows and 1–256 columns.

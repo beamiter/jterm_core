@@ -316,7 +316,7 @@ impl HistorySearch {
         end: usize,
         max_bytes: usize,
     ) -> Option<(u64, HistorySearchWork)> {
-        if self.query.len() < window_hints::MIN_QUERY || self.offset >= window_hints::INDEXED_ROWS {
+        if self.offset >= window_hints::INDEXED_ROWS {
             return None;
         }
         let following = self.offset > 0;
@@ -486,7 +486,7 @@ impl HistorySearch {
                 work,
             ));
         }
-        if self.query.len() >= window_hints::MIN_QUERY
+        if (self.query.len() >= window_hints::MIN_QUERY || self.query.is_ascii())
             && window.offset < window_hints::INDEXED_ROWS
             && window.row_count == SEARCH_ROWS
             && matches!(&window.text, WindowText::Owned(_))
@@ -497,6 +497,7 @@ impl HistorySearch {
                 window.offset != 0,
                 &window.text[..window.owned_bytes],
                 self.widths,
+                self.query.len() < window_hints::MIN_QUERY,
             );
         }
         let remaining = self.offset < window.total_rows;

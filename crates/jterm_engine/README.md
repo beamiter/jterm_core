@@ -99,10 +99,14 @@ for the workloads and API boundaries.
 Literal history searches can skip previously visited 64-row windows.
 Fully indexed windows hash every overlapping three-byte sequence, so the
 filter also works for a single Han character or a three-letter word.
-Sampled windows start with disjoint four-byte sequences. The first miss
-pays for building the index. Later searches can reuse it without storing
-queries or text in the filter. A possible match or hash collision triggers
-an ordinary scan. To measure cold and repeat searches on mixed Unicode and
+Sampled windows start with disjoint four-byte sequences. After a one- or
+two-byte ASCII miss, a window can also record which ASCII bytes it contains.
+The first miss pays for building that set. It shares the existing index
+storage, so longer queries alone incur no extra pass over the text.
+Later searches can reuse the index without storing queries or text in it.
+A possible match or hash collision triggers an ordinary scan. Skipping a
+window preserves byte charges and checks for matches across soft wraps.
+To measure cold and repeat searches on mixed Unicode and
 styled rows, run
 `cargo run --release --locked --example history_operation_baseline -- --short-series`
 on Linux. Each query reports the first match or end and both clocks.

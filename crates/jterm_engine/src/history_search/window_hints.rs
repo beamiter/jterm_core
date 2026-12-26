@@ -52,6 +52,8 @@ enum Coverage {
     Sampled,
     SampledAscii,
     Full,
+    AsciiBytes,
+    FullWithAsciiBytes,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -88,7 +90,13 @@ impl Entry {
         byte.wrapping_mul(0x9d) >> 4
     }
 
-    fn build(end: u64, following: bool, text: &str, mut widths: RowWidths) -> Option<Self> {
+    fn build(
+        end: u64,
+        following: bool,
+        text: &str,
+        mut widths: RowWidths,
+        short: bool,
+    ) -> Option<Self> {
         // Mark the whole table as unusable on the first missing width.
         if widths.0.contains(&0) {
             widths.0[0] = 0;
@@ -108,6 +116,11 @@ impl Entry {
             widths,
             ..Self::default()
         };
+        if short {
+            // A one- or two-byte miss does not need a trigram index.
+            entry.index_ascii(slice);
+            return Some(entry);
+        }
         // Repeated log lines benefit from full coverage without hashing
         // their identical suffixes again. Small windows and mixed UTF-8
         // are cheap to index relative to a second trip through the codec.
@@ -213,12 +226,43 @@ impl Entry {
         }
     }
 
+    // Reserve two words for an exact ASCII alphabet only on demand.
+    // Fold any existing trigram bits into the last two words. Collisions
+    // can require a scan but cannot discard a possible match.
+    fn index_ascii(&mut self, text: &[u8]) {
+        let mut seen = [0u64; 4];
+        for &byte in text {
+            seen[usize::from(byte / 64)] |= 1u64 << (byte % 64);
+        }
+        if self.coverage == Coverage::Full {
+            self.bits[WORDS - 2] |= self.bits[0];
+            self.bits[WORDS - 1] |= self.bits[1];
+            self.coverage = Coverage::FullWithAsciiBytes;
+        } else {
+            self.coverage = Coverage::AsciiBytes;
+        }
+        self.bits[..2].copy_from_slice(&seen[..2]);
+    }
+
     fn missing(&self, query: &[u8]) -> bool {
+        if query.len() < MIN_QUERY || self.coverage == Coverage::AsciiBytes {
+            return matches!(
+                self.coverage,
+                Coverage::AsciiBytes | Coverage::FullWithAsciiBytes
+            ) && query.iter().take(8).any(|&byte| {
+                byte.is_ascii() && self.bits[usize::from(byte / 64)] & (1u64 << (byte % 64)) == 0
+            });
+        }
         let absent = |bytes: &[u8]| {
             let (word, bit) = Self::position(bytes);
+            let word = if self.coverage == Coverage::FullWithAsciiBytes && word < 2 {
+                word + WORDS - 2
+            } else {
+                word
+            };
             self.bits[word] & bit == 0
         };
-        if self.coverage == Coverage::Full {
+        if matches!(self.coverage, Coverage::Full | Coverage::FullWithAsciiBytes) {
             query.windows(MIN_QUERY).any(absent)
         } else if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii()
         {
@@ -318,7 +362,14 @@ impl WindowHints {
             .then_some(bytes)
     }
 
-    pub(super) fn remember(&self, end: u64, following: bool, text: &str, widths: RowWidths) {
+    pub(super) fn remember(
+        &self,
+        end: u64,
+        following: bool,
+        text: &str,
+        widths: RowWidths,
+        short: bool,
+    ) {
         let Ok(mut entries) = self.0.try_lock() else {
             return;
         };
@@ -330,20 +381,27 @@ impl WindowHints {
         let (page, index) = Self::slot(end);
         let slot =
             &mut entries[page].get_or_insert_with(|| Box::new([Entry::default(); PAGE]))[index];
-        if slot.end == end && slot.following == following {
+        // A later longer query can replace a byte-only entry.
+        if slot.end == end
+            && slot.following == following
+            && (short || slot.coverage != Coverage::AsciiBytes)
+        {
             // A sampled window that needed a second complete scan can
             // cover every query alignment while its filter is still sparse.
-            if slot.coverage != Coverage::Full
+            if matches!(slot.coverage, Coverage::Sampled | Coverage::SampledAscii)
                 && slot.bits.iter().map(|n| n.count_ones()).sum::<u32>() < (FILTER_BITS / 2) as u32
             {
                 slot.refine(text);
+            }
+            if short && slot.coverage == Coverage::Full {
+                slot.index_ascii(text.as_bytes());
             }
             return;
         }
         // Preserve neighbors across a small append. Replacing a slot at
         // every offset would lose the next pair of adjacent proofs.
         if slot.end == end || slot.end.abs_diff(end) >= SEARCH_ROWS as u64 {
-            if let Some(entry) = Entry::build(end, following, text, widths) {
+            if let Some(entry) = Entry::build(end, following, text, widths, short) {
                 *slot = entry;
             }
         }
