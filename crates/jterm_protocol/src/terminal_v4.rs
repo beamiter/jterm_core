@@ -6,7 +6,7 @@
 
 use crate::terminal::{self, Attachment, CursorShape, RgbColor, SessionStatus, WireFrame};
 use serde::{de, Deserialize, Deserializer, Serialize, Serializer};
-use std::{fmt, num::NonZeroU64};
+use std::{borrow::Cow, fmt, marker::PhantomData, num::NonZeroU64};
 
 pub use crate::terminal::{Screen, MAX_CELLS, MAX_COLUMNS, MAX_ROWS};
 pub const VERSION: u8 = 4;
@@ -298,11 +298,78 @@ pub struct PackedStyle<Paint> {
 
 /// Two fields encode one single-column cell per scalar. Three fields
 /// encode one cell with explicit text and width, including wide continuations.
-#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(untagged)]
 pub enum PackedRun<Text> {
     Scalars(u16, String),
     Cell(u16, Text, u8),
+}
+
+// A run's arity decides how to interpret its second element. Buffer only
+// that field and keep plain JSON string slices borrowed until the width
+// is known. A three-element run can use a custom non-string Text type.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RunText<'a, T> {
+    String(#[serde(borrow)] Cow<'a, str>),
+    Other(T),
+}
+
+impl<'de, T: Deserialize<'de>> RunText<'de, T> {
+    fn into_cell<E: de::Error>(self) -> Result<T, E> {
+        // Replay strings using the original untagged representation, so
+        // Option<T> sees Some and &str can only borrow actual input slices.
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Explicit<T> {
+            Text(T),
+        }
+        let Explicit::Text(value) = match self {
+            Self::Other(value) => return Ok(value),
+            Self::String(Cow::Borrowed(s)) => {
+                Explicit::deserialize(de::value::BorrowedStrDeserializer::<E>::new(s))?
+            }
+            Self::String(Cow::Owned(s)) => {
+                Explicit::deserialize(de::value::StringDeserializer::<E>::new(s))?
+            }
+        };
+        Ok(value)
+    }
+}
+
+impl<'de, Text: Deserialize<'de>> Deserialize<'de> for PackedRun<Text> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Run<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Run<T> {
+            type Value = PackedRun<T>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a packed run [style, scalars] or [style, cell, width]")
+            }
+
+            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let style = seq
+                    .next_element()?
+                    .ok_or_else(|| de::Error::invalid_length(0, &self))?;
+                let text = seq
+                    .next_element::<RunText<T>>()?
+                    .ok_or_else(|| de::Error::invalid_length(1, &self))?;
+                let Some(width) = seq.next_element()? else {
+                    return match text {
+                        RunText::String(value) => Ok(PackedRun::Scalars(style, value.into_owned())),
+                        RunText::Other(_) => Err(de::Error::invalid_length(2, &self)),
+                    };
+                };
+                if seq.next_element::<de::IgnoredAny>()?.is_some() {
+                    return Err(de::Error::invalid_length(4, &self));
+                }
+                Ok(PackedRun::Cell(style, text.into_cell()?, width))
+            }
+        }
+
+        deserializer.deserialize_seq(Run(PhantomData))
+    }
 }
 
 /// Row-relative location of one vertical slice of a retained image.
