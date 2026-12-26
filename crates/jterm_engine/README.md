@@ -212,6 +212,12 @@ run `cargo run --release --locked --example history_operation_baseline -- --view
 on Linux. The example cycles through four disjoint 40-row viewports at
 the original width and after a resize. See the [read and X11 measurements](../../docs/benchmarks/visible-and-history-20261217/README.md).
 
+For UTF-16 copy offsets on an already captured page, use
+`cargo run --release --locked --example history_operation_baseline -- --copy-offsets`
+on Linux. The example reports thread CPU time and a checksum of every
+physical cell boundary. It includes isolated complex rows, mixed text,
+dense wide characters, combining marks and plain text controls.
+
 ## Validation
 
 `python3 crates/jterm_engine/scripts/check_boundary.py` checks source-level dependency

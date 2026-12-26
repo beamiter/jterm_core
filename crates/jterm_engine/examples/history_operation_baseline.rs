@@ -570,8 +570,71 @@ fn viewport_pages(smoke: bool) {
     }
 }
 
+// Keep page capture and the boundary checksum outside the measured loop.
+fn copy_offsets(smoke: bool) {
+    let repetitions = if smoke { 2 } else { 64 };
+    println!("rows,cols,corpus,sample,repetitions,wall_ns,thread_cpu_ns,boundary_checksum");
+    for (rows, cols) in [(40, 120), (128, 256)] {
+        for corpus in [
+            "ascii",
+            "padded",
+            "one_wide",
+            "one_cluster",
+            "one_wrap",
+            "mixed",
+            "wide",
+            "clusters",
+        ] {
+            let mut terminal = Terminal::new(2, cols).unwrap();
+            terminal.enable_grapheme_clusters();
+            let plain = "x".repeat(cols - 8);
+            let wide = "界🦀".repeat((cols - 8) / 4);
+            let clusters = "e\u{301}".repeat(cols / 2);
+            let wrapped = "x".repeat(cols + 8);
+            for row in 0..rows {
+                let line = match corpus {
+                    "padded" => "status: running",
+                    "one_wide" if row == rows - 1 => &wide,
+                    "one_cluster" if row == rows / 2 => &clusters,
+                    "one_wrap" if row == rows / 2 => &wrapped,
+                    "mixed" if row % 8 == 2 => &wide,
+                    "mixed" if row % 8 == 4 => &clusters,
+                    "wide" => &wide,
+                    "clusters" => &clusters,
+                    _ => &plain,
+                };
+                terminal.feed(line.as_bytes()).unwrap();
+                terminal.feed(b"\r\n").unwrap();
+            }
+            terminal.feed(b"\r\n").unwrap();
+            let page = terminal.history_page(0, rows).unwrap();
+            assert_eq!(page.row_count, rows);
+            let expected = page.copy_offsets_utf16().unwrap();
+            assert_eq!(
+                *expected.last().unwrap().last().unwrap() as usize,
+                page.text.encode_utf16().count()
+            );
+            let checksum = expected.iter().flatten().fold(0u64, |acc, &value| {
+                acc.wrapping_mul(31).wrapping_add(u64::from(value))
+            });
+            for sample in 0..if smoke { 2 } else { 9 } {
+                let clock = OperationClock::start();
+                for _ in 0..repetitions {
+                    black_box(black_box(&page).copy_offsets_utf16().unwrap());
+                }
+                let (wall, cpu) = clock.finish();
+                println!("{rows},{cols},{corpus},{sample},{repetitions},{wall},{cpu},{checksum}");
+            }
+        }
+    }
+}
+
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|arg| arg == "--copy-offsets") {
+        copy_offsets(smoke);
+        return;
+    }
     if std::env::args().any(|arg| arg == "--viewport-pages") {
         viewport_pages(smoke);
         return;

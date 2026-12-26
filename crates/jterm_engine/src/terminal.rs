@@ -420,6 +420,21 @@ fn copy_page_offsets<const TRIM_PADDING: bool>(rows: &[HistoryCopyRow]) -> Vec<V
     let mut committed_units = 0u32;
     for (index, source) in rows.iter().enumerate() {
         let cells = &source.row.cells;
+        // A single cluster or soft wrap should not send the rest of the
+        // page through the grapheme loop. Pending soft-wrap padding still
+        // needs the general path because a hard break can trim earlier rows.
+        if units == committed_units
+            && !source.row.wrapped
+            && source.synthetic_gap.is_none()
+            && source.synthetic_copy_suffix.is_none()
+            && source.annotations.is_none()
+        {
+            let (boundaries, end) = hard_row_copy_offsets(cells, units);
+            offsets.push(boundaries);
+            units = end + 1;
+            committed_units = units;
+            continue;
+        }
         let scan_end = if TRIM_PADDING && !source.row.wrapped {
             let annotated_end = source.annotations.as_deref().map_or(0, RowAnnotations::end);
             copy_content_end(cells, annotated_end.min(cells.len()))
@@ -448,12 +463,19 @@ fn copy_page_offsets<const TRIM_PADDING: bool>(rows: &[HistoryCopyRow]) -> Vec<V
                 continue;
             }
             if let Some(cluster) = cluster {
-                units += cluster.encode_utf16().count() as u32;
-                let content_bytes = cluster.trim_end_matches(' ').len();
-                if copy_preserves_space(cell) {
+                // A valid UTF-8 scalar contributes one unit at its leading
+                // byte, plus one more for a four-byte (non-BMP) scalar.
+                units += cluster
+                    .bytes()
+                    .map(|byte| u32::from(byte & 0xc0 != 0x80) + u32::from(byte >= 0xf0))
+                    .sum::<u32>();
+                if (!cluster.is_empty() && !cluster.ends_with(' ')) || copy_preserves_space(cell) {
                     committed_units = units;
-                } else if content_bytes > 0 {
-                    committed_units = units - (cluster.len() - content_bytes) as u32;
+                } else {
+                    let content_bytes = cluster.trim_end_matches(' ').len();
+                    if content_bytes > 0 {
+                        committed_units = units - (cluster.len() - content_bytes) as u32;
+                    }
                 }
             } else {
                 units += cell.character.len_utf16() as u32;
@@ -525,6 +547,36 @@ fn scalar_copy_offsets(rows: &[HistoryCopyRow]) -> Option<Vec<Vec<u32>>> {
         units = end + 1;
     }
     Some(result)
+}
+
+#[inline(never)]
+fn hard_row_copy_offsets(cells: &[crate::TerminalCell], start: u32) -> (Vec<u32>, u32) {
+    let end = cells
+        .iter()
+        .rposition(|cell| {
+            !cell.flags.wide_continuation() && (cell.character != ' ' || copy_preserves_space(cell))
+        })
+        .map_or(0, |column| column + 1);
+    let content = &cells[..end];
+    let mut boundaries = Vec::with_capacity(cells.len() + 1);
+    let mut units = start;
+    if content
+        .iter()
+        .all(|cell| !cell.flags.wide_continuation() && cell.character.len_utf16() == 1)
+    {
+        units += end as u32;
+        boundaries.extend(start..units);
+    } else {
+        boundaries.extend(content.iter().map(|cell| {
+            let before = units;
+            if !cell.flags.wide_continuation() {
+                units += cell.character.len_utf16() as u32;
+            }
+            before
+        }));
+    }
+    boundaries.resize(cells.len() + 1, units);
+    (boundaries, units)
 }
 
 fn copy_preserves_space(cell: &crate::TerminalCell) -> bool {

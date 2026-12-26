@@ -5363,6 +5363,50 @@ fn bounded_history_text_counts_committed_bytes_and_defers_soft_wrap_padding() {
 }
 
 #[test]
+fn mixed_copy_offsets_match_materialized_boundaries_across_reflow() {
+    let check = |page: &HistoryPage| {
+        let reference = page.copy_offsets_for_rows::<false>().unwrap();
+        assert_eq!(copy_page_offsets::<false>(&page.rows), reference);
+        assert_eq!(copy_page_offsets::<true>(&page.rows), reference);
+        assert_eq!(page.copy_offsets_utf16().unwrap(), reference);
+    };
+    let mut terminal = Terminal::new(2, 12).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.track_printed_spaces();
+    terminal
+        .feed(
+            concat!(
+                "ascii\tX  \r\n",
+                "界🦀\r\n",
+                "abcde\u{301}  \r\n",
+                "ABCDEFGHIJK界!\r\n",
+                "👩\u{200d}💻\r\n",
+                "\r\n",
+                "tail   \r\n",
+                "\r\n"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    let raw = terminal.history_page(0, 32).unwrap();
+    assert_eq!(raw.synthetic_margin_gap(3), Some(11));
+    assert_eq!(raw.cluster_text(2, 4), Some("e\u{301}"));
+    check(&raw);
+    for width in [3, 5, 9, 12, 18] {
+        terminal.resize(2, width).unwrap();
+        let layout = terminal.history_layout().unwrap();
+        let projected = terminal
+            .projected_history_viewport_page(&layout, 0, layout.len())
+            .unwrap();
+        check(&projected);
+        let paint = terminal
+            .projected_history_viewport_rows(&layout, 0, layout.len())
+            .unwrap();
+        check(&paint);
+    }
+}
+
+#[test]
 fn scalar_history_offsets_match_literal_spaces_tabs_and_empty_rows() {
     let mut terminal = Terminal::new(2, 16).unwrap();
     terminal.track_printed_spaces();
