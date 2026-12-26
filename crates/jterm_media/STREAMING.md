@@ -236,6 +236,22 @@ At the default 24 fps, the X11 test requires the final frame number.
 If sound is enabled, it also requires no internal gaps of one complete
 block or more and at most two missing blocks at the ends. Run
 `python3 scripts/test-stream-probe.py` to test the probes in isolation.
+Lossy encoding can repeat a small counter even when every picture decodes.
+To check a standard 320×180 window run, generate a separate reference with the
+same default sender settings. Use the folder containing the two JSON reports.
+
+```sh
+python3 scripts/stream-counter-audit.py --av1 --seconds 120 --out reference.json path/to/window
+```
+
+Omit `--av1` for H.264. Keep the same FFmpeg and codec versions and use a
+fixture with the audio track present. Source and encoded scanlines are sampled
+at native resolution. The report lists every changed ID, every missing window
+ID, and their overlap. It cannot prove the cause of an individual missed
+picture or measure physical presentation. It never edits the capture or
+counts missing pictures as seen. Add `--require-exact` to reject a reference
+with any changed IDs after writing the diagnostics.
+
 A manual GitHub Actions matrix is available in `.github/workflows/media-stream.yml` for headless playback
 on Linux, macOS and Windows.
 

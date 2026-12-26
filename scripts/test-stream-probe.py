@@ -28,6 +28,36 @@ class ProbeTest(unittest.TestCase):
         self.assertIsNone(frame_number(scanline(7)[:6] + scanline(24)[6:]))
         self.assertIsNone(frame_number([0xFA0000 | (rgb & 0xFF00) for rgb in scanline(24)]))
 
+    def test_compressed_reference_detects_repeated_counter(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("stream-counter-audit.py")))
+        stripe = bytearray(320 * 2 * 3)
+        rows = bytearray()
+        for n in (0, 1, 1):
+            for x, rgb in zip(range(50, 280, 20), scanline(n)):
+                stripe[x * 3:x * 3 + 3] = rgb.to_bytes(3, "big")
+            rows.extend(stripe)
+        with patch("subprocess.check_output", return_value=bytes(rows)):
+            result = audit["counters"](Path("sample.mkv"), 3)
+            self.assertEqual(result["errors"], [[2, 1]])
+            self.assertEqual(result["absent"], [2])
+            with self.assertRaises(RuntimeError):
+                audit["counters"](Path("sample.mkv"), 4)
+
+    def test_codec_overlap_never_credits_missed_pictures(self):
+        audit = runpy.run_path(str(Path(__file__).with_name("stream-counter-audit.py")))
+        report = dict(codec="av1", seconds=1, fps=24, cluster_ms=100, video_width=320, video_height=180)
+        samples = [(n, n / 24) for n in range(24) if n not in (3, 5)]
+        reference = dict(absent=[2, 3])
+        result = audit["compare"](report, samples, reference, "av1", 1)
+        self.assertEqual(result["observed"], 22)
+        self.assertEqual(result["missing"], [3, 5])
+        self.assertEqual(result["also_absent_in_reference"], [3])
+        self.assertEqual(result["absent_only_in_window"], [5])
+        with self.assertRaises(ValueError):
+            audit["compare"](report, samples, reference, "h264", 1)
+        with self.assertRaises(ValueError):
+            audit["compare"](report, samples + [(23, 1)], reference, "av1", 1)
+
     def test_chrome_is_separate_from_video(self):
         image = Image.new("RGB", (120, 90))
         image.paste("red", (2, 3, 15, 14))
