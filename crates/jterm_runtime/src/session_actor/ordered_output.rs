@@ -125,7 +125,10 @@ impl OrderedOutput {
         if admitted && prefix.try_fill_from(&mut self.buffered, budget) {
             // A nonempty suffix remains. Any exit notice must wait for it.
             apply(&prefix, true);
-            self.prefix = prefix.recycle_prefix();
+            // Keep scratch only when another full frame remains.
+            if self.buffered.len() >= budget {
+                self.prefix = prefix.recycle_prefix();
+            }
             return OutputProgress {
                 bytes_applied: budget,
                 has_more: true,
@@ -284,6 +287,101 @@ mod tests {
         assert!(matches!(
             last.notice,
             Some(OutputNotice::Exited { code: Some(17), .. })
+        ));
+    }
+
+    #[test]
+    fn mixed_frame_can_take_most_of_a_read_without_copying_its_suffix() {
+        let (sender, receiver) = bounded(3);
+        let mut output = OrderedOutput::new(receiver);
+        let mut source = OutputSource::default();
+        let first = source.batch(vec![1; 4096], Instant::now());
+        let next = source.batch(vec![2; 65536], Instant::now());
+        let original = next.as_bytes().as_ptr();
+        let origin = next.fragments().next().unwrap().origin;
+        sender.send(SessionEvent::Output(first)).unwrap();
+        sender.send(SessionEvent::Output(next)).unwrap();
+        sender.send(SessionEvent::Exit(17)).unwrap();
+        let first = output.advance(
+            45056,
+            || true,
+            |batch, more| {
+                assert!(more);
+                let parts: Vec<_> = batch.fragments().collect();
+                assert_eq!(parts.len(), 2);
+                assert_eq!(parts[0].bytes, &[1; 4096]);
+                assert_eq!(parts[1].bytes, &[2; 40960]);
+                assert_eq!(parts[1].origin, origin);
+                assert_eq!(parts[1].offset, 0);
+            },
+        );
+        assert!(first.notice.is_none());
+        assert_eq!(output.buffered_bytes(), 24576);
+        let last = output.advance(
+            45056,
+            || true,
+            |batch, more| {
+                assert!(!more);
+                let part = batch.fragments().next().unwrap();
+                assert_eq!(part.bytes.as_ptr(), original.wrapping_add(40960));
+                assert_eq!(part.bytes, &[2; 24576]);
+                assert_eq!(part.offset, 40960);
+                assert_eq!(part.origin, origin);
+            },
+        );
+        assert!(matches!(
+            last.notice,
+            Some(OutputNotice::Exited { code: Some(17), .. })
+        ));
+    }
+
+    #[test]
+    fn parked_mixed_output_reuses_frame_storage_without_losing_read_offsets() {
+        let (sender, receiver) = bounded(17);
+        let mut output = OrderedOutput::new(receiver);
+        let mut source = OutputSource::default();
+        let mut origins = Vec::new();
+        for byte in 0..16 {
+            let batch = source.batch(vec![byte; 4096], Instant::now());
+            origins.push(batch.fragments().next().unwrap().origin);
+            sender.send(SessionEvent::Output(batch)).unwrap();
+        }
+        sender.send(SessionEvent::Exit(23)).unwrap();
+        assert!(
+            output
+                .advance(65536, || false, |_, _| unreachable!())
+                .parked
+        );
+        let mut scratch = None;
+        for frame in 0..64 {
+            let step = output.advance(
+                1024,
+                || true,
+                |batch, more| {
+                    assert!(more);
+                    let part = batch.fragments().next().unwrap();
+                    assert_eq!(part.origin, origins[frame / 4]);
+                    assert_eq!(part.bytes, &[u8::try_from(frame / 4).unwrap(); 1024]);
+                    assert_eq!(part.offset, frame % 4 * 1024);
+                    assert!(part.quarantined);
+                    if frame < 63 {
+                        assert_eq!(
+                            *scratch.get_or_insert(part.bytes.as_ptr()),
+                            part.bytes.as_ptr()
+                        );
+                    }
+                },
+            );
+            assert_eq!(step.bytes_applied, 1024);
+            assert!(step.notice.is_none());
+            if frame < 63 {
+                assert_eq!(Some(output.prefix.as_bytes().as_ptr()), scratch);
+            }
+        }
+        let exit = output.advance(1024, || unreachable!(), |_, _| unreachable!());
+        assert!(matches!(
+            exit.notice,
+            Some(OutputNotice::Exited { code: Some(23), .. })
         ));
     }
 

@@ -113,6 +113,18 @@ pub struct OutputFragment<'a> {
     pub quarantined: bool,
 }
 
+// Reclaim substantial slack only at a quarter full or less.
+fn compact_sparse<T>(storage: &mut VecDeque<T>) {
+    const MIN_RECLAIM_BYTES: usize = 16 * 1024;
+    let unused = storage.capacity() - storage.len();
+    if storage.len() <= storage.capacity() / 4
+        && unused * std::mem::size_of::<T>() >= MIN_RECLAIM_BYTES
+    {
+        storage.shrink_to_fit();
+        storage.make_contiguous();
+    }
+}
+
 impl OutputBuffer {
     pub fn from_parts(bytes: Vec<u8>, origin: Option<OutputOrigin>) -> Self {
         let spans = if bytes.is_empty() {
@@ -154,35 +166,41 @@ impl OutputBuffer {
         self.append(&mut other);
     }
 
-    /// Fill a partial frame directly from one reader span. Keep the unread
-    /// suffix in its original allocation. Let append handle span merging,
-    /// unknown origins and provenance overflow.
+    /// Fill a partial frame without appending an entire read. An empty
+    /// frame can reuse scratch across a parked batch with several origins.
+    /// For a mixed frame keep append's handling of merges and overflow.
     #[cfg(all(unix, feature = "session-actor"))]
     pub(crate) fn try_fill_from(&mut self, other: &mut Self, budget: usize) -> bool {
         let take = budget.saturating_sub(self.len());
-        if take == 0
-            || take > other.len() / 2
-            || self.spans.len() >= MAX_ORIGIN_SPANS
-            || other.spans.len() != 1
-        {
+        if take == 0 || take >= other.len() {
             return false;
         }
-        let span = other.spans[0];
-        if span.origin.is_none()
-            || self
-                .spans
-                .back()
-                .is_some_and(|last| last.origin == span.origin)
-        {
-            return false;
+        if self.is_empty() {
+            // With no earlier bytes, split_off can copy a smaller suffix.
+            if take > other.len() / 2 {
+                return false;
+            }
+        } else {
+            // Appending a whole read and splitting again would copy the
+            // suffix twice, even when the frame takes most of the read.
+            if self.spans.len() >= MAX_ORIGIN_SPANS || other.spans.len() != 1 {
+                return false;
+            }
+            let origin = other.spans[0].origin;
+            if origin.is_none() || self.spans.back().is_some_and(|last| last.origin == origin) {
+                return false;
+            }
         }
 
         self.bytes.extend(&other.as_bytes()[..take]);
         self.bytes.make_contiguous();
-        self.spans.push_back(OriginSpan { len: take, ..span });
         other.bytes.drain(..take);
-        other.spans[0].offset += take;
-        other.spans[0].len -= take;
+        // A mixed frame can take nearly the whole read. Avoid retaining
+        // a large allocation for a tiny suffix until the next poll.
+        if take > other.len() {
+            compact_sparse(&mut other.bytes);
+        }
+        other.move_prefix_spans(take, &mut self.spans);
         true
     }
 
@@ -244,7 +262,13 @@ impl OutputBuffer {
             suffix
         };
         let mut left = VecDeque::new();
-        let mut remaining = at;
+        self.move_prefix_spans(at, &mut left);
+        Self {
+            bytes,
+            spans: std::mem::replace(&mut self.spans, left),
+        }
+    }
+    fn move_prefix_spans(&mut self, mut remaining: usize, left: &mut VecDeque<OriginSpan>) {
         while remaining > 0 {
             let span = self.spans.front_mut().unwrap();
             if span.len <= remaining {
@@ -260,26 +284,11 @@ impl OutputBuffer {
                 break;
             }
         }
-        Self {
-            bytes,
-            spans: std::mem::replace(&mut self.spans, left),
-        }
     }
     pub fn quarantine(&mut self) {
-        // A parked tail can outlive many frames. Reclaim substantial slack
-        // only at a quarter full or less, keeping ordinary splits cheap.
-        fn compact_parked<T>(storage: &mut VecDeque<T>) {
-            const MIN_RECLAIM_BYTES: usize = 16 * 1024;
-            let unused = storage.capacity() - storage.len();
-            if storage.len() <= storage.capacity() / 4
-                && unused * std::mem::size_of::<T>() >= MIN_RECLAIM_BYTES
-            {
-                storage.shrink_to_fit();
-                storage.make_contiguous();
-            }
-        }
-        compact_parked(&mut self.bytes);
-        compact_parked(&mut self.spans);
+        // A parked tail can outlive many frames.
+        compact_sparse(&mut self.bytes);
+        compact_sparse(&mut self.spans);
         for span in &mut self.spans {
             span.quarantined = true;
         }
@@ -375,6 +384,43 @@ mod tests {
         }
         assert!(!many.try_fill_from(&mut large, MAX_ORIGIN_SPANS + 1));
         assert_eq!(many.recycle_prefix().spans.capacity(), 0);
+    }
+
+    #[cfg(all(unix, feature = "session-actor"))]
+    #[test]
+    fn mixed_frame_does_not_retain_a_large_read_for_a_tiny_suffix() {
+        let mut source = OutputSource::default();
+        let mut prefix = source.batch(vec![1; 512], Instant::now());
+        let mut rest = source.batch(vec![2; 65536], Instant::now());
+        let origin = rest.spans[0].origin;
+        assert!(prefix.try_fill_from(&mut rest, 65536));
+        assert!(rest.bytes.capacity() <= 1024);
+        assert_eq!(rest.as_bytes(), &[2; 512]);
+        assert_eq!(rest.spans[0].offset, 65536 - 512);
+        assert_eq!(rest.spans[0].origin, origin);
+        assert!(!rest.spans[0].quarantined);
+    }
+
+    #[cfg(all(unix, feature = "session-actor"))]
+    #[test]
+    fn frame_scratch_preserves_mixed_origins_across_every_short_cut() {
+        let mut source = OutputSource::default();
+        let mut batch = source.batch(b"first".to_vec(), Instant::now());
+        batch.extend(OutputBuffer::from_parts(b"???".to_vec(), None));
+        batch.quarantine();
+        batch.extend(source.batch(b"last-origin".to_vec(), Instant::now()));
+        let mut frame = OutputBuffer::default();
+        for take in 1..=batch.len() / 2 {
+            let mut expected = batch.clone();
+            let suffix = expected.split_off(take);
+            let mut rest = batch.clone();
+            assert!(frame.try_fill_from(&mut rest, take));
+            assert_eq!(frame.bytes, expected.bytes);
+            assert_eq!(frame.spans, expected.spans);
+            assert_eq!(rest.bytes, suffix.bytes);
+            assert_eq!(rest.spans, suffix.spans);
+            frame = frame.recycle_prefix();
+        }
     }
 
     #[test]
