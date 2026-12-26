@@ -6,7 +6,10 @@ use super::{
     Vim9WorkbenchAction, MAX_ITEMS,
 };
 use serde::{Deserialize, Serialize};
-use std::path::{Component, Path};
+use std::{
+    fmt::Write as _,
+    path::{Component, Path},
+};
 
 const MAX_PICKS: usize = 8;
 const MAX_QUICKFIX_ITEMS: usize = 64;
@@ -126,6 +129,7 @@ pub struct Vim9FileItem {
 }
 
 const MAX_FILE_ITEMS: usize = 128;
+const MAX_FILE_ITEM_BYTES: usize = 64 * 1024;
 
 impl Vim9FileItem {
     fn valid(&self, lines: u64) -> bool {
@@ -148,8 +152,8 @@ impl Vim9FileItem {
                 .capabilities
                 .retain(|id| id != Vim9SimpleQuery::FILE_PICKER);
         }
-        let items = std::mem::take(&mut snapshot.file_items);
         if !Vim9SimpleQuery::file_results(snapshot) {
+            snapshot.file_items = Default::default();
             snapshot.capabilities.retain(|id| {
                 id != Vim9SimpleQuery::FILE_RESULTS
                     && id != Vim9SimpleQuery::FILE_PEEK
@@ -157,28 +161,42 @@ impl Vim9FileItem {
             });
             return;
         }
-        let mut remaining = 64 * 1024usize;
-        let mut seen = std::collections::HashSet::new();
-        snapshot.file_items = items
-            .iter()
-            .take(MAX_FILE_ITEMS)
-            .filter(|item| {
-                if !item.valid(snapshot.line_count) || !seen.insert(&item.fingerprint) {
-                    return false;
-                }
-                let bytes = item.label.len()
-                    + item.detail.len()
-                    + item.kind.len()
-                    + item.fingerprint.len()
-                    + item.actions.len() * 10;
-                let Some(left) = remaining.checked_sub(bytes) else {
-                    return false;
-                };
+        let items = &snapshot.file_items;
+        let mut remaining = MAX_FILE_ITEM_BYTES;
+        let mut backing_bytes = 0;
+        let mut seen = std::collections::HashSet::with_capacity(items.len().min(MAX_FILE_ITEMS));
+        let mut keep = [false; MAX_FILE_ITEMS];
+        let mut accepted = 0;
+        for (item, slot) in items.iter().zip(&mut keep) {
+            if !item.valid(snapshot.line_count) || !seen.insert(&item.fingerprint) {
+                continue;
+            }
+            let bytes = item.label.len()
+                + item.detail.len()
+                + item.kind.len()
+                + item.fingerprint.len()
+                + item.actions.len() * 10;
+            if let Some(left) = remaining.checked_sub(bytes) {
                 remaining = left;
-                true
-            })
-            .cloned()
-            .collect();
+                *slot = true;
+                accepted += 1;
+                backing_bytes += item.label.capacity()
+                    + item.detail.capacity()
+                    + item.kind.capacity()
+                    + item.fingerprint.capacity()
+                    + item.actions.capacity() * size_of::<Vim9FileAction>();
+            }
+        }
+        // Reuse a valid immutable snapshot unless spare capacity would
+        // keep an oversized provider allocation alive.
+        if accepted != items.len() || backing_bytes > MAX_FILE_ITEM_BYTES {
+            snapshot.file_items = items
+                .iter()
+                .zip(keep)
+                .filter_map(|(item, keep)| keep.then_some(item))
+                .cloned()
+                .collect();
+        }
     }
 
     // Match JVide's first-word filters. A symbol named test_login must
@@ -356,38 +374,66 @@ fn in_source(d: &Vim9Diagnostic, snapshot: &Vim9Snapshot) -> bool {
     d.filename == snapshot.file && (snapshot.line_count == 0 || d.line <= snapshot.line_count)
 }
 
-// Sort only references, preserving Vim's order for ties. Clone at most the
-// visible items even for a full snapshot of long paths or diagnostics.
-fn ranked<T>(items: &[T], limit: usize, score: impl Fn(&T) -> Option<u8>) -> Vec<&T> {
-    let mut matches: Vec<_> = items
-        .iter()
-        .take(MAX_ITEMS)
-        .filter_map(|item| score(item).map(|rank| (rank, item)))
-        .collect();
-    matches.sort_by_key(|pair| pair.0);
-    matches
-        .into_iter()
-        .take(limit.min(MAX_PICKS))
-        .map(|(_, item)| item)
-        .collect()
+// Keep only the visible references. Inserting after equal scores preserves
+// Vim's order, including ties at the cut-off. An exact hit cannot be beaten.
+fn ranked<T>(
+    items: &[T],
+    limit: usize,
+    mut score: impl FnMut(&T) -> Option<u8>,
+) -> impl Iterator<Item = &T> {
+    let limit = limit.min(MAX_PICKS);
+    let mut best = Vec::with_capacity(limit);
+    for item in items.iter().take(MAX_ITEMS) {
+        if best.len() == limit && best.last().is_none_or(|&(rank, _)| rank == 0) {
+            break;
+        }
+        let Some(rank) = score(item) else { continue };
+        let at = best.partition_point(|&(other, _)| other <= rank);
+        if at < limit {
+            if best.len() == limit {
+                best.pop();
+            }
+            best.insert(at, (rank, item));
+        }
+    }
+    best.into_iter().map(|(_, item)| item)
 }
 
-// Literal, case-insensitive terms can span the main label and its context.
-fn score(term: &str, words: &[&str], primary: &str, context: &str) -> Option<u8> {
-    if primary == term {
-        Some(0)
-    } else if primary.starts_with(term) {
-        Some(1)
-    } else if words.iter().all(|word| primary.contains(word)) {
-        Some(2)
-    } else if words
-        .iter()
-        .all(|word| primary.contains(word) || context.contains(word))
-    {
-        Some(3)
+// Lowercase a field as a whole so contextual mappings such as final sigma
+// never depend on adjacent fields in the search context.
+fn lowercase<'a>(buffer: &'a mut String, value: &str) -> &'a str {
+    if value.is_ascii() {
+        buffer.clear();
+        buffer.push_str(value);
+        buffer.make_ascii_lowercase();
     } else {
-        None
+        *buffer = value.to_lowercase();
     }
+    buffer
+}
+
+// Only prepare context if a query word is missing from the primary label.
+fn score<'a>(
+    term: &str,
+    words: &[&str],
+    primary: &str,
+    context: impl FnOnce() -> &'a str,
+) -> Option<u8> {
+    if primary == term {
+        return Some(0);
+    }
+    if primary.starts_with(term) {
+        return Some(1);
+    }
+    let mut missing = words
+        .iter()
+        .filter(|word| !primary.contains(**word))
+        .peekable();
+    if missing.peek().is_none() {
+        return Some(2);
+    }
+    let context = context();
+    missing.all(|word| context.contains(*word)).then_some(3)
 }
 
 fn severity(kind: &str) -> &str {
@@ -408,6 +454,9 @@ impl Vim9WorkbenchPick {
         };
         let term = term.to_lowercase();
         let words: Vec<_> = term.split_whitespace().collect();
+        let mut primary = String::new();
+        let mut context = String::new();
+        let mut field = String::new();
         match prefix {
             "[" | "@" if Vim9FileItem::available(snapshot, prefix == "@") => {
                 let items = &snapshot.file_items[..snapshot.file_items.len().min(MAX_FILE_ITEMS)];
@@ -418,16 +467,24 @@ impl Vim9WorkbenchPick {
                     {
                         return None;
                     }
-                    let context = format!(
-                        "{} {} {}:{}",
-                        row.kind,
-                        row.detail.to_lowercase(),
-                        row.line,
-                        row.column
-                    );
-                    score(&term, &words, &row.label.to_lowercase(), &context)
+                    // A bare "[" lists the first valid rows in provider order.
+                    if term.is_empty() {
+                        return Some(0);
+                    }
+                    let label = lowercase(&mut primary, &row.label);
+                    score(&term, &words, label, || {
+                        context.clear();
+                        let _ = write!(
+                            context,
+                            "{} {} {}:{}",
+                            row.kind,
+                            lowercase(&mut field, &row.detail),
+                            row.line,
+                            row.column
+                        );
+                        context.as_str()
+                    })
                 })
-                .into_iter()
                 .map(|item| Self::FileItem {
                     file_item: Box::new(item.clone()),
                     file: snapshot.file.clone(),
@@ -444,11 +501,10 @@ impl Vim9WorkbenchPick {
                     {
                         return None;
                     }
-                    let path = b.name.to_lowercase();
+                    let path = lowercase(&mut primary, &b.name);
                     let (_, name) = path.rsplit_once('/')?;
-                    score(&term, &words, name, &path)
+                    score(&term, &words, name, || path)
                 })
-                .into_iter()
                 .map(|b| Self::Buffer {
                     target_buffer: b.id,
                     target_name: b.name.clone(),
@@ -461,11 +517,14 @@ impl Vim9WorkbenchPick {
                     if !in_source(d, snapshot) || !valid_diagnostic(d) {
                         return None;
                     }
-                    let kind = d.kind.to_lowercase();
-                    let context = format!("{} {}:{}", severity(&kind), d.line, d.column);
-                    score(&term, &words, &d.text.to_lowercase(), &context)
+                    let label = lowercase(&mut primary, &d.text);
+                    score(&term, &words, label, || {
+                        context.clear();
+                        let kind = severity(lowercase(&mut field, &d.kind));
+                        let _ = write!(context, "{kind} {}:{}", d.line, d.column);
+                        context.as_str()
+                    })
                 })
-                .into_iter()
                 .map(|d| Self::Diagnostic {
                     diagnostic: d.clone(),
                 })
@@ -480,17 +539,20 @@ impl Vim9WorkbenchPick {
                     if !row.valid(&snapshot.root, list.count) {
                         return None;
                     }
-                    let kind = row.kind.to_lowercase();
-                    let context = format!(
-                        "{} {}:{}:{}",
-                        severity(&kind),
-                        row.file.to_lowercase(),
-                        row.line,
-                        row.column
-                    );
-                    score(&term, &words, &row.text.to_lowercase(), &context)
+                    let label = lowercase(&mut primary, &row.text);
+                    score(&term, &words, label, || {
+                        context.clear();
+                        context.push_str(severity(lowercase(&mut field, &row.kind)));
+                        let _ = write!(
+                            context,
+                            " {}:{}:{}",
+                            lowercase(&mut field, &row.file),
+                            row.line,
+                            row.column
+                        );
+                        context.as_str()
+                    })
                 })
-                .into_iter()
                 .map(|row| Self::Quickfix {
                     quickfix: Box::new(Vim9QuickfixPick {
                         list_id: list.list_id,
@@ -867,6 +929,66 @@ mod tests {
         assert_eq!(state.quickfix.count, 128);
         assert!(state.quickfix.items.is_empty());
         assert_eq!(state.quickfix.list_id, 0);
+    }
+
+    #[test]
+    fn bounded_ranking_matches_stable_sort_for_late_hits_and_ties() {
+        let items: Vec<_> = (0..MAX_ITEMS + 2).collect();
+        for seed in 0usize..8 {
+            let score = |&i: &usize| {
+                if i >= MAX_ITEMS - 1 {
+                    Some(0)
+                } else {
+                    (!(i + seed).is_multiple_of(5)).then_some(1 + ((i * 7 + seed) % 3) as u8)
+                }
+            };
+            let mut expected: Vec<_> = items
+                .iter()
+                .take(MAX_ITEMS)
+                .filter(|item| score(item).is_some())
+                .collect();
+            expected.sort_by_key(|item| score(item));
+            for limit in [0, 1, 3, MAX_PICKS, usize::MAX] {
+                let actual: Vec<_> = ranked(&items, limit, score).collect();
+                assert_eq!(actual, expected[..limit.min(MAX_PICKS)]);
+            }
+        }
+        let mut scored = 0;
+        let hits: Vec<_> = ranked(&items, 2, |_| {
+            scored += 1;
+            Some(0)
+        })
+        .collect();
+        assert_eq!(hits, [&0, &1]);
+        assert_eq!(scored, 2);
+    }
+
+    #[test]
+    fn mixed_case_diagnostic_filters_preserve_context_and_original_identity() {
+        let mut state = editor();
+        let sample = &state.diagnostics[0];
+        state.diagnostics = [("ΟΣ", "E"), ("test", "W"), ("İ.PY", "W"), ("I.PY", "E")]
+            .into_iter()
+            .map(|(text, kind)| Vim9Diagnostic {
+                text: text.into(),
+                kind: kind.into(),
+                ..sample.clone()
+            })
+            .collect();
+        for (query, index) in [
+            ("=error ος", 0),
+            ("=TEST warning", 1),
+            ("=i\u{307}.py 7:8", 2),
+            ("=I.PY error", 3),
+        ] {
+            assert_eq!(
+                Vim9WorkbenchPick::search(query, &state, 8),
+                [Vim9WorkbenchPick::Diagnostic {
+                    diagnostic: state.diagnostics[index].clone()
+                }]
+            );
+        }
+        assert!(Vim9WorkbenchPick::search("=i.py warning", &state, 8).is_empty());
     }
 
     #[test]

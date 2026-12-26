@@ -130,6 +130,39 @@ fn file_results_opt_out_and_remote_sessions_retain_only_the_vim_picker() {
 }
 
 #[test]
+fn valid_file_items_share_storage_until_filtering_or_compaction_is_needed() {
+    let mut state = editor();
+    let original = state.file_items.clone();
+    Vim9FileItem::bound_results(&mut state);
+    assert!(std::sync::Arc::ptr_eq(&original, &state.file_items));
+
+    let mut oversized = state.file_items.to_vec();
+    oversized[0].detail.reserve(128 * 1024);
+    state.file_items = oversized.into();
+    Vim9FileItem::bound_results(&mut state);
+    assert_eq!(state.file_items, original);
+    assert!(state.file_items[0].detail.capacity() < 1024);
+
+    let mut many = Vec::new();
+    for i in 0..140 {
+        let mut result = item("symbol", "example", "", '0');
+        result.fingerprint = format!("{i:064x}");
+        many.push(result);
+    }
+    state.file_items = many.clone().into();
+    Vim9FileItem::bound_results(&mut state);
+    assert_eq!(state.file_items.as_ref(), &many[..128]);
+
+    for result in &mut many {
+        result.label = "界".repeat(256);
+    }
+    state.file_items = many.clone().into();
+    Vim9FileItem::bound_results(&mut state);
+    let per_item = "symbol".len() + 3 * 256 + 64;
+    assert_eq!(state.file_items.as_ref(), &many[..64 * 1024 / per_item]);
+}
+
+#[test]
 fn received_file_items_require_a_local_provider_and_bounded_targets() {
     let mut state = editor();
     let mut malformed = state.file_items.to_vec();

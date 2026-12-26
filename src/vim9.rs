@@ -1154,26 +1154,31 @@ pub fn list_project_directory(path: &Path) -> io::Result<Vec<ProjectEntry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(path)?.take(1024) {
         let entry = entry?;
-        let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
+        let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
         let file_type = entry.file_type()?;
         let is_dir = file_type.is_dir() || (file_type.is_symlink() && entry.path().is_dir());
         if is_dir || file_type.is_file() || file_type.is_symlink() {
-            entries.push(ProjectEntry {
-                path: entry.path(),
-                name,
-                is_dir,
-            });
+            // Fold once per entry instead of allocating two lowercase
+            // names per comparison. Keep the original name for ties.
+            entries.push((
+                name.to_lowercase(),
+                ProjectEntry {
+                    path: entry.path(),
+                    name,
+                    is_dir,
+                },
+            ));
         }
     }
-    entries.sort_by(|a, b| {
+    entries.sort_unstable_by(|(left, a), (right, b)| {
         b.is_dir
             .cmp(&a.is_dir)
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| left.cmp(right))
             .then_with(|| a.name.cmp(&b.name))
     });
-    Ok(entries)
+    Ok(entries.into_iter().map(|(_, entry)| entry).collect())
 }
 
 fn set_disconnected(shared: &Mutex<Shared>, error: Option<String>) {
@@ -2698,6 +2703,35 @@ mod tests {
         assert_eq!(current.id, 300);
         assert!(current.modified);
         assert_eq!(snapshot.buffers[0].id, 1);
+    }
+
+    #[test]
+    fn project_navigation_preserves_case_ties_and_unicode_sorting() {
+        let scratch = Scratch::new();
+        for name in [
+            "m.rs",
+            "M.rs",
+            "é.rs",
+            "É.rs",
+            "İ.rs",
+            "i\u{307}.rs",
+            "alpha",
+        ] {
+            fs::write(scratch.0.join(name), "").unwrap();
+        }
+        // Use the names returned by the filesystem, which may normalize
+        // Unicode or collapse case variants.
+        let mut expected: Vec<_> = fs::read_dir(&scratch.0)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        expected.sort_by_key(|name| (name.to_lowercase(), name.clone()));
+        let names: Vec<_> = list_project_directory(&scratch.0)
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        assert_eq!(names, expected);
     }
 
     #[test]
