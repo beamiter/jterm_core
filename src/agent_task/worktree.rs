@@ -859,7 +859,7 @@ enum ManagedLocation {
     Either,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct CapturedBytes {
     bytes: Vec<u8>,
     truncated: bool,
@@ -1532,42 +1532,14 @@ fn run_command_with_timeout(
         }
     };
 
-    // Keep the direct child unreaped until both output readers have observed
-    // EOF. Its zombie PID anchors the private process-group identity, so a
-    // drain timeout can never signal a newly-reused PID/PGID. The Unix readers
-    // are nonblocking and share the same hard deadline, which also keeps a
-    // pipe-holding descendant from hanging the scoped joins forever.
-    let (stdout, stderr) = std::thread::scope(|scope| {
-        let stdout_reader =
-            scope.spawn(move || read_bounded_until(stdout, stdout_limit, deadline, cancel));
-        let stderr_reader =
-            scope.spawn(move || read_bounded_until(stderr, stderr_limit, deadline, cancel));
-        let stdout = stdout_reader
-            .join()
-            .map_err(|_| "Git stdout reader panicked".to_string())
-            .and_then(|result| result.map_err(|error| format!("cannot read Git stdout: {error}")));
-        let stderr = stderr_reader
-            .join()
-            .map_err(|_| "Git stderr reader panicked".to_string())
-            .and_then(|result| result.map_err(|error| format!("cannot read Git stderr: {error}")));
-        (stdout, stderr)
-    });
-
-    let (stdout, stdout_closed) = match stdout {
-        Ok(stdout) => stdout,
-        Err(error) => {
+    // Keep the leader unreaped until both pipes reach EOF. Its PID anchors
+    // the private process group even if a descendant outlives Git and keeps
+    // one of the pipes open until cancellation or timeout.
+    let captured = drain_output(stdout, stderr, stdout_limit, stderr_limit, deadline, cancel)
+        .inspect_err(|_| {
             let _ = kill_process_group_and_wait(&mut child);
-            return Err(error);
-        }
-    };
-    let (stderr, stderr_closed) = match stderr {
-        Ok(stderr) => stderr,
-        Err(error) => {
-            let _ = kill_process_group_and_wait(&mut child);
-            return Err(error);
-        }
-    };
-    if !stdout_closed || !stderr_closed {
+        })?;
+    let Some((stdout, stderr)) = captured else {
         let cleanup = kill_process_group_and_wait(&mut child).err();
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire)) {
             return Err(match cleanup {
@@ -1585,7 +1557,7 @@ fn run_command_with_timeout(
                 timeout.as_millis()
             ),
         });
-    }
+    };
     let status = wait_for_child(&mut child, label, timeout, deadline, cancel)?;
     Ok(ProcessOutput {
         status,
@@ -1601,6 +1573,8 @@ fn wait_for_child(
     deadline: Instant,
     cancel: Option<&AtomicBool>,
 ) -> Result<ExitStatus, String> {
+    #[cfg(target_os = "linux")]
+    let mut can_poll = true;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
@@ -1631,8 +1605,40 @@ fn wait_for_child(
                 None => format!("{label} timed out after {} ms", timeout.as_millis()),
             });
         }
-        std::thread::sleep(CHILD_POLL_INTERVAL.min(deadline.saturating_duration_since(now)));
+        // EOF can narrowly precede exit. Avoid charging a full sleep to
+        // each such command during a multi-step worktree inspection.
+        #[cfg(target_os = "linux")]
+        if can_poll {
+            can_poll = false;
+            if poll_child_exit(child.id(), deadline, cancel).is_ok() {
+                continue;
+            }
+        }
+        std::thread::sleep(
+            CHILD_POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now())),
+        );
     }
+}
+
+#[cfg(target_os = "linux")]
+fn poll_child_exit(pid: u32, deadline: Instant, cancel: Option<&AtomicBool>) -> io::Result<()> {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+    // SAFETY: pidfd_open takes a PID and flags by value. Use readiness
+    // only as a wakeup. Child::try_wait remains the sole normal reaper.
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: pidfd_open returned a fresh descriptor owned by this call.
+    let fd = unsafe { OwnedFd::from_raw_fd(fd as _) };
+    let mut exit = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    poll_until(std::slice::from_mut(&mut exit), deadline, cancel)?;
+    Ok(())
 }
 
 fn kill_process_group_and_wait(child: &mut Child) -> Result<(), String> {
@@ -1687,99 +1693,152 @@ fn kill_process_group_id(_child_id: u32) -> Result<(), String> {
     Ok(())
 }
 
+impl CapturedBytes {
+    fn append(&mut self, chunk: &[u8], limit: usize) {
+        let keep = chunk.len().min(limit.saturating_sub(self.bytes.len()));
+        self.bytes.extend_from_slice(&chunk[..keep]);
+        self.truncated |= keep < chunk.len();
+    }
+}
+
 #[cfg(any(test, not(unix)))]
 fn read_bounded(mut reader: impl Read, limit: usize) -> io::Result<CapturedBytes> {
-    let mut bytes = Vec::with_capacity(limit.min(READ_CHUNK_BYTES));
+    let mut captured = CapturedBytes::default();
     let mut chunk = [0_u8; READ_CHUNK_BYTES];
-    let mut truncated = false;
     loop {
         let read = reader.read(&mut chunk)?;
         if read == 0 {
-            break;
+            return Ok(captured);
         }
-        let keep = read.min(limit.saturating_sub(bytes.len()));
-        bytes.extend_from_slice(&chunk[..keep]);
-        truncated |= keep < read;
+        captured.append(&chunk[..read], limit);
     }
-    Ok(CapturedBytes { bytes, truncated })
 }
 
 #[cfg(unix)]
-fn read_bounded_until(
-    mut reader: impl Read + std::os::fd::AsRawFd,
-    limit: usize,
+fn poll_until(
+    descriptors: &mut [libc::pollfd],
     deadline: Instant,
     cancel: Option<&AtomicBool>,
-) -> io::Result<(CapturedBytes, bool)> {
-    let descriptor = reader.as_raw_fd();
-    // SAFETY: fcntl reads/updates flags on the owned pipe descriptor; the
-    // descriptor remains alive for the duration of this function.
-    let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFL) };
-    if flags < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: same live descriptor, preserving every existing status flag.
-    if unsafe { libc::fcntl(descriptor, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-
-    let mut bytes = Vec::with_capacity(limit.min(READ_CHUNK_BYTES));
-    let mut chunk = [0_u8; READ_CHUNK_BYTES];
-    let mut truncated = false;
+) -> io::Result<bool> {
     loop {
-        if cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire)) {
-            return Ok((CapturedBytes { bytes, truncated }, false));
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+            return Ok(false);
         }
-        let now = Instant::now();
-        if now >= deadline {
-            return Ok((CapturedBytes { bytes, truncated }, false));
+        let delay = if cancel.is_some() {
+            CHILD_POLL_INTERVAL.min(remaining)
+        } else {
+            remaining
+        };
+        let timeout = delay
+            .as_nanos()
+            .div_ceil(1_000_000)
+            .min(libc::c_int::MAX as u128);
+        // SAFETY: the slice is writable and all nonnegative descriptors
+        // remain owned by the caller throughout the call.
+        let result = unsafe {
+            libc::poll(
+                descriptors.as_mut_ptr(),
+                descriptors.len() as _,
+                timeout as _,
+            )
+        };
+        if result > 0 {
+            return Ok(Instant::now() < deadline
+                && !cancel.is_some_and(|flag| flag.load(Ordering::Acquire)));
         }
-        match reader.read(&mut chunk) {
-            Ok(0) => return Ok((CapturedBytes { bytes, truncated }, true)),
-            Ok(read) => {
-                let keep = read.min(limit.saturating_sub(bytes.len()));
-                bytes.extend_from_slice(&chunk[..keep]);
-                truncated |= keep < read;
+        if result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::Interrupted {
+                return Err(error);
             }
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                let delay = if cancel.is_some() {
-                    CHILD_POLL_INTERVAL.min(remaining)
-                } else {
-                    remaining
-                };
-                let timeout = delay
-                    .as_nanos()
-                    .div_ceil(1_000_000)
-                    .min(libc::c_int::MAX as u128) as libc::c_int;
-                let mut pipe = libc::pollfd {
-                    fd: descriptor,
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                // The owned nonblocking pipe is live and poll also wakes on
-                // EOF. Keep the existing cancellation check when supplied.
-                if unsafe { libc::poll(&mut pipe, 1, timeout) } < 0 {
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
-            }
-            Err(error) => return Err(error),
         }
     }
 }
 
+#[cfg(unix)]
+fn drain_output(
+    mut stdout: std::process::ChildStdout,
+    mut stderr: std::process::ChildStderr,
+    stdout_limit: usize,
+    stderr_limit: usize,
+    deadline: Instant,
+    cancel: Option<&AtomicBool>,
+) -> Result<Option<(CapturedBytes, CapturedBytes)>, String> {
+    use std::os::fd::AsRawFd;
+
+    let mut pipes = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    });
+    for pipe in &pipes {
+        // SAFETY: both descriptors refer to the owned read ends above.
+        let flags = unsafe { libc::fcntl(pipe.fd, libc::F_GETFL) };
+        if flags < 0 || unsafe { libc::fcntl(pipe.fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0
+        {
+            return Err(format!(
+                "cannot configure Git output: {}",
+                io::Error::last_os_error()
+            ));
+        }
+    }
+
+    let mut captured = [CapturedBytes::default(), CapturedBytes::default()];
+    let mut streams: [(&mut dyn Read, usize, &str); 2] = [
+        (&mut stdout, stdout_limit, "stdout"),
+        (&mut stderr, stderr_limit, "stderr"),
+    ];
+    let mut chunk = [0_u8; READ_CHUNK_BYTES];
+    while pipes.iter().any(|pipe| pipe.fd >= 0) {
+        if !poll_until(&mut pipes, deadline, cancel)
+            .map_err(|error| format!("cannot poll Git output: {error}"))?
+        {
+            return Ok(None);
+        }
+        // Service both ready streams once per pass. A busy stdout must not
+        // starve stderr or postpone the deadline. POLLHUP can still carry
+        // buffered data, so only a zero-length read retires a descriptor.
+        for (i, pipe) in pipes.iter_mut().enumerate() {
+            if pipe.fd < 0 || pipe.revents == 0 {
+                continue;
+            }
+            let (ref mut reader, limit, name) = streams[i];
+            match reader.read(&mut chunk) {
+                Ok(0) => pipe.fd = -1,
+                Ok(n) => captured[i].append(&chunk[..n], limit),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock
+                    ) => {}
+                Err(error) => return Err(format!("cannot read Git {name}: {error}")),
+            }
+        }
+    }
+    let [stdout, stderr] = captured;
+    Ok(Some((stdout, stderr)))
+}
+
 #[cfg(not(unix))]
-fn read_bounded_until(
-    reader: impl Read,
-    limit: usize,
+fn drain_output(
+    stdout: std::process::ChildStdout,
+    stderr: std::process::ChildStderr,
+    stdout_limit: usize,
+    stderr_limit: usize,
     _deadline: Instant,
     _cancel: Option<&AtomicBool>,
-) -> io::Result<(CapturedBytes, bool)> {
-    read_bounded(reader, limit).map(|captured| (captured, true))
+) -> Result<Option<(CapturedBytes, CapturedBytes)>, String> {
+    std::thread::scope(|scope| {
+        let reader = scope.spawn(move || read_bounded(stdout, stdout_limit));
+        let stderr = read_bounded(stderr, stderr_limit);
+        let stdout = reader
+            .join()
+            .map_err(|_| "Git stdout reader panicked".to_string())?
+            .map_err(|error| format!("cannot read Git stdout: {error}"))?;
+        let stderr = stderr.map_err(|error| format!("cannot read Git stderr: {error}"))?;
+        Ok(Some((stdout, stderr)))
+    })
 }
 
 fn bounded_diagnostic(bytes: Vec<u8>, limit: usize) -> String {
@@ -2356,6 +2415,81 @@ mod tests {
             !real.join("must-not-exist").exists(),
             "validation wrote through a symlinked ancestor"
         );
+    }
+
+    #[cfg(unix)]
+    fn output_command(script: &str) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn drains_both_pipes_past_the_capture_limit_and_keeps_the_last_bytes() {
+        // More than a typical pipe capacity on each side. Waiting for stdout
+        // EOF before reading stderr, or stopping at the cap, would deadlock.
+        let script = format!(
+            "i=0; while [ $i -lt 64 ]; do printf '{}'; printf '{}' >&2; \
+             i=$((i+1)); done; exec 1>&-; printf tail >&2; exit 17",
+            "o".repeat(4096),
+            "e".repeat(4096)
+        );
+        let output = run_command_with_timeout(
+            output_command(&script),
+            "two pipes",
+            37,
+            64 * 4096 + 4,
+            Duration::from_secs(5),
+            None,
+        )
+        .unwrap();
+        assert_eq!(output.status.code(), Some(17));
+        assert_eq!(output.stdout.bytes, [b'o'; 37]);
+        assert!(output.stdout.truncated);
+        assert_eq!(
+            output.stderr.bytes,
+            format!("{}tail", "e".repeat(64 * 4096)).as_bytes()
+        );
+        assert!(!output.stderr.truncated);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zero_capture_still_drains_the_remaining_stream_after_stderr_closes() {
+        let output = run_command_with_timeout(
+            output_command("exec 2>&-; printf final"),
+            "zero capture",
+            0,
+            0,
+            Duration::from_secs(5),
+            None,
+        )
+        .unwrap();
+        assert!(output.status.success());
+        assert!(output.stdout.bytes.is_empty() && output.stdout.truncated);
+        assert!(output.stderr.bytes.is_empty() && !output.stderr.truncated);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn closing_both_output_pipes_does_not_end_child_supervision() {
+        let started = Instant::now();
+        let error = run_command_with_timeout(
+            output_command("exec 1>&- 2>&-; exec sleep 5"),
+            "early EOF",
+            0,
+            0,
+            Duration::from_millis(100),
+            None,
+        )
+        .unwrap_err();
+        assert!(error.contains("timed out after 100 ms"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(2));
     }
 
     #[cfg(unix)]
