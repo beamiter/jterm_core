@@ -83,13 +83,14 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use fuzzy_matcher::skim::SkimMatcherV2;
-use fuzzy_matcher::FuzzyMatcher;
 use serde::Deserialize;
 
 use crate::ai::{AiCancellationToken, AiClient, Role, Turn};
 use crate::helper::TrustedHelper;
 use crate::review_input::{self, ReviewInputError};
+
+mod ranking;
+use ranking::{closest_command_word, rank_names};
 
 /// Budget for one proposed or edited command. Deliberately far below
 /// [`crate::review_input::MAX_REVIEW_INPUT_BYTES`]: a correction is one command
@@ -362,13 +363,19 @@ impl CorrectionPolicy {
     /// `compgen` (the sandbox PATH walk is refused there), so they are
     /// available by construction and re-probing each of up to
     /// [`MAX_RANKED_NAMES`] candidates across the bridge would buy nothing.
-    fn command_is_available(&self, name: &str) -> bool {
+    fn command_is_available(
+        &self,
+        name: &str,
+        cancellation: &AiCancellationToken,
+        deadline: Instant,
+    ) -> bool {
         match &self.evidence {
             LocalEvidence::Unavailable => false,
             LocalEvidence::Bridged { .. } => true,
             LocalEvidence::SameNamespace { search_path, .. } => search_path
                 .iter()
                 .filter(|directory| directory.is_absolute())
+                .take_while(|_| !cancellation.is_cancelled() && Instant::now() < deadline)
                 .any(|directory| crate::host::is_executable_file(&directory.join(name))),
         }
     }
@@ -482,11 +489,19 @@ pub fn classify_failure(command: &str, exit_code: i32, output: &str) -> Option<F
     // back to the command's first executable word instead of offering nothing.
     // Resolving that before the tool-suggestion branch also lets an explicit
     // suggestion name the missing executable as its offending token.
-    let command_not_found = extract_command_not_found(output).or_else(|| {
-        (exit_code == 127 || output_contains_any(output, &["未找到命令"]))
-            .then(|| first_executable(command))
-            .flatten()
-    });
+    let mut command_not_found = extract_command_not_found(output);
+    if command_not_found.is_none()
+        && (exit_code == 127 || output_contains_any(output, &["未找到命令"]))
+    {
+        if let Some(word) = first_executable(command) {
+            // The executable was identified. Falling through to closest_command_word
+            // could apply a tool suggestion to an unrelated argument.
+            if word.len() > MAX_NAME_BYTES {
+                return None;
+            }
+            command_not_found = Some(word.to_owned());
+        }
+    }
     let unknown_subcommand = extract_unknown_token(output, UNKNOWN_SUBCOMMAND_MARKERS);
     let unknown_option = extract_unknown_token(output, UNKNOWN_OPTION_MARKERS);
 
@@ -724,7 +739,7 @@ fn command_words(command: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn first_executable(command: &str) -> Option<String> {
+fn first_executable(command: &str) -> Option<&str> {
     command_words(command)
         .filter(|word| !word.is_empty())
         .filter(|word| !word.contains('='))
@@ -735,17 +750,6 @@ fn first_executable(command: &str) -> Option<String> {
                 "sudo" | "doas" | "env" | "command" | "nohup" | "time"
             )
         })
-        .map(str::to_string)
-}
-
-fn closest_command_word(command: &str, suggested: &str) -> Option<String> {
-    command_words(command)
-        .filter(|word| !word.is_empty() && !word.starts_with('-'))
-        .filter(|word| !matches!(*word, "sudo" | "doas" | "env" | "command"))
-        .min_by_key(|word| {
-            edit_distance(&word.to_ascii_lowercase(), &suggested.to_ascii_lowercase())
-        })
-        .map(str::to_string)
 }
 
 /// Raw argument spans, excluding unquoted command separators and redirection
@@ -894,100 +898,6 @@ fn replace_shell_word(command: &str, old: &str, new: &str) -> Option<String> {
 fn is_shell_word_character(character: char) -> bool {
     character.is_alphanumeric()
         || matches!(character, '_' | '-' | '+' | '.' | '/' | ':' | '@' | '%')
-}
-
-/// Optimal-string-alignment edit distance. Adjacent transpositions count as one
-/// edit, so common typing errors such as `gti` -> `git` rank naturally.
-fn edit_distance(left: &str, right: &str) -> usize {
-    let left = left.chars().collect::<Vec<_>>();
-    let right = right.chars().collect::<Vec<_>>();
-    let mut previous = (0..=right.len()).collect::<Vec<_>>();
-    let mut previous_previous = previous.clone();
-    for left_index in 1..=left.len() {
-        let mut current = vec![0; right.len() + 1];
-        current[0] = left_index;
-        for right_index in 1..=right.len() {
-            let cost = usize::from(left[left_index - 1] != right[right_index - 1]);
-            let mut distance = (previous[right_index] + 1)
-                .min(current[right_index - 1] + 1)
-                .min(previous[right_index - 1] + cost);
-            if left_index > 1
-                && right_index > 1
-                && left[left_index - 1] == right[right_index - 2]
-                && left[left_index - 2] == right[right_index - 1]
-            {
-                distance = distance.min(previous_previous[right_index - 2] + 1);
-            }
-            current[right_index] = distance;
-        }
-        previous_previous = previous;
-        previous = current;
-    }
-    previous[right.len()]
-}
-
-#[derive(Debug)]
-struct RankedName {
-    name: String,
-    distance: usize,
-    fuzzy_score: i64,
-    length_delta: usize,
-}
-
-/// Rank plausible replacements for `needle`, closest first.
-///
-/// The needle is re-bounded here even though `clean_error_token` already bounds
-/// it, because this function is also reachable with a name that came from a
-/// probe's stdout.
-fn rank_names(needle: &str, names: impl IntoIterator<Item = String>) -> Vec<String> {
-    let needle = needle.trim();
-    if needle.is_empty() || needle.len() > MAX_NAME_BYTES {
-        return Vec::new();
-    }
-    let normalized = needle.to_ascii_lowercase();
-    let max_distance = if normalized.chars().count() <= 7 {
-        2
-    } else {
-        3
-    };
-    let first = normalized.chars().next();
-    let matcher = SkimMatcherV2::default();
-    let mut seen = HashSet::new();
-    let mut ranked = Vec::new();
-    for name in names.into_iter().take(MAX_RANKED_INPUTS) {
-        let name = name.trim();
-        if name.is_empty() || name.len() > MAX_NAME_BYTES || name.eq_ignore_ascii_case(needle) {
-            continue;
-        }
-        let lower = name.to_ascii_lowercase();
-        if !seen.insert(lower.clone()) {
-            continue;
-        }
-        let distance = edit_distance(&normalized, &lower);
-        if distance > max_distance || (first != lower.chars().next() && distance > 1) {
-            continue;
-        }
-        ranked.push(RankedName {
-            name: name.to_string(),
-            distance,
-            fuzzy_score: matcher
-                .fuzzy_match(&lower, &normalized)
-                .unwrap_or(i64::MIN / 4),
-            length_delta: lower.chars().count().abs_diff(normalized.chars().count()),
-        });
-    }
-    ranked.sort_by(|left, right| {
-        left.distance
-            .cmp(&right.distance)
-            .then_with(|| right.fuzzy_score.cmp(&left.fuzzy_score))
-            .then_with(|| left.length_delta.cmp(&right.length_delta))
-            .then_with(|| left.name.cmp(&right.name))
-    });
-    ranked
-        .into_iter()
-        .take(MAX_RANKED_NAMES)
-        .map(|candidate| candidate.name)
-        .collect()
 }
 
 // ---------------------------------------------------------------------------
@@ -2773,14 +2683,15 @@ fn run_capture(
         .then(|| String::from_utf8_lossy(&output).into_owned())
 }
 
-/// Executable names available in the namespace the failed command ran in.
+/// Rank executable names available in the namespace the failed command ran in.
 ///
 /// The `bash` completion probe is tried first because it answers for the
 /// *right* namespace under a bridge; the directory walk is a fallback that is
 /// only meaningful when this process's PATH is that namespace. anvil and ember
 /// abandoned the probe under Flatpak and then also refused the walk, so a
 /// sandboxed anvil never offered a PATH-verified correction at all.
-fn list_path_commands(
+fn ranked_path_commands(
+    executable: &str,
     policy: &CorrectionPolicy,
     cancellation: &AiCancellationToken,
     deadline: Instant,
@@ -2797,19 +2708,24 @@ fn list_path_commands(
         cancellation,
         deadline,
     ) {
-        let commands = output
+        let mut commands = output
             .lines()
             .map(str::trim)
             .filter(|name| !name.is_empty() && name.len() <= MAX_NAME_BYTES)
-            .take(MAX_RANKED_INPUTS)
-            .map(str::to_string)
-            .collect::<Vec<_>>();
-        if !commands.is_empty() {
-            return commands;
+            .peekable();
+        // A successful probe with names is authoritative even if none match.
+        if commands.peek().is_some() {
+            return rank_names(executable, commands, || {
+                cancellation.is_cancelled() || Instant::now() >= deadline
+            });
         }
     }
 
-    search_path_executables(policy, cancellation, deadline)
+    rank_names(
+        executable,
+        search_path_executables(policy, cancellation, deadline),
+        || cancellation.is_cancelled() || Instant::now() >= deadline,
+    )
 }
 
 /// Executable names found by walking this process's own PATH.
@@ -2860,12 +2776,9 @@ fn resolve_path_command(
     cancellation: &AiCancellationToken,
     deadline: Instant,
 ) -> Option<CorrectionCandidate> {
-    let replacement = rank_names(
-        executable,
-        list_path_commands(policy, cancellation, deadline),
-    )
-    .into_iter()
-    .find(|candidate| policy.command_is_available(candidate))?;
+    let replacement = ranked_path_commands(executable, policy, cancellation, deadline)
+        .into_iter()
+        .find(|candidate| policy.command_is_available(candidate, cancellation, deadline))?;
     let command = replace_shell_word(original, executable, &replacement)?;
     let command = validate_candidate(Original(original), Candidate(&command)).ok()?;
     CorrectionCandidate::new(
@@ -2897,8 +2810,8 @@ fn resolve_apt_package(
         output
             .lines()
             .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .map(str::to_string),
+            .filter(|name| !name.is_empty()),
+        || cancellation.is_cancelled() || Instant::now() >= deadline,
     )
     .into_iter()
     .next()?;
@@ -2928,7 +2841,7 @@ pub fn deterministic_candidate(
         return None;
     }
     let command = request.command.as_str();
-    match &request.kind {
+    let candidate = match &request.kind {
         FailureKind::ExplicitSuggestion {
             offending,
             suggested,
@@ -2952,7 +2865,8 @@ pub fn deterministic_candidate(
         | FailureKind::CommandNotFound { .. }
         | FailureKind::UnknownSubcommand { .. }
         | FailureKind::UnknownOption { .. } => None,
-    }
+    };
+    candidate.filter(|_| !cancellation.is_cancelled() && Instant::now() < deadline)
 }
 
 /// The correction worker's whole job, off the UI thread: verified local
@@ -3437,6 +3351,34 @@ mod tests {
             "only the 16 KiB surface budget may reject this"
         );
         assert_eq!(classify_failure(&huge, 127, "command not found"), None);
+    }
+
+    #[test]
+    fn fallback_tokens_obey_the_name_budget_without_promoting_an_argument() {
+        let exact = "é".repeat(MAX_NAME_BYTES / 2);
+        let long = format!("{exact}x");
+        assert_eq!(
+            classify_failure(&format!("sudo {exact} status"), 127, ""),
+            Some(FailureKind::CommandNotFound {
+                executable: exact.clone()
+            })
+        );
+        assert_eq!(
+            classify_failure(&format!("sudo {long} status"), 127, ""),
+            None
+        );
+        assert_eq!(
+            classify_failure(&format!("sudo {long} gti"), 127, "did you mean 'git'?"),
+            None
+        );
+        assert_eq!(
+            classify_failure(
+                &format!("{long} status"),
+                1,
+                &format!("did you mean '{exact}'?")
+            ),
+            None
+        );
     }
 
     /// forge dropped the `MAX_NAME_BYTES` bound from `clean_error_token` while
@@ -7281,7 +7223,8 @@ mod tests {
         assert_eq!(
             rank_names(
                 "gti",
-                ["git", "gio", "gtk4-demo"].into_iter().map(str::to_string)
+                ["git", "gio", "gtk4-demo"].into_iter().map(str::to_string),
+                || false
             )
             .first()
             .map(String::as_str),
@@ -7292,7 +7235,8 @@ mod tests {
                 "fmpg",
                 ["fping", "ffmpeg", "fmpg-tools", "imagemagick"]
                     .into_iter()
-                    .map(str::to_string)
+                    .map(str::to_string),
+                || false
             )
             .first()
             .map(String::as_str),
@@ -7817,7 +7761,7 @@ mod tests {
             deadline
         )
         .is_none());
-        assert!(list_path_commands(&unavailable, &cancellation, deadline).is_empty());
+        assert!(ranked_path_commands("git", &unavailable, &cancellation, deadline).is_empty());
 
         // Stands in for forge's `flatpak-spawn --host --watch-bus /bin/sh -c
         // <launcher>` bridge, whose script `exec "$0" "$@"`s the helper name
@@ -7913,7 +7857,7 @@ mod tests {
             ),
         ] {
             assert!(search_path_executables(&policy, &cancellation, deadline).is_empty());
-            assert!(list_path_commands(&policy, &cancellation, deadline).is_empty());
+            assert!(ranked_path_commands("git", &policy, &cancellation, deadline).is_empty());
         }
 
         let _ = std::fs::remove_dir_all(&scratch);

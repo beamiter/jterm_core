@@ -152,6 +152,11 @@ v2 is selected only for a peer that has already advertised v2 support.
   context between widely separated edits in long command outputs. Logs with
   more than 128 edits can still align exactly when their changed region has
   at most 16,384 matching line pairs. Coarse results carry a visible notice.
+- Command correction ranks up to 50,000 executable or package names directly
+  from probe output. It reuses three rows of edit distances, including adjacent
+  transpositions, and keeps the best 12 results. Cancellation and deadline
+  checks discard partial rankings. Fallback names obey the same 256-byte
+  limit as names extracted from error messages.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.
