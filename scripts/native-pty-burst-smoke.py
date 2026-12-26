@@ -71,6 +71,9 @@ clock = burst.clock
 SPECIAL = {"Left": b"\x1b[D", "Right": b"\x1b[C", "Up": b"\x1b[A",
            "Down": b"\x1b[B", "BackSpace": b"\x7f", "Return": b"\r", "space": b" "}
 ALPHABET = "abcdefghijklm0123456789nopqrstuvwxyz"
+# A software-rendered client may deliver an in-flight frame after key-up.
+# Bound this by the PTY clock, independently of the longer burst timeout.
+RELEASE_GRACE_NS = 500_000_000
 
 
 def cases():
@@ -248,7 +251,11 @@ class WaylandKeys:
         self.focused()
         codes = [self.codes[key] for key in keys]
         stamps, acknowledged = [], []
-        deadline = clock() + timeout * 1_000_000_000
+        # Bound the entire dispatch as well as each drain. A slow series
+        # of successful compositor roundtrips must not consume the next
+        # group's whole PTY read budget.
+        budget = timeout * 1_000_000_000
+        dispatch_deadline = clock() + 2 * budget
         expected = 0
         for key, code in zip(keys, codes):
             # Sway's libwayland disconnects a client whose output queue
@@ -256,11 +263,14 @@ class WaylandKeys:
             # Bound in-flight input without consuming or resetting receipts:
             # trial() still checks the entire concatenated stream exactly.
             if path and stamps and len(stamps) % 48 == 0:
+                deadline = min(dispatch_deadline, clock() + budget)
                 while sum(len(data) for _, data in receive(path)[offset:]) < expected:
                     if clock() >= deadline:
                         raise TimeoutError(f"Wayland PTY stalled at a burst boundary ({expected} bytes)")
                     time.sleep(.005)
             stamps.append(clock())
+            if stamps[-1] >= dispatch_deadline:
+                raise TimeoutError("Wayland keyboard dispatch timed out")
             self.transition(code, True)
             self.transition(code, False)
             acknowledged.append(code)
@@ -309,17 +319,21 @@ def wayland_hold(board, path, number, offset, timeout):
         board.transition(board.codes["h"], False)
     # The last PTY read can precede the compositor's release acknowledgement
     # by several frames. Only a quiet interval *after* release counts.
-    chunks, held, quiet = read_until_quiet(path, offset, 3, timeout, since=clock())
+    released = clock()
+    chunks, held, quiet = read_until_quiet(path, offset, 3, timeout, since=released)
+    last_delay = max(0, chunks[-1][0] - released) if chunks else 0
     offset += len(chunks)
     # A following distinct key proves delivery resumed and catches repeats
     # arriving after the release, including when this is the final trial.
     board.inject(["z"], False)
     chunks, probe, settled = read_until_quiet(path, offset, 1, timeout)
-    valid = len(before_release) >= 3 and held == b"h" * len(held) and quiet
+    valid = len(before_release) >= 3 and held == b"h" * len(held)
     row = dict(case="hold", round=number, physical_presses=1, wayland_acks=1,
                before_release_hex=before_release.hex(), actual_hex=held.hex(),
-               hold_repeats=max(0, len(held) - 1), after_release_hex=probe.hex(),
-               hold_released=quiet and settled and probe == b"z", timeout_s=timeout)
+               hold_repeats=max(0, len(before_release) - 1), after_release_hex=probe.hex(),
+               release_ack_ns=released, last_input_after_release_ns=last_delay,
+               hold_released=quiet and last_delay <= RELEASE_GRACE_NS and settled and probe == b"z",
+               timeout_s=timeout)
     row["ok"] = valid and row["hold_released"]
     return row, offset + len(chunks)
 

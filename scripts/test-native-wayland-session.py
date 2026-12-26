@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Exercise the private compositor and native input clients without a frontend."""
 import argparse
+from contextlib import closing
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from PIL import Image
@@ -29,6 +32,22 @@ def check_workspace(expected):
         if time.monotonic() >= deadline:
             raise AssertionError(f"Input should focus workspace {expected}, got {focused}")
         time.sleep(.05)
+
+
+def check_keyboard_stream(output, client):
+    # Exercise the PTY driver's persistent keymap and per-transition ACKs.
+    # Use Sway itself as the recipient, including a release-only binding.
+    keys = runpy.run_path(str(Path(__file__).with_name("native-pty-burst-smoke.py")))["WaylandKeys"]
+    run("swaymsg", "-r", "bindsym h workspace number 45")
+    run("swaymsg", "-r", "bindsym --release z workspace number 46")
+    with closing(keys(SimpleNamespace(output=output, env=os.environ.copy()), client)) as keyboard:
+        keyboard.transition(keyboard.codes["h"], True)
+        check_workspace(45)
+        keyboard.transition(keyboard.codes["h"], False)
+        keyboard.transition(keyboard.codes["z"], True)
+        check_workspace(45)
+        keyboard.transition(keyboard.codes["z"], False)
+        check_workspace(46)
 
 
 def check_clipboard(output):
@@ -78,6 +97,7 @@ def probe(output, clients):
         check_workspace(43)
         run("wtype", "-k", "F24")
         check_workspace(44)
+        check_keyboard_stream(output, clients / "native-keyboard")
         check_clipboard(output)
         capture = output / "headless.png"
         run("grim", capture)
@@ -87,7 +107,7 @@ def probe(output, clients):
             image.verify()
     if runtime.exists():
         raise AssertionError("Private socket directory survived teardown")
-    print("Private Sway, D-Bus, native keys, pointer, wtype, UTF-8 clipboard and grim passed")
+    print("Private Sway, D-Bus, native keys and key stream, pointer, wtype, UTF-8 clipboard and grim passed")
 
 
 if __name__ == "__main__":

@@ -70,12 +70,41 @@ class WaylandTests(unittest.TestCase):
     def test_hold_needs_real_pre_release_repeats_and_stops_before_next_key(self):
         row = self.hold()
         self.assertTrue(row["ok"])
-        self.assertEqual(row["hold_repeats"], 3)
+        self.assertEqual(row["hold_repeats"], 2)
         self.assertTrue(row["hold_released"])
         self.assertNotIn("expected_bytes", row)
         for bad in [dict(before=b"h", tail=b"hh"), dict(tail=b"\r"), dict(quiet=False),
                     dict(probe=b"hz"), dict(probe=b"zh"), dict(probe=b"")]:
             self.assertFalse(self.hold(**bad)["ok"], bad)
+
+    def test_release_needs_a_bounded_tail_even_if_the_probe_is_clean(self):
+        # Keep real polling/offset logic. The clock and PTY reader share
+        # monotonic timestamps, including a busy client draining late frames.
+        for tail_ms, accepted in [(0, True), (375, True), (500, True), (525, False), (1000, False)]:
+            now = 0
+            packets = [(0, b"h"), (150_000_000, b"h"), (175_000_000, b"h")]
+
+            def sleep(seconds):
+                nonlocal now
+                now += round(seconds * 1e9)
+
+            def transition(code, pressed):
+                if code == 35 and not pressed:
+                    packets.extend((now + ms * 1_000_000, b"h") for ms in range(25, tail_ms + 1, 25))
+                if code == 44 and pressed:
+                    packets.append((now, b"z"))
+
+            with self.subTest(tail_ms=tail_ms), mock.patch.object(raw, "clock", lambda: now), \
+                 mock.patch.object(raw.time, "sleep", sleep), mock.patch.object(self.board, "transition", transition), \
+                 mock.patch.object(raw, "receive", lambda _: [p for p in packets if p[0] <= now]):
+                row, end = raw.trial(self.board, self.path, "hold", ["h"], 1, 0, 12)
+                self.assertEqual(end, len(packets))
+                self.assertEqual(row["hold_repeats"], 2)
+                self.assertEqual(row["release_ack_ns"], 650_000_000)
+                self.assertEqual(row["last_input_after_release_ns"], tail_ms * 1_000_000)
+                self.assertEqual(row["after_release_hex"], b"z".hex())
+                self.assertEqual(row["hold_released"], accepted)
+                self.assertEqual(row["ok"], accepted)
 
     def test_quiet_before_keyup_cannot_count_as_post_release_quiet(self):
         held = [(0, b"hhh")]
@@ -110,6 +139,28 @@ class WaylandTests(unittest.TestCase):
         self.assertFalse(row["ok"])
         self.assertEqual(end, 3)
         self.assertEqual(row["expected_bytes"], row["received_bytes"])
+
+    def test_drain_budget_allows_slow_dispatch_but_burst_stays_bounded(self):
+        now = 0
+        packets = []
+
+        def sleep(seconds):
+            nonlocal now
+            now += round(seconds * 1e9)
+
+        def transition(code, pressed):
+            sleep(.010)
+            if not pressed:
+                packets.append((now + 1_000_000, b"a"))
+
+        with mock.patch.object(raw, "clock", lambda: now), mock.patch.object(raw.time, "sleep", sleep), \
+             mock.patch.object(self.board, "transition", transition), \
+             mock.patch.object(raw, "receive", lambda _: [p for p in packets if p[0] <= now]):
+            row, end = raw.trial(self.board, self.path, "test", ["a"] * 97, 1, 0, 1)
+            self.assertTrue(row["ok"])
+            self.assertEqual(end, 97)
+            with self.assertRaisesRegex(TimeoutError, "dispatch timed out"):
+                self.board.inject(["a"] * 128, False, path=self.path, offset=end, timeout=1)
 
 
 if __name__ == "__main__":
