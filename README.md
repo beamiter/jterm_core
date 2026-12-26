@@ -185,8 +185,10 @@ v2 is selected only for a peer that has already advertised v2 support.
   so migrated shell history and live OSC metadata resolve identically. Every
   physical line, including future-version and unknown additive events, is
   charged before parsing so ignored extensions cannot bypass the event budget.
-  A writer also checks that budget before emitting a separator or event, and an
-  exact-limit journal is left byte-for-byte unchanged when an append is refused.
+  The output writer reuses the physical line count from its locked lifecycle
+  scan. It skips unrelated payloads while checking all framing, including the
+  final newline, and rejects an incomplete snapshot. A refused append leaves
+  an exact-limit journal byte-for-byte unchanged.
   Successful appends sync their data, and a newly created journal additionally
   syncs its parent directory. A failure before the first event byte removes a
   newly created empty pathname; after any byte becomes visible, write or

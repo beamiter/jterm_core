@@ -27,7 +27,6 @@ use std::num::NonZeroUsize;
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -62,20 +61,6 @@ pub const MAX_RETAINED_EXECUTIONS: usize = 2_000;
 const MAX_JOURNAL_READ_BYTES: u64 = MAX_JOURNAL_FILE_BYTES + MAX_EVENT_LINE_BYTES as u64 + 1;
 const JOURNAL_LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 const JOURNAL_LOCK_POLL_INTERVAL: Duration = Duration::from_millis(5);
-
-#[derive(Debug)]
-struct AppendLineCountCache {
-    path: PathBuf,
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
-    scanned_bytes: u64,
-    newline_count: usize,
-    ends_with_newline: bool,
-}
-
-static APPEND_LINE_COUNT_CACHE: Mutex<Option<AppendLineCountCache>> = Mutex::new(None);
 
 #[derive(Debug)]
 struct CommitStateUnknown(String);
@@ -438,16 +423,15 @@ pub(crate) fn read_workspace_validation(
     }))
 }
 
-/// Extract only the fields that make a v1 Start an authoritative lifecycle
-/// barrier. Other Start fields are deliberately skipped here so a wrong type,
-/// unknown member, or oversized semantic value cannot leave an older record
-/// with the same valid correlation ID active.
-fn recognized_v1_start_id(line: &[u8]) -> Option<Cow<'_, str>> {
-    let identity = serde_json::from_slice::<EventIdentity<'_>>(line).ok()?;
-    (identity.event == "start"
-        && identity.jsh_execution_version == EXECUTION_JOURNAL_VERSION
-        && is_valid_jsh_execution_id(&identity.id))
-    .then_some(identity.id)
+impl<'a> EventIdentity<'a> {
+    // A v1 Start is a barrier even if the rest of its metadata is invalid.
+    // Only use this after the recursive duplicate-member preflight.
+    fn into_start_id(self) -> Option<Cow<'a, str>> {
+        (self.event == "start"
+            && self.jsh_execution_version == EXECUTION_JOURNAL_VERSION
+            && is_valid_jsh_execution_id(&self.id))
+        .then_some(self.id)
+    }
 }
 
 enum JournalMessage {
@@ -1281,13 +1265,6 @@ fn append_durability_error(stage: &str, error: io::Error) -> io::Error {
     )
 }
 
-fn append_post_write_error(stage: &str, error: io::Error) -> io::Error {
-    commit_state_unknown(
-        error.kind(),
-        format!("execution journal {stage} failed after writing; commit state is unknown: {error}"),
-    )
-}
-
 impl Drop for JournalFileLock {
     fn drop(&mut self) {
         if let Err(error) = unlock(&self.file) {
@@ -1397,10 +1374,20 @@ fn read_session_history_file_with_line_limit(
         if crate::bounded_json::validate_no_duplicate_members(&line).is_err() {
             continue;
         }
+        // This projection can only discard irrelevant payloads. Every Start
+        // must still compete for a global slot, including foreign Starts.
+        // Unknown shapes fall through to the normal validation path.
+        let identity = serde_json::from_slice::<EventIdentity<'_>>(&line).ok();
+        if identity.as_ref().is_some_and(|event| {
+            matches!(event.event.as_ref(), "output" | "finish" | "conflict")
+                && !matches!(records.peek(event.id.as_ref()), Some(Some(_)))
+        }) {
+            continue;
+        }
         // A recognized v1 Start with a valid ID is authoritative even when
         // strict decoding of its remaining metadata fails. Clear the old
         // lifecycle first so later Finish/Output events cannot bind to it.
-        if let Some(id) = recognized_v1_start_id(&line) {
+        if let Some(id) = identity.and_then(EventIdentity::into_start_id) {
             records.pop(id.as_ref());
         }
         let Ok(event) = serde_json::from_slice::<PersistedEvent>(&line) else {
@@ -1574,7 +1561,7 @@ fn read_bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Resul
             return Ok(saw_bytes.then_some(!oversized));
         }
         saw_bytes = true;
-        let newline = buffer.iter().position(|byte| *byte == b'\n');
+        let newline = memchr::memchr(b'\n', buffer);
         let consumed = newline.map_or(buffer.len(), |index| index + 1);
         if !oversized {
             // The public limit covers the JSON event, not its optional line
@@ -1583,6 +1570,12 @@ fn read_bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Resul
             // Discount a newline only when this chunk actually contains one.
             let payload_bytes = consumed.saturating_sub(usize::from(newline.is_some()));
             if line.len().saturating_add(payload_bytes) <= MAX_EVENT_LINE_BYTES {
+                // Avoid doubling a full payload buffer to hold its final LF.
+                if line.len() + consumed > line.capacity()
+                    && line.capacity() > MAX_EVENT_LINE_BYTES / 2
+                {
+                    line.reserve_exact(MAX_EVENT_LINE_BYTES + 1 - line.len());
+                }
                 line.extend_from_slice(&buffer[..consumed]);
             } else {
                 line.clear();
@@ -1598,7 +1591,7 @@ fn read_bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> io::Resul
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BoundOutputSnapshot {
-    Ready,
+    Ready { physical_lines: usize },
     ExactTerminal,
     Rejected,
 }
@@ -1679,6 +1672,10 @@ fn inspect_bound_output_snapshot(
     let mut output_conflicted = false;
     let mut matching_outputs = 0usize;
     let mut terminal_exact = false;
+    // The ASCII token grammar excludes quote, backslash and slash. The
+    // only JSON spelling other than the literal ID uses a Unicode escape.
+    // A negative match is enough to discard the line, never to accept it.
+    let id_finder = memchr::memmem::Finder::new(lifecycle.id.as_bytes());
 
     while let Some(within_limit) = read_bounded_line(&mut reader, &mut line)? {
         event_lines = event_lines.checked_add(1).ok_or_else(|| {
@@ -1696,12 +1693,22 @@ fn inspect_bound_output_snapshot(
         if !within_limit || !line.ends_with(b"\n") {
             return Ok(BoundOutputSnapshot::Rejected);
         }
+        if id_finder.find(&line).is_none() && memchr::memmem::find(&line, br"\u").is_none() {
+            continue;
+        }
         if crate::bounded_json::validate_no_duplicate_members(&line).is_err() {
+            continue;
+        }
+        let identity = serde_json::from_slice::<EventIdentity<'_>>(&line).ok();
+        if identity
+            .as_ref()
+            .is_some_and(|event| event.id != lifecycle.id)
+        {
             continue;
         }
 
         let decoded = serde_json::from_slice::<PersistedEvent>(&line).ok();
-        if recognized_v1_start_id(&line).as_deref() == Some(lifecycle.id.as_str()) {
+        if identity.and_then(EventIdentity::into_start_id).is_some() {
             active_lifecycle = false;
             lifecycle_finish = None;
             finish_conflicted = false;
@@ -1807,6 +1814,11 @@ fn inspect_bound_output_snapshot(
         }
     }
 
+    // A short read ending at a complete line is still an incomplete
+    // snapshot. A missing suffix could contain a replacement or conflict.
+    if reader.get_ref().limit() != 0 {
+        return Ok(BoundOutputSnapshot::Rejected);
+    }
     Ok(
         if !active_lifecycle || output_conflicted || finish_conflicted {
             BoundOutputSnapshot::Rejected
@@ -1826,7 +1838,9 @@ fn inspect_bound_output_snapshot(
             // is what proves this output belongs to the authoritative Start,
             // and `start_matches_lifecycle` has already checked all four of its
             // fields above.
-            BoundOutputSnapshot::Ready
+            BoundOutputSnapshot::Ready {
+                physical_lines: event_lines,
+            }
         },
     )
 }
@@ -1962,28 +1976,31 @@ fn append_encoded_event_to_path_with_line_limit_and_io_inner(
             None => open_or_create_journal_for_append(journal_path)?,
         };
         let current_len = journal.metadata()?.len();
-        if let Some(output) = bound_output {
-            if inspect_bound_output_snapshot(
+        // Binding already counted every physical line and required a final
+        // LF under this lock. Reusing that result avoids a second scan and
+        // cannot confuse an in-place rewrite with an unchanged prefix.
+        let (needs_separator, physical_lines) = if let Some(output) = bound_output {
+            let BoundOutputSnapshot::Ready { physical_lines } = inspect_bound_output_snapshot(
                 &mut journal,
                 current_len,
                 &output.lifecycle,
                 &output.event,
                 max_event_lines,
-            )? != BoundOutputSnapshot::Ready
-            {
+            )?
+            else {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "execution output does not match the current journal lifecycle",
                 ));
-            }
-        }
-        let needs_separator = if current_len == 0 {
-            false
+            };
+            (false, Some(physical_lines))
         } else {
-            journal.seek(SeekFrom::End(-1))?;
-            let mut last = [0_u8; 1];
-            journal.read_exact(&mut last)?;
-            last[0] != b'\n'
+            let mut last = *b"\n";
+            if current_len != 0 {
+                journal.seek(SeekFrom::End(-1))?;
+                journal.read_exact(&mut last)?;
+            }
+            (last[0] != b'\n', None)
         };
         let appended_bytes = encoded.len().saturating_add(usize::from(needs_separator));
         if !journal_append_within_bound(current_len, appended_bytes) {
@@ -1992,16 +2009,12 @@ fn append_encoded_event_to_path_with_line_limit_and_io_inner(
                 "jsh execution journal is awaiting lifecycle compaction",
             ));
         }
-        let exact_line_count = if current_len < max_event_lines as u64 {
-            None
-        } else {
-            Some(count_physical_lines_cached(
-                &mut journal,
-                journal_path,
-                current_len,
-            )?)
+        let at_line_limit = match physical_lines {
+            Some(count) => count >= max_event_lines,
+            None if current_len < max_event_lines as u64 => false,
+            None => count_physical_lines(&mut journal, current_len)? >= max_event_lines,
         };
-        if exact_line_count.is_some_and(|line_count| line_count >= max_event_lines) {
+        if at_line_limit {
             return Err(io::Error::new(
                 io::ErrorKind::FileTooLarge,
                 "jsh execution journal append exceeds its event-count limit",
@@ -2009,7 +2022,6 @@ fn append_encoded_event_to_path_with_line_limit_and_io_inner(
         }
         #[cfg(unix)]
         set_private_open_file_permissions(&journal)?;
-        invalidate_append_line_count_cache(journal_path)?;
         let mut written = 0;
         if needs_separator {
             // Match jsh's lifecycle writer: a crash may leave one incomplete
@@ -2032,10 +2044,6 @@ fn append_encoded_event_to_path_with_line_limit_and_io_inner(
                 written,
                 error,
             );
-        }
-        if let Some(line_count) = exact_line_count {
-            cache_completed_append(journal_path, &journal, line_count + 1)
-                .map_err(|error| append_post_write_error("line-count bookkeeping", error))?;
         }
         append_io
             .sync_data(&journal)
@@ -2111,33 +2119,11 @@ fn remove_created_empty_journal(journal_path: &Path, journal: &File) -> io::Resu
     fs::remove_file(journal_path)
 }
 
-fn count_physical_lines_cached(
-    journal: &mut File,
-    journal_path: &Path,
-    current_len: u64,
-) -> io::Result<usize> {
-    let metadata = journal.metadata()?;
-    let mut cache = APPEND_LINE_COUNT_CACHE
-        .lock()
-        .map_err(|_| io::Error::other("journal line-count cache is poisoned"))?;
-    let can_resume = cache.as_ref().is_some_and(|cached| {
-        cached.path == journal_path
-            && cached.scanned_bytes <= current_len
-            && same_cached_file(cached, &metadata)
-    });
-    let (offset, mut newline_count, mut ends_with_newline) = if can_resume {
-        let cached = cache.as_ref().expect("cache presence checked above");
-        (
-            cached.scanned_bytes,
-            cached.newline_count,
-            cached.ends_with_newline,
-        )
-    } else {
-        (0, 0, false)
-    };
-
-    journal.seek(SeekFrom::Start(offset))?;
-    let mut remaining = current_len.saturating_sub(offset);
+fn count_physical_lines(journal: &mut File, current_len: u64) -> io::Result<usize> {
+    journal.seek(SeekFrom::Start(0))?;
+    let mut remaining = current_len;
+    let mut newline_count = 0usize;
+    let mut ends_with_newline = false;
     let mut buffer = [0_u8; 64 * 1024];
     while remaining != 0 {
         let requested = usize::try_from(remaining.min(buffer.len() as u64)).unwrap_or(buffer.len());
@@ -2149,70 +2135,15 @@ fn count_physical_lines_cached(
             ));
         }
         newline_count = newline_count
-            .checked_add(buffer[..read].iter().filter(|byte| **byte == b'\n').count())
+            .checked_add(memchr::memchr_iter(b'\n', &buffer[..read]).count())
             .ok_or_else(|| io::Error::other("execution journal event count overflowed"))?;
         ends_with_newline = buffer[read - 1] == b'\n';
         remaining -= read as u64;
     }
 
-    *cache = Some(AppendLineCountCache {
-        path: journal_path.to_owned(),
-        #[cfg(unix)]
-        device: metadata.dev(),
-        #[cfg(unix)]
-        inode: metadata.ino(),
-        scanned_bytes: current_len,
-        newline_count,
-        ends_with_newline,
-    });
     newline_count
         .checked_add(usize::from(current_len != 0 && !ends_with_newline))
         .ok_or_else(|| io::Error::other("execution journal event count overflowed"))
-}
-
-#[cfg(unix)]
-fn same_cached_file(cache: &AppendLineCountCache, metadata: &fs::Metadata) -> bool {
-    cache.device == metadata.dev() && cache.inode == metadata.ino()
-}
-
-#[cfg(not(unix))]
-fn same_cached_file(_cache: &AppendLineCountCache, _metadata: &fs::Metadata) -> bool {
-    false
-}
-
-fn invalidate_append_line_count_cache(journal_path: &Path) -> io::Result<()> {
-    let mut cache = APPEND_LINE_COUNT_CACHE
-        .lock()
-        .map_err(|_| io::Error::other("journal line-count cache is poisoned"))?;
-    if cache
-        .as_ref()
-        .is_some_and(|cached| cached.path == journal_path)
-    {
-        *cache = None;
-    }
-    Ok(())
-}
-
-fn cache_completed_append(
-    journal_path: &Path,
-    journal: &File,
-    physical_lines: usize,
-) -> io::Result<()> {
-    let metadata = journal.metadata()?;
-    let mut cache = APPEND_LINE_COUNT_CACHE
-        .lock()
-        .map_err(|_| io::Error::other("journal line-count cache is poisoned"))?;
-    *cache = Some(AppendLineCountCache {
-        path: journal_path.to_owned(),
-        #[cfg(unix)]
-        device: metadata.dev(),
-        #[cfg(unix)]
-        inode: metadata.ino(),
-        scanned_bytes: metadata.len(),
-        newline_count: physical_lines,
-        ends_with_newline: true,
-    });
-    Ok(())
 }
 
 fn journal_append_within_bound(current_bytes: u64, event_bytes: usize) -> bool {
@@ -2923,6 +2854,90 @@ mod tests {
     }
 
     #[test]
+    fn bound_output_counts_the_current_contents_after_a_same_size_rewrite() {
+        let directory = TestDir::new("rewritten-journal");
+        let path = directory.0.join("executions.jsonl");
+        let current = lifecycle("jsh-rewritten");
+        let mut bytes = lifecycle_start_line(&current);
+        write_temporary_journal(&path, &bytes);
+        let (output, encoded) = encoded_bound_output(current, "text");
+        let append = || {
+            append_encoded_event_to_path_with_line_limit_and_io_inner(
+                &path,
+                &encoded,
+                3,
+                &SyncJournalAppendIo,
+                Some(&output),
+            )
+        };
+        append().unwrap();
+        // Replace the second record in place with two lines. Neither the
+        // inode nor the file size changes, but the physical budget is full.
+        bytes.resize(bytes.len() + encoded.len() - 2, b' ');
+        bytes.extend_from_slice(b"\n\n");
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(append().unwrap_err().kind(), io::ErrorKind::FileTooLarge);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn bound_output_requires_every_byte_of_the_locked_snapshot() {
+        let directory = TestDir::new("short-snapshot");
+        let path = directory.0.join("executions.jsonl");
+        let current = lifecycle("jsh-short");
+        let bytes = lifecycle_start_line(&current);
+        write_temporary_journal(&path, &bytes);
+        let output = bound_output(current, "text");
+        let mut file = open_existing_journal_for_append(&path).unwrap();
+        assert_eq!(
+            inspect_bound_output_snapshot(
+                &mut file,
+                bytes.len() as u64 + 1,
+                &output.lifecycle,
+                &output.event,
+                3,
+            )
+            .unwrap(),
+            BoundOutputSnapshot::Rejected
+        );
+    }
+
+    #[test]
+    fn bound_output_preserves_escaped_barriers_and_foreign_tail_framing() {
+        let directory = TestDir::new("escaped-bound-id");
+        let path = directory.0.join("executions.jsonl");
+        let current = lifecycle("job.1-x_y");
+        let mut bytes = lifecycle_start_line(&current);
+        let (output, encoded) = encoded_bound_output(current, "text");
+        let inspect = |contents: &[u8]| {
+            write_temporary_journal(&path, contents);
+            let mut file = open_existing_journal_for_append(&path).unwrap();
+            inspect_bound_output_snapshot(
+                &mut file,
+                contents.len() as u64,
+                &output.lifecycle,
+                &output.event,
+                10,
+            )
+            .unwrap()
+        };
+        let escaped = String::from_utf8(encoded)
+            .unwrap()
+            .replace("job.1-x_y", r"\u006aob\u002e1\u002dx\u005fy");
+        bytes.extend_from_slice(escaped.as_bytes());
+        assert_eq!(inspect(&bytes), BoundOutputSnapshot::ExactTerminal);
+        bytes.extend_from_slice(b"{\"event\":\"future\",\"id\":\"unrelated\"}\n");
+        assert_eq!(inspect(&bytes), BoundOutputSnapshot::Rejected);
+
+        let mut barrier = lifecycle_start_line(&output.lifecycle);
+        barrier.extend_from_slice(
+            br#"{"event":"start","id":"jo\u0062.1-x_y","rsh_execution_version":1,"extra":0}"#,
+        );
+        barrier.push(b'\n');
+        assert_eq!(inspect(&barrier), BoundOutputSnapshot::Rejected);
+    }
+
+    #[test]
     fn bound_output_snapshot_tracks_the_exact_current_start_generation() {
         let expected_lifecycle = lifecycle("jsh-bound-output");
         let expected = bound_output(expected_lifecycle.clone(), "captured");
@@ -2945,7 +2960,7 @@ mod tests {
 
         assert_eq!(
             inspect("matching-start", &start, &expected_lifecycle),
-            BoundOutputSnapshot::Ready
+            BoundOutputSnapshot::Ready { physical_lines: 1 }
         );
 
         let finish = b"{\"jsh_execution_version\":1,\"event\":\"finish\",\"id\":\"jsh-bound-output\",\"exit_code\":7,\"duration_ms\":2,\"cwd_after\":\"/after\",\"ended_at_ms\":3}\n";
@@ -2953,7 +2968,7 @@ mod tests {
         finished.extend_from_slice(finish);
         assert_eq!(
             inspect("finish-before-output", &finished, &expected_lifecycle),
-            BoundOutputSnapshot::Ready,
+            BoundOutputSnapshot::Ready { physical_lines: 2 },
             "a Finish does not close an empty Output slot: it is the ordinary \
              order, because the shell appends it in the statement after the D \
              mark the terminal is still parsing"
@@ -3003,7 +3018,7 @@ mod tests {
                 MAX_JOURNAL_EVENT_LINES,
             )
             .unwrap(),
-            BoundOutputSnapshot::Ready
+            BoundOutputSnapshot::Ready { physical_lines: 3 }
         );
 
         for (label, mut conflicting_start) in [
@@ -3987,6 +4002,14 @@ mod tests {
                 "an event exactly at the payload limit must be retained"
             );
             assert_eq!(line, bytes);
+            let mut chunked = BufReader::with_capacity(8192, bytes.as_slice());
+            let mut line = Vec::new();
+            assert_eq!(
+                read_bounded_line(&mut chunked, &mut line).unwrap(),
+                Some(true)
+            );
+            assert_eq!(line, bytes);
+            assert!(line.capacity() <= MAX_EVENT_LINE_BYTES + 1);
         }
 
         for terminated in [false, true] {
@@ -4333,8 +4356,8 @@ mod tests {
     }
 
     #[test]
-    fn peer_tail_growth_is_counted_once_by_the_append_cache() {
-        let root = TestDir::new("peer-line-cache");
+    fn peer_tail_growth_counts_each_physical_line_once() {
+        let root = TestDir::new("peer-line-count");
         let journal_path = root.0.join("executions.jsonl");
         let start = b"{\"jsh_execution_version\":1,\"event\":\"start\",\"id\":\"known\",\"session_id\":\"wanted\",\"seq\":1,\"command\":\"true\",\"cwd\":\"/\",\"started_at_ms\":1}\n";
         fs::write(&journal_path, start).unwrap();
@@ -4344,7 +4367,7 @@ mod tests {
         let mut observer = open_existing_journal_for_append(&journal_path).unwrap();
         let mut observed_len = observer.metadata().unwrap().len();
         assert_eq!(
-            count_physical_lines_cached(&mut observer, &journal_path, observed_len).unwrap(),
+            count_physical_lines(&mut observer, observed_len).unwrap(),
             1
         );
 
@@ -4353,7 +4376,7 @@ mod tests {
             .unwrap();
         observed_len = observer.metadata().unwrap().len();
         assert_eq!(
-            count_physical_lines_cached(&mut observer, &journal_path, observed_len).unwrap(),
+            count_physical_lines(&mut observer, observed_len).unwrap(),
             2
         );
         assert_eq!(
@@ -4366,7 +4389,7 @@ mod tests {
         peer.write_all(b"{\"malformed\":").unwrap();
         observed_len = observer.metadata().unwrap().len();
         assert_eq!(
-            count_physical_lines_cached(&mut observer, &journal_path, observed_len).unwrap(),
+            count_physical_lines(&mut observer, observed_len).unwrap(),
             3
         );
         assert_eq!(
@@ -4380,9 +4403,9 @@ mod tests {
         drop(peer);
         observed_len = observer.metadata().unwrap().len();
         assert_eq!(
-            count_physical_lines_cached(&mut observer, &journal_path, observed_len).unwrap(),
+            count_physical_lines(&mut observer, observed_len).unwrap(),
             3,
-            "a later LF terminates the cached tail instead of adding a line"
+            "a later LF terminates the existing tail instead of adding a line"
         );
         drop(observer);
 
