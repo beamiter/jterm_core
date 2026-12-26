@@ -36,7 +36,7 @@ import sys
 import tempfile
 import time
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 
 APPS = {"aether", "anvil", "ember", "forge", "frost"}
@@ -1507,6 +1507,49 @@ def collection_controls(desktop):
     return clipboard, sentinel, gesture, unchanged
 
 
+def excerpt_text(desktop, name):
+    # These fixture rows repeat "fn example_NNN() {}". Sample the code
+    # below the four highlighted lines, away from tabs and the scrollbar.
+    with Image.open(desktop.screenshot(name)) as frame:
+        w, h = frame.size
+        code = frame.crop((w * 72 // 100, h * 3 // 10, w * 94 // 100, h // 2))
+        text = code.convert("L").point(lambda luma: 255 if luma >= 100 else 0)
+    # Discard blank and partial WebKit frames and the opening indicator.
+    if text.histogram()[255] * 100 >= text.width * text.height:
+        return text
+
+
+def select_adjacent_excerpt(desktop, point, *, hover):
+    before = None
+    if isinstance(desktop, WaylandWindow):
+        before = wait_for(lambda: excerpt_text(desktop, "merge-before"),
+                          "rendered code before the second selection", desktop.app, timeout=8)
+    click_file_link(desktop, point, 1, hover=hover)
+    time.sleep(.65)
+    if before is None:
+        return
+
+    # Wayland can acknowledge a click before the new range has rendered.
+    # Both ranges share a tab. Wait for two matching frames where the
+    # digits changed across several rows but most of the code stayed put.
+    previous = None
+    ink = before.histogram()[255]
+
+    def settled():
+        nonlocal previous
+        current = excerpt_text(desktop, "merge-after")
+        stable = current is not None and current == previous
+        previous = current
+        if not stable or current.size != before.size:
+            return False
+        delta = ImageChops.difference(before, current)
+        bounds = delta.getbbox()
+        return (bounds is not None and bounds[3] - bounds[1] >= delta.height // 2
+                and ink // 50 < delta.histogram()[255] < ink // 3)
+
+    wait_for(settled, "the adjacent code range to finish rendering", desktop.app, timeout=8)
+
+
 def check_merge_excerpts(desktop, source, vim, system, *, hover=False):
     """Prove that 9 merges real slots while 0 leaves both ranges intact."""
     app = desktop.app
@@ -1540,10 +1583,8 @@ def check_merge_excerpts(desktop, source, vim, system, *, hover=False):
     desktop.key("Escape")
     time.sleep(.4)
     _, point = wait_for(lambda: file_links(desktop, "merge-links"), "adjacent link", app)
-    click_file_link(desktop, point, 1, hover=hover)
-    # Both links activate the same tab. Its position cannot be used as a
-    # witness for the new highlight. Verify the selection via its exact link.
-    time.sleep(.65)
+    select_adjacent_excerpt(desktop, point, hover=hover)
+    # Rendering is only a readiness check. Require the exact new highlight.
     expect("y", second, "second highlight")
     sentinel()
     gesture("a")

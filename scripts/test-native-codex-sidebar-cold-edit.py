@@ -239,6 +239,32 @@ class SidebarDisplayTests(unittest.TestCase):
                 self.assertEqual(desktop.method_calls, [
                     mock.call.click(483, 279), mock.call.click(492, 415)])
 
+    def test_wayland_second_excerpt_needs_stable_changed_code_after_one_click(self):
+        desktop = mock.Mock(spec=sidebar.WaylandWindow, app=None)
+        with tempfile.TemporaryDirectory() as folder:
+            def frame(name, shift, background=23):
+                path = Path(folder) / name
+                image = sidebar.Image.new("L", (500, 300), background)
+                draw = sidebar.ImageDraw.Draw(image)
+                for y in range(95, 150, 10):
+                    if shift is None:
+                        break
+                    draw.rectangle((370, y, 440, y + 2), fill=180)
+                    draw.rectangle((445 + shift, y, 448 + shift, y + 2), fill=220)
+                image.save(path)
+                return path
+
+            blank = frame("empty.png", None)
+            first = frame("first.png", 0)
+            shade = frame("shade.png", 0, background=59)
+            second = frame("second.png", 6)
+            frames = [blank, first, first, shade, blank, second, first, second, second]
+            desktop.screenshot.side_effect = frames
+            with mock.patch.object(sidebar.time, "sleep"):
+                sidebar.select_adjacent_excerpt(desktop, (492, 415), hover=False)
+            desktop.click.assert_called_once_with(492, 415)
+            self.assertEqual(desktop.screenshot.call_count, len(frames))
+
     def test_draft_wait_restarts_on_new_text_but_ignores_the_blinking_caret(self):
         desktop = mock.Mock(spec=sidebar.WaylandWindow)
         desktop.app = None
