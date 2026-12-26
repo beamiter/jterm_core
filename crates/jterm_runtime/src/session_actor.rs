@@ -20,6 +20,7 @@ use crate::{
 use crossbeam_channel::{bounded, select_biased, Receiver, Sender};
 use parking_lot::{Condvar, Mutex};
 use std::{
+    borrow::Cow,
     collections::VecDeque,
     fmt, io,
     num::NonZeroUsize,
@@ -462,10 +463,68 @@ enum WriteOrigin {
     Paste,
 }
 
+// Keep a short key or control sequence inside the existing Vec
+// footprint. Leave one word for the enum tag and one byte for the length.
+const INLINE_WRITE_BYTES: usize = 2 * std::mem::size_of::<usize>() - 1;
+
+enum WriteBytes {
+    Inline {
+        len: u8,
+        bytes: [u8; INLINE_WRITE_BYTES],
+    },
+    Heap(Vec<u8>),
+}
+
+impl WriteBytes {
+    fn new(data: Cow<'_, [u8]>) -> Self {
+        if data.len() > INLINE_WRITE_BYTES {
+            return Self::Heap(data.into_owned());
+        }
+        // Borrowed input needs no allocation. A small owned input releases
+        // its backing storage here instead of retaining it until PTY write.
+        let mut bytes = [0; INLINE_WRITE_BYTES];
+        bytes[..data.len()].copy_from_slice(&data);
+        Self::Inline {
+            len: data.len() as u8,
+            bytes,
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Inline { len, bytes } => &bytes[..usize::from(*len)],
+            Self::Heap(bytes) => bytes,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.as_slice().len()
+    }
+
+    fn extend_from_slice(&mut self, suffix: &[u8]) {
+        match self {
+            Self::Heap(bytes) => bytes.extend_from_slice(suffix),
+            Self::Inline { len, bytes } => {
+                let start = usize::from(*len);
+                let end = start + suffix.len();
+                if end <= INLINE_WRITE_BYTES {
+                    bytes[start..end].copy_from_slice(suffix);
+                    *len = end as u8;
+                } else {
+                    let mut data = Vec::with_capacity(end);
+                    data.extend_from_slice(&bytes[..start]);
+                    data.extend_from_slice(suffix);
+                    *self = Self::Heap(data);
+                }
+            }
+        }
+    }
+}
+
 struct WriteMessage {
     origin: WriteOrigin,
     reply_owner: Option<ReplyOwner>,
-    bytes: Vec<u8>,
+    bytes: WriteBytes,
     expires_at: Option<Instant>,
     charge: Charge,
     admitted_at: Option<Instant>,
@@ -645,7 +704,7 @@ impl WriteQueue {
         &self,
         state: &mut WriteQueueState,
         origin: WriteOrigin,
-        data: std::borrow::Cow<'_, [u8]>,
+        data: Cow<'_, [u8]>,
         reply_owner: Option<ReplyOwner>,
     ) -> Result<(), WriteError> {
         let size = data.len();
@@ -670,7 +729,7 @@ impl WriteQueue {
             state.pending.push_back(WriteMessage {
                 origin,
                 reply_owner,
-                bytes: data.into_owned(),
+                bytes: WriteBytes::new(data),
                 expires_at: self
                     .max_queue_wait
                     .and_then(|budget| Instant::now().checked_add(budget)),
@@ -703,7 +762,7 @@ impl WriteQueue {
     fn try_enqueue_input(
         &self,
         origin: WriteOrigin,
-        data: std::borrow::Cow<'_, [u8]>,
+        data: Cow<'_, [u8]>,
     ) -> Result<(), WriteError> {
         self.try_enqueue_owned_input(origin, data, None)
     }
@@ -711,7 +770,7 @@ impl WriteQueue {
     fn try_enqueue_owned_input(
         &self,
         origin: WriteOrigin,
-        data: std::borrow::Cow<'_, [u8]>,
+        data: Cow<'_, [u8]>,
         reply_owner: Option<ReplyOwner>,
     ) -> Result<(), WriteError> {
         if data.is_empty() {
@@ -1166,7 +1225,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     &pty,
                     &descriptor,
                     &queue,
-                    &message.bytes,
+                    message.bytes.as_slice(),
                     &mut offset,
                     message.reply_owner,
                 )
@@ -1178,7 +1237,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 queue.close();
             }
             let recovered = (message.origin == WriteOrigin::Paste)
-                .then(|| paste_closure(&message.bytes, offset))
+                .then(|| paste_closure(message.bytes.as_slice(), offset))
                 .flatten()
                 .map(|(open, close)| may_recover && try_close_paste(&pty, open, close));
             queue.finish(&message);

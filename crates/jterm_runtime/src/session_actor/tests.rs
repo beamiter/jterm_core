@@ -1,6 +1,81 @@
 use super::*;
 
 #[test]
+fn short_writes_use_the_existing_message_storage_and_retain_opaque_bytes() {
+    assert_eq!(
+        std::mem::size_of::<WriteBytes>(),
+        std::mem::size_of::<Vec<u8>>()
+    );
+    let queue = WriteQueue::new(WriteQueueLimits::PRODUCTION);
+    for len in 1..=INLINE_WRITE_BYTES + 1 {
+        let input: Vec<_> = (0..len).map(|i| (i * 73) as u8).collect();
+        let mut owned = Vec::with_capacity(4096);
+        owned.extend_from_slice(&input);
+        let storage = owned.as_ptr();
+        queue
+            .try_enqueue_input(WriteOrigin::User, input.as_slice().into())
+            .unwrap();
+        queue.try_enqueue(owned).unwrap();
+        for was_owned in [false, true] {
+            let message = queue.take().unwrap();
+            assert_eq!(message.bytes.as_slice(), input);
+            assert_eq!(
+                matches!(message.bytes, WriteBytes::Inline { .. }),
+                len <= INLINE_WRITE_BYTES
+            );
+            if was_owned && len > INLINE_WRITE_BYTES {
+                assert_eq!(message.bytes.as_slice().as_ptr(), storage);
+            }
+            queue.finish(&message);
+        }
+    }
+    assert_eq!(queue.drained(), Ok(true));
+}
+
+#[test]
+fn coalesced_writes_promote_only_after_admission_and_keep_one_charge() {
+    let budget = Arc::new(ProcessInputBudget::new(INLINE_WRITE_BYTES + 3, 1));
+    let mut queue =
+        WriteQueue::with_process_budget(WriteQueueLimits::PRODUCTION, Arc::clone(&budget));
+    queue.split = Some(SplitWriteLimits {
+        user_bytes: 128,
+        response_bytes: 128,
+        entries: 1,
+        coalesce_bytes: 128,
+    });
+    let prefix = [0xf1; INLINE_WRITE_BYTES - 1];
+    queue
+        .try_enqueue_input(WriteOrigin::User, prefix.as_slice().into())
+        .unwrap();
+    queue.try_enqueue(vec![0]).unwrap();
+    assert!(matches!(
+        queue.try_enqueue(vec![1, 2, 3]),
+        Err(WriteError::Full { .. })
+    ));
+    assert!(matches!(
+        queue.state.lock().pending[0].bytes,
+        WriteBytes::Inline { .. }
+    ));
+    assert_eq!(budget.usage().reserved_bytes, INLINE_WRITE_BYTES);
+    queue.try_enqueue(vec![1]).unwrap();
+    queue
+        .try_enqueue_input(WriteOrigin::User, [2].as_slice().into())
+        .unwrap();
+    let message = queue.take().unwrap();
+    assert!(matches!(message.bytes, WriteBytes::Heap(_)));
+    assert_eq!(
+        message.bytes.as_slice(),
+        [prefix.as_slice(), &[0, 1, 2]].concat()
+    );
+    assert_eq!(queue.state.lock().accounted_messages, 1);
+    queue.finish(&message);
+    assert_eq!(budget.usage().reserved_bytes, INLINE_WRITE_BYTES + 2);
+    drop(message);
+    assert_eq!(budget.usage().reserved_bytes, 0);
+    assert_eq!(queue.drained(), Ok(true));
+}
+
+#[test]
 fn shared_budget_counts_coalesced_and_in_flight_messages_and_reserves_replies() {
     let budget = Arc::new(ProcessInputBudget::new(20, 5));
     let first = WriteQueue::with_process_budget(WriteQueueLimits::PRODUCTION, Arc::clone(&budget));
@@ -25,7 +100,10 @@ fn shared_budget_counts_coalesced_and_in_flight_messages_and_reserves_replies() 
             ..
         })
     ));
-    assert_eq!(second.state.lock().pending[0].bytes, [2, 2, 2, 3, 3]);
+    assert_eq!(
+        second.state.lock().pending[0].bytes.as_slice(),
+        [2, 2, 2, 3, 3]
+    );
     assert_eq!(second.state.lock().accounted_messages, 1);
     second
         .try_enqueue_input(WriteOrigin::Reply, vec![5; 5].into())
@@ -369,7 +447,7 @@ fn write_queue_is_fifo_byte_bounded_and_keeps_inflight_accounted() {
 
     sender.try_send(vec![1; 8]).unwrap();
     let first = queue.take().unwrap();
-    assert_eq!(first.bytes, vec![1; 8]);
+    assert_eq!(first.bytes.as_slice(), [1; 8]);
 
     // pop 后仍计入 8 bytes；bulk 保留的 2-byte 交互区仍可接收短输入。
     sender.try_send(vec![2; 2]).unwrap();
@@ -385,7 +463,7 @@ fn write_queue_is_fifo_byte_bounded_and_keeps_inflight_accounted() {
 
     queue.finish(&first);
     let second = queue.take().unwrap();
-    assert_eq!(second.bytes, vec![2; 2]);
+    assert_eq!(second.bytes.as_slice(), [2; 2]);
     queue.finish(&second);
 
     let state = queue.state.lock();
@@ -490,7 +568,7 @@ fn split_write_queue_keeps_a_shared_fifo_with_independent_byte_caps() {
     queue.try_enqueue(b"ab".to_vec()).unwrap();
     queue.try_enqueue(b"c".to_vec()).unwrap();
     let user = queue.take().unwrap();
-    assert_eq!(user.bytes, b"abc");
+    assert_eq!(user.bytes.as_slice(), b"abc");
     queue
         .try_enqueue_input(WriteOrigin::Reply, b"1234567".as_slice().into())
         .unwrap();
@@ -501,14 +579,14 @@ fn split_write_queue_keeps_a_shared_fifo_with_independent_byte_caps() {
     ));
     queue.finish(&user);
     let response = queue.take().unwrap();
-    assert_eq!(response.bytes, b"1234567");
+    assert_eq!(response.bytes.as_slice(), b"1234567");
     assert!(matches!(
         queue.try_enqueue_input(WriteOrigin::Reply, b"x".as_slice().into()),
         Err(WriteError::Full { .. })
     ));
     queue.finish(&response);
     let last = queue.take().unwrap();
-    assert_eq!(last.bytes, b"de");
+    assert_eq!(last.bytes.as_slice(), b"de");
     queue.finish(&last);
     assert_eq!(queue.drained(), Ok(true));
 }
@@ -545,13 +623,13 @@ fn reserved_reply_entries_survive_user_saturation_and_keep_fifo_order() {
         queue.try_enqueue_input(WriteOrigin::Reply, b"x".as_slice().into()),
         Err(WriteError::Full { .. })
     ));
-    assert_eq!(in_flight.bytes, b"A");
+    assert_eq!(in_flight.bytes.as_slice(), b"A");
     queue.finish(&in_flight);
     let user = queue.take().unwrap();
-    assert_eq!(user.bytes, b"B");
+    assert_eq!(user.bytes.as_slice(), b"B");
     queue.finish(&user);
     let reply = queue.take().unwrap();
-    assert_eq!(reply.bytes, b"rep");
+    assert_eq!(reply.bytes.as_slice(), b"rep");
     queue.finish(&reply);
     assert_eq!(queue.drained(), Ok(true));
 }
@@ -1132,7 +1210,7 @@ fn owned_replies_keep_user_fifo_and_never_coalesce_different_destinations() {
     let mut seen = Vec::new();
     for _ in 0..4 {
         let message = queue.take().unwrap();
-        seen.push((message.reply_owner, message.bytes.clone()));
+        seen.push((message.reply_owner, message.bytes.as_slice().to_vec()));
         queue.finish(&message);
     }
     assert_eq!(
@@ -1174,7 +1252,10 @@ fn a_changed_reply_destination_cannot_bypass_entry_capacity() {
         ),
         Err(WriteError::Full { .. })
     ));
-    assert_eq!(queue.state.lock().pending.front().unwrap().bytes, b"R");
+    assert_eq!(
+        queue.state.lock().pending.front().unwrap().bytes.as_slice(),
+        b"R"
+    );
     queue.close();
 }
 
@@ -1347,11 +1428,11 @@ fn captured_output_extent_preserves_the_reply_receiver_through_slicing() {
     let queue = &actor.write_tx.queue;
     let reply = queue.take().unwrap();
     assert_eq!(reply.reply_owner, Some(owner));
-    assert_eq!(&*reply.bytes, b"REPLY");
+    assert_eq!(reply.bytes.as_slice(), b"REPLY");
     queue.finish(&reply);
     let key = queue.take().unwrap();
     assert_eq!(key.reply_owner, None);
-    assert_eq!(&*key.bytes, b"QUIT");
+    assert_eq!(key.bytes.as_slice(), b"QUIT");
     queue.finish(&key);
 }
 
