@@ -392,28 +392,59 @@ fn shifted_windows_keep_byte_charges_and_utf8_seams_after_eviction() {
 #[test]
 fn soft_join_preserves_hits_with_mixed_sampling() {
     let string = "mixed 😀 👩\u{200d}🔬 abc界e\u{301}X123 hello world --- 来自中文";
+    // Keep the actual join and queries small. Padding only the far ends
+    // avoids automatic full indexing even when both sides contain Unicode.
+    let padding = "x".repeat(FILTER_BITS * 8);
+    let variants = |end, text: &str| {
+        let sampled = Entry::build(end, true, text, RowWidths::default()).unwrap();
+        assert!(!sampled.all_offsets);
+        let mut refined = sampled;
+        refined.refine(text);
+        assert!(refined.all_offsets);
+        [sampled, refined]
+    };
     for split in string.char_indices().map(|(i, _)| i).skip(1) {
         let (left, right) = string.split_at(split);
+        let older = variants(64, &format!("{padding}{left}"));
+        let newer = variants(128, &format!("{right}{padding}"));
         for phase in 0..4 {
-            let mut older = Entry::build(64, true, left, RowWidths::default()).unwrap();
-            let mut newer = Entry::build(128, true, right, RowWidths::default()).unwrap();
-            if phase & 1 != 0 {
-                older.refine(left);
-            }
-            if phase & 2 != 0 {
-                newer.refine(right);
-            }
+            let older = &older[phase & 1];
+            let newer = &newer[phase >> 1];
             for (begin, _) in string.char_indices() {
                 for end in begin + MIN_QUERY..=string.len() {
                     if string.is_char_boundary(end) {
                         let query = &string.as_bytes()[begin..end];
                         assert!(
-                            !older.excludes(query, b"", Some(&newer)),
+                            !older.excludes(query, b"", Some(newer)),
                             "{phase} {split} {begin} {end}"
                         );
                     }
                 }
             }
+        }
+    }
+}
+
+fn scalar_trigrams(text: &[u8]) -> [u64; WORDS] {
+    let mut bits = [0; WORDS];
+    for bytes in text.windows(MIN_QUERY) {
+        let (slot, bit) = Entry::position(bytes);
+        bits[slot] |= bit;
+    }
+    bits
+}
+
+#[test]
+fn paired_trigrams_match_scalar_windows_at_every_byte_boundary() {
+    let text = "abcdef巾é👩\u{200d}💻\nX\0xyzzz".repeat(3);
+    let bytes = text.as_bytes();
+    // Reused suffixes can begin or end in the middle of a scalar.
+    for start in 0..=bytes.len() {
+        for end in start..=bytes.len() {
+            let part = &bytes[start..end];
+            let mut entry = Entry::default();
+            entry.index_trigrams(part);
+            assert_eq!(entry.bits, scalar_trigrams(part), "{start}..{end}");
         }
     }
 }
@@ -452,9 +483,7 @@ fn suffix_reuse_preserves_every_three_byte_word() {
             ..Entry::default()
         };
         fast.index_rows(text.as_bytes());
-        let mut full = Entry::default();
-        full.refine(&text);
-        assert_eq!(fast.bits, full.bits, "sample {n}");
+        assert_eq!(fast.bits, scalar_trigrams(text.as_bytes()), "sample {n}");
     }
 }
 

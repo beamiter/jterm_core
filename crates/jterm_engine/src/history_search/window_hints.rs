@@ -66,6 +66,11 @@ impl Entry {
             [a, b, c] => u32::from_le_bytes([*a, *b, *c, 0]),
             _ => u32::from_le_bytes(bytes.try_into().unwrap()),
         };
+        Self::word_position(word)
+    }
+
+    #[inline]
+    fn word_position(word: u32) -> (usize, u64) {
         let index = (word.wrapping_mul(0x9e37_79b1) >> 22) as usize;
         (index / 64, 1u64 << (index % 64))
     }
@@ -142,14 +147,17 @@ impl Entry {
 
     fn index_rows(&mut self, text: &[u8]) {
         self.all_offsets = true;
-        let mut tails = [0usize; 16];
+        // Widths are exact u8 counts here. Compact offsets let distinct
+        // row lengths reuse separate slots when their suffix hashes collide.
+        const _: () = assert!(SEARCH_ROWS * u8::MAX as usize <= u16::MAX as usize);
+        let mut tails = [0u16; 64];
         let mut start: usize = 0;
         for width in self.widths.0 {
             let end = start + usize::from(width);
             let mut until = end;
             if usize::from(width) >= SUFFIX_BYTES {
-                let key = Self::suffix_key(text, end);
-                let mut old = std::mem::replace(&mut tails[key], end);
+                let key = 4 * Self::suffix_key(text, end) + usize::from(width & 3);
+                let mut old = usize::from(std::mem::replace(&mut tails[key], end as u16));
                 while until >= start + SUFFIX_BYTES
                     && old >= SUFFIX_BYTES
                     && text[until - SUFFIX_BYTES..until] == text[old - SUFFIX_BYTES..old]
@@ -162,10 +170,7 @@ impl Entry {
             // byte. Only words wholly inside an earlier identical suffix
             // are redundant. Retain two bytes on each side of the change.
             let first = start.saturating_sub(MIN_QUERY - 1);
-            for bytes in text[first..(until + MIN_QUERY - 1).min(end)].windows(MIN_QUERY) {
-                let (word, bit) = Self::position(bytes);
-                self.bits[word] |= bit;
-            }
+            self.index_trigrams(&text[first..(until + MIN_QUERY - 1).min(end)]);
             start = end;
         }
         debug_assert_eq!(start, text.len());
@@ -175,9 +180,24 @@ impl Entry {
         // The old samples use a different word size.
         self.bits.fill(0);
         self.all_offsets = true;
-        for bytes in text.as_bytes().windows(MIN_QUERY) {
-            let (word, bit) = Self::position(bytes);
-            self.bits[word] |= bit;
+        self.index_trigrams(text.as_bytes());
+    }
+
+    // One four-byte load contains two adjacent three-byte words. Advance
+    // by two, keeping the overlap even when it falls inside a UTF-8 scalar.
+    #[inline]
+    fn index_trigrams(&mut self, mut text: &[u8]) {
+        while let Some(block) = text.first_chunk::<4>() {
+            let pair = u32::from_le_bytes(*block);
+            for word in [pair & 0x00ff_ffff, pair >> 8] {
+                let (slot, bit) = Self::word_position(word);
+                self.bits[slot] |= bit;
+            }
+            text = &text[2..];
+        }
+        if text.len() == MIN_QUERY {
+            let (slot, bit) = Self::position(text);
+            self.bits[slot] |= bit;
         }
     }
 
