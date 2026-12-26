@@ -172,7 +172,7 @@ fn equivalent_palette_changes_only_send_modified_rows_and_cursor() {
 }
 
 #[cfg(feature = "engine-projection")]
-fn check_recolored_rows(
+fn check_delta_rows(
     terminal: &mut jterm_engine::terminal::Terminal,
     changes: &[(&[u8], &[usize])],
 ) {
@@ -185,7 +185,7 @@ fn check_recolored_rows(
         let next = terminal.frame().unwrap();
         let packet = update(Some(&base), &next, "a", 1).unwrap();
         let Update::Delta { frame } = packet else {
-            panic!("a sparse color edit should not replace the entire viewport");
+            panic!("a sparse paint edit should not replace the entire viewport");
         };
         assert_eq!(frame.base_revision, base.stamp().revision as u32);
         assert_eq!(
@@ -224,7 +224,7 @@ fn palette_edits_merge_with_text_changes_without_resending_direct_rgb() {
             .as_bytes(),
         )
         .unwrap();
-    check_recolored_rows(
+    check_delta_rows(
         &mut terminal,
         &[
             (b"\x1b]4;1;#123456\x07", &[0, 2]),
@@ -243,13 +243,102 @@ fn default_foreground_background_and_reverse_only_repaint_dependent_rows() {
     terminal
         .feed(b"D\x1b[2;1H\x1b[31mABCD\x1b[3;1H\x1b[0;42mEFGH\x1b[4;1H\x1b[31mIJKL")
         .unwrap();
-    check_recolored_rows(
+    check_delta_rows(
         &mut terminal,
         &[
             (b"\x1b]10;#112233\x07", &[0, 2]),
             (b"\x1b]11;#445566\x07", &[0, 1]),
             (b"\x1b[?5h", &[0, 1, 2]),
             (b"\x1b[?5l", &[0, 1, 2]),
+        ],
+    );
+}
+
+#[cfg(feature = "engine-projection")]
+#[test]
+fn v3_metadata_redraws_only_send_the_cursor_and_revision() {
+    use jterm_engine::terminal::Terminal;
+    use jterm_protocol::{
+        engine_projection::{from_engine, update},
+        terminal::{MAX_CELLS, MAX_COLUMNS, MAX_ROWS},
+    };
+
+    let mut terminal = Terminal::new(MAX_ROWS, MAX_COLUMNS).unwrap();
+    let base = terminal.frame().unwrap();
+    // A full redraw with blinking printed spaces changes every engine row.
+    // V3 paints them exactly like the initial erase padding.
+    terminal.feed(b"\x1b[5m").unwrap();
+    terminal.feed(&vec![b' '; MAX_CELLS]).unwrap();
+    let next = terminal.frame().unwrap();
+    assert_eq!(base.changed_row_indices(&next).unwrap().len(), MAX_ROWS);
+    let full = from_engine(&next, "a", 1).unwrap();
+    assert_eq!(full.rows, from_engine(&base, "a", 1).unwrap().rows);
+    let packet = update(Some(&base), &next, "a", 1).unwrap();
+    let bytes = serde_json::to_vec(&packet).unwrap().len();
+    let snapshot = serde_json::to_vec(&Update::Snapshot { frame: full })
+        .unwrap()
+        .len();
+    println!("v3 metadata redraw: {bytes} bytes, full snapshot: {snapshot} bytes");
+    let Update::Delta { frame } = packet else {
+        panic!("equivalent paint should retain all rows");
+    };
+    assert!(frame.rows.is_empty());
+    assert_eq!(frame.base_revision, base.stamp().revision as u32);
+    assert_eq!(frame.revision, next.stamp().revision as u32);
+    assert_eq!(
+        (frame.cursor_row, frame.cursor_col),
+        (MAX_ROWS - 1, MAX_COLUMNS - 1)
+    );
+    assert!(frame.pending_wrap);
+    assert!(bytes < 512);
+}
+
+#[cfg(feature = "engine-projection")]
+#[test]
+fn v3_omits_unrepresented_styles_but_preserves_graphemes_and_visible_changes() {
+    let mut terminal = jterm_engine::terminal::Terminal::new(4, 12).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    terminal
+        .feed("\x1b[4:3;58;5;1mU\x1b[2;1H\x1b[me\u{301}\x1b[3;1HR".as_bytes())
+        .unwrap();
+    check_delta_rows(
+        &mut terminal,
+        &[
+            (b"\x1b[H\x1b[4:2;58;5;2mU", &[]),
+            (
+                "\x1b[2;1H\x1b[m\x1b]8;;https://example.test\x07e\u{301}\x1b]8;;\x07".as_bytes(),
+                &[],
+            ),
+            ("\x1b[2;1He\u{302}".as_bytes(), &[1]),
+            (b"\x1b[H\x1b[mU\x1b[3;1H\x1b[7mR", &[0, 2]),
+            (b"\x1b[3;1H\x1b[8;53mR", &[2]),
+            (b"\x1b[3;1H\x1b[28mR", &[2]),
+            (b"\x1b[3;1H\x1b[55mR", &[2]),
+        ],
+    );
+}
+
+#[cfg(feature = "engine-projection")]
+#[test]
+fn v3_resolves_both_palettes_when_color_sources_change() {
+    let mut terminal = jterm_engine::terminal::Terminal::new(4, 8).unwrap();
+    terminal.set_color_defaults(jterm_protocol::engine_projection::WIRE_COLOR_DEFAULTS);
+    terminal
+        .feed(b"\x1b[31mA\x1b[2;1HB\x1b[3;1H\x1b[7;44mC")
+        .unwrap();
+    check_delta_rows(
+        &mut terminal,
+        &[
+            // Keep A in its original red using RGB, while B and C follow OSC 4.
+            (
+                b"\x1b[H\x1b[0;38;2;205;49;49mA\x1b]4;1;#123456\x07",
+                &[1, 2],
+            ),
+            // Swap C's colors and disable inverse. V3 sees the same pair.
+            (b"\x1b[3;1H\x1b[34;41mC", &[]),
+            (b"\x1b[3;1H\x1b[31;44mC", &[2]),
+            (b"\x1b[H\x1b[0;31mA\x1b]104;1\x07", &[1, 2]),
         ],
     );
 }

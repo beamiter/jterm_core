@@ -7,7 +7,7 @@ use crate::terminal::{
 use jterm_engine::{
     colors::{ColorState, Rgb, TerminalDefaultColors},
     frame::CellFrame,
-    Color, CursorShape,
+    Color, CursorShape, StyleFlags, TerminalCell,
 };
 
 /// Resolve a host-owned immutable frame into paint-only values. No ANSI reaches JS.
@@ -54,6 +54,33 @@ pub fn cursor_shape(shape: CursorShape) -> WireCursorShape {
     }
 }
 
+// Share v3's lossy style mapping and inverse handling between comparison
+// and serialization. Other protocol versions can carry more attributes.
+fn wire_attributes(flags: StyleFlags, column: usize, cols: usize) -> (u8, u8, u8) {
+    let style = u8::from(flags.bold())
+        | (u8::from(flags.italic()) << 1)
+        | (u8::from(flags.underline() != jterm_engine::UnderlineStyle::None) << 2)
+        | (u8::from(flags.strikethrough()) << 3)
+        | (u8::from(flags.dim()) << 4);
+    let rendition = (u8::from(flags.concealed()) * protocol::RENDITION_CONCEALED)
+        | (u8::from(flags.overline()) * protocol::RENDITION_OVERLINE);
+    (cell_width(flags, column, cols), style, rendition)
+}
+
+fn wire_colors<T>(
+    cell: &TerminalCell,
+    colors: Option<&ColorState>,
+    resolve: impl Fn(Color, bool, Option<&ColorState>) -> T,
+) -> (T, T) {
+    let fg = resolve(cell.foreground, true, colors);
+    let bg = resolve(cell.background, false, colors);
+    if cell.flags.inverse() {
+        (bg, fg)
+    } else {
+        (fg, bg)
+    }
+}
+
 fn wire_row(frame: &CellFrame, index: usize, colors: Option<&ColorState>) -> Vec<WireCell> {
     let cols = frame.cols();
     let mut clusters = frame.row_clusters(index);
@@ -63,11 +90,8 @@ fn wire_row(frame: &CellFrame, index: usize, colors: Option<&ColorState>) -> Vec
         .iter()
         .enumerate()
         .map(|(column, c)| {
-            let mut fg = paint_color(c.foreground, true, colors);
-            let mut bg = paint_color(c.background, false, colors);
-            if c.flags.inverse() {
-                std::mem::swap(&mut fg, &mut bg);
-            }
+            let (foreground, background) = wire_colors(c, colors, paint_color);
+            let (width, style, rendition) = wire_attributes(c.flags, column, cols);
             let text = match next_cluster {
                 Some((at, text)) if at == column => {
                     next_cluster = clusters.next();
@@ -77,16 +101,11 @@ fn wire_row(frame: &CellFrame, index: usize, colors: Option<&ColorState>) -> Vec
             };
             WireCell {
                 text,
-                foreground: fg,
-                background: bg,
-                width: cell_width(c.flags, column, cols),
-                style: u8::from(c.flags.bold())
-                    | (u8::from(c.flags.italic()) << 1)
-                    | (u8::from(c.flags.underline() != jterm_engine::UnderlineStyle::None) << 2)
-                    | (u8::from(c.flags.strikethrough()) << 3)
-                    | (u8::from(c.flags.dim()) << 4),
-                rendition: (u8::from(c.flags.concealed()) * protocol::RENDITION_CONCEALED)
-                    | (u8::from(c.flags.overline()) * protocol::RENDITION_OVERLINE),
+                foreground,
+                background,
+                width,
+                style,
+                rendition,
             }
         })
         .collect()
@@ -271,17 +290,46 @@ pub fn same_cell_colors(before: Option<&ColorState>, after: Option<&ColorState>)
         || (0..=u8::MAX).all(|index| before.palette_color(index) == after.palette_color(index))
 }
 
+// Engine changes include wrapping, hyperlinks, underline colors and other
+// data absent from v3. Check candidates without allocating strings or cells.
+fn wire_row_changed(base: &CellFrame, frame: &CellFrame, index: usize, same_palette: bool) -> bool {
+    let old = &base.rows()[index].cells;
+    let new = &frame.rows()[index].cells;
+    if !same_palette || !std::sync::Arc::ptr_eq(old, new) {
+        let cols = frame.cols();
+        let before = cell_colors(base);
+        let after = cell_colors(frame);
+        for (column, (a, b)) in old.iter().zip(new.iter()).enumerate() {
+            if a.character != b.character
+                || (a.flags != b.flags
+                    && wire_attributes(a.flags, column, cols)
+                        != wire_attributes(b.flags, column, cols))
+            {
+                return true;
+            }
+            if (!same_palette
+                || a.foreground != b.foreground
+                || a.background != b.background
+                || a.flags.inverse() != b.flags.inverse())
+                && wire_colors(a, before, paint_rgb) != wire_colors(b, after, paint_rgb)
+            {
+                return true;
+            }
+        }
+    }
+    // Multi-scalar heads can change even when the row's cell storage is shared.
+    !base.row_clusters(index).eq(frame.row_clusters(index))
+}
+
 // A full replacement is sent as a standalone snapshot. Keep the common
 // unchanged-palette path on the engine's sparse row comparison.
 fn delta_rows(base: &CellFrame, frame: &CellFrame) -> Option<Vec<usize>> {
     let mut changed = base.changed_row_indices(frame).ok()?;
-    if changed.len() == frame.rows().len() {
-        return None;
-    }
     let before = cell_colors(base);
     let after = cell_colors(frame);
     if same_cell_colors(before, after) {
-        return Some(changed);
+        changed.retain(|&index| wire_row_changed(base, frame, index, true));
+        return (changed.len() < frame.rows().len()).then_some(changed);
     }
 
     // V3 embeds resolved RGB values. Check palette slots outside the cell
@@ -304,11 +352,14 @@ fn delta_rows(base: &CellFrame, frame: &CellFrame) -> Option<Vec<usize>> {
     for index in changed.drain(..) {
         dirty[index] = true;
     }
-    for (dirty, row) in dirty.iter_mut().zip(frame.rows()) {
-        *dirty = *dirty
-            || row.cells.iter().any(|cell| {
+    for (index, (dirty, row)) in dirty.iter_mut().zip(frame.rows()).enumerate() {
+        *dirty = if *dirty {
+            wire_row_changed(base, frame, index, false)
+        } else {
+            row.cells.iter().any(|cell| {
                 recolored(cell.foreground, foreground) || recolored(cell.background, background)
-            });
+            })
+        };
     }
     if !dirty.contains(&false) {
         return None;
@@ -318,6 +369,8 @@ fn delta_rows(base: &CellFrame, frame: &CellFrame) -> Option<Vec<usize>> {
 }
 
 /// Produce a v3 snapshot or delta from immutable frames for a native producer.
+/// Only rows whose v3 paint changed need to be sent. Apply cursor and revision
+/// fields even when a delta contains no rows.
 pub fn update(
     previous: Option<&CellFrame>,
     frame: &CellFrame,
