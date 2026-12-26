@@ -107,10 +107,17 @@ impl Emulator {
                     .lines
                     .extend((screen.rows..rows).map(|_| Row::default()));
             }
-            for row in &mut screen.lines {
-                if row.cells.len() > cols {
-                    row.cleanup_fragments(cols, cols);
-                    row.cells.truncate(cols);
+            // Only narrowing can change the lengths charged to history.
+            if cols < self.cols {
+                for (index, row) in screen.lines.iter_mut().enumerate() {
+                    if row.cells.len() > cols {
+                        if index < history {
+                            screen.history_cells -= row.cells.len() - cols;
+                        }
+                        row.cleanup_fragments(cols, cols);
+                        row.cells.truncate(cols);
+                    }
+                    row.trim_excess_capacity();
                 }
             }
             screen.rows = rows;
@@ -118,28 +125,10 @@ impl Emulator {
             screen.col = screen.col.min(cols - 1);
             screen.saved.row = screen.saved.row.min(rows - 1);
             screen.saved.col = screen.saved.col.min(cols - 1);
-            screen.history_cells = screen
-                .lines
-                .iter()
-                .take(history)
-                .map(|r| r.cells.len() + ROW_OVERHEAD_CELLS)
-                .sum();
-            while screen.history_len() > 0
-                && screen
-                    .history_cells
-                    .saturating_add(cols.saturating_mul(rows))
-                    > self.budget
-            {
-                if let Some(row) = screen.lines.pop_front() {
-                    screen.history_cells = screen
-                        .history_cells
-                        .saturating_sub(row.cells.len() + ROW_OVERHEAD_CELLS);
-                    self.head_dropped = true;
-                }
-            }
         }
         self.cols = cols;
         self.rows = rows;
+        self.enforce_budget();
         self.top = 0;
         self.bottom = rows - 1;
         let old_cols = self.tabstops.len();
@@ -163,7 +152,9 @@ impl Emulator {
         let mut scratch = super::AnsiScratch::default();
         for index in [NORMAL, ALTERNATE] {
             if index == ALTERNATE {
-                out.push_str("\x1b[?47h\x1b[2J");
+                // ED 2 uses the current background, which may still be
+                // the primary screen's saved cursor colour.
+                out.push_str("\x1b[?47h\x1b[0m\x1b[2J");
             }
             out.push_str("\x1b[?6l\x1b[?7l\x1b[4l\x1b(B\x1b)B\x0f");
             let screen = &self.screens[index];
@@ -189,18 +180,13 @@ impl Emulator {
                 }
             }
             // Saved and current cursors belong to each screen independently.
-            let saved = &screen.saved;
-            self.snapshot_cursor(
-                &mut out,
-                screen,
-                saved.row,
-                saved.col,
-                saved.pen,
-                saved.origin,
-                saved.charsets,
-                saved.shift_out,
-            );
+            self.snapshot_cursor(&mut out, &mut scratch, screen, screen.saved);
             out.push_str("\x1b7");
+            if screen.saved.pen.link != 0 {
+                // SGR 0 leaves OSC 8 active. Do not carry a saved link
+                // into the next cursor's pending-wrap repaint.
+                out.push_str("\x1b]8;;\x1b\\");
+            }
             for flags in self.keyboard.screen_stack(index == ALTERNATE) {
                 let _ = write!(out, "\x1b[>{flags}u");
             }
@@ -215,20 +201,7 @@ impl Emulator {
                 let _ = write!(out, "\x1b[1;{}H\x1bH", col + 1);
             }
         }
-        if self.top == 0 && self.bottom + 1 == self.rows {
-            // An attachment can be resized between sending and applying the snapshot.
-            out.push_str("\x1b[r");
-        } else {
-            let _ = write!(out, "\x1b[{};{}r", self.top + 1, self.bottom + 1);
-        }
-        let _ = write!(
-            out,
-            "\x1b[?6{}\x1b[?7{}\x1b[4{}\x1b[?69{}",
-            if self.origin { 'h' } else { 'l' },
-            if self.autowrap { 'h' } else { 'l' },
-            if self.insert { 'h' } else { 'l' },
-            if self.lr_margins { 'h' } else { 'l' }
-        );
+        let _ = write!(out, "\x1b[?69{}", if self.lr_margins { 'h' } else { 'l' });
         for (mode, set) in LIVE_MODES.iter().zip(self.live_modes) {
             if *mode != 2026 {
                 let _ = write!(out, "\x1b[?{mode}{}", if set { 'h' } else { 'l' });
@@ -236,16 +209,11 @@ impl Emulator {
         }
         out.push_str(if self.live_modes[2] { "\x1b=" } else { "\x1b>" });
         let _ = write!(out, "\x1b[{} q", self.cursor_style);
-        let screen = &self.screens[self.active];
         self.snapshot_cursor(
             &mut out,
-            screen,
-            screen.row,
-            screen.col,
-            self.pen,
-            self.origin,
-            self.charsets,
-            self.shift_out,
+            &mut scratch,
+            &self.screens[self.active],
+            self.current_cursor(),
         );
         let _ = write!(
             out,
@@ -261,26 +229,32 @@ impl Emulator {
         (out.len() <= limit).then_some(out)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn snapshot_cursor(
         &self,
         out: &mut String,
+        scratch: &mut super::AnsiScratch,
         screen: &Screen,
-        row: usize,
-        col: usize,
-        pen: Pen,
-        origin: bool,
-        charsets: [bool; 2],
-        shift_out: bool,
+        cursor: SavedCursor,
     ) {
-        use super::pen::{write_sgr_transition, SgrScratch};
         use std::fmt::Write as _;
-        let mut scratch = SgrScratch::default();
+        let SavedCursor {
+            row,
+            col,
+            pen,
+            origin,
+            charsets,
+            shift_out,
+        } = cursor;
+        if self.top == 0 && self.bottom + 1 == self.rows {
+            // A client can grow between sending and applying the snapshot.
+            // Leave its bottom margin at its own last row.
+            out.push_str("\x1b[r");
+        } else {
+            let _ = write!(out, "\x1b[{};{}r", self.top + 1, self.bottom + 1);
+        }
         let _ = write!(
             out,
-            "\x1b[{};{}r\x1b[?6{}\x1b[?7h\x1b[4l\x1b(B\x1b)B\x0f\x1b[0m",
-            self.top + 1,
-            self.bottom + 1,
+            "\x1b[?6{}\x1b[?7h\x1b[4l\x1b(B\x1b)B\x0f\x1b[0m",
             if origin { 'h' } else { 'l' }
         );
         let display_row = if origin {
@@ -294,7 +268,7 @@ impl Emulator {
             display_row + 1,
             col.min(self.cols - 1) + 1
         );
-        let mut from = Pen::default();
+        let mut style = super::RowPen::plain();
         if col >= self.cols {
             let cells = &screen.lines[screen.history_len() + row.min(screen.rows - 1)].cells;
             let mut at = self.cols - 1;
@@ -303,21 +277,15 @@ impl Emulator {
             }
             let _ = write!(out, "\x1b[{};{}H", display_row + 1, at + 1);
             if let Some(&cell) = cells.get(at) {
-                from = *self.tables.pen(cell.pen);
-                write_sgr_transition(out, &mut scratch, &Pen::default(), &from);
+                // Repainting the last glyph recreates pending wrap. Its
+                // hyperlink can differ from the cursor's current target.
+                style.select(out, scratch, &self.tables, cell.pen);
                 super::push_cell_text(out, &self.tables, cell);
             } else {
                 out.push(' ');
             }
         }
-        write_sgr_transition(out, &mut scratch, &from, &pen);
-        out.push_str("\x1b]8;");
-        out.push_str(if pen.link == 0 {
-            ";"
-        } else {
-            self.tables.link(pen.link)
-        });
-        out.push_str("\x1b\\");
+        style.transition(out, &mut scratch.sgr, &self.tables, &pen);
         let _ = write!(
             out,
             "\x1b({}\x1b){}{}",
@@ -466,22 +434,15 @@ impl Emulator {
             if bottom != self.rows - 1 {
                 self.set_hard_wrapped(bottom as isize);
             }
-            let first = self.scr().history_len();
-            for k in 0..amount {
-                let row = self.new_row(fill);
-                self.scr().lines.insert(first + bottom + 1 + k, row);
-            }
+            let row = self.new_row(fill);
+            let screen = self.scr();
+            let first = screen.history_len();
+            screen.insert_rows(first + bottom + 1, amount, row);
             self.freeze_into_history(first, amount);
         } else {
             self.set_hard_wrapped(top as isize - 1);
             self.set_hard_wrapped(bottom as isize);
-            for _ in 0..amount {
-                let row = self.new_row(fill);
-                let screen = self.scr();
-                let base = screen.history_len();
-                screen.lines.remove(base + top);
-                screen.lines.insert(base + bottom, row);
-            }
+            self.scroll_in_place(top, bottom + 1 - amount, amount, fill);
         }
     }
 
@@ -489,15 +450,24 @@ impl Emulator {
     /// history).
     fn scroll_down(&mut self, top: usize, bottom: usize, amount: usize, fill: bool) {
         let amount = amount.clamp(1, bottom - top + 1);
-        for _ in 0..amount {
-            let row = self.new_row(fill);
-            let screen = self.scr();
-            let base = screen.history_len();
-            screen.lines.remove(base + bottom);
-            screen.lines.insert(base + top, row);
-        }
+        self.scroll_in_place(bottom + 1 - amount, top, amount, fill);
         self.set_hard_wrapped(top as isize - 1);
         self.set_hard_wrapped(bottom as isize);
+    }
+
+    /// Drop a block at one margin and open a gap at the other. Drain
+    /// once so bulk operations do not repeatedly shift the same rows.
+    fn scroll_in_place(&mut self, drop_at: usize, add_at: usize, amount: usize, fill: bool) {
+        let row = self.new_row(fill);
+        let screen = self.scr();
+        let base = screen.history_len();
+        let (from, to) = (base + drop_at, base + add_at);
+        if amount == 1 {
+            screen.lines.remove(from);
+        } else {
+            screen.lines.drain(from..from + amount);
+        }
+        screen.insert_rows(to, amount, row);
     }
 
     /// Accounts for the `count` rows starting at `first` that just scrolled
@@ -512,6 +482,7 @@ impl Emulator {
         let tables = &self.tables;
         for row in screen.lines.range_mut(first..first + count) {
             row.trim_invisible_tail(|pen| tables.pen(pen).blank_is_visible());
+            row.trim_excess_capacity();
             screen.history_cells += row.cells.len() + ROW_OVERHEAD_CELLS;
         }
         self.enforce_budget();
@@ -1049,18 +1020,20 @@ impl Emulator {
 
     // ---- state -------------------------------------------------------
 
-    fn save_cursor(&mut self) {
-        let (pen, origin, charsets, shift_out) =
-            (self.pen, self.origin, self.charsets, self.shift_out);
-        let screen = self.scr();
-        screen.saved = SavedCursor {
+    fn current_cursor(&self) -> SavedCursor {
+        let screen = &self.screens[self.active];
+        SavedCursor {
             row: screen.row,
             col: screen.col,
-            pen,
-            origin,
-            charsets,
-            shift_out,
-        };
+            pen: self.pen,
+            origin: self.origin,
+            charsets: self.charsets,
+            shift_out: self.shift_out,
+        }
+    }
+
+    fn save_cursor(&mut self) {
+        self.scr().saved = self.current_cursor();
     }
 
     fn restore_cursor(&mut self) {

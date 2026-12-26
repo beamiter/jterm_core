@@ -157,6 +157,16 @@ impl Row {
             .map_or(0, |i| i + 1);
         self.cells.truncate(keep);
     }
+
+    /// The history budget charges the logical length. A row erased or
+    /// clipped after a full-width fill can still own thousands of cells
+    /// even when its length is zero. Keep ordinary vector growth slack,
+    /// but release disproportionate allocations before retaining the row.
+    pub(super) fn trim_excess_capacity(&mut self) {
+        if self.cells.capacity() > (2 * self.cells.len()).max(4) {
+            self.cells.shrink_to_fit();
+        }
+    }
 }
 
 /// DECSC state (VTE's `VteScreen::saved`).
@@ -215,6 +225,24 @@ impl Screen {
     pub(super) fn cursor_row_mut(&mut self) -> &mut Row {
         let r = self.row;
         self.row_mut(r)
+    }
+
+    /// Insert before an absolute deque index, preserving any rows below
+    /// the scroll region. Rotating the suffix out and back moves the
+    /// shorter side each time, even when the deque wraps in memory.
+    pub(super) fn insert_rows(&mut self, at: usize, count: usize, row: Row) {
+        if count == 1 {
+            self.lines.insert(at, row);
+        } else if at == 0 {
+            for row in std::iter::repeat_n(row, count) {
+                self.lines.push_front(row);
+            }
+        } else {
+            let tail = self.lines.len() - at;
+            self.lines.rotate_right(tail);
+            self.lines.extend(std::iter::repeat_n(row, count));
+            self.lines.rotate_left(tail);
+        }
     }
 
     /// Drops the whole scrollback (ED 3).

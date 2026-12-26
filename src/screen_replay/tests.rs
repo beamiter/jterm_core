@@ -3,13 +3,27 @@ use std::fmt::Write as _;
 
 #[test]
 fn live_snapshot_preserves_continuations_at_every_byte_boundary() {
-    let cases: [(&[u8], &[u8]); 6] = [
+    let cases: [(&[u8], &[u8]); 10] = [
         (b"12345678", b"XY"),
         ("中文abcd".as_bytes(), "汉Z".as_bytes()),
         (b"base\x1b[?1049h\x1b[2;2H\x1b[31mALT", b"!\x1b[?1049lN"),
         (b"a\x1b[2;4r\x1b[?6h\x1b[2;3H\x1b7\x1b[32mB", b"C\x1b8D"),
         (b"\x1b[3g\x1b[1;4H\x1bH\rX\tY", b"\rQ\tZ"),
         (b"\x1b[>1u\x1b[>0u\x1b=\x1b[?2004hK", b"\x1b[<1u!"),
+        // Repainting a pending wrap must use the last glyph's hyperlink
+        // even if OSC 8 has since selected another target.
+        (b"\x1b]8;;https://a\x1b\\abcdefgh", b"Z"),
+        (
+            "\x1b]8;;https://a\x1b\\abcdef界\x1b]8;;https://b\x1b\\".as_bytes(),
+            b"Z",
+        ),
+        // The saved cursor's colours and link cannot bleed onto the
+        // alternate screen or into the active cursor's final glyph.
+        (b"\x1b[41m\x1b7\x1b[m\x1b[?47hA", b"B"),
+        (
+            b"\x1b[?47h\x1b]8;;https://a\x1b\\\x1b7\x1b]8;;\x1b\\abcdefgh",
+            b"\x1b8X",
+        ),
     ];
     for (prefix, suffix) in cases {
         let all = [prefix, suffix].concat();
@@ -56,6 +70,9 @@ fn live_snapshot_restores_margins_when_the_viewport_grows_during_attach() {
         let scroll = b"\x1b[Hone\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\nseven";
         restored.feed(scroll);
         expected.feed(scroll);
+        // A wrong bottom margin can yield identical text with more of
+        // it in history and fewer lines still visible.
+        assert_eq!(restored.snapshot_ansi(), expected.snapshot_ansi());
         assert_eq!(restored.finish().to_plain(), expected.finish().to_plain());
     }
 }
@@ -744,6 +761,43 @@ fn scroll_regions_reverse_index_and_line_editing() {
 }
 
 #[test]
+fn bulk_region_scrolling_matches_single_steps_on_both_screens() {
+    for screen in ["", "\x1b[?47h"] {
+        for (top, bottom) in [(1, 9), (1, 5), (3, 8)] {
+            for op in ['S', 'T', 'L', 'M'] {
+                for count in [2, 4, 999] {
+                    let mut bulk = ScreenReplay::with_budget(8, 9, 180);
+                    let mut steps = ScreenReplay::with_budget(8, 9, 180);
+                    let setup = format!(
+                        "{screen}\x1b[HA\r\nB\r\nC\r\nD\r\nE\r\nF\r\nG\r\nH\r\nI\
+                         \x1b[{top};{bottom}r\x1b[{top};1H\x1b[44m"
+                    );
+                    for live in [&mut bulk, &mut steps] {
+                        // Start with a partially evicted deque.
+                        live.feed(&b"history\r\n".repeat(37));
+                        live.feed(setup.as_bytes());
+                    }
+                    bulk.feed(format!("\x1b[{count}{op}").as_bytes());
+                    steps.feed(
+                        format!("\x1b[{op}")
+                            .repeat(count.min(bottom - top + 1))
+                            .as_bytes(),
+                    );
+                    assert_eq!(
+                        bulk.snapshot_ansi(),
+                        steps.snapshot_ansi(),
+                        "screen={screen:?}, margins={top}..={bottom}, {count}{op}"
+                    );
+                    let (bulk, steps) = (bulk.finish(), steps.finish());
+                    assert_eq!(bulk.to_plain(), steps.to_plain());
+                    assert_eq!(bulk.to_ansi(), steps.to_ansi());
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn ed2_blanks_the_screen_and_ed3_drops_history() {
     let lines: String = (0..10).map(|i| format!("old {i}\r\n")).collect();
     // ED 2 keeps the history above the screen but blanks the screen.
@@ -870,6 +924,31 @@ fn blank_history_rows_are_charged_and_evicted() {
     );
     assert!(out.to_plain().ends_with("tail"));
     assert!(!out.to_plain().contains("head"));
+}
+
+#[test]
+fn erased_and_clipped_history_releases_full_width_storage() {
+    let short = 1 + emulator::ROW_OVERHEAD_CELLS;
+    let mut live = ScreenReplay::with_budget(MAX_COLS, 1, MAX_COLS + 32 * short);
+    live.feed(&b"\x1b[2Kx\r\n".repeat(32));
+    let screen = &live.emulator.screens[0];
+    assert_eq!(screen.history_cells, 32 * short);
+    assert!(!live.emulator.head_dropped);
+    for row in screen.lines.iter().take(32) {
+        assert!(row.cells.capacity() <= short);
+    }
+
+    let mut live =
+        ScreenReplay::with_budget(MAX_COLS, 1, 2 * MAX_COLS + emulator::ROW_OVERHEAD_CELLS);
+    live.feed(b"x\x1b[4096Gy\r\nz");
+    live.resize(1, 1);
+    let screen = &live.emulator.screens[0];
+    assert_eq!(screen.history_cells, short);
+    assert!(screen.lines[0].cells.capacity() <= short);
+    live.resize(MAX_COLS, 2);
+    assert!(live.emulator.head_dropped);
+    assert_eq!(live.emulator.screens[0].history_cells, 0);
+    assert_eq!(live.finish().to_plain(), "z");
 }
 
 #[test]
