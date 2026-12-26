@@ -496,28 +496,73 @@ fn retained_line_ranges(
     context: usize,
     mut keep: impl FnMut(&str) -> bool,
 ) -> Option<Vec<Range<usize>>> {
-    // Include the final, possibly empty line just like split('\n').
-    let ends: Vec<_> = memchr::memchr_iter(b'\n', text.as_bytes())
-        .chain(std::iter::once(text.len()))
-        .collect();
-    let line_start = |i: usize| if i == 0 { 0 } else { ends[i - 1] + 1 };
     let mut retained: Vec<Range<usize>> = Vec::new();
-    for (index, &end) in ends.iter().enumerate() {
-        if !keep(&text[line_start(index)..end]) {
-            continue;
-        }
-        let first = line_start(index.saturating_sub(context));
-        let last = ends[index.saturating_add(context).min(ends.len() - 1)];
+    let mut append = |first, last| {
         if let Some(previous) = retained.last_mut().filter(|range| first <= range.end + 1) {
             previous.end = last;
         } else {
             retained.push(first..last);
         }
-        if last == text.len() && retained.len() == 1 && retained[0].start == 0 {
-            return None; // Every line is already covered.
+    };
+    // Include the final, possibly empty line just like split('\n').
+    let ends = memchr::memchr_iter(b'\n', text.as_bytes()).chain(std::iter::once(text.len()));
+    let mut start = 0;
+    if context == 0 {
+        // With no neighboring lines to look up, keep only the matching runs.
+        for end in ends {
+            if keep(&text[start..end]) {
+                append(start, end);
+            }
+            start = end + 1;
+        }
+    } else {
+        let ends: Vec<_> = ends.collect();
+        for (index, &end) in ends.iter().enumerate() {
+            if keep(&text[start..end]) {
+                let first = if index > context {
+                    ends[index - context - 1] + 1
+                } else {
+                    0
+                };
+                let last = ends[index.saturating_add(context).min(ends.len() - 1)];
+                append(first, last);
+                if last == text.len() {
+                    break; // All later windows are contained in this one.
+                }
+            }
+            start = end + 1;
         }
     }
-    Some(retained)
+    (!matches!(retained.as_slice(), [all] if all.start == 0 && all.end == text.len()))
+        .then_some(retained)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LiteralCase {
+    Exact,
+    Ascii,
+    Unicode,
+}
+
+// Select the least conversion that can create a match for this lowercase
+// needle. Uncased text such as Han ideographs can be sought verbatim.
+// Non-ASCII lowercase mappings introduce ASCII only via the Kelvin sign
+// and capital dotted I. The latter emits i followed by U+0307, so its i
+// can match without the dot only at the end of the needle.
+fn literal_case(lower: &str) -> LiteralCase {
+    if lower.ends_with('i') {
+        return LiteralCase::Unicode;
+    }
+    let mut mode = LiteralCase::Exact;
+    for ch in lower.chars() {
+        match ch {
+            'k' | '\u{307}' => return LiteralCase::Unicode,
+            'a'..='z' => mode = LiteralCase::Ascii,
+            _ if ch.is_lowercase() => return LiteralCase::Unicode,
+            _ => {}
+        }
+    }
+    mode
 }
 
 /// Filter the same logical lines that the document presents. Offsets are
@@ -544,26 +589,29 @@ pub fn filter_archived_output(
     } else {
         let lower = (!case_sensitive).then(|| query.to_lowercase());
         let finder = memchr::memmem::Finder::new(lower.as_deref().unwrap_or(query));
+        let mode = lower.as_deref().map_or(LiteralCase::Exact, literal_case);
+        if mode == LiteralCase::Exact && finder.find(document.text.as_bytes()).is_none() {
+            return Ok((!invert).then(ArchivedText::default));
+        }
         let mut scratch = String::new();
         retained_line_ranges(&document.text, context, |line| {
-            let haystack = if case_sensitive {
-                line
-            } else if line.is_ascii() {
-                scratch.clear();
-                scratch.push_str(line);
-                scratch.make_ascii_lowercase();
-                &scratch
-            } else {
-                // A verbatim match of the *lowercase* needle survives
-                // lowercasing. On a miss convert the whole line, since
-                // final sigma depends on surrounding characters.
+            if mode == LiteralCase::Exact {
+                return finder.find(line.as_bytes()).is_some() ^ invert;
+            }
+            if !line.is_ascii() {
+                // A verbatim match of the lowercase needle survives lowercasing.
                 if finder.find(line.as_bytes()).is_some() {
                     return !invert;
                 }
-                scratch = line.to_lowercase();
-                &scratch
-            };
-            finder.find(haystack.as_bytes()).is_some() ^ invert
+                if mode == LiteralCase::Unicode {
+                    // Final sigma depends on surrounding characters.
+                    return finder.find(line.to_lowercase().as_bytes()).is_some() ^ invert;
+                }
+            }
+            scratch.clear();
+            scratch.push_str(line);
+            scratch.make_ascii_lowercase();
+            finder.find(scratch.as_bytes()).is_some() ^ invert
         })
     };
     let Some(retained) = retained else {
@@ -916,6 +964,76 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(inverse.text, "other");
+    }
+
+    #[test]
+    fn literal_case_covers_the_toolchains_non_ascii_lowercase_mappings() {
+        // Guard the shortcuts against changes to Rust's Unicode tables.
+        // A non-ASCII mapping must force full conversion for every output
+        // character, including either half of an expansion.
+        for ch in '\u{80}'..=char::MAX {
+            let lower = ch.to_lowercase();
+            if lower.clone().eq([ch]) {
+                continue;
+            }
+            for scalar in lower {
+                let mut buf = [0; 4];
+                assert!(
+                    literal_case(scalar.encode_utf8(&mut buf)) == LiteralCase::Unicode,
+                    "{ch:?}"
+                );
+                if scalar == 'i' {
+                    assert!(ch.to_lowercase().eq(['i', '\u{307}']));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn literal_filters_match_whole_line_lowercasing_across_scripts() {
+        let doc = ArchivedText {
+            text: "中文 I.PY\n中文 İ.py\nİ\nKelvin\nAΣ\nΑΣΑ\nÉ\n\n末行\n".into(),
+            ..ArchivedText::default()
+        };
+        let lines: Vec<_> = doc.text.split('\n').collect();
+        for query in [
+            "中文",
+            "失踪",
+            "中文 i.py",
+            "i",
+            "i.",
+            "\u{307}",
+            "K",
+            "Σ",
+            "ς",
+            "é",
+            "É\n",
+        ] {
+            let lower = query.to_lowercase();
+            for invert in [false, true] {
+                for context in [0, 1, 3, usize::MAX] {
+                    let mut keep = vec![false; lines.len()];
+                    for (i, line) in lines.iter().enumerate() {
+                        if line.to_lowercase().contains(&lower) ^ invert {
+                            let end = i.saturating_add(context).min(lines.len() - 1);
+                            keep[i.saturating_sub(context)..=end].fill(true);
+                        }
+                    }
+                    let expected = lines
+                        .iter()
+                        .zip(keep)
+                        .filter_map(|(line, keep)| keep.then_some(*line))
+                        .collect::<Vec<_>>();
+                    let actual =
+                        filter_archived_output(&doc, query, false, false, invert, context).unwrap();
+                    assert_eq!(
+                        actual.map(|doc| doc.text),
+                        (expected.len() < lines.len()).then(|| expected.join("\n")),
+                        "{query:?}, invert={invert}, context={context}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

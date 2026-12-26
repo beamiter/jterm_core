@@ -151,8 +151,9 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Finished output normalizes CRLF directly into the archived text buffer.
   Line filtering merges overlapping context ranges and keeps UTF-8 offsets
   in the original text until it remaps styles, hyperlinks and file reference
-  restrictions. Case-insensitive literal searches reuse an ASCII buffer and
-  lowercase non-ASCII lines only if the lowercase query has no exact match.
+  restrictions. Filters without context stream lines without indexing every
+  newline. Case-insensitive searches can match uncased queries such as Chinese
+  words directly and use full Unicode lowercasing when the query needs it.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
   context between widely separated edits in long command outputs. Logs with
   more than 128 edits can still align exactly when their changed region has
