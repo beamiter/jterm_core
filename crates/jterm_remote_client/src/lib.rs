@@ -345,8 +345,23 @@ pub struct Selection {
 struct Updates {
     latest: Option<Box<Snapshot>>,
     message: Option<String>,
+    failed: bool,
+    events_closed: bool,
     complete: bool,
     ending: bool,
+}
+
+impl Updates {
+    fn stopping(&self) -> bool {
+        self.ending || self.events_closed || self.complete
+    }
+
+    // Command feedback is transient. A session error must survive refresh()
+    // consuming the message before the helper's exit status is available.
+    fn fail(&mut self, message: String) {
+        self.failed = true;
+        self.message = Some(message);
+    }
 }
 
 struct Adapter {
@@ -371,7 +386,7 @@ impl Adapter {
                 let result = run_helper(command, receiver, Arc::clone(&worker));
                 let mut update = worker.lock().unwrap();
                 if let Err(error) = result {
-                    update.message = Some(if error.kind() == io::ErrorKind::NotFound {
+                    update.fail(if error.kind() == io::ErrorKind::NotFound {
                         "jwm-remote was not found on PATH.".into()
                     } else {
                         format!("Could not run jwm-remote: {error}")
@@ -451,11 +466,11 @@ fn run_helper(
     let reader = std::thread::Builder::new()
         .name("jwm-remote-controller-events".into())
         .spawn(move || {
-            if read_helper(BufReader::new(output), &reader_updates).is_err() {
-                let mut view = reader_updates.lock().unwrap();
-                view.message =
-                    Some("The installed jwm-remote uses an incompatible session protocol.".into());
-                view.ending = true;
+            let result = read_helper(BufReader::new(output), &reader_updates);
+            let mut view = reader_updates.lock().unwrap();
+            view.events_closed = true;
+            if result.is_err() {
+                view.fail("The installed jwm-remote uses an incompatible session protocol.".into());
             }
         });
     let reader = match reader {
@@ -467,12 +482,16 @@ fn run_helper(
             return Err(error);
         }
     };
+    // A helper can close its event stream and wait for stdin EOF before
+    // exiting. Keep this separate from an explicit disconnect so an
+    // unsuccessful exit still reaches the caller.
+    let closing = || updates.lock().unwrap().stopping();
     let mut deadline = None;
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
         }
-        if updates.lock().unwrap().ending {
+        if closing() {
             drop(input.take());
         }
         if input.is_none() {
@@ -485,7 +504,7 @@ fn run_helper(
             continue;
         }
         match receiver.recv_timeout(TICK) {
-            Ok(request) => {
+            Ok(request) if !closing() => {
                 let pipe = input.as_mut().unwrap();
                 let sent = serde_json::to_writer(&mut *pipe, &request)
                     .map_err(io::Error::other)
@@ -496,15 +515,16 @@ fn run_helper(
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 drop(input.take());
             }
         }
     };
+    drop(input);
     let _ = reader.join();
     let mut view = updates.lock().unwrap();
-    if !status.success() && !view.ending && view.message.is_none() {
-        view.message = Some("The jwm-remote helper exited before the session closed.".into());
+    if !status.success() && !view.ending && !view.failed {
+        view.fail("The jwm-remote helper exited before the session closed.".into());
     }
     Ok(())
 }
@@ -531,7 +551,7 @@ fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result
         match message.event {
             Event::Snapshot(snapshot) => {
                 if let Some(failure) = &snapshot.failure {
-                    update.message = Some(match failure.category.as_str() {
+                    update.fail(match failure.category.as_str() {
                         "wayland_release_confirmation_unavailable" => {
                             "Update jwm-remote on the host to use managed Wayland control.".into()
                         }
@@ -552,13 +572,23 @@ fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result
                             )
                         }
                     });
+                } else if snapshot.state == "failed" && !update.failed {
+                    update.fail("The remote session failed.".into());
+                } else if update.failed
+                    && matches!(
+                        snapshot.state.as_str(),
+                        "viewing" | "waiting_for_presentation"
+                    )
+                {
+                    update.failed = false;
+                    update.message = Some(String::new());
                 }
                 update.latest = Some(snapshot);
             }
             Event::CommandResult {
                 accepted: false,
                 error,
-            } => {
+            } if !update.failed => {
                 let message = match error.as_deref() {
                     Some("invalid_or_stale_selection") => {
                         "The source list changed. Select a current source."
@@ -762,10 +792,19 @@ impl RemoteDesktop {
         if let Some(adapter) = self.adapter.as_ref() {
             adapter.updates.lock().unwrap().ending = true;
             self.closing = true;
-            self.clipboard = None;
+            self.clear_view();
             self.feedback.clear();
             self.status = Some("Disconnecting…");
         }
+    }
+
+    fn clear_view(&mut self) {
+        self.catalog = None;
+        self.sources.clear();
+        self.metrics.clear();
+        self.clipboard = None;
+        self.release_available = false;
+        self.request_available = false;
     }
 
     fn next_request(&mut self) -> u32 {
@@ -775,6 +814,10 @@ impl RemoteDesktop {
 
     fn send(&mut self, request: Request) {
         if let Some(adapter) = self.adapter.as_ref() {
+            let updates = adapter.updates.lock().unwrap();
+            if updates.stopping() || updates.failed {
+                return;
+            }
             self.feedback.clear();
             if adapter.commands.try_send(request).is_err() {
                 self.feedback = "The viewer is busy or closing.".into();
@@ -783,7 +826,7 @@ impl RemoteDesktop {
     }
 
     pub fn refresh(&mut self) {
-        let (latest, message, complete) = {
+        let (latest, message, stopping, complete, failed) = {
             let Some(adapter) = self.adapter.as_ref() else {
                 return;
             };
@@ -791,10 +834,33 @@ impl RemoteDesktop {
             (
                 updates.latest.take(),
                 updates.message.take(),
+                updates.stopping(),
                 updates.complete,
+                updates.failed && !updates.ending,
             )
         };
-        if let Some(snapshot) = latest.filter(|_| !self.closing) {
+        if stopping {
+            self.clear_view();
+            self.closing = !complete;
+            self.status = Some(if failed {
+                "Connection failed"
+            } else if complete {
+                "Disconnected"
+            } else {
+                "Disconnecting…"
+            });
+            if !failed {
+                self.feedback.clear();
+            } else if let Some(message) = message {
+                self.feedback = message;
+            }
+            if complete {
+                self.adapter = None;
+                self.clipboard_requested = false;
+            }
+            return;
+        }
+        if let Some(snapshot) = latest {
             self.release_available = snapshot.state == "viewing"
                 && (snapshot.input_grabbed == Some(true)
                     || snapshot.wayland_input == Some(WaylandInput::Active));
@@ -852,9 +918,15 @@ impl RemoteDesktop {
                     _ => "Disconnected",
                 },
             );
+            // A retry or closing snapshot can still describe the previous
+            // session. Never expose those choices or their frame metrics.
+            let live = matches!(
+                snapshot.state.as_str(),
+                "viewing" | "waiting_for_presentation"
+            );
             // Source control can change without a new catalog or epoch. Cache
             // only the choices this snapshot allows select_source() to use.
-            let catalog = snapshot.catalog.map(|mut catalog| {
+            let catalog = snapshot.catalog.filter(|_| live).map(|mut catalog| {
                 if snapshot.wayland_input.is_some() && !snapshot.wayland_source_control {
                     catalog
                         .entries
@@ -882,34 +954,14 @@ impl RemoteDesktop {
                 self.catalog = catalog;
             }
             self.metrics = format_metrics(snapshot.metrics, self.catalog.as_ref());
-            self.clipboard = if self.clipboard_requested
-                && matches!(
-                    snapshot.state.as_str(),
-                    "viewing" | "waiting_for_presentation"
-                ) {
+            self.clipboard = if self.clipboard_requested && live {
                 snapshot.clipboard
             } else {
                 None
             };
         }
-        if let Some(message) = message.filter(|_| !self.closing) {
+        if let Some(message) = message {
             self.feedback = message;
-        }
-        if complete {
-            self.status = Some(if self.closing || self.feedback.is_empty() {
-                "Disconnected"
-            } else {
-                "Connection failed"
-            });
-            self.adapter = None;
-            self.catalog = None;
-            self.sources.clear();
-            self.metrics.clear();
-            self.clipboard_requested = false;
-            self.clipboard = None;
-            self.release_available = false;
-            self.request_available = false;
-            self.closing = false;
         }
     }
 }
@@ -1133,6 +1185,67 @@ while IFS= read -r request; do :; done
         assert!(update.complete);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn event_eof_closes_helper_stdin_and_preserves_exit_status() {
+        let viewing = r#"{"protocol":1,"event":"snapshot","state":"viewing"}"#;
+        let failed = r#"{"protocol":1,"event":"snapshot","state":"failed","failure":{"category":"host_unreachable"}}"#;
+        for (snapshot, code, feedback) in [
+            (viewing, "0", ""),
+            (
+                viewing,
+                "7",
+                "The jwm-remote helper exited before the session closed.",
+            ),
+            (
+                failed,
+                "0",
+                "Remote session failed during session: host unreachable.",
+            ),
+            (
+                "{}",
+                "7",
+                "The installed jwm-remote uses an incompatible session protocol.",
+            ),
+        ] {
+            let mut command = Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"
+printf '%s\n' '{"protocol":1,"event":"command_result","accepted":false,"error":"not_ready"}' "$1"
+exec 1>&-
+while IFS= read -r request; do :; done
+exit "$2"
+"#,
+                "jwm-test-helper",
+                snapshot,
+                code,
+            ]);
+            let mut session = RemoteDesktop {
+                adapter: Some(Adapter::start(command).unwrap()),
+                ..RemoteDesktop::default()
+            };
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while session.active() {
+                session.refresh();
+                assert!(
+                    Instant::now() < deadline,
+                    "helper still waiting for stdin EOF"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(session.feedback(), feedback);
+            assert_eq!(
+                session.status(),
+                if feedback.is_empty() {
+                    "Disconnected"
+                } else {
+                    "Connection failed"
+                }
+            );
+        }
+    }
+
     fn snapshot(session: &mut RemoteDesktop, updates: &Mutex<Updates>, event: Value) {
         let mut line = serde_json::to_vec(&event).unwrap();
         line.push(b'\n');
@@ -1229,6 +1342,102 @@ while IFS= read -r request; do :; done
     }
 
     #[test]
+    fn retry_snapshots_cannot_reactivate_stale_source_choices() {
+        let (commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        let event = |state: &str, id: &str| {
+            json!({
+                "protocol":1, "event":"snapshot", "state":state,
+                "catalog":{"session_id":id,"source_epoch":"1","source_id":1,
+                    "entries":[{"source_id":1,"label":"Current"},{"source_id":2,"label":"Other"}]}
+            })
+        };
+        snapshot(&mut session, &updates, event("viewing", "previous"));
+        let stale = session.sources()[1].clone();
+        for state in [
+            "waiting_to_retry",
+            "connecting",
+            "closing",
+            "failed",
+            "unknown",
+        ] {
+            snapshot(&mut session, &updates, event(state, "previous"));
+            session.select_source(&stale);
+            assert!(
+                matches!(receiver.try_recv(), Err(mpsc::TryRecvError::Empty)),
+                "{state}"
+            );
+            assert!(session.sources().is_empty());
+            assert!(session.current_source().is_none());
+        }
+        snapshot(
+            &mut session,
+            &updates,
+            event("waiting_for_presentation", "next"),
+        );
+        let other = session.sources()[1].clone();
+        snapshot(&mut session, &updates, event("viewing", "next"));
+        session.select_source(&stale);
+        session.select_source(&other);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Request::SelectSource { selection, .. }) if selection == other.selection
+        ));
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+    }
+
+    #[test]
+    fn closed_event_stream_disables_commands_before_the_helper_exits() {
+        let (commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        snapshot(
+            &mut session,
+            &updates,
+            json!({
+                "protocol":1, "event":"snapshot", "state":"viewing", "input_grabbed":true,
+                "catalog":{"session_id":"session","source_epoch":"1","source_id":1,
+                    "entries":[{"source_id":1,"label":"Current"},{"source_id":2,"label":"Other"}]}
+            }),
+        );
+        assert!(session.can_release_input());
+        let other = session.sources()[1].clone();
+        updates.lock().unwrap().events_closed = true;
+        // Input can arrive between reader shutdown and the next UI tick.
+        session.release_input();
+        session.select_source(&other);
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+        session.refresh();
+        assert!(session.active() && session.closing());
+        assert_eq!(session.status(), "Disconnecting…");
+        assert!(session.sources().is_empty());
+        assert!(!session.can_release_input());
+        assert!(!session.can_request_input());
+        updates.lock().unwrap().complete = true;
+        session.refresh();
+        assert_eq!(session.status(), "Disconnected");
+    }
+
+    #[test]
     fn clipboard_snapshot_legacy_effective_progress_and_cleanup() {
         let (commands, _receiver) = mpsc::sync_channel(4);
         let updates = Arc::new(Mutex::new(Updates::default()));
@@ -1280,7 +1489,8 @@ while IFS= read -r request; do :; done
         snapshot(
             &mut session,
             &updates,
-            json!({"protocol":1,"event":"snapshot","state":"waiting_to_retry","clipboard":current}),
+            json!({"protocol":1,"event":"snapshot","state":"waiting_to_retry","clipboard":current,
+                   "catalog":catalog,"metrics":metrics}),
         );
         assert!(session.active());
         assert_eq!(session.status(), "Waiting to reconnect…");
@@ -1292,10 +1502,14 @@ while IFS= read -r request; do :; done
         snapshot(
             &mut session,
             &updates,
-            json!({"protocol":1,"event":"snapshot","state":"viewing","clipboard":current}),
+            json!({"protocol":1,"event":"snapshot","state":"viewing","clipboard":current,
+                   "catalog":catalog,"metrics":metrics}),
         );
         assert!(session.clipboard().is_some());
+        assert!(!session.metrics().is_empty());
         session.disconnect();
+        assert!(session.sources().is_empty());
+        assert!(session.metrics().is_empty());
         assert_eq!(session.clipboard(), None);
         assert!(session.clipboard_summary().is_empty());
         snapshot(
