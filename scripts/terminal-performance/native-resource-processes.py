@@ -85,9 +85,9 @@ def reap_owned_helpers(timeout=3):
     term_deadline = began + timeout
     kill_deadline = term_deadline + timeout
     try:
-        while time.monotonic() < kill_deadline:
-            now = time.monotonic()
-            for pid in owned_child_pids():
+        children = owned_child_pids()
+        while children and time.monotonic() < kill_deadline:
+            for pid in children:
                 if pid in records:
                     continue
                 try:
@@ -114,6 +114,7 @@ def reap_owned_helpers(timeout=3):
                 except ProcessLookupError:
                     pass
 
+            now = time.monotonic()
             pending = [pid for pid, record in records.items() if not record['reaped']]
             for pid in pending:
                 record = records[pid]
@@ -131,10 +132,15 @@ def reap_owned_helpers(timeout=3):
                         record['kill_sent'] = True
                 except ProcessLookupError:
                     pass
-            if not owned_child_pids():
-                break
-            time.sleep(.02)
-        remaining = owned_child_pids()
+            # Without CONFIG_PROC_CHILDREN each census scans all of /proc.
+            # Poll known helpers directly until one exits, then rediscover
+            # any newly adopted descendants before declaring success.
+            if any(pid not in records or records[pid]['reaped'] for pid in children):
+                children = owned_child_pids()
+            else:
+                deadline = term_deadline if now < term_deadline else kill_deadline
+                time.sleep(min(.02, max(0, deadline - time.monotonic())))
+        remaining = owned_child_pids() if children else []
         return {'helpers': list(records.values()),
                 'forced': any(row['kill_sent'] for row in records.values()),
                 'remaining': remaining}

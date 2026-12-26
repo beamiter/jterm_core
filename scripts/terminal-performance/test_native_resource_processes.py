@@ -8,7 +8,7 @@ import subprocess
 import sys
 import textwrap
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 MODULE = Path(__file__).with_name('native-resource-processes.py')
@@ -91,6 +91,65 @@ class NativeResourceProcessTests(unittest.TestCase):
         self.assertTrue(row['reaped'])
         self.assertFalse(row['kill_sent'])
         self.assertEqual(row['exit_code'], -15)
+
+    def test_slow_process_census_does_not_consume_the_kill_and_reap_window(self):
+        # A kernel without CONFIG_PROC_CHILDREN requires a full /proc scan.
+        # Model a census taking 100 ms with a 150 ms TERM grace period.
+        reap = runpy.run_path(str(MODULE))['reap_owned_helpers']
+        clock = Mock()
+        elapsed = 0.0
+
+        def advance(seconds):
+            nonlocal elapsed
+            elapsed += seconds
+
+        clock.monotonic.side_effect = lambda: elapsed
+        clock.sleep.side_effect = advance
+        system = Mock()
+        system.getpid.return_value = 123
+        system.waitstatus_to_exitcode.side_effect = os.waitstatus_to_exitcode
+        signals = Mock(SIGTERM=15, SIGKILL=9)
+        children = [456]
+
+        def census():
+            advance(.1)
+            return children.copy()
+
+        def wait(pid, flags):
+            if signals.pidfd_send_signal.call_count == 2:
+                children.remove(pid)
+                return pid, 9
+            return 0, 0
+
+        def identity(pid):
+            return dict(pid=pid, parent_pid=123, start_ticks='1')
+
+        system.waitpid.side_effect = wait
+        with patch.dict(reap.__globals__, time=clock, os=system, signal=signals,
+                        child_identity=identity, owned_child_pids=census):
+            result = reap(timeout=.15)
+        self.assertEqual(result['remaining'], [])
+        self.assertTrue(result['forced'])
+        self.assertTrue(result['helpers'][0]['reaped'])
+        self.assertLessEqual(elapsed, .3)
+
+    def test_reaping_a_helper_discovers_its_newly_adopted_child(self):
+        reap = runpy.run_path(str(MODULE))['reap_owned_helpers']
+        system = Mock()
+        system.getpid.return_value = 123
+        system.waitpid.side_effect = lambda pid, flags: (pid, 0)
+        system.waitstatus_to_exitcode.side_effect = os.waitstatus_to_exitcode
+        census = Mock(side_effect=[[456], [789], []])
+
+        def identity(pid):
+            return dict(pid=pid, parent_pid=123, start_ticks='1')
+
+        with patch.dict(reap.__globals__, os=system, signal=Mock(),
+                        child_identity=identity, owned_child_pids=census):
+            result = reap()
+        self.assertEqual(result['remaining'], [])
+        self.assertEqual([row['pid'] for row in result['helpers'] if row['reaped']], [456, 789])
+        self.assertEqual(system.close.call_count, 2)
 
     def test_unresponsive_owned_helper_is_killed_then_reaped(self):
         observed = self.exercise(ignore_term=True)
