@@ -218,6 +218,12 @@ on Linux. The example reports thread CPU time and a checksum of every
 physical cell boundary. It includes isolated complex rows, mixed text,
 dense wide characters, combining marks and plain text controls.
 
+For selection text on the same pages, use
+`cargo run --release --locked --example history_operation_baseline -- --selection-text`.
+This measures whole-page selections and eight-cell selections at the start
+and end of ASCII and combining-mark text. The timing excludes page setup
+and checksum calculation.
+
 ## Validation
 
 `python3 crates/jterm_engine/scripts/check_boundary.py` checks source-level dependency

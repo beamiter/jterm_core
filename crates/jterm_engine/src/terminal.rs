@@ -404,12 +404,18 @@ impl HistoryPage {
         end_row: usize,
         end_col: usize,
     ) -> Result<String, String> {
-        selection_text(
+        // A selected hard break discards its unprinted padding. Avoid
+        // appending that padding only to trim it again. The final partial
+        // row and soft wraps still retain every selected space.
+        extract_selection_bounded::<true, true, true>(
             &self.rows,
             (start_row, start_col),
             (end_row, end_col),
             false,
+            None,
+            None,
         )
+        .map(|text| text.expect("unbounded copy returns text"))
     }
 }
 
@@ -590,15 +596,7 @@ fn copy_content_end(cells: &[crate::TerminalCell], first: usize) -> usize {
         .map_or(first, |column| first + column + 1)
 }
 
-fn selection_text(
-    rows: &[HistoryCopyRow],
-    start: (usize, usize),
-    end: (usize, usize),
-    require_literal: bool,
-) -> Result<String, String> {
-    extract_selection::<true, true>(rows, start, end, require_literal, None)
-}
-
+#[cfg(test)]
 fn extract_selection<const MATERIALIZE: bool, const CHECK_COPY_BYTES: bool>(
     rows: &[HistoryCopyRow],
     start: (usize, usize),
@@ -693,12 +691,13 @@ fn append_materialized_copy_row(
     let gap = source.synthetic_gap;
     let mut printed_end = None;
     if let Some(row) = source.annotations {
-        // Visit each annotation once in physical column order.
-        let mut clusters = row.texts().skip_while(|&(column, _)| column < first_col);
+        // Seek only to the first selected column. The cells bound the
+        // iteration, so a second search for the end would be redundant.
+        let mut clusters = row.texts_in(first_col..usize::MAX);
         let mut next = clusters.next().unwrap_or((usize::MAX, ""));
         for (index, cell) in cells.iter().enumerate() {
             let column = first_col + index;
-            let cluster = if column == next.0 {
+            let cluster = if index == next.0 {
                 let cluster = next.1;
                 next = clusters.next().unwrap_or((usize::MAX, ""));
                 Some(cluster)
@@ -832,6 +831,13 @@ fn extract_selection_from<
                     })
             {
                 return Err("terminal range has tab expansion".into());
+            }
+            // Reserve the selected cluster bytes once. One or two short
+            // clusters usually fit the initial allocation without a prepass.
+            if start.0 == end.0 && columns.len() > 2 {
+                if let Some(row) = source.annotations {
+                    text.reserve(row.text_bytes_in(columns.clone()));
+                }
             }
             if let Some(printed) = append_materialized_copy_row(&mut text, &source, columns) {
                 printed_space_end = printed;

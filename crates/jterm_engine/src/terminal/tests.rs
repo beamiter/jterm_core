@@ -5453,6 +5453,70 @@ fn immutable_history_copy_boundaries_use_utf16_and_never_select_padding() {
 }
 
 #[test]
+fn history_selections_match_cellwise_copy_for_every_range() {
+    let check = |page: HistoryPage| {
+        let mut positions = Vec::new();
+        for row in 0..page.row_count {
+            positions.extend((0..=page.row(row).unwrap().cells.len()).map(|col| (row, col)));
+        }
+        positions.push((page.row_count, 0));
+        for (index, &start) in positions.iter().enumerate() {
+            for &end in &positions[index..] {
+                // Request offsets to force per-cell lookup and retain all
+                // padding until the hard break is actually encountered.
+                let expected = extract_selection::<true, true>(
+                    &page.rows,
+                    start,
+                    end,
+                    false,
+                    Some(&mut Vec::new()),
+                );
+                assert_eq!(
+                    page.selection_text(start.0, start.1, end.0, end.1),
+                    expected,
+                    "{start:?}..{end:?}"
+                );
+            }
+        }
+    };
+    let mut terminal = Terminal::new(2, 10).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.track_printed_spaces();
+    terminal
+        .feed(
+            concat!(
+                "e\u{301}a\u{308}👩\u{200d}💻i\u{302}  \r\n",
+                "123456789界!\r\n",
+                "a\tb\r\n",
+                "\r\n",
+                "end  \r\n",
+                "\r\n"
+            )
+            .as_bytes(),
+        )
+        .unwrap();
+    let raw = terminal.history_page(0, 12).unwrap();
+    assert_eq!(raw.synthetic_margin_gap(1), Some(9));
+    assert_eq!(
+        raw.selection_text(0, 2, 0, 5).unwrap(),
+        "👩\u{200d}💻i\u{302}"
+    );
+    check(raw);
+    terminal.resize(2, 6).unwrap();
+    let layout = terminal.history_layout().unwrap();
+    check(
+        terminal
+            .projected_history_viewport_page(&layout, 0, layout.len())
+            .unwrap(),
+    );
+    check(
+        terminal
+            .projected_history_viewport_rows(&layout, 0, layout.len())
+            .unwrap(),
+    );
+}
+
+#[test]
 fn partial_history_copy_skips_earlier_clusters_and_wide_continuations() {
     let mut terminal = Terminal::new(2, 12).unwrap();
     terminal.enable_grapheme_clusters();

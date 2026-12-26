@@ -571,9 +571,10 @@ fn viewport_pages(smoke: bool) {
 }
 
 // Keep page capture and the boundary checksum outside the measured loop.
-fn copy_offsets(smoke: bool) {
+fn copy_pages(smoke: bool, selection: bool) {
     let repetitions = if smoke { 2 } else { 64 };
-    println!("rows,cols,corpus,sample,repetitions,wall_ns,thread_cpu_ns,boundary_checksum");
+    let output = if selection { "text" } else { "boundary" };
+    println!("rows,cols,corpus,sample,repetitions,wall_ns,thread_cpu_ns,{output}_checksum");
     for (rows, cols) in [(40, 120), (128, 256)] {
         for corpus in [
             "ascii",
@@ -609,6 +610,43 @@ fn copy_offsets(smoke: bool) {
             terminal.feed(b"\r\n").unwrap();
             let page = terminal.history_page(0, rows).unwrap();
             assert_eq!(page.row_count, rows);
+            if selection {
+                assert_eq!(page.selection_text(0, 0, rows, 0).unwrap(), page.text);
+                let measure = |name: &str, range: (usize, usize, usize, usize), reps: usize| {
+                    let (r, c, end_row, end_col) = range;
+                    let copy = || {
+                        black_box(&page)
+                            .selection_text(r, c, end_row, end_col)
+                            .unwrap()
+                    };
+                    let checksum = copy().bytes().fold(0u64, |acc, byte| {
+                        acc.wrapping_mul(31).wrapping_add(u64::from(byte))
+                    });
+                    for sample in 0..if smoke { 2 } else { 9 } {
+                        let clock = OperationClock::start();
+                        for _ in 0..reps {
+                            black_box(copy());
+                        }
+                        let (wall, cpu) = clock.finish();
+                        println!("{rows},{cols},{name},{sample},{reps},{wall},{cpu},{checksum}");
+                    }
+                };
+                measure(corpus, (0, 0, rows, 0), repetitions);
+                if matches!(corpus, "ascii" | "clusters") {
+                    let end = if corpus == "ascii" {
+                        cols - 8
+                    } else {
+                        cols / 2
+                    };
+                    measure(&format!("{corpus}_head"), (0, 0, 0, 8), repetitions * 64);
+                    measure(
+                        &format!("{corpus}_tail"),
+                        (0, end - 8, 0, end),
+                        repetitions * 64,
+                    );
+                }
+                continue;
+            }
             let expected = page.copy_offsets_utf16().unwrap();
             assert_eq!(
                 *expected.last().unwrap().last().unwrap() as usize,
@@ -631,8 +669,9 @@ fn copy_offsets(smoke: bool) {
 
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
-    if std::env::args().any(|arg| arg == "--copy-offsets") {
-        copy_offsets(smoke);
+    let selection = std::env::args().any(|arg| arg == "--selection-text");
+    if selection || std::env::args().any(|arg| arg == "--copy-offsets") {
+        copy_pages(smoke, selection);
         return;
     }
     if std::env::args().any(|arg| arg == "--viewport-pages") {
