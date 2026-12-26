@@ -50,6 +50,7 @@ impl From<Completion> for CompletionProvenance {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {
+    #[serde(deserialize_with = "decode_output_text")]
     pub text: String,
     pub truncated: bool,
     pub total_bytes: u64,
@@ -57,7 +58,46 @@ pub struct Output {
     pub annotations: Option<OutputAnnotations>,
 }
 
+// Check the decoded byte length before copying a borrowed JSON string.
+// String escapes are decoded by Serde first, so a non-ASCII scalar costs
+// the same number of bytes in its literal and escaped representations.
+fn decode_output_text<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<String, D::Error> {
+    struct Text;
+
+    impl serde::de::Visitor<'_> for Text {
+        type Value = String;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("completed output text within the per-card limit")
+        }
+
+        fn visit_str<E: serde::de::Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > MAX_CARD_OUTPUT_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value.to_owned())
+        }
+
+        fn visit_string<E: serde::de::Error>(self, value: String) -> Result<String, E> {
+            if value.len() > MAX_CARD_OUTPUT_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value)
+        }
+    }
+
+    deserializer.deserialize_string(Text)
+}
+
+fn valid_output_size(bytes: usize, truncated: bool, total_bytes: u64) -> bool {
+    bytes <= MAX_CARD_OUTPUT_BYTES && (truncated || bytes as u64 <= total_bytes)
+}
+
 impl Output {
+    /// Retain an output only if it fits both the remaining budget and a
+    /// single completed card. An unavailable capture leaves the card usable.
     pub fn capture(
         text: &str,
         truncated: bool,
@@ -65,6 +105,9 @@ impl Output {
         annotations: Option<&jterm_engine::archived_text::ArchiveAnnotations>,
         budget: usize,
     ) -> Option<Self> {
+        if !valid_output_size(text.len(), truncated, total_bytes) {
+            return None;
+        }
         let remaining = budget.checked_sub(text.len())?;
         let annotations = annotations
             .filter(|attributes| attributes.retained_bytes() <= remaining)
@@ -149,8 +192,7 @@ impl Card {
                 Completion::ShellReported | Completion::JournalRecovered
             ) || self.exit_code.is_none())
             && self.output.as_ref().is_none_or(|output| {
-                output.text.len() <= MAX_CARD_OUTPUT_BYTES
-                    && (output.truncated || output.text.len() as u64 <= output.total_bytes)
+                valid_output_size(output.text.len(), output.truncated, output.total_bytes)
                     && output
                         .annotations
                         .as_ref()
@@ -227,6 +269,35 @@ fn decode_cards<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec
     deserializer.deserialize_seq(Cards)
 }
 
+// A previous file can be just under the limit. Letting Vec double its
+// capacity on the next append would allocate almost two full checkpoints.
+struct CheckpointBuffer {
+    bytes: Vec<u8>,
+    limit: usize,
+}
+
+impl io::Write for CheckpointBuffer {
+    fn write(&mut self, chunk: &[u8]) -> io::Result<usize> {
+        if chunk.len() > self.limit - self.bytes.len() {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "completed history exceeds its byte budget",
+            ));
+        }
+        if self.bytes.len() + chunk.len() > self.bytes.capacity()
+            && self.bytes.capacity() > self.limit / 2
+        {
+            self.bytes.reserve_exact(self.limit - self.bytes.len());
+        }
+        self.bytes.extend_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
 impl Checkpoint {
     pub fn new(pane: String, next_sequence: u64, records: Vec<Card>) -> io::Result<Self> {
         let checkpoint = Self {
@@ -291,6 +362,10 @@ impl Checkpoint {
     }
 
     pub fn load(path: &Path, pane: &str) -> io::Result<Option<Self>> {
+        Ok(Self::read_current(path, pane)?.map(|(checkpoint, _)| checkpoint))
+    }
+
+    fn read_current(path: &Path, pane: &str) -> io::Result<Option<(Self, String)>> {
         let contents = match crate::snapshot_file::read_bounded_private(path, MAX_FILE_BYTES) {
             Ok(contents) => contents,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -307,29 +382,33 @@ impl Checkpoint {
                 "completed history belongs to another pane",
             ));
         }
-        Ok(Some(checkpoint))
+        Ok(Some((checkpoint, contents)))
     }
 
     /// The application holds the corresponding session-layout writer lock.
     /// Validate an existing file before replacement so versions that cannot
     /// be restored keep their original bytes even after new commands finish.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        if Self::load(path, &self.pane)?
-            .is_some_and(|current| current.next_sequence > self.next_sequence)
-        {
-            return Err(io::Error::new(
-                io::ErrorKind::AlreadyExists,
-                "completed history cursor has advanced",
-            ));
-        }
-        let contents = serde_json::to_vec(self).map_err(io::Error::other)?;
-        if contents.len() as u64 > MAX_FILE_BYTES {
-            return Err(io::Error::new(
-                io::ErrorKind::FileTooLarge,
-                "completed history exceeds its byte budget",
-            ));
-        }
-        crate::snapshot_file::write_atomic_private(path, &contents)
+        // The validated previous snapshot is no longer needed. Reuse its
+        // backing allocation for canonical JSON, including on a retry after
+        // a failed directory sync. Always publish through the private writer.
+        let mut contents = match Self::read_current(path, &self.pane)? {
+            Some((current, _)) if current.next_sequence > self.next_sequence => {
+                return Err(io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "completed history cursor has advanced",
+                ));
+            }
+            Some((_, bytes)) => bytes.into_bytes(),
+            None => Vec::with_capacity(128),
+        };
+        contents.clear();
+        let mut buffer = CheckpointBuffer {
+            bytes: contents,
+            limit: MAX_FILE_BYTES as usize,
+        };
+        serde_json::to_writer(&mut buffer, self)?;
+        crate::snapshot_file::write_atomic_private(path, &buffer.bytes)
     }
 }
 
@@ -403,6 +482,20 @@ mod tests {
         );
         assert!(Checkpoint::load(&path, "different-pane").is_err());
 
+        // Reusing the old input buffer must leave no stale suffix and
+        // must not skip a same-cursor change to the retained set.
+        let empty = Checkpoint::new(pane.into(), 8, Vec::new()).unwrap();
+        empty.save(&path).unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            serde_json::to_vec(&empty).unwrap()
+        );
+        checkpoint.save(&path).unwrap();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            serde_json::to_vec(&checkpoint).unwrap()
+        );
+
         let stale = Checkpoint::new(pane.into(), 7, Vec::new()).unwrap();
         assert_eq!(
             stale.save(&path).unwrap_err().kind(),
@@ -464,6 +557,51 @@ mod tests {
         repeated.sequence += 1;
         assert!(Checkpoint::new("pane-id".into(), 8, vec![card.clone(), repeated]).is_err());
         assert!(Checkpoint::new("pane-id".into(), card.sequence, vec![card]).is_err());
+    }
+
+    #[test]
+    fn escaped_output_respects_file_budget_while_reusing_the_old_buffer() {
+        let mut buffer = CheckpointBuffer {
+            bytes: Vec::with_capacity(20),
+            limit: 32,
+        };
+        let control = "\u{1b}".repeat(5);
+        serde_json::to_writer(&mut buffer, &control).unwrap();
+        assert_eq!(buffer.bytes.len(), buffer.limit);
+        assert!(buffer.bytes.capacity() <= buffer.limit);
+        buffer.bytes.clear();
+        let error = serde_json::to_writer(&mut buffer, &(control + "!")).unwrap_err();
+        assert_eq!(io::Error::from(error).kind(), io::ErrorKind::FileTooLarge);
+        assert!(buffer.bytes.len() <= buffer.limit);
+    }
+
+    #[test]
+    fn capture_rejects_unrestorable_output_without_losing_the_card() {
+        let budget = MAX_RETAINED_TEXT_BYTES;
+        let large = "界".repeat(MAX_CARD_OUTPUT_BYTES / 3 + 1);
+        assert!(Output::capture("界", false, 2, None, budget).is_none());
+        assert!(Output::capture("界", true, 2, None, budget).is_some());
+        assert!(Output::capture("界", false, 3, None, 2).is_none());
+        assert!(Output::capture("界", false, 3, None, 3).is_some());
+        let mut card = sample();
+        card.output = Output::capture(&large, true, large.len() as u64, None, budget);
+        assert!(card.output.is_none());
+        Checkpoint::new("pane-id".into(), 8, vec![card]).unwrap();
+    }
+
+    #[test]
+    fn output_limit_checks_decoded_utf8_before_later_card_fields() {
+        let prefix = "x".repeat(MAX_CARD_OUTPUT_BYTES - "界".len());
+        let attrs = r#""truncated":false,"total_bytes":1048576"#;
+        for tail in ["界", r"\u754c"] {
+            let valid = format!(r#"{{"text":"{prefix}{tail}",{attrs}}}"#);
+            let output: Output = serde_json::from_str(&valid).unwrap();
+            assert_eq!(output.text.len(), MAX_CARD_OUTPUT_BYTES);
+            assert!(output.text.ends_with('界'));
+            let invalid = format!(r#"{{"text":"{prefix}{tail}!","truncated":null}}"#);
+            let error = serde_json::from_str::<Output>(&invalid).unwrap_err();
+            assert!(error.to_string().contains("per-card limit"), "{error}");
+        }
     }
 
     #[test]
