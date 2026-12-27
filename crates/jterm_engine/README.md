@@ -105,15 +105,20 @@ window. For example, a window containing only `cafè` can exclude `é`
 because 0xA9 is absent, even though both characters start with 0xC3.
 When all bytes are present, their order still needs to be checked.
 Repeated rows can share the work of indexing their common suffixes.
-The first short miss on a densely sampled window spends extra time
-collecting the byte set. On x86-64 with AVX2, the collector checks 32
-bytes at once for windows of at least 4096 bytes and skips stores for
-bytes seen in previous blocks. Shorter windows and other CPUs use the
-scalar collector. Later searches can reuse the same byte set even after a
-switch to longer queries or a change from samples to trigrams. Four
-words of the sample or trigram filter fold into the remaining words
-to keep the 512 entries within 104 KiB. The index stores no queries
-or archive text.
+In sampled windows of at least 4096 bytes where each row contributes
+the same known byte count (1–255), the first long miss collects the byte
+set. The engine records the common width once and stores the set in the
+space freed in the row-width table. This preserves all sample bits for
+later long searches and can avoid decoding those rows for a short miss.
+The first long search does extra work. Other sampled windows defer byte
+collection until a short query misses.
+On x86-64 with AVX2 the collector checks 32 bytes at a time in large
+windows. Shorter windows and other CPUs use the scalar collector.
+Later searches can reuse the same byte set even after a switch to longer
+queries or a change from samples to trigrams. Where the width table has
+no spare room, four words of the sample or trigram filter fold into the
+remaining words to keep the 512 entries within 104 KiB. The index stores
+no queries or archive text.
 A possible match or hash collision triggers an ordinary scan. Skipping a
 window preserves byte charges and checks for matches across soft wraps.
 To measure cold and repeat searches on mixed Unicode and

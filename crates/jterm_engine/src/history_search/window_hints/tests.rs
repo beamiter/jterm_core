@@ -196,6 +196,76 @@ fn sampled_windows_keep_byte_evidence_in_both_query_orders() {
 }
 
 #[test]
+fn uniform_windows_keep_the_full_word_index_and_shifted_byte_charges() {
+    let hints = WindowHints::default();
+    let first = SEARCH_ROWS as u64;
+    for (end, width) in [(first, 64u8), (2 * first, 127)] {
+        let widths = RowWidths([width; SEARCH_ROWS]);
+        let text: String = (0..SEARCH_ROWS)
+            .map(|row| format!("{row:0width$}", width = usize::from(width)))
+            .collect();
+        let reference = Entry::build(end, true, &text, widths, IndexFor::Longer).unwrap();
+        // Exercise both an initial long miss and a byte-only entry upgraded
+        // after a longer miss. Neither may fold any of the word index.
+        if end != first {
+            hints.remember(end, true, &text, widths, 1);
+        }
+        hints.remember(end, true, &text, widths, 16);
+        let (page, slot) = WindowHints::slot(end);
+        let entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+        assert!(entry.widths.packed());
+        assert!(entry.coverage == reference.coverage);
+        assert_eq!(entry.bits, reference.bits);
+        for byte in 0..=u8::MAX {
+            assert_eq!(entry.missing(&[byte]), !text.as_bytes().contains(&byte));
+        }
+        assert_eq!(
+            hints.excluded_bytes(end, true, text.len(), "!", ""),
+            Some(text.len())
+        );
+        assert_eq!(hints.excluded_bytes(end, true, text.len(), "3!", "!"), None);
+        assert_eq!(
+            hints.excluded_bytes(end, true, text.len(), "000000000000", ""),
+            None
+        );
+        // Another longer miss refines these sparse samples into trigrams.
+        hints.remember(end, true, &text, widths, 12);
+        let refined = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+        assert!(refined.coverage == Coverage::Full);
+        assert!(refined.widths.packed());
+        assert_eq!(refined.bits, scalar_trigrams(text.as_bytes()));
+        assert!(refined.missing(b"!"));
+        assert!(!refined.missing(b"63"));
+    }
+    for shift in 1..SEARCH_ROWS {
+        let cap = (SEARCH_ROWS - shift) * 64 + shift * 127;
+        let end = first + shift as u64;
+        assert_eq!(hints.excluded_bytes(end, true, cap, "!", ""), Some(cap));
+        assert_eq!(hints.excluded_bytes(end, true, cap - 1, "!", ""), None);
+        // The join is soft. A query can still end in the newer prefix.
+        assert_eq!(hints.excluded_bytes(end, true, cap, "0!", "!"), None);
+    }
+}
+
+#[test]
+fn incomplete_or_variable_widths_cannot_alias_the_packed_table() {
+    let text = "a".repeat(64 * SEARCH_ROWS);
+    for row in 0..SEARCH_ROWS {
+        let mut widths = RowWidths([64; SEARCH_ROWS]);
+        widths.record(row, 64, 1);
+        let mut entry = Entry::build(64, true, &text, widths, IndexFor::Longer).unwrap();
+        assert!(!entry.widths.shiftable());
+        assert!(!entry.widths.packed());
+        assert!(!entry.widths.store_if_uniform(|| unreachable!()));
+        assert!(!entry.missing(b"a"));
+        widths.record(row, 63, 0);
+        assert!(!widths.store_if_uniform(|| unreachable!()));
+        assert!(!widths.packed());
+        assert_eq!(widths.prefix(row + 1), 64 * row + 63);
+    }
+}
+
+#[test]
 fn sparse_samples_retain_their_bytes_when_refined_after_a_short_query() {
     let hints = WindowHints::default();
     let end = SEARCH_ROWS as u64;
@@ -300,9 +370,7 @@ fn packed_byte_filter_matches_every_bit_pattern_at_every_position() {
             *flag = (mask >> (byte % 8)) & 1;
             expected[byte / 64] |= u64::from(*flag) << (byte % 64);
         }
-        let mut entry = Entry::default();
-        entry.pack_bytes(&flags);
-        assert_eq!(entry.bits[..BYTE_WORDS], expected, "seed {seed}");
+        assert_eq!(Entry::pack_bytes(&flags), expected, "seed {seed}");
     }
 }
 

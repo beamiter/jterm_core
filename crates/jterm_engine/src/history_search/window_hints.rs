@@ -45,7 +45,38 @@ impl RowWidths {
         self.0[0] != 0
     }
 
+    // A shiftable table has no zero widths. For uniform rows use a
+    // zero second width as a tag, retaining the common width in byte 0.
+    // The following 32 bytes can then hold a byte set without folding
+    // the word index or keeping a copy of the source text.
+    fn packed(&self) -> bool {
+        self.shiftable() && self.0[1] == 0
+    }
+
+    fn store_if_uniform(&mut self, collect: impl FnOnce() -> [u64; BYTE_WORDS]) -> bool {
+        const _: () = assert!(SEARCH_ROWS >= 2 + BYTE_WORDS * 8);
+        if !self.shiftable() || !self.0.iter().all(|&n| n == self.0[0]) {
+            return false;
+        }
+        self.0[1] = 0;
+        for (dst, word) in self.0[2..].chunks_exact_mut(8).zip(collect()) {
+            dst.copy_from_slice(&word.to_le_bytes());
+        }
+        true
+    }
+
+    fn missing_byte(&self, query: &[u8]) -> bool {
+        self.packed()
+            && query
+                .iter()
+                .take(8)
+                .any(|&byte| self.0[2 + usize::from(byte / 8)] & (1 << (byte % 8)) == 0)
+    }
+
     fn prefix(&self, count: usize) -> usize {
+        if self.packed() {
+            return count * usize::from(self.0[0]);
+        }
         self.0[..count].iter().map(|&n| usize::from(n)).sum()
     }
 }
@@ -248,7 +279,7 @@ impl Entry {
         }
         debug_assert_eq!(start, text.len());
         if INCLUDE_BYTES {
-            self.pack_bytes(&flags);
+            self.install_bytes(Self::pack_bytes(&flags));
         }
     }
 
@@ -291,21 +322,24 @@ impl Entry {
         }
     }
 
-    fn index_short_bytes(&mut self, text: &[u8]) {
+    fn collect_bytes(text: &[u8]) -> [u64; BYTE_WORDS] {
         // A small window can spend more time building the lookup tables
         // than it saves on duplicate bytes.
         #[cfg(target_arch = "x86_64")]
         if text.len() >= 4096 && is_x86_feature_detected!("avx2") {
             // SAFETY: The CPU check above covers all vector instructions.
-            self.install_bytes(unsafe { byte_set_avx2::collect(text) });
-            return;
+            return unsafe { byte_set_avx2::collect(text) };
         }
         let mut flags = [0u8; 256];
         Self::mark_bytes(&mut flags, text);
-        self.pack_bytes(&flags);
+        Self::pack_bytes(&flags)
     }
 
-    fn pack_bytes(&mut self, flags: &[u8; 256]) {
+    fn index_short_bytes(&mut self, text: &[u8]) {
+        self.install_bytes(Self::collect_bytes(text));
+    }
+
+    fn pack_bytes(flags: &[u8; 256]) -> [u64; BYTE_WORDS] {
         let mut seen = [0u64; BYTE_WORDS];
         for (out, bytes) in seen.iter_mut().zip(flags.chunks_exact(64)) {
             for (i, chunk) in bytes.chunks_exact(8).enumerate() {
@@ -315,7 +349,7 @@ impl Entry {
                 *out |= (input.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (i * 8);
             }
         }
-        self.install_bytes(seen);
+        seen
     }
 
     // Reserve four of the existing words, folding their samples or trigrams
@@ -336,6 +370,9 @@ impl Entry {
 
     fn missing(&self, query: &[u8]) -> bool {
         if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii() {
+            return true;
+        }
+        if self.widths.missing_byte(query) {
             return true;
         }
         if self.coverage.has_bytes()
@@ -484,7 +521,7 @@ impl WindowHints {
             }
             // Even a dense sample can reject a missing byte on the next
             // short query. Reuse the just-scanned text to capture that set.
-            if query_len <= MIN_QUERY && !slot.coverage.has_bytes() {
+            if query_len <= MIN_QUERY && !slot.coverage.has_bytes() && !slot.widths.packed() {
                 slot.index_short_bytes(text.as_bytes());
             }
             return;
@@ -504,7 +541,16 @@ impl WindowHints {
                 // the exact byte information without reading the text again.
                 if same_window {
                     debug_assert!(slot.coverage == Coverage::ShortBytes);
-                    entry.install_bytes(slot.bits[..BYTE_WORDS].try_into().unwrap());
+                    let seen = slot.bits[..BYTE_WORDS].try_into().unwrap();
+                    if !entry.widths.store_if_uniform(|| seen) {
+                        entry.install_bytes(seen);
+                    }
+                } else if entry.coverage.sampled() && text.len() >= FILTER_BITS * SAMPLE_BYTES {
+                    // Keep all sample bits on dense windows. Collect bytes
+                    // early only when the widths leave room for a second index.
+                    entry
+                        .widths
+                        .store_if_uniform(|| Entry::collect_bytes(text.as_bytes()));
                 }
                 *slot = entry;
             }
