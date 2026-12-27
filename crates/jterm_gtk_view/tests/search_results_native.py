@@ -5,12 +5,15 @@ From crates/jterm_gtk_view, run
     /usr/bin/python3 tests/search_results_native.py /path/to/anvil /path/to/forge
     /usr/bin/python3 tests/search_results_native.py --mode unified /path/to/anvil /path/to/forge
     /usr/bin/python3 tests/search_results_native.py --mode filtered /path/to/anvil /path/to/forge
+    /usr/bin/python3 tests/search_results_native.py --mode resize /path/to/anvil /path/to/forge
 
 The default Block scenario covers list recycling and input. Unified also
 checks the clicked match on the visible terminal. Add --mode filtered to
 open the last card's output filter, refuse a hidden hit, then jump to a
 retained line by its original position in an 850-line document. This mode
 also uses xset to exercise key repeat and checks foreground PTY input.
+The resize scenario crosses the compact breakpoint while the search sheet
+is closing and checks that the original terminal receives deliberate input.
 
 Supply one or both built GUI binaries. On Linux this needs Xvfb, xvfb-run,
 xauth, dbus-run-session, xdotool, xclip, python3-gi, gir1.2-atspi-2.0 and
@@ -110,7 +113,7 @@ def exercise(binary, mode):
     shell.write_text(SHELL.replace('FILTERED', str(filtered)))
     shell.chmod(0o700)
     config = root / f'{binary.name}.toml'
-    terminal_mode = 'block' if filtered else mode
+    terminal_mode = 'block' if mode in ('filtered', 'resize') else mode
     config.write_text(f'shell = {json.dumps(str(shell))}\nterminal_mode = "{terminal_mode}"\n'
                       'sidebar_visible = false\nagent_workspace_enabled = false\n'
                       'eva_companion_enabled = false\njsh_update_check = "never"\n')
@@ -231,12 +234,17 @@ def exercise(binary, mode):
             wait_for('filter restored its query', lambda:
                      accessible_text(filter_entry) == 'show' and
                      accessible_text(output()).startswith('needle-0200 '))
-        key('ctrl+shift+g')
-        entry = wait_for('search query focus', lambda:
-                         node if (node := focused_entry()) != filter_entry else None)
-        # Unified also exposes a live/reading-history status bar.
-        statuses = [n for n in shown() if n.get_role() == Atspi.Role.STATUS_BAR
-                    and n.get_text_iface()]
+
+        def open_search():
+            key('ctrl+shift+g')
+            query = wait_for('search query focus', lambda:
+                             node if (node := focused_entry()) != filter_entry else None)
+            # Unified also exposes a live/reading-history status bar.
+            statuses = [n for n in shown() if n.get_role() == Atspi.Role.STATUS_BAR
+                        and n.get_text_iface()]
+            return query, statuses
+
+        entry, statuses = open_search()
 
         def search(query, count):
             key('ctrl+a')
@@ -246,6 +254,36 @@ def exercise(binary, mode):
                      any(f'1 of {count} ' in (accessible_text(n) or n.get_name()) for n in statuses))
             unit = 'result' if count == 1 else 'results'
             print(f'{binary.name} {mode}: {count} {unit} after {(time.monotonic() - start) * 1000:.0f} ms')
+
+        if mode == 'resize':
+            def compact_query():
+                current = focused_entry()
+                if current is None or accessible_text(current) != 'needle-0009':
+                    return False
+                area = bounds(current)
+                return area.width > 0 and 0 <= area.x < area.x + area.width <= 400
+
+            def restored():
+                if process.poll() is not None:
+                    raise RuntimeError(f'{binary.name} exited during resize: {process.returncode}')
+                return shared_screen(pid)
+
+            # Target distinct points within the closing animation. Waiting
+            # for a final unmap first would skip the failing transition.
+            for index, delay in enumerate((0.03, 0.10, 0.155)):
+                if index:
+                    entry, statuses = open_search()
+                search('needle-0009', 1)
+                xdotool('windowsize', '--sync', window, '400', '640')
+                wait_for('query in compact sheet', compact_query)
+                copy(9)
+                key('Escape')
+                time.sleep(delay)
+                xdotool('windowsize', '--sync', window, '1200', '720')
+                wait_for('terminal after compact dialog dismissal', restored)
+            check_pty()
+            print(f'{binary.name} {mode}: three dialog transitions and PTY passed')
+            return
 
         search('needle', 500)
         if filtered:
@@ -336,7 +374,7 @@ def private_home():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=('block', 'chat', 'unified', 'filtered'), default='block')
+    parser.add_argument('--mode', choices=('block', 'chat', 'unified', 'filtered', 'resize'), default='block')
     parser.add_argument('binaries', nargs='+', type=Path)
     args = parser.parse_args()
     binaries = [path.absolute() for path in args.binaries]

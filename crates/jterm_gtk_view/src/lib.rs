@@ -10,6 +10,8 @@ mod attachment;
 pub use jterm_protocol::terminal::Attachment;
 pub use jterm_protocol::terminal::RENDITION_CONCEALED;
 mod command;
+mod dialog_lifetime;
+pub use dialog_lifetime::guard_dialog_teardown;
 mod document;
 pub mod document_find;
 mod find;
