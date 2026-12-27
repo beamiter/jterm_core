@@ -690,7 +690,7 @@ impl Store {
     }
 
     pub fn load(&self, id: &ConversationId) -> Result<StoredChat, String> {
-        self.load_with_history(id).map(|(chat, _, _)| chat)
+        self.load_with_history(id, None).map(|(chat, _, _)| chat)
     }
 
     // SaveChat checks overlap against the original pairs. Snapshot validation
@@ -698,6 +698,7 @@ impl Store {
     fn load_with_history(
         &self,
         id: &ConversationId,
+        validated: Option<(&str, &ConversationSnapshot)>,
     ) -> Result<(StoredChat, Vec<Turn>, u64), String> {
         // Read the draft, submission identity and live job together. Decode
         // JSON directly from SQLite while the statement owns the row.
@@ -739,15 +740,17 @@ impl Store {
             })
             .collect();
         let template = text(6)?;
-        let previous = if template.is_empty() {
-            None
-        } else {
-            Some(ConversationSnapshot::from_json(template).map_err(err)?)
+        // A save already validated its input. Reuse only that exact JSON,
+        // including on readback where a trigger could have changed it.
+        let previous;
+        let context = match validated {
+            Some((json, snapshot)) if template == json => snapshot.block_context(),
+            _ if template.is_empty() => None,
+            _ => {
+                previous = ConversationSnapshot::from_json(template).map_err(err)?;
+                previous.block_context()
+            }
         };
-        let context = previous
-            .as_ref()
-            .and_then(|s| s.active_chat())
-            .and_then(|c| c.block_context());
         let numeric = SHARED_CHAT_ID_BASE + record.get::<_, u64>(0).map_err(err)?;
         let epoch: u64 = record.get(4).map_err(err)?;
         let draft_revision: u64 = record.get(3).map_err(err)?;
@@ -907,7 +910,7 @@ impl Store {
                     .into(),
             );
         }
-        self.commit_chat(tx, id)
+        self.commit_chat(tx, id, None)
     }
 
     // The reply must be restorable before publishing a new revision.
@@ -916,8 +919,9 @@ impl Store {
         &self,
         tx: rusqlite::Transaction<'_>,
         id: &ConversationId,
+        validated: Option<(&str, &ConversationSnapshot)>,
     ) -> Result<WorkspaceReply, String> {
-        let chat = self.load(id)?;
+        let (chat, _, _) = self.load_with_history(id, validated)?;
         tx.commit().map_err(err)?;
         Ok(WorkspaceReply::Chat { chat })
     }
@@ -933,13 +937,14 @@ impl Store {
             return Err("SaveChat requires exactly one conversation".into());
         }
         let chat = &incoming.chats()[0];
+        let validated = Some((json, &incoming));
         let (
             StoredChat {
                 mut row, revision, ..
             },
             old_turns,
             expected_numeric,
-        ) = self.load_with_history(id)?;
+        ) = self.load_with_history(id, validated)?;
         if chat.id() != expected_numeric {
             return Err("SaveChat snapshot belongs to a different conversation".into());
         }
@@ -979,7 +984,7 @@ impl Store {
             return Err("Conversation revision changed during save".into());
         }
         append_turns(&tx, id, &chat.turns()[overlap..])?;
-        self.commit_chat(tx, id)
+        self.commit_chat(tx, id, validated)
     }
 
     fn begin(
@@ -1492,7 +1497,14 @@ mod tests {
     fn chat_window_benchmark() {
         use std::time::Instant;
         let (mut s, paths) = store();
-        for count in [2, 100, 2048, 10_000, 100_000] {
+        for (count, width) in [
+            (2, 32),
+            (100, 32),
+            (100, 8192),
+            (2048, 32),
+            (10_000, 32),
+            (100_000, 32),
+        ] {
             let id = create(&mut s).row.id;
             // Include the real indexes and triggers, but time only the
             // steady-state window reads and saves after one warm-up.
@@ -1502,8 +1514,8 @@ mod tests {
                  )
                  INSERT INTO messages(conversation_id,role,body)
                  SELECT ?1,CASE i%2 WHEN 1 THEN 'user' ELSE 'assistant' END,
-                        printf('%032d',i) FROM n ORDER BY i",
-                params![id.0, count],
+                        printf('%0*d',?3,i) FROM n ORDER BY i",
+                params![id.0, count, width],
             )
             .unwrap();
             let initial = s.load(&id).unwrap();
@@ -1512,7 +1524,7 @@ mod tests {
             assert_eq!(snapshot.turns().len(), count.min(100) as usize);
             assert_eq!(
                 snapshot.turns().last().unwrap().text,
-                format!("{count:032}")
+                format!("{count:0width$}")
             );
             let mut loads = Vec::new();
             let mut saves = Vec::new();
@@ -1561,7 +1573,7 @@ mod tests {
             }
             drafts.sort_unstable();
             println!(
-                "messages={count} load={:?} save={:?} draft={:?}",
+                "messages={count} bytes_each={width} load={:?} save={:?} draft={:?}",
                 loads[7], saves[7], drafts[7]
             );
         }
@@ -1674,6 +1686,62 @@ mod tests {
         let current = s.load(id).unwrap();
         assert_eq!(current.revision, initial.revision + 2);
         assert_eq!(current.draft_revision, initial.draft_revision + 1);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn save_restores_context_from_the_exact_template_read_back() {
+        let (mut s, paths) = store();
+        let id = create(&mut s).row.id;
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body)
+             VALUES(?1,'user','question'),(?1,'assistant','answer')",
+            [&id.0],
+        )
+        .unwrap();
+        let initial = s.load(&id).unwrap();
+        let snapshot = ConversationSnapshot::from_json(&initial.snapshot_json).unwrap();
+        let numeric = snapshot.active_chat_id();
+        let context = crate::ai::BlockContext {
+            cmd: "pwd".into(),
+            output: "alpha".into(),
+            cwd: None,
+            exit_code: 0,
+            truncated: false,
+        };
+        let chat = ChatSnapshot::from_completed_history(
+            numeric,
+            &initial.row.title,
+            false,
+            snapshot.turns(),
+            Some(&context),
+            "",
+        );
+        let json = ConversationSnapshot::from_chats(numeric, vec![chat])
+            .unwrap()
+            .to_json()
+            .unwrap();
+        let WorkspaceReply::Chat { chat } = s.save(&id, initial.revision, &json).unwrap() else {
+            panic!("expected the saved chat");
+        };
+        assert_eq!(chat.snapshot_json, json);
+
+        // Even if the length and conversation ID match, a trigger can change
+        // the stored context between the write and the reply.
+        s.db.execute_batch(
+            "CREATE TEMP TRIGGER rewrite_context AFTER UPDATE OF template ON conversations
+             WHEN instr(new.template, 'alpha') > 0 BEGIN
+                 UPDATE conversations SET template=replace(new.template,'alpha','bravo')
+                 WHERE id=new.id;
+             END;",
+        )
+        .unwrap();
+        let WorkspaceReply::Chat { chat } = s.save(&id, chat.revision, &json).unwrap() else {
+            panic!("expected the saved chat");
+        };
+        assert_eq!(chat.snapshot_json, json.replace("alpha", "bravo"));
+        assert_eq!(s.load(&id).unwrap().snapshot_json, chat.snapshot_json);
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
     }
