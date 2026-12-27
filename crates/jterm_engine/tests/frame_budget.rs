@@ -329,3 +329,82 @@ fn scroll_reuses_only_the_validated_complete_row_table() {
         assert_eq!(&fallback.rows()[*index], row);
     }
 }
+
+#[test]
+fn single_edit_on_a_tall_frame_needs_no_viewport_index() {
+    // Taller than the inline scratch used for multiple edits.
+    let height = 257;
+    let limits = Limits {
+        max_rows: height,
+        max_cols: 4,
+        max_cells: height * 4,
+    };
+    let initial = base();
+    let frame = CellFrame::new(
+        initial.stamp(),
+        4,
+        vec![initial.rows()[0].clone(); height].into(),
+        initial.cursor(),
+        limits,
+    )
+    .unwrap();
+    let mut row = frame.rows()[0].clone();
+    Arc::make_mut(&mut row.cells)[0].character = 'x';
+    let mut next = frame.stamp();
+    next.revision += 1;
+    let mut delta = Delta::new(frame.stamp(), next, frame.cursor(), vec![(0, row)]);
+
+    for i in [0, 128, height - 1] {
+        delta.rows[0].0 = i;
+        let (applied, allocations) = measured(|| frame.apply(&delta, limits));
+        let applied = applied.unwrap();
+        assert_eq!(allocations, 1, "only the published row table");
+        assert_eq!(applied.rows()[i], delta.rows[0].1);
+        assert_eq!(applied.rows()[..i], frame.rows()[..i]);
+        assert_eq!(applied.rows()[i + 1..], frame.rows()[i + 1..]);
+    }
+
+    let mut receiver = Receiver::new(frame.stamp().epoch);
+    receiver.full(frame).unwrap();
+    // Row validation still wins over the invalid cursor.
+    delta.cursor.row = height;
+    delta.rows[0].0 = height;
+    let (result, allocations) = measured(|| receiver.delta(&delta, limits));
+    assert_eq!(result, Err(Error::Bounds));
+    assert_eq!(allocations, 0);
+    delta.rows[0].0 = height - 1;
+    assert_eq!(receiver.delta(&delta, limits), Err(Error::Cursor));
+    let held = receiver.frame().unwrap();
+    assert_eq!(held.stamp(), delta.base);
+    assert_eq!(held.rows()[height - 1].cells[0].character, ' ');
+    delta.cursor = held.cursor();
+    let (result, allocations) = measured(|| receiver.delta(&delta, limits));
+    result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(
+        receiver.frame().unwrap().rows()[height - 1],
+        delta.rows[0].1
+    );
+}
+
+#[test]
+fn a_single_decoration_patch_must_still_name_its_original_row() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    let before = terminal.frame().unwrap();
+    terminal
+        .feed("\x1b[2;1H\x1b[4;58;5;1me\u{301}".as_bytes())
+        .unwrap();
+    let after = terminal.frame().unwrap();
+    let mut delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows.len(), 1);
+    delta.rows[0].0 = 2;
+    let mut receiver = Receiver::new(before.stamp().epoch);
+    receiver.full(before.clone()).unwrap();
+    assert_eq!(receiver.delta(&delta, LIMITS), Err(Error::Bounds));
+    assert_eq!(receiver.frame(), Some(&before));
+    delta.rows[0].0 = 1;
+    receiver.delta(&delta, LIMITS).unwrap();
+    assert_eq!(receiver.frame(), Some(&after));
+}

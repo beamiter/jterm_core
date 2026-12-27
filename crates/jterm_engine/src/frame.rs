@@ -522,14 +522,21 @@ pub struct Delta {
     pub rows: Vec<(usize, Row)>,
     // Only full-height updates can share a producer's entire row table.
     complete_rows: Option<Weak<[Row]>>,
-    cursor_blink: Option<bool>,
-    reverse_video: Option<bool>,
-    wrap_provenance: Option<WrapProvenance>,
-    copy_suffixes: Option<Option<Arc<[Option<usize>]>>>,
+    properties: Option<FrameProperties>,
     underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
     hyperlinks: HyperlinkDelta,
-    paint_colors: Option<Option<Arc<ColorState>>>,
     annotations: Vec<(usize, Arc<RowAnnotations>)>,
+}
+
+// Captured deltas carry all of these together. A raw delta has none and
+// inherits the base frame's state except for edited copy boundaries.
+#[derive(Clone, Debug)]
+struct FrameProperties {
+    cursor_blink: bool,
+    reverse_video: bool,
+    wrap_provenance: WrapProvenance,
+    copy_suffixes: Option<Arc<[Option<usize>]>>,
+    paint_colors: Option<Arc<ColorState>>,
 }
 
 #[derive(Clone, Debug)]
@@ -547,13 +554,9 @@ impl Delta {
             cursor,
             rows,
             complete_rows: None,
-            cursor_blink: None,
-            reverse_video: None,
-            wrap_provenance: None,
-            copy_suffixes: None,
+            properties: None,
             underline_colors: Vec::new(),
             hyperlinks: HyperlinkDelta::Inherit,
-            paint_colors: None,
             annotations: Vec::new(),
         }
     }
@@ -561,9 +564,11 @@ impl Delta {
     // Public patches can be removed, reordered, or rewritten. Check their
     // actual cell allocations and wrap bits after validating every index.
     fn matching_rows(&self, height: usize) -> Option<Arc<[Row]>> {
+        if self.rows.len() != height {
+            return None;
+        }
         let rows = self.complete_rows.as_ref()?.upgrade()?;
         (rows.len() == height
-            && self.rows.len() == height
             && self.rows.iter().all(|(index, patch)| {
                 let row = &rows[*index];
                 row.wrapped == patch.wrapped && Arc::ptr_eq(&row.cells, &patch.cells)
@@ -1029,11 +1034,13 @@ impl CellFrame {
         self.validate_delta_frame(next)?;
         let mut delta = Delta::new(self.stamp(), next_stamp, next.cursor, Vec::new());
         delta.hyperlinks = HyperlinkDelta::Snapshot(next.shared_hyperlinks());
-        delta.paint_colors = Some(next.paint_colors.clone());
-        delta.cursor_blink = Some(next.cursor_blink);
-        delta.reverse_video = Some(next.reverse_video);
-        delta.wrap_provenance = Some(next.wrap_provenance);
-        delta.copy_suffixes = Some(next.copy_suffixes.clone());
+        delta.properties = Some(FrameProperties {
+            cursor_blink: next.cursor_blink,
+            reverse_video: next.reverse_video,
+            wrap_provenance: next.wrap_provenance,
+            copy_suffixes: next.copy_suffixes.clone(),
+            paint_colors: next.paint_colors.clone(),
+        });
         if self.shares_paint_rows(next) {
             return Ok(delta);
         }
@@ -1290,51 +1297,49 @@ impl CellFrame {
         {
             return Err(Error::Bounds);
         }
-        // Index replacements once for validation and direct shared-row construction.
+        // A single patch cannot be a duplicate. Keep it directly instead
+        // of initializing an index the height of the whole viewport.
         let mut edited = SmallVec::<[Option<&Row>; 128]>::new();
-        if !delta.rows.is_empty() {
-            edited.resize(self.rows.len(), None);
-        }
-        for (index, row) in &delta.rows {
-            if *index >= self.rows.len() || row.cells.len() != self.cols {
-                return Err(Error::Bounds);
+        let single = match delta.rows.as_slice() {
+            [] => None,
+            [(index, row)] => {
+                if *index >= self.rows.len() || row.cells.len() != self.cols {
+                    return Err(Error::Bounds);
+                }
+                Some((*index, row))
             }
-            if edited[*index].replace(row).is_some() {
-                return Err(Error::Duplicate);
+            patches => {
+                edited.resize(self.rows.len(), None);
+                for (index, row) in patches {
+                    if *index >= self.rows.len() || row.cells.len() != self.cols {
+                        return Err(Error::Bounds);
+                    }
+                    if edited[*index].replace(row).is_some() {
+                        return Err(Error::Duplicate);
+                    }
+                }
+                None
             }
-        }
+        };
+        let patch_at = |index: usize| match single {
+            Some((at, row)) => (index == at).then_some(row),
+            None => edited.get(index).copied().flatten(),
+        };
         if delta.cursor.row >= self.rows.len() || delta.cursor.col >= self.cols {
             return Err(Error::Cursor);
         }
         if delta.underline_colors.iter().any(|(index, runs)| {
-            edited.get(*index).is_none_or(Option::is_none)
-                || !valid_underline_colors(runs, self.cols)
+            patch_at(*index).is_none() || !valid_underline_colors(runs, self.cols)
         }) {
             return Err(Error::Bounds);
         }
-        if delta.annotations.iter().any(|(index, line)| {
-            edited
-                .get(*index)
-                .and_then(|row| *row)
-                .is_none_or(|row| !line.valid_for(&row.cells))
-        }) {
+        if delta
+            .annotations
+            .iter()
+            .any(|(index, line)| patch_at(*index).is_none_or(|row| !line.valid_for(&row.cells)))
+        {
             return Err(Error::Bounds);
         }
-        let wrap_provenance = delta.wrap_provenance.unwrap_or_else(|| {
-            let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
-                if *row < u128::BITS as usize {
-                    mask | (1 << row)
-                } else {
-                    mask
-                }
-            });
-            // A raw delta supplies neither evidence of a gap nor proof that a
-            // previously resized boundary became safe to join.
-            WrapProvenance {
-                synthetic_gaps: self.wrap_provenance.synthetic_gaps & !replaced,
-                resized_boundaries: self.wrap_provenance.resized_boundaries,
-            }
-        });
         let resources = match &delta.hyperlinks {
             HyperlinkDelta::Inherit => &self.hyperlinks,
             HyperlinkDelta::Snapshot(resources) => resources,
@@ -1382,6 +1387,13 @@ impl CellFrame {
                 for (index, row) in &delta.rows {
                     rows[*index] = row.clone();
                 }
+            } else if let Some((index, row)) = single {
+                self.rows = self.rows[..index]
+                    .iter()
+                    .chain(std::iter::once(row))
+                    .chain(&self.rows[index + 1..])
+                    .cloned()
+                    .collect();
             } else {
                 self.rows = self
                     .rows
@@ -1391,7 +1403,7 @@ impl CellFrame {
                     .collect();
             }
         }
-        if !edited.is_empty() {
+        if !delta.rows.is_empty() {
             patch_row_metadata(
                 &mut self.underline_colors,
                 &delta.rows,
@@ -1414,31 +1426,41 @@ impl CellFrame {
         };
         self.stamp = next;
         self.cursor = delta.cursor;
-        self.cursor_blink = delta.cursor_blink.unwrap_or(self.cursor_blink);
-        self.reverse_video = delta.reverse_video.unwrap_or(self.reverse_video);
-        self.wrap_provenance = wrap_provenance;
-        if let Some(replacement) = &delta.copy_suffixes {
-            self.copy_suffixes.clone_from(replacement);
-        } else if let Some(suffixes) = &mut self.copy_suffixes {
-            // Raw row replacements invalidate only their own copy endpoints.
-            // Cursor moves and edits elsewhere leave even shared tables intact.
-            if delta.rows.iter().any(|(row, _)| suffixes[*row].is_some()) {
-                if suffixes
-                    .iter()
-                    .zip(&edited)
-                    .any(|(suffix, patch)| suffix.is_some() && patch.is_none())
-                {
-                    let target = Arc::make_mut(suffixes);
-                    for (row, _) in &delta.rows {
-                        target[*row] = None;
-                    }
+        if let Some(properties) = &delta.properties {
+            self.cursor_blink = properties.cursor_blink;
+            self.reverse_video = properties.reverse_video;
+            self.wrap_provenance = properties.wrap_provenance;
+            self.copy_suffixes.clone_from(&properties.copy_suffixes);
+            self.paint_colors.clone_from(&properties.paint_colors);
+        } else {
+            let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
+                if *row < u128::BITS as usize {
+                    mask | (1 << row)
                 } else {
-                    self.copy_suffixes = None;
+                    mask
+                }
+            });
+            // A raw delta supplies neither evidence of a gap nor proof that a
+            // previously resized boundary became safe to join.
+            self.wrap_provenance.synthetic_gaps &= !replaced;
+            if let Some(suffixes) = &mut self.copy_suffixes {
+                // Raw row replacements invalidate only their own copy endpoints.
+                // Cursor moves and edits elsewhere leave even shared tables intact.
+                if delta.rows.iter().any(|(row, _)| suffixes[*row].is_some()) {
+                    if suffixes
+                        .iter()
+                        .enumerate()
+                        .any(|(i, suffix)| suffix.is_some() && patch_at(i).is_none())
+                    {
+                        let target = Arc::make_mut(suffixes);
+                        for (row, _) in &delta.rows {
+                            target[*row] = None;
+                        }
+                    } else {
+                        self.copy_suffixes = None;
+                    }
                 }
             }
-        }
-        if let Some(colors) = &delta.paint_colors {
-            self.paint_colors.clone_from(colors);
         }
         self.captured = CapturedRows::default();
         self.probe_column = 0;

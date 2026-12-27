@@ -444,6 +444,11 @@ verify this distinction; original expected fixtures remain unchanged.
 
 `frame` provides validated immutable raw-cell snapshots with shared rows, complete-row exact-base deltas, and an epoch-bound atomic receiver. It preserves cell/style/hyperlink identifiers and pending-wrap as data; it does not normalize glyphs, resolve URLs/colors, own graphics, or implement history projection. Physical cursor coordinates remain in bounds. Full frames handle layout/screen changes; checked epochs/revisions prevent delayed data from silently replacing newer paint.
 
+A single row patch is checked directly, including its underline and
+grapheme metadata. Only multi-row edits need an index for duplicate
+detection and lookup. This avoids allocating scratch space for one
+edit even on a public frame taller than 128 rows.
+
 After validation, `Receiver::delta` reuses uniquely owned row, underline color
 and grapheme annotation tables. A retained frame keeps its original tables.
 When only decorations change, both `CellFrame::apply` and `Receiver::delta`
