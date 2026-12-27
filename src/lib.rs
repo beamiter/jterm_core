@@ -86,6 +86,7 @@ pub mod runtime_wake;
 pub mod screen_replay;
 pub mod snapshot_file;
 pub mod supervised;
+pub mod terminal_find;
 pub mod terminal_report;
 pub mod theme;
 pub mod title_bar;
