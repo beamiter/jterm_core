@@ -272,11 +272,16 @@ Finished cards, auto-scroll, physical devices and Wayland need separate checks.
 
 ```sh
 JTERM_TEST_FRONTENDS="$output/bin" cargo test --locked --test agent_workspace_host \
-    four_frontends_transfer_one_live_terminal_without_restarting_it -- --ignored --exact
+    five_frontends_transfer_one_live_terminal_without_restarting_it -- --ignored --exact
 ```
 
-Each executable takes a turn as the session host. All four clients take
-turns writing to the same live PTY in each run, for 16 handoffs in total.
+Provide distinct binaries or symlinks named `anvil`, `forge`, `ember`,
+`frost` and `aether` in the same directory. For Aether, point at the
+frontend binary (`tauri-terminal-lab`), not the separate PTY helper.
+Each executable takes a turn as the session host. All five clients write
+to the same live PTY in each run. The 25 handoffs cover all 20 ordered
+pairs. The original `four_frontends_transfer_one_live_terminal_without_restarting_it`
+test still works with a four-binary native build.
 The test checks exclusive input, output replay, session identity, runtime
 epoch, process continuity and shutdown. It launches a local provider fixture
 once per host and uses a private workspace state directory. No provider

@@ -484,23 +484,52 @@ fn cli_deletion_checks_identity_and_refuses_a_running_runtime() {
 #[test]
 #[ignore = "requires four built Linux frontends in JTERM_TEST_FRONTENDS"]
 fn four_frontends_transfer_one_live_terminal_without_restarting_it() {
+    transfer_between_frontends(
+        ["anvil", "forge", "ember", "frost"],
+        [[0, 1, 2, 3], [1, 0, 3, 2], [2, 0, 1, 3], [3, 1, 0, 2]],
+    );
+}
+
+#[test]
+#[ignore = "requires five built Linux frontends in JTERM_TEST_FRONTENDS"]
+fn five_frontends_transfer_one_live_terminal_without_restarting_it() {
+    // Steps of +1, +2, -2 and -1 around the ring exercise every directed
+    // pair. One more traversal lets the fifth binary also own the host.
+    transfer_between_frontends(
+        ["anvil", "forge", "ember", "frost", "aether"],
+        [
+            [0, 1, 2, 3, 4],
+            [1, 3, 0, 2, 4],
+            [2, 0, 3, 1, 4],
+            [3, 2, 1, 0, 4],
+            [4, 0, 2, 3, 1],
+        ],
+    );
+}
+
+fn transfer_between_frontends<const N: usize>(frontends: [&str; N], routes: [[usize; N]; N]) {
     let bin = PathBuf::from(std::env::var_os("JTERM_TEST_FRONTENDS").unwrap())
         .canonicalize()
         .unwrap();
-    let frontends = ["anvil", "forge", "ember", "frost"];
     let executables = frontends.map(|name| bin.join(name).canonicalize().unwrap());
     assert_eq!(
         executables
             .iter()
             .collect::<std::collections::HashSet<_>>()
             .len(),
-        4
+        N
     );
 
-    // Each host starts its own provider. Traversing two different cycles
-    // in both directions covers every ordered pair of distinct frontends.
     let mut handoffs = std::collections::HashSet::new();
-    for order in [[0, 1, 2, 3], [1, 0, 3, 2], [2, 0, 1, 3], [3, 1, 0, 2]] {
+    for (host, order) in routes.into_iter().enumerate() {
+        assert_eq!(order[0], host);
+        assert_eq!(
+            order
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            N
+        );
         let apps = order.map(|index| frontends[index]);
         let h = Harness::with_host(bin.join(apps[0]));
         let command = |name: &str| {
