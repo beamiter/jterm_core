@@ -121,7 +121,16 @@ fn large_project_picker() {
         ..Default::default()
     };
     for query in [
-        "a", "rs", "main.rs", "commands", "src/cmd", "数据", "no-hit",
+        "a",
+        "rs",
+        "main.rs",
+        "commands",
+        "src/cmd",
+        "数据",
+        "no-hit",
+        "worker",
+        "sss",
+        "workspace",
     ] {
         let rank = || snapshot.matches(black_box(query), 24);
         let expected = rank();

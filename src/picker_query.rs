@@ -7,6 +7,7 @@ use fuzzy_matcher::{
 enum MatrixScoring {
     Single,
     Pair,
+    Ascii(Box<AsciiPattern>),
     Isolated,
     Shared,
 }
@@ -42,6 +43,9 @@ impl<'a> PickerQuery<'a> {
         let matrix = match last {
             None => MatrixScoring::Single,
             Some(_) if chars.as_str().is_empty() => MatrixScoring::Pair,
+            Some(_) if pattern.len() <= u16::BITS as usize && pattern.is_ascii() => {
+                MatrixScoring::Ascii(Box::new(AsciiPattern::new(pattern, case_sensitive)))
+            }
             // Skim 0.3.7 can retain a first-character bonus. It can affect
             // a consecutive match only if that character appears again
             // before the end of the pattern.
@@ -112,6 +116,7 @@ impl<'a> PickerQuery<'a> {
         match self.matrix {
             MatrixScoring::Single => short_score(window, first, None, self.case_sensitive),
             MatrixScoring::Pair => short_score(window, first, Some(last), self.case_sensitive),
+            MatrixScoring::Ascii(ref positions) => positions.score(window, self.pattern.as_bytes()),
             MatrixScoring::Isolated => {
                 matcher(self.case_sensitive).fuzzy_match(window, self.pattern)
             }
@@ -125,6 +130,126 @@ fn matcher(case_sensitive: bool) -> SkimMatcherV2 {
         SkimMatcherV2::default().respect_case()
     } else {
         SkimMatcherV2::default().ignore_case()
+    }
+}
+
+fn boundary_bonus(config: &SkimScoreConfig, previous: Option<char>, ch: char) -> i32 {
+    // Skim 0.3.7 distinguishes hard separators, other ASCII
+    // punctuation, and transitions into ASCII capitals.
+    match previous {
+        None => config.bonus_head * config.bonus_first_char_multiplier,
+        Some('\0' | ' ' | '/' | '\\' | '|' | '(' | ')' | '[' | ']' | '{' | '}') => {
+            config.bonus_head
+        }
+        Some(c) if c.is_ascii_punctuation() => config.bonus_break,
+        Some(c) if !c.is_ascii_uppercase() && ch.is_ascii_uppercase() => config.bonus_camel,
+        _ => 0,
+    }
+}
+
+// Each bit selects a pattern row that can match the current character.
+// A mask is shared by all candidates, including case-folded matches.
+struct AsciiPattern([u16; 128]);
+
+impl AsciiPattern {
+    fn new(pattern: &str, case_sensitive: bool) -> Self {
+        let mut masks = [0; 128];
+        for (index, byte) in pattern.bytes().enumerate() {
+            masks[byte as usize] |= 1 << index;
+            if !case_sensitive {
+                masks[byte.to_ascii_lowercase() as usize] |= 1 << index;
+                masks[byte.to_ascii_uppercase() as usize] |= 1 << index;
+            }
+        }
+        Self(masks)
+    }
+
+    // Keep just the last hit and the best gap cost for each prefix.
+    // Outside the linear fallback, the length cap bounds even a gap
+    // spanning the entire candidate well within i32.
+    fn score(&self, text: &str, pattern: &[u8]) -> Option<i64> {
+        #[derive(Clone, Copy)]
+        struct Row {
+            end: i32,
+            matched: i32,
+            gap_bias: i32,
+        }
+        let config = SkimScoreConfig::default();
+        let empty = Row {
+            end: -1,
+            matched: i32::MIN / 2,
+            gap_bias: i32::MIN / 2,
+        };
+        let mut rows = [empty; u16::BITS as usize];
+        let mut reached = 0;
+        // Only the next prefix and those already reached are eligible.
+        let mut available = 1u16;
+        let mut best = empty.matched;
+        let mut previous = None;
+        for (index, ch) in text.chars().enumerate() {
+            let mut hits = self.0.get(ch as usize).copied().unwrap_or(0) & available;
+            if hits != 0 {
+                let here = index as i32;
+                let bonus = boundary_bonus(&config, previous, ch);
+                // Visit later rows first so one character cannot match twice.
+                while hits != 0 {
+                    let i = hits.ilog2() as usize;
+                    hits ^= 1 << i;
+                    if i == reached {
+                        // Skim 0.3.7 reuses two score rows. At the first
+                        // feasible column of each new row, the left edge
+                        // still belongs to the row two steps earlier.
+                        // The second row starts from the empty prefix.
+                        // The final maximum includes this left edge too.
+                        if i == 1 {
+                            rows[i].gap_bias = (1 - here) * config.gap_extension;
+                        } else if i >= 2 {
+                            rows[i].gap_bias = rows[i - 2].gap_bias;
+                            if i + 1 == pattern.len() && rows[i - 2].end == here {
+                                best = rows[i - 2].matched;
+                            }
+                        }
+                        reached += 1;
+                        available |= available << 1;
+                    }
+                    let base = if i == 0 {
+                        config.gap_extension + bonus
+                    } else {
+                        let prior = rows[i - 1];
+                        let across = prior.gap_bias + here * config.gap_extension + bonus;
+                        if prior.end == here {
+                            across.max(prior.matched + bonus.max(config.bonus_consecutive))
+                        } else {
+                            across
+                        }
+                    };
+                    let score = base
+                        + config.score_match
+                        + if pattern[i] == ch as u8 {
+                            0
+                        } else {
+                            config.penalty_case_mismatch
+                        };
+                    if i + 1 == pattern.len() {
+                        best = best.max(score);
+                    }
+                    // A gap from end to x adds (x - end) * extension.
+                    // Fold the -end term into the best score here, so
+                    // the next hit can charge x without scanning misses.
+                    let next = here + 1;
+                    let gap_bias = rows[i]
+                        .gap_bias
+                        .max(score + config.gap_start - next * config.gap_extension);
+                    rows[i] = Row {
+                        end: next,
+                        matched: score,
+                        gap_bias,
+                    };
+                }
+            }
+            previous = Some(ch);
+        }
+        (reached == pattern.len()).then_some(i64::from(best))
     }
 }
 
@@ -148,17 +273,7 @@ fn short_score(text: &str, first: char, second: Option<char>, case_sensitive: bo
     let mut gapped = None;
     let mut previous = None;
     for ch in text.chars() {
-        // Skim 0.3.7 distinguishes hard separators, other ASCII
-        // punctuation, and transitions into ASCII capitals.
-        let bonus = || match previous {
-            None => config.bonus_head * config.bonus_first_char_multiplier,
-            Some('\0' | ' ' | '/' | '\\' | '|' | '(' | ')' | '[' | ']' | '{' | '}') => {
-                config.bonus_head
-            }
-            Some(c) if c.is_ascii_punctuation() => config.bonus_break,
-            Some(c) if !c.is_ascii_uppercase() && ch.is_ascii_uppercase() => config.bonus_camel,
-            _ => 0,
-        };
+        let bonus = || boundary_bonus(&config, previous, ch);
         let first_here = reward(ch, first).map(|points| points + config.gap_extension + bonus());
         if let Some(second) = second {
             if let Some(points) = reward(ch, second) {
@@ -186,6 +301,67 @@ fn short_score(text: &str, first: char, second: Option<char>, case_sensitive: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ascii_prefix_scores_match_skim_across_gaps_and_competing_paths() {
+        let long = "界".repeat(96);
+        for (pattern, text) in [
+            ("abc", format!("ab{long}ac")),
+            ("abcd", format!("a{long}bcd")),
+            ("abcde", format!("ab{long}c{long}de")),
+            ("aaa", "aa/a a_AAaaa".into()),
+            ("aaAa", "编A-🟩a\u{301}AAaA".into()),
+            ("rRs", "src/Reports月报.rs".into()),
+            ("rs/", "R_s/rs/X".into()),
+            ("a_a-b", "7A_A/B_a_a_b_a-b".into()),
+            ("a\0a", "📁a/\0a\0a".into()),
+            ("abcdefghij", "abcdefgh-j".into()),
+            ("abcdefghijklmnop", "abcdefghijklmnopp".into()),
+            ("abcdefghijklmnopq", "ABCDEFGHIJKLMNOPQ".into()),
+            ("aaaaaaaaaaaaaaaa", "aAaAaAaA-aAaAaAaA".into()),
+        ] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            for input in [&text, &format!("{pattern} / {text}"), &text] {
+                let full = SkimMatcherV2::default().ignore_case();
+                assert_eq!(
+                    vim.score(input),
+                    full.fuzzy_match(input, pattern),
+                    "{pattern} {input}"
+                );
+                let full = SkimMatcherV2::default();
+                assert_eq!(
+                    workflow.score(input),
+                    full.fuzzy_match(input, pattern),
+                    "{pattern} {input}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ascii_pattern_uses_full_candidate_length_at_both_linear_cutoffs() {
+        for pattern in ["aBc", "aaa", "aBcaBc", "abcdabcdabcdabcd"] {
+            for columns in [2048, 65536 / pattern.len()] {
+                let query = PickerQuery::smart_case(pattern, columns * pattern.len());
+                for width in [columns - 1, columns, columns + 1] {
+                    let gap = "🌿".repeat(width - pattern.len());
+                    for text in [
+                        format!("{gap}{pattern}"),
+                        format!("{}{gap}{}", &pattern[..1], &pattern[1..]),
+                        format!("{pattern}{gap}"),
+                    ] {
+                        let full = SkimMatcherV2::default().element_limit(2 * columns);
+                        assert_eq!(
+                            query.score(&text),
+                            full.fuzzy_match(&text, pattern),
+                            "{pattern} {width}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn short_patterns_match_skim_across_separators_case_and_competing_gaps() {
