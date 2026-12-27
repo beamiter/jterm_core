@@ -1,6 +1,7 @@
 //! Isolate the receiver cost of applying an already constructed frame delta.
 //! Use `--round-trip` to include delta construction and disposal.
 //! Use `--receiver` for sequential updates with and without a retained snapshot.
+//! Use `--alternating` to measure pairs of full and single-row decoration edits.
 //! Measure latency with a normal allocator, then rebuild with
 //! `JTERM_COUNT_ALLOCS=1` to count allocation calls and requested bytes.
 
@@ -152,9 +153,17 @@ fn measure_receiver(rows: usize, cols: usize, scenario: &str, retained: bool, re
     let mut terminal = Terminal::new(rows, cols).unwrap();
     terminal.enable_underline_colors();
     terminal.enable_grapheme_clusters();
-    let changed = if scenario == "dense" { rows } else { 1 };
-    let paint = |terminal: &mut Terminal, step| {
-        let (color, mark) = if step % 2 == 0 {
+    let alternating = scenario == "alternating_pair";
+    let changed = |step: usize| match scenario {
+        "dense" => rows,
+        "alternating_pair" if step % 2 == 0 => rows,
+        _ => 1,
+    };
+    let paint = |terminal: &mut Terminal, step: usize| {
+        let (color, mark) = if alternating {
+            // Consecutive full paints are two steps apart.
+            [(33, '\u{301}'), (44, '\u{308}'), (55, '\u{302}')][step % 3]
+        } else if step % 2 == 0 {
             (33, '\u{301}')
         } else {
             (44, '\u{308}')
@@ -165,7 +174,7 @@ fn measure_receiver(rows: usize, cols: usize, scenario: &str, retained: bool, re
             "cluster" => format!("e{mark}"),
             _ => format!("\x1b[4;58;5;{color}me{mark}\x1b[0m"),
         };
-        for row in 1..=changed {
+        for row in 1..=changed(step) {
             terminal
                 .feed(format!("\x1b[{row};1H{text}").as_bytes())
                 .unwrap();
@@ -174,12 +183,13 @@ fn measure_receiver(rows: usize, cols: usize, scenario: &str, retained: bool, re
     paint(&mut terminal, 0);
     let initial = terminal.frame().unwrap();
     let mut previous = initial.clone();
-    let mut deltas = Vec::with_capacity(reps + 1);
-    for step in 1..=reps + 1 {
+    let updates = if alternating { 2 * reps } else { reps };
+    let mut deltas = Vec::with_capacity(updates + 1);
+    for step in 1..=updates + 1 {
         paint(&mut terminal, step);
         let next = terminal.frame().unwrap();
         let delta = previous.delta_to(&next).unwrap();
-        assert_eq!(delta.rows.len(), changed);
+        assert_eq!(delta.rows.len(), changed(step));
         deltas.push(delta);
         previous = next;
     }
@@ -197,11 +207,19 @@ fn measure_receiver(rows: usize, cols: usize, scenario: &str, retained: bool, re
     receiver.delta(warmup, limits).unwrap();
     let mode = if retained { "retained" } else { "owned" };
     let label = format!("{mode}_{scenario}");
-    time_updates(rows, cols, &label, changed, reps, |step| {
+    let mut apply = |step: usize| {
         let snapshot = retained.then(|| receiver.frame().unwrap().clone());
         receiver.delta(black_box(&deltas[step]), limits).unwrap();
         drop(black_box(snapshot));
-    });
+    };
+    if alternating {
+        time_updates(rows, cols, &label, rows + 1, reps, |pair| {
+            apply(pair * 2);
+            apply(pair * 2 + 1);
+        });
+    } else {
+        time_updates(rows, cols, &label, changed(0), reps, apply);
+    }
     assert_eq!(receiver.frame().unwrap(), &previous);
 }
 
@@ -216,6 +234,12 @@ fn main() {
         "rows,cols,scenario,changed_rows,repetitions,elapsed_ns,allocation_calls,requested_bytes"
     );
     for (rows, cols) in [(40, 120), (128, 256)] {
+        if std::env::args().any(|arg| arg == "--alternating") {
+            for retained in [false, true] {
+                measure_receiver(rows, cols, "alternating_pair", retained, reps.min(128));
+            }
+            continue;
+        }
         if std::env::args().any(|arg| arg == "--receiver") {
             for scenario in ["plain", "underline", "cluster", "combined", "dense"] {
                 for retained in [false, true] {

@@ -471,3 +471,62 @@ fn complete_decorations_share_tables_and_validate_modified_public_rows() {
         );
     }
 }
+
+#[test]
+fn alternating_redraws_reuse_only_private_decoration_tables() {
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 8,
+        max_cells: 96,
+    };
+    let mut terminal = Terminal::new(12, 8).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    let mut paint = |count, step: usize| {
+        let mark = ['\u{301}', '\u{308}', '\u{302}'][step % 3];
+        for row in 1..=count {
+            terminal
+                .feed(format!("\x1b[{row};1H\x1b[4;58;5;{step}mX{mark}\x1b[m").as_bytes())
+                .unwrap();
+        }
+        terminal.frame().unwrap()
+    };
+    let mut previous = paint(12, 0);
+    let mut receiver = Receiver::new(previous.stamp().epoch);
+    receiver.full(previous.clone()).unwrap();
+
+    // The first edit detaches both tables. The next full update reuses
+    // them, so the following edit needs no detach. Two full updates in
+    // succession restore sharing, as does a retained receiver snapshot.
+    let sequence = [
+        (1, 2),
+        (12, 0),
+        (1, 0),
+        (12, 0),
+        (12, 0),
+        (1, 2),
+        (12, 0),
+        (1, 2),
+    ];
+    for (index, (count, expected)) in sequence.into_iter().enumerate() {
+        let next = paint(count, index + 1);
+        let mut delta = previous.delta_to(&next).unwrap();
+        assert_eq!(delta.rows.len(), count);
+        delta.rows.reverse();
+        if index == 1 {
+            let mut invalid = delta.clone();
+            invalid.rows.pop();
+            assert_eq!(receiver.delta(&invalid, limits), Err(Error::Bounds));
+            assert_eq!(receiver.frame(), Some(&previous));
+        }
+        let retained = (index == 6).then(|| receiver.frame().unwrap().clone());
+        let (applied, allocations) = measured(|| receiver.delta(&delta, limits));
+        applied.unwrap();
+        assert_eq!(allocations, expected, "update {index}");
+        assert_eq!(receiver.frame(), Some(&next));
+        if let Some(retained) = retained {
+            assert_eq!(retained, previous);
+        }
+        previous = next;
+    }
+}
