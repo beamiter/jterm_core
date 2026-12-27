@@ -259,7 +259,7 @@ impl WorkspaceQuery {
         self.terms.iter().all(|term| {
             let matched = term.values.iter().any(|value| match term.field {
                 Field::Text => {
-                    text.fields().any(|field| field.contains(value.as_str()))
+                    text.contains(value)
                         || body.is_some_and(|body| body.lower().contains(value.as_str()))
                 }
                 Field::Body => body.is_some_and(|body| body.lower().contains(value.as_str())),
@@ -412,7 +412,8 @@ impl RowText {
             tags: row.tags.iter().map(|tag| tag.to_lowercase()).collect(),
         }
     }
-    fn fields(&self) -> impl Iterator<Item = &str> {
+
+    pub(super) fn contains(&self, term: &str) -> bool {
         [
             &self.id,
             &self.title,
@@ -424,6 +425,7 @@ impl RowText {
         .into_iter()
         .map(String::as_str)
         .chain(self.tags.iter().map(String::as_str))
+        .any(|field| field.contains(term))
     }
 }
 

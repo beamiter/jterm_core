@@ -6,8 +6,8 @@ use crate::agent_workspace::WorkspaceQuery;
 
 const BACKFILL_BATCH: usize = 64;
 const SEARCH_SCAN_LIMIT: usize = 4096;
-// Each free phrase needs two SQLite membership sets. Bound the number of
-// temporary sets even for 64-term queries; Rust checks every term afterward.
+// Across conversations each free phrase needs two SQLite membership sets.
+// Bound temporary sets even for 64 terms. Rust checks every term afterward.
 const FREE_PHRASE_LIMIT: usize = 4;
 
 // SQLite's trigram tokenizer uses an older Unicode case table than Rust.
@@ -34,37 +34,63 @@ fn fts_phrase(term: &str) -> Option<String> {
 
 // Positive body terms must occur in this document. Free terms may each
 // occur in the document or its metadata, including across different fields.
-fn candidate_sql(query: &WorkspaceQuery, scoped: bool) -> (String, Vec<String>) {
+fn candidate_sql(query: &WorkspaceQuery, scope: Option<&RowText>) -> (String, Vec<String>) {
+    let mut bindings = Vec::new();
+    let mut body: Vec<_> = query.body_terms().filter_map(fts_phrase).collect();
+    // In one conversation the same projected metadata applies to every
+    // document, even when its FTS backfill is pending. Remaining free terms
+    // must occur in the body. Use a single MATCH without global IN sets.
+    let mut plain = Vec::new();
+    for term in query.plain_terms() {
+        if scope.is_some_and(|text| text.contains(term)) {
+            continue;
+        }
+        if let Some(phrase) = fts_phrase(term).filter(|phrase| !body.contains(phrase)) {
+            if scope.is_some() {
+                body.push(phrase);
+            } else {
+                plain.push(phrase);
+            }
+        }
+    }
     let mut sql = String::from(
         "SELECT d.document_id,d.event_id,d.revision,d.source,d.message_sequence,
-                d.body,d.truncated,c.row_json,d.conversation_id
-         FROM workspace_text d JOIN conversations c ON c.id=d.conversation_id",
+                d.body,d.truncated,c.row_json,d.conversation_id FROM ",
     );
-    if scoped {
+    if body.is_empty() {
+        sql.push_str("workspace_text d");
+    } else {
+        // Keep FTS as the outer loop. Otherwise SQLite can probe FTS once
+        // per document and sort the entire conversation before LIMIT.
+        sql.push_str(
+            "workspace_text_fts CROSS JOIN workspace_text d ON d.document_id=workspace_text_fts.rowid",
+        );
+    }
+    sql.push_str(" JOIN conversations c ON c.id=d.conversation_id");
+    if scope.is_some() {
         sql.push_str(" AND d.conversation_id=?2");
     }
-    let mut bindings = Vec::new();
-    let body: Vec<_> = query.body_terms().filter_map(fts_phrase).collect();
     let order = if body.is_empty() {
         sql.push_str(" WHERE d.document_id<?1");
         " ORDER BY d.document_id DESC LIMIT ?3"
     } else {
-        // Drive the query from FTS in descending rowid order so LIMIT can
-        // stop the scan directly, even for very common body phrases.
         bindings.push(body.join(" AND "));
-        sql.push_str(
-            " JOIN workspace_text_fts ON workspace_text_fts.rowid=d.document_id
-              WHERE workspace_text_fts.rowid<?1 AND workspace_text_fts MATCH ?4",
-        );
+        sql.push_str(" WHERE workspace_text_fts MATCH ?4");
+        if scope.is_some() {
+            // Use workspace_text_conversation to skip unrelated prefixes
+            // and tails. Interleaved rows still require the exact ID check.
+            sql.push_str(
+                " AND workspace_text_fts.rowid BETWEEN
+                    (SELECT min(document_id) FROM workspace_text WHERE conversation_id=?2)
+                    AND (SELECT max(document_id) FROM workspace_text
+                         WHERE conversation_id=?2 AND document_id<?1)",
+            );
+        } else {
+            sql.push_str(" AND workspace_text_fts.rowid<?1");
+        }
         " ORDER BY workspace_text_fts.rowid DESC LIMIT ?3"
     };
 
-    let mut plain: Vec<_> = query
-        .plain_terms()
-        .into_iter()
-        .filter_map(fts_phrase)
-        .filter(|phrase| !body.contains(phrase))
-        .collect();
     if !plain.is_empty() {
         // Prefer longer fragments as a selectivity heuristic. Never push
         // the page cursor into the metadata lookup: a newer metadata record
@@ -104,6 +130,10 @@ pub(super) fn migrate(db: &Connection, old_version: i64) -> Result<(), String> {
             UNIQUE(conversation_id,event_id));
         CREATE INDEX IF NOT EXISTS workspace_text_conversation ON workspace_text(conversation_id,document_id);
         CREATE UNIQUE INDEX IF NOT EXISTS workspace_text_message ON workspace_text(message_sequence) WHERE message_sequence IS NOT NULL;
+        -- The constant key stores only the row ID for each external document.
+        -- Keep this predicate identical to the one in search_coverage.
+        CREATE INDEX IF NOT EXISTS workspace_text_external ON workspace_text(1)
+            WHERE source IN ('\"ProviderHistory\"','\"ImportedHistory\"');
         CREATE VIRTUAL TABLE IF NOT EXISTS workspace_text_fts USING fts5(body,content='workspace_text',content_rowid='document_id',tokenize='trigram');
         CREATE TRIGGER IF NOT EXISTS workspace_text_insert AFTER INSERT ON workspace_text BEGIN
             INSERT INTO workspace_text_fts(rowid,body) VALUES(new.document_id,new.body); END;
@@ -464,7 +494,27 @@ impl Store {
         self.advance_search_index()?;
         let limit = request.limit.clamp(1, WORKSPACE_SEARCH_LIMIT);
         let cursor = request.before.map(to_i64).transpose()?.unwrap_or(i64::MAX);
-        let (sql, fts) = candidate_sql(&query, request.conversation.is_some());
+        let mut hydrate = |mut row: WorkspaceRow| -> Result<_, String> {
+            self.hydrate_row(&mut row)?;
+            project(&mut row);
+            let text = RowText::new(&row);
+            Ok((row, text))
+        };
+        // Reuse a projection across one run of documents on this page.
+        // For a scoped query also use it to plan the candidate scan.
+        let mut cached = if let Some(id) = &request.conversation {
+            let Some(row) = self.row(id)? else {
+                return Ok(WorkspaceSearchPage {
+                    hits: Vec::new(),
+                    next_before: None,
+                    coverage: self.search_coverage()?,
+                });
+            };
+            Some(hydrate(row)?)
+        } else {
+            None
+        };
+        let (sql, fts) = candidate_sql(&query, cached.as_ref().map(|(_, text)| text));
         let mut statement = self.db.prepare_cached(&sql).map_err(err)?;
         statement.raw_bind_parameter(1, cursor).map_err(err)?;
         if let Some(id) = &request.conversation {
@@ -484,9 +534,6 @@ impl Store {
         let mut next_before = None;
         let mut scanned = 0;
         let include_archived = request.include_archived || query.includes_archived();
-        // Histories usually arrive in runs. Keep one projection per run,
-        // scoped to this page so later requests always observe fresh facts.
-        let mut cached: Option<(WorkspaceRow, RowText)> = None;
         while let Some(value) = values.next().map_err(err)? {
             if scanned >= SEARCH_SCAN_LIMIT || hits.len() >= limit {
                 next_before = last_scanned;
@@ -500,11 +547,8 @@ impl Store {
             let (row, text) = match &cached {
                 Some((row, text)) if row.id.0 == id => (row, text),
                 _ => {
-                    let mut row: WorkspaceRow = serde_json::from_str(column(7)?).map_err(err)?;
-                    self.hydrate_row(&mut row)?;
-                    project(&mut row);
-                    let text = RowText::new(&row);
-                    let (row, text) = cached.insert((row, text));
+                    let row = serde_json::from_str(column(7)?).map_err(err)?;
+                    let (row, text) = cached.insert(hydrate(row)?);
                     (&*row, &*text)
                 }
             };
@@ -528,20 +572,30 @@ impl Store {
                 truncated: value.get(6).map_err(err)?,
             });
         }
+        Ok(WorkspaceSearchPage {
+            hits,
+            next_before,
+            coverage: self.search_coverage()?,
+        })
+    }
+
+    fn search_coverage(&self) -> Result<SearchCoverage, String> {
         let count = |sql| {
             self.db
                 .query_row(sql, [], |r| r.get::<_, i64>(0))
                 .map(|n| n as usize)
                 .map_err(err)
         };
-        Ok(WorkspaceSearchPage { hits, next_before, coverage: SearchCoverage {
+        Ok(SearchCoverage {
             conversations: count("SELECT count(*) FROM conversations")?,
             indexed_documents: count("SELECT count(*) FROM workspace_text")?,
             pending_conversations: count("SELECT count(*) FROM workspace_index_pending")?,
             pending_messages: count("SELECT count(*) FROM workspace_message_pending")?,
-            external_documents: count("SELECT count(*) FROM workspace_text WHERE source IN ('\"ProviderHistory\"','\"ImportedHistory\"')")?,
+            external_documents: count(
+                r#"SELECT count(*) FROM workspace_text WHERE source IN ('"ProviderHistory"','"ImportedHistory"')"#,
+            )?,
             provider_history_complete: false,
-        } })
+        })
     }
 
     pub(super) fn read_search_document(
@@ -703,6 +757,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(paths.state);
     }
     #[test]
+    fn reopening_backfills_external_coverage_and_tracks_source_changes() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "project");
+        let mut record = document(&id, "a", "1", "needle");
+        store.index_external_text(vec![record.clone()]).unwrap();
+        store.advance_search_index().unwrap();
+        // Simulate an existing workspace on the same schema version.
+        store
+            .db
+            .execute_batch("DROP INDEX workspace_text_external")
+            .unwrap();
+        drop(store);
+
+        let mut store = Store::open(&paths).unwrap();
+        let indexed: bool = store.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='workspace_text_external' AND type='index')",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert!(indexed);
+        let coverage = store.search_coverage().unwrap();
+        assert_eq!(coverage.indexed_documents, 2);
+        assert_eq!(coverage.external_documents, 1);
+        for (revision, source, count) in [
+            ("2", SearchSource::NativeTurn, 0),
+            ("3", SearchSource::ProviderHistory, 1),
+        ] {
+            record.revision = revision.into();
+            record.source = source;
+            put_document(&store.db, &record).unwrap();
+            assert_eq!(store.search_coverage().unwrap().external_documents, count);
+        }
+        store.command(WorkspaceCommand::Delete { id }).unwrap();
+        assert_eq!(store.search_coverage().unwrap().external_documents, 0);
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
     fn fts_keeps_metadata_matches_and_cursor_excludes_new_rows() {
         let (mut store, paths) = fixture();
         let id = chat(&mut store, "orchard project");
@@ -741,7 +833,7 @@ mod tests {
     #[test]
     fn body_and_free_phrases_narrow_before_the_scan_limit() {
         let (mut store, paths) = fixture();
-        let id = chat(&mut store, "orchard");
+        let id = chat(&mut store, "orchard compiler graphics workspace");
         let text = format!(
             "{} needle phrase and a \"quoted\" note",
             "prefix ".repeat(80)
@@ -768,6 +860,9 @@ mod tests {
             r#"orchard body:"needle phrase" content:"a \"quoted\" note" -body:other"#,
             r#"orchard "needle phrase" "a \"quoted\" note" -body:other"#,
             r#"orchard body:"needle phrase" "a \"quoted\" note" -body:other"#,
+            // Four longer terms match metadata. The shorter fifth term
+            // must still narrow the scoped scan before the page limit.
+            "orchard compiler graphics workspace quoted",
         ] {
             let mut request = WorkspaceSearchRequest {
                 query: query.into(),
@@ -786,6 +881,63 @@ mod tests {
             assert_eq!(next.hits[0].anchor.event_id, "external:old");
             assert!(next.next_before.is_none());
         }
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn scoped_search_reuses_one_live_projection_and_reports_empty_coverage() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "stored title");
+        let other = chat(&mut store, "live title");
+        store
+            .index_external_text(vec![
+                document(&id, "a", "1", "needle"),
+                document(&other, "b", "1", "needle"),
+                document(&id, "c", "1", "needle"),
+            ])
+            .unwrap();
+        let mut request = WorkspaceSearchRequest {
+            query: "live needle".into(),
+            conversation: Some(id.clone()),
+            limit: 10,
+            ..Default::default()
+        };
+        let mut projections = 0;
+        let page = store
+            .search_with(&request, |row| {
+                projections += 1;
+                row.title = "live title".into();
+            })
+            .unwrap();
+        assert_eq!(projections, 1);
+        assert_eq!(page.hits.len(), 2);
+        assert!(page
+            .hits
+            .iter()
+            .all(|hit| hit.row.id == id && hit.row.title == "live title"));
+        assert!(page.next_before.is_none());
+        let refreshed = store.search(&request).unwrap();
+        assert!(refreshed.hits.is_empty());
+        assert_eq!(refreshed.coverage, page.coverage);
+        request.conversation = Some(ConversationId("unknown".into()));
+        let missing = store
+            .search_with(&request, |_| panic!("unknown scope"))
+            .unwrap();
+        assert!(missing.hits.is_empty() && missing.next_before.is_none());
+        assert_eq!(missing.coverage, page.coverage);
+
+        store
+            .command(WorkspaceCommand::Archive {
+                id: id.clone(),
+                archived: true,
+            })
+            .unwrap();
+        request.query = "stored needle".into();
+        request.conversation = Some(id);
+        assert!(store.search(&request).unwrap().hits.is_empty());
+        request.include_archived = true;
+        assert_eq!(store.search(&request).unwrap().hits.len(), 2);
         drop(store);
         let _ = std::fs::remove_dir_all(paths.state);
     }
@@ -850,10 +1002,10 @@ mod tests {
         let terms: Vec<_> = (0..64).map(|i| format!("word{i:02}")).collect();
         let query = terms.join(" ");
         let parsed = WorkspaceQuery::parse(&query).unwrap();
-        let (_, bindings) = candidate_sql(&parsed, false);
+        let (_, bindings) = candidate_sql(&parsed, None);
         assert_eq!(bindings.len(), FREE_PHRASE_LIMIT);
         let duplicate = WorkspaceQuery::parse("word word body:word body:phrase").unwrap();
-        assert_eq!(candidate_sql(&duplicate, false).1.len(), 1);
+        assert_eq!(candidate_sql(&duplicate, None).1.len(), 1);
         store
             .index_external_text(vec![
                 document(&id, "full", "1", &query),
@@ -921,19 +1073,22 @@ mod tests {
         store
             .index_external_text(vec![document(&id, "old", "1", "other words")])
             .unwrap();
-        for n in 0..BACKFILL_BATCH {
+        for n in 0..2 * BACKFILL_BATCH {
             chat(&mut store, &format!("Recent {n}"));
         }
-        let page = store
-            .search(&WorkspaceSearchRequest {
-                query: "orchard other words".into(),
-                limit: 10,
-                ..Default::default()
-            })
-            .unwrap();
-        assert_eq!(page.coverage.pending_conversations, 1);
-        assert_eq!(page.hits.len(), 1);
-        assert_eq!(page.hits[0].anchor.event_id, "external:old");
+        for (conversation, pending) in [(None, BACKFILL_BATCH + 1), (Some(id), 1)] {
+            let page = store
+                .search(&WorkspaceSearchRequest {
+                    query: "orchard other words".into(),
+                    conversation,
+                    limit: 10,
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(page.coverage.pending_conversations, pending);
+            assert_eq!(page.hits.len(), 1);
+            assert_eq!(page.hits[0].anchor.event_id, "external:old");
+        }
         drop(store);
         let _ = std::fs::remove_dir_all(paths.state);
     }

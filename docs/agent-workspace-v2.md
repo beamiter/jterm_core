@@ -68,23 +68,33 @@ page, and reports coverage and pending work. Background backfill processes up
 to 64 existing records per host iteration. Provider history remains explicitly
 indexed excerpts; coverage does not claim every source file has been read.
 
+The first open of an existing workspace builds a partial index for coverage.
+It scans the document table once and stores one compact entry per provider
+or imported history document. Inserts, source changes and deletes maintain
+those entries. Counting external documents can then scan the smaller index
+without reading message bodies.
+
 For example, `compiler "failed to link" -body:retry` can match `compiler` in
 the conversation title and the phrase in a message. Both terms must match,
 and the message must omit `retry`. Use `body:"failed to link"` to require
 the phrase in indexed text.
 
 Before the page scan, FTS5 intersects usable fragments from positive `body:`
-and `content:` terms. It also checks up to four distinct fragments from
-positive free terms, preferring longer fragments. Each may match the document
-or its conversation metadata. Rust checks all query terms against each
-candidate, including exclusions, short terms and Unicode matches that the
-trigram index cannot narrow safely.
+and `content:` terms. Across conversations it also checks up to four distinct
+fragments from positive free terms, preferring longer fragments. Each may
+match the document or its conversation metadata. Rust checks all query terms
+against each candidate, including exclusions, short terms and Unicode matches
+that the trigram index cannot narrow safely.
 
 Set `WorkspaceSearchRequest.conversation` to restrict results to one
-conversation. Keep the same scope and query when passing `next_before` as
-`before`, even after a page with no hits. The cursor limits document IDs.
-Newer metadata still applies to older messages, and pending metadata is
-checked against the current conversation row.
+conversation. Each page checks free terms against that conversation's current
+metadata, even if indexing is pending. All remaining usable fragments join the
+body search in a single FTS5 query within the conversation's document ID range.
+The exact conversation ID is still checked for interleaved documents.
+
+Keep the same scope and query when passing `next_before` as `before`, even
+after a page with no hits. The cursor limits document IDs. Newer metadata
+still applies to older messages.
 
 Excerpts prefer the first matching body phrase in the redacted document,
 then a positive free word. Case-insensitive matches map back to the original
