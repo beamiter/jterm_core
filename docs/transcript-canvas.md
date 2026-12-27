@@ -505,6 +505,28 @@ case. Compare the total time as well as the delay after writing.
 A bounded output queue can shift waiting from the
 display to the writer. Timings include scheduling and screenshot overhead.
 
+To check input while the cost of parsing each row changes, use
+`--stream-lines 1024,65536,4096 --workload mixed --cadence-ms 25`.
+This runs three sizes in one window. A single size with `--rounds N`
+repeats that size. If both a list and a round count are supplied, they
+must agree. The default `rgb` workload uses true color. The `plain`
+and `wide` controls produce the same number of bytes per row using
+English and Chinese respectively. The Unicode rows include a keycap,
+an emoji sequence and a decomposed accent. Each `mixed` round alternates
+these two controls in four nearly equal segments starting with English.
+`phase_started_ns` marks when the writer began each nonempty segment.
+
+`--cadence-ms` requests a key interval in milliseconds. By default the
+driver waits 150 ms between probes. Check the actual dispatch timestamps
+in `sent_ns`, especially when the desktop is busy. The `write_key_ms`
+object in each trial and in `summary.json` reports the sample count,
+nearest-rank p50, p95, p99 and maximum. It measures from native dispatch
+to the raw PTY read for keys sent during writing, including keys received
+after writing stopped. The summary pools individual samples. The final
+probe and rounds with invalid input receipts contribute no samples.
+An empty sample set has null latencies. Compare the sample count and
+byte checks alongside the percentiles before interpreting the tail.
+
 For a simultaneous five-terminal check, supply all five executables to
 the following driver on a Linux desktop with the same X11 test dependencies.
 

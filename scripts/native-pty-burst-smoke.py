@@ -4,6 +4,8 @@
 python3 scripts/native-pty-burst-smoke.py --output /tmp/new-bursts anvil=/path/to/anvil
 Use --stream-lines 8192 --timeout 90 for a separate primary-screen test
 that types during colored output and verifies the final painted marker.
+For a changing load, try --stream-lines 1024,32768,4096 --workload mixed
+--cadence-ms 25. Each round measures keys sent while the writer was active.
 X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
 xdotool, ImageMagick import and xset. For native Wayland pass --backend wayland
 --pointer-client /path/to/native-pointer with native-keyboard in the same
@@ -46,19 +48,56 @@ def write_all(data):
         remaining = remaining[count:]
 
 
-def stream_output(out, lines, rounds):
-    # Keep one reusable block even for a million-line run. Blocking here
-    # must not prevent the reader from timestamping native keyboard input.
+def stream_lines(value):
+    try:
+        counts = [int(item) for item in value.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError("--stream-lines expects N or N,N,...") from None
+    if min(counts) < 1:
+        raise argparse.ArgumentTypeError("--stream-lines must be positive")
+    return counts[0] if len(counts) == 1 else counts
+
+
+def round_lines(lines, number):
+    return lines[number - 1] if isinstance(lines, list) else lines
+
+
+def stream_rows(workload):
+    # Keep byte counts equal for the ASCII and Unicode controls. The latter
+    # also exercises a keycap, a ZWJ cluster and a decomposed accent.
+    if workload == "plain":
+        return [(f"{i:04} checking local cache ./src/modules/tests/probe-{i:03}.rs:42:11 "
+                 "complete OK status=success completed 128 unit tests with code 0\r\n").encode()
+                for i in range(128)]
+    if workload == "wide":
+        return [(f"{i:04} 编译项目 ./src/路径/测试-{i:03}.rs:42:11 "
+                 "检查本地缓存与单元测试 已完成任务 1️⃣ 👩🏽‍💻 e\u0301\r\n").encode()
+                for i in range(128)]
+    if workload != "rgb":
+        raise ValueError(f"Unknown workload {workload!r}")
     rows = []
     for i in range(128):
         bars = b"".join(b"\x1b[38;2;" + (b"50;200;230" if i & (1 << bit) else b"240;190;40")
                         + b"m|" for bit in range(10))
         rows.append(b"\x1b[38;2;241;88;200m>>" + bars
                     + b"\x1b[0m output load sample 0123456789 /tmp/probe.rs:42:11\r\n")
-    block = b"".join(rows)
-    blocks, remainder = divmod(lines, len(rows))
-    tail = b"".join(rows[:remainder])
+    return rows
+
+
+def stream_output(out, lines, rounds, workload="rgb"):
+    # Reuse a bounded block per row type even for a million-line run.
+    # The reader must still be able to timestamp keys if the writer blocks.
+    kinds = ("plain", "wide") * 2 if workload == "mixed" else (workload,)
+    rows = {kind: stream_rows(kind) for kind in set(kinds)}
+    blocks = {kind: b"".join(group) for kind, group in rows.items()}
     for number in range(1, rounds + 1):
+        length, extra = divmod(round_lines(lines, number), len(kinds))
+        phases = []
+        for index, kind in enumerate(kinds):
+            count = length + (index < extra)
+            if count:
+                repeats, remainder = divmod(count, len(rows[kind]))
+                phases.append((blocks[kind], repeats, b"".join(rows[kind][:remainder])))
         name = out / f"stream-{number}"
         if number > 1:
             while not name.with_suffix(".reset").exists():
@@ -68,18 +107,24 @@ def stream_output(out, lines, rounds):
             time.sleep(.005)
         start = time.monotonic_ns()
         name.with_suffix(".started").touch()
-        for _ in range(blocks):
-            write_all(block)
-        write_all(tail)
+        written = 0
+        starts = []
+        for block, repeats, tail in phases:
+            starts.append(time.monotonic_ns())
+            for _ in range(repeats):
+                write_all(block)
+            write_all(tail)
+            written += repeats * len(block) + len(tail)
         write_all(STREAM_END)
         stats = dict(write_started_ns=start, write_finished_ns=time.monotonic_ns(),
-                     output_bytes=blocks * len(block) + len(tail) + len(STREAM_END))
+                     output_bytes=written + len(STREAM_END), workload=workload,
+                     phase_started_ns=starts)
         tmp = name.with_suffix(".tmp")
         tmp.write_text(json.dumps(stats))
         tmp.replace(name.with_suffix(".json"))
 
 
-def reader(out, lines=None, rounds=1):
+def reader(out, lines=None, rounds=1, workload="rgb"):
     """Use the terminal's actual PTY, with no extra PTY proxy or echo."""
     if not os.isatty(0):
         raise RuntimeError("Expected a terminal on stdin")
@@ -91,7 +136,7 @@ def reader(out, lines=None, rounds=1):
     tty.setraw(0)
     if lines:
         write_all(STREAM_READY)
-        threading.Thread(target=stream_output, args=(out, lines, rounds), daemon=True).start()
+        threading.Thread(target=stream_output, args=(out, lines, rounds, workload), daemon=True).start()
     else:
         os.write(1, b"\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[HRaw PTY fixture"
                     b"\x1b[6;3H\x1b[48;2;67;233;143m     \x1b[0m\x1b[H")
@@ -102,7 +147,9 @@ def reader(out, lines=None, rounds=1):
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--reader"]:
-    reader(Path(sys.argv[2]), *map(int, sys.argv[3:]))
+    reader(Path(sys.argv[2]), stream_lines(sys.argv[3]) if len(sys.argv) > 3 else None,
+           int(sys.argv[4]) if len(sys.argv) > 4 else 1,
+           sys.argv[5] if len(sys.argv) > 5 else "rgb")
     sys.exit(0)
 
 
@@ -139,7 +186,7 @@ def cases():
     yield "hold", ["h"]
 
 
-def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None):
+def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None, workload="rgb"):
     out.mkdir(mode=0o700)
     env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES") if k in os.environ}
     for key, name in {"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
@@ -152,7 +199,8 @@ def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None):
     launcher = out / "fixture-shell"
     command = [sys.executable, str(Path(__file__).resolve()), "--reader", str(out)]
     if stream_lines:
-        command.extend([str(stream_lines), str(rounds)])
+        counts = ",".join(map(str, stream_lines)) if isinstance(stream_lines, list) else str(stream_lines)
+        command.extend([counts, str(rounds), workload])
     launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + "\n")
     launcher.chmod(0o700)
     env.update(LANG="C.UTF-8", TERM="xterm-256color", SHELL=str(launcher))
@@ -442,7 +490,20 @@ def stream_marker(path):
     return any(b"\xff" * 32 in pixels[i:i + mask.width] for i in range(0, len(pixels), mask.width))
 
 
-def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=None):
+def write_key_ms(rows):
+    """Nearest-rank quantiles of valid key receipts, excluding the final probe."""
+    samples = sorted(delay for row in rows if "write_finished_ns" in row
+                     for stamp, delay in zip(row["sent_ns"][:-1], row.get("key_ms", []))
+                     if row["write_started_ns"] <= stamp <= row["write_finished_ns"])
+
+    def percentile(pct):
+        return samples[(len(samples) * pct - 1) // 100] if samples else None
+
+    return dict(count=len(samples), p50=percentile(50), p95=percentile(95),
+                p99=percentile(99), max=percentile(100))
+
+
+def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=None, cadence_ms=None):
     name = path.parent / f"stream-{number}"
     if number > 1:
         name.with_suffix(".reset").touch()
@@ -465,7 +526,18 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     # calibration frame. Key dispatch continues independently per client.
     timing = gate(number) if gate else {}
     name.with_suffix(".go").touch()
-    sidebar.wait_for(name.with_suffix(".started").exists, "PTY writer", desktop.app, timeout=timeout)
+    started = name.with_suffix(".started")
+    if cadence_ms is None:
+        sidebar.wait_for(started.exists, "PTY writer", desktop.app, timeout=timeout)
+    else:
+        # A 50 ms readiness poll can miss an entire short burst of output.
+        deadline = clock() + timeout * 1_000_000_000
+        while not started.exists():
+            if desktop.app.poll() is not None:
+                raise RuntimeError("Frontend exited before streaming output")
+            if clock() >= deadline:
+                raise TimeoutError("Timed out waiting for PTY writer")
+            time.sleep(.001)
     deadline = clock() + timeout * 1_000_000_000
     next_key = 0
     visible = None
@@ -474,14 +546,15 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
             raise RuntimeError("Frontend exited during streaming output")
         if clock() >= next_key:
             key("abcdefghijklmno"[len(stamps) % 15])
-            next_key = clock() + 150_000_000
+            next_key = (clock() + 150_000_000 if cadence_ms is None
+                        else stamps[-1] + cadence_ms * 1_000_000)
         if finished.exists():
             image = desktop.screenshot(name.name)
             sampled = clock()
             if stream_marker(image):
                 visible = sampled
                 break
-        time.sleep(.02)
+        time.sleep(.02 if cadence_ms is None else min(.02, max(0, next_key - clock()) / 1e9))
 
     # The distinct final probe catches late, missing and duplicated bytes.
     key("z")
@@ -490,6 +563,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     valid = (sent == observed and len(stamps) == len(expected) and got == expected and quiet
              and all(end >= start for start, end in zip(stamps, arrivals)))
     row = dict(case="stream", round=number, stream_lines=lines, timeout_s=timeout,
+               cadence_ms=cadence_ms or 150,
                native_ok=sent == observed, quiet=quiet,
                physical_presses=len(sent), expected_hex=expected.hex(), actual_hex=got.hex(),
                expected_bytes=len(expected), received_bytes=len(got), sent_ns=stamps,
@@ -510,6 +584,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
         if visible is not None:
             row["total_visible_ms"] = round((visible - start) / 1e6, 3)
             row["flush_to_visible_ms"] = round((visible - end) / 1e6, 3)
+    row["write_key_ms"] = write_key_ms([row])
     return row, offset + len(chunks)
 
 
@@ -531,7 +606,8 @@ def check_aether_mode(path, mode):
 
 def run(name, binary, out, args):
     integrated = name == "aether" and args.stream_lines and args.mode != "vte"
-    env, work = prepare(out, args.stream_lines, args.rounds, integrated_mode=args.mode if integrated else None)
+    env, work = prepare(out, args.stream_lines, args.rounds, workload=args.workload,
+                        integrated_mode=args.mode if integrated else None)
     size = (1592, 850)
     with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer, args.backend,
                             initial_size=size if args.backend == "wayland" else sidebar.WINDOW_SIZE) as (app, env):
@@ -570,8 +646,9 @@ def run(name, binary, out, args):
                 for number in range(1, args.rounds + 1):
                     for case, keys in ([("stream", None)] if args.stream_lines else cases()):
                         if case == "stream":
-                            row, offset = stream_trial(board, desktop, path, args.stream_lines,
-                                                       number, offset, args.timeout)
+                            lines = round_lines(args.stream_lines, number)
+                            row, offset = stream_trial(board, desktop, path, lines, number, offset,
+                                                       args.timeout, cadence_ms=args.cadence_ms)
                         else:
                             row, offset = trial(board, path, case, keys, number, offset, args.timeout)
                         rows.append(row)
@@ -588,7 +665,8 @@ def run(name, binary, out, args):
                    "received_bytes": sum(r["received_bytes"] for r in fixed),
                    "backend": args.backend, "pid": app.pid, "window": desktop.window}
         if args.stream_lines:
-            summary.update(stream_lines=args.stream_lines, mode=args.mode)
+            summary.update(stream_lines=args.stream_lines, mode=args.mode, workload=args.workload,
+                           cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows))
             if name == "aether":
                 check_aether_mode(out / "pty-ready.png", args.mode)
                 for row in rows:
@@ -608,18 +686,30 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--pointer-client", type=Path, help="native-pointer beside native-keyboard")
-    parser.add_argument("--rounds", type=int, default=1)
-    parser.add_argument("--stream-lines", type=int, metavar="N",
-                        help="type during N lines of primary-screen output instead of the burst cases")
+    parser.add_argument("--rounds", type=int, help="repeat count (default 1 or length of line list)")
+    parser.add_argument("--stream-lines", type=stream_lines, metavar="N[,N,...]",
+                        help="type during primary-screen output of N lines or a list of round sizes")
+    parser.add_argument("--workload", choices=("rgb", "plain", "wide", "mixed"),
+                        help="colored output (default), ASCII, Unicode, or alternating ASCII/Unicode")
+    parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
     parser.add_argument("--timeout", type=int, default=12, help="seconds per PTY drain or final frame")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if isinstance(args.stream_lines, list):
+        if args.rounds is not None and args.rounds != len(args.stream_lines):
+            parser.error("--rounds must match the number of --stream-lines values")
+        args.rounds = len(args.stream_lines)
+    elif args.rounds is None:
+        args.rounds = 1
     if min(args.rounds, args.timeout) < 1:
         parser.error("provide positive rounds and timeout")
-    if args.stream_lines is not None and args.stream_lines < 1:
-        parser.error("--stream-lines must be positive")
+    if args.cadence_ms is not None and args.cadence_ms < 1:
+        parser.error("--cadence-ms must be positive")
+    if args.stream_lines is None and (args.workload or args.cadence_ms):
+        parser.error("--workload and --cadence-ms require --stream-lines")
+    args.workload = args.workload or "rgb"
     targets = {}
     for entry in args.frontends:
         name, sep, path = entry.partition("=")

@@ -25,13 +25,61 @@ class StreamingTests(unittest.TestCase):
         self.out = Path(directory.name)
 
     def test_stream_line_count_must_be_positive_before_launching_a_desktop(self):
-        for value in ("0", "-1"):
+        for value in ("0", "-1", "3,0", "7,-1,2"):
             argv = ["smoke", "--output", str(self.out), "--stream-lines", value, "bad"]
             with mock.patch.object(raw.sys, "argv", argv), \
                  mock.patch.object(raw.sys, "stderr", io.StringIO()) as errors:
                 with self.assertRaises(SystemExit):
                     raw.main()
                 self.assertIn("--stream-lines must be positive", errors.getvalue())
+
+    def test_bad_stream_options_fail_before_launch(self):
+        cases = [
+            (["--stream-lines", "3,,7"], "--stream-lines expects"),
+            (["--stream-lines", "3,7", "--rounds", "1"], "--rounds must match"),
+            (["--stream-lines", "3", "--cadence-ms", "0"], "--cadence-ms must be positive"),
+            (["--workload", "plain"], "require --stream-lines"),
+            (["--cadence-ms", "25"], "require --stream-lines"),
+        ]
+        for options, message in cases:
+            argv = ["smoke", "--output", str(self.out), *options, "bad"]
+            with self.subTest(options=options), mock.patch.object(raw.sys, "argv", argv), \
+                 mock.patch.object(raw.sys, "stderr", io.StringIO()) as errors:
+                with self.assertRaises(SystemExit):
+                    raw.main()
+                self.assertIn(message, errors.getvalue())
+
+    def test_mixed_rounds_keep_exact_tails_and_equal_byte_controls(self):
+        plain, wide = raw.stream_rows("plain"), raw.stream_rows("wide")
+        for left, right in zip(plain, wide, strict=True):
+            self.assertTrue(left.isascii())
+            self.assertIn("👩🏽‍💻", right.decode())
+            self.assertEqual(len(left), len(right))
+        lines = raw.stream_lines("1,2,519")
+        for number in range(1, 4):
+            (self.out / f"stream-{number}.reset").touch()
+            (self.out / f"stream-{number}.go").touch()
+        data = bytearray()
+        with mock.patch.object(raw, "write_all", data.extend):
+            raw.stream_output(self.out, lines, 3, "mixed")
+        expected = [plain[0], plain[0] + wide[0],
+                    b"".join(plain + plain[:2] + wide + wide[:2] + plain + plain[:2] + wide + wide[:1])]
+        self.assertEqual(data, raw.STREAM_READY.join(rows + raw.STREAM_END for rows in expected))
+        for number, rows in enumerate(expected, 1):
+            stats = json.loads((self.out / f"stream-{number}.json").read_text())
+            self.assertEqual(stats["output_bytes"], len(rows) + len(raw.STREAM_END))
+            self.assertEqual(len(stats["phase_started_ns"]), min(lines[number - 1], 4))
+            self.assertEqual(stats["workload"], "mixed")
+
+    def test_write_latency_pools_valid_keys_without_end_probes_or_post_write_keys(self):
+        rows = [dict(write_started_ns=0, write_finished_ns=79, sent_ns=list(range(82)),
+                     key_ms=list(reversed(range(80))) + [981]),
+                dict(write_started_ns=1, write_finished_ns=21, sent_ns=list(range(22)),
+                     key_ms=[982] + list(range(80, 100))),
+                dict(write_started_ns=1, write_finished_ns=1, sent_ns=[1])]
+        self.assertEqual(raw.write_key_ms(rows), dict(count=100, p50=49, p95=94, p99=98, max=99))
+        self.assertEqual(raw.write_key_ms(rows[2:]),
+                         dict(count=0, p50=None, p95=None, p99=None, max=None))
 
     def test_integrated_output_starts_in_the_requested_mode_with_a_launchable_fixture(self):
         for mode in ("block", "chat", "unified"):
@@ -111,7 +159,8 @@ class StreamingTests(unittest.TestCase):
             finally:
                 child.terminate()
 
-    def stream(self, backend="x11", *, native=True, change=bytes, marker=True, early=False):
+    def stream(self, backend="x11", *, native=True, change=bytes, marker=True, early=False,
+               cadence_ms=None):
         path = self.out / "rx.jsonl"
         path.write_text('[0, "71"]\n')
         (self.out / "stream-2.started").touch()
@@ -152,10 +201,19 @@ class StreamingTests(unittest.TestCase):
         board = SimpleNamespace(backend=backend, inject=inject)
         desktop = SimpleNamespace(app=SimpleNamespace(poll=lambda: None), screenshot=screenshot)
         with mock.patch.object(raw, "clock", lambda: now), mock.patch.object(raw.time, "sleep", sleep):
-            row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2)
+            row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2, cadence_ms=cadence_ms)
         self.assertTrue((self.out / "stream-2.reset").exists())
         self.assertEqual(end, 2)
         return row
+
+    def test_custom_key_interval_and_during_write_samples(self):
+        row = self.stream(cadence_ms=23)
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["cadence_ms"], 23)
+        self.assertEqual(row["sent_ns"][:4], [0, 23_000_000, 46_000_000, 69_000_000])
+        self.assertEqual(row["write_key_ms"]["count"], row["keys_during_write"])
+        self.assertEqual(row["write_key_ms"]["max"], row["key_ms"][0])
+        self.assertEqual(self.stream(cadence_ms=23, native=False)["write_key_ms"]["count"], 0)
 
     def test_both_backends_accept_slow_keys_and_keep_timestamps(self):
         for backend, field in [("x11", "x11_presses"), ("wayland", "wayland_acks")]:
