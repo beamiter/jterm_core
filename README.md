@@ -30,10 +30,11 @@ See the [engine guide](crates/jterm_engine/README.md) and
 The shared GTK pane supports [retained history search](crates/jterm_gtk_view/README.md#find-terminal-history).
 Press F3 to find older matches and Shift+F3 to revisit newer ones. The
 dialog keeps the search on its original history while the PTY continues
-to produce output. After a short search misses, the engine can skip windows
-that lack a required byte even when the next search uses a different length.
+to produce output. In large windows with equal row lengths, the engine
+can store a set of bytes alongside the word index. Subsequent queries can
+skip those windows when a required byte is missing.
 See [search and media measurements](docs/benchmarks/search-media-20261227/README.md)
-for the cost of the first short miss and the savings on subsequent queries.
+for the effects of query order and repeated searches.
 
 The optional [inline media guide and runnable example](crates/jterm_media/README.md)
 cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, 8- and 16-bit APNG,
@@ -87,6 +88,8 @@ v2 is selected only for a peer that has already advertised v2 support.
   Managed CLI PTYs can detach without stopping their provider.
   [Document search](docs/agent-workspace-v2.md#search-and-exact-evidence)
   lets each free word match the conversation metadata or the document.
+  When searching one conversation, it checks the current metadata once per
+  page and narrows the document scan to the remaining indexable terms.
   Use `body:` or `content:` to require a match in the indexed text.
   Excerpts center on matching phrases in the redacted text.
 
@@ -181,8 +184,8 @@ v2 is selected only for a peer that has already advertised v2 support.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
   context even across reordered runs of repeated lines. Within the 4096-line,
   256 KiB limit per capture, it finds a shortest edit script without storing
-  a full matrix for large inputs. Partial captures and clipped reports carry
-  visible notices.
+  a full matrix for large inputs. A report can fill the entire 512 KiB
+  display budget. Partial captures and clipped reports carry visible notices.
 - Command correction ranks up to 50,000 executable or package names directly
   from probe output. It reuses three rows of edit distances, including adjacent
   transpositions, and keeps the best 12 results. Cancellation and deadline
