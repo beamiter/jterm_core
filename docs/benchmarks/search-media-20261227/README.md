@@ -20,6 +20,8 @@ against `4c81285`.
 scrolling, picker scoring and APNG blending with `223b4a1`.
 [Round 12](round-12.md) covers one-row terminal updates, draft saves,
 multilingual searches and GIF background disposal against `1892f42`.
+[Round 13](round-13.md) measures Quick Open filename ranking, chat
+decoding, decorated redraws and sparse GIFs against `028e306`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
