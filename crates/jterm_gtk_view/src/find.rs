@@ -17,6 +17,12 @@ pub enum FindRegion {
     Screen,
     /// The current command from its source boundary through the tail.
     CommandOutput(TranscriptAnchor),
+    /// A completed command's input or output. Both source endpoints must
+    /// still be present on the same primary screen.
+    CommandSpan {
+        start: TranscriptAnchor,
+        end: TranscriptAnchor,
+    },
     /// The continuous primary document, starting near the viewport.
     Transcript,
 }
@@ -137,8 +143,34 @@ impl FindWindow {
         visual_row: usize,
         mut row: RowText<'_>,
         first_column: usize,
+        last_column: Option<usize>,
         byte_limit: usize,
     ) -> bool {
+        if first_column > row.cells.len()
+            || row
+                .cells
+                .get(first_column)
+                .is_some_and(|cell| cell.flags.wide_continuation())
+        {
+            return false;
+        }
+        if let Some(end) = last_column {
+            if end < first_column
+                || end > row.cells.len()
+                || row
+                    .cells
+                    .get(end)
+                    .is_some_and(|cell| cell.flags.wide_continuation())
+            {
+                return false;
+            }
+            // A prompt can immediately follow a command on the same row.
+            // Never admit the next source's cells into a bounded search.
+            row.cells = &row.cells[..end];
+            row.synthetic_gap = row.synthetic_gap.filter(|column| *column < end);
+            row.synthetic_copy_suffix = row.synthetic_copy_suffix.filter(|column| *column < end);
+            row.wrapped = false;
+        }
         let before = self.text.len();
         if self.rows.last().is_some_and(|row| !row.wrapped) {
             self.text.push('\n');
@@ -385,7 +417,38 @@ pub(crate) fn capture(
         windows: Vec::new(),
         incomplete: false,
     };
-    let bottom = history_rows + cells.rows().len();
+    let mut bottom = history_rows + cells.rows().len();
+    let mut last_column = None;
+    let mut position = |source: crate::HistoryAnchor| {
+        if source.row < history.end {
+            let layout = layout.as_deref()?;
+            let row = layout.row_at(source);
+            let page = terminal.projected_history_page(layout, row, 1).ok()?;
+            let columns = page.row(0)?.cells.len();
+            let mut column = 0;
+            while column < columns {
+                if matches!(region, FindRegion::CommandSpan { .. })
+                    && column.is_multiple_of(64)
+                    && expired()
+                {
+                    return None;
+                }
+                if terminal
+                    .projected_history_source(layout, row, column)
+                    .is_some_and(|point| point >= source)
+                {
+                    break;
+                }
+                column += 1;
+            }
+            Some((row, column))
+        } else {
+            Some((
+                history_rows + (source.row - history.end) as usize,
+                usize::from(source.column),
+            ))
+        }
+    };
     let (first, column) = match region {
         FindRegion::Screen => (history_rows, 0),
         FindRegion::Transcript => (
@@ -398,25 +461,26 @@ pub(crate) fn capture(
                 snapshot.incomplete = true;
                 return Some(snapshot);
             };
-            if source.row < history.end {
-                let layout = layout.as_deref()?;
-                let row = layout.row_at(source);
-                let page = terminal.projected_history_page(layout, row, 1).ok()?;
-                let columns = page.row(0)?.cells.len();
-                let column = (0..columns)
-                    .find(|&column| {
-                        terminal
-                            .projected_history_source(layout, row, column)
-                            .is_some_and(|point| point >= source)
-                    })
-                    .unwrap_or(columns);
-                (row, column)
-            } else {
-                (
-                    history_rows + (source.row - history.end) as usize,
-                    usize::from(source.column),
-                )
+            position(source)?
+        }
+        FindRegion::CommandSpan { start, end } => {
+            let start = terminal.locate_transcript_source(start)?;
+            let end = terminal.locate_transcript_source(end)?;
+            if start >= end || layout.is_none() {
+                return None;
             }
+            let first = position(start)?;
+            let last = position(end)?;
+            let after = last.0 + usize::from(last.1 != 0);
+            // Very short or blank rows need their own bound because they add
+            // few bytes while still allocating visual positions.
+            const MAX_ZONE_ROWS: usize = 4096;
+            if first >= last || after > bottom || after.saturating_sub(first.0) > MAX_ZONE_ROWS {
+                return None;
+            }
+            bottom = after;
+            last_column = (last.1 != 0).then_some(last.1);
+            first
         }
     };
     let sources = FindRows {
@@ -449,6 +513,7 @@ pub(crate) fn capture(
         let (window, complete) = sources.window(
             rows,
             if index == 0 { column } else { 0 },
+            last_column,
             byte_limit,
             expired,
         )?;
@@ -505,9 +570,17 @@ impl FindRows<'_> {
         &self,
         rows: Range<usize>,
         first_column: usize,
+        last_column: Option<usize>,
         byte_limit: usize,
         expired: &mut dyn FnMut() -> bool,
     ) -> Option<(FindWindow, bool)> {
+        let end_column = |row: usize| {
+            if row + 1 == rows.end {
+                last_column
+            } else {
+                None
+            }
+        };
         let mut window = FindWindow {
             frame: self.frame.clone(),
             text: String::new(),
@@ -525,7 +598,9 @@ impl FindRows<'_> {
                 .terminal
                 .visit_projected_history_text_rows(self.layout?, row, end - row, |source| {
                     let column = if row == rows.start { first_column } else { 0 };
-                    if expired() || !window.push_row(row, source, column, byte_limit) {
+                    if expired()
+                        || !window.push_row(row, source, column, end_column(row), byte_limit)
+                    {
                         return false;
                     }
                     row += 1;
@@ -559,7 +634,7 @@ impl FindRows<'_> {
                 synthetic_gap: source.margin_gap(),
                 synthetic_copy_suffix: source.synthetic_copy_suffix_start(),
             };
-            if !window.push_row(row, source, column, byte_limit) {
+            if !window.push_row(row, source, column, end_column(row), byte_limit) {
                 return Some((window, false));
             }
         }
@@ -832,4 +907,135 @@ fn find_match_mapper_keeps_utf8_offsets_across_cached_rows() {
     let earlier = mapper.match_at(2..4).unwrap();
     assert_eq!(earlier.start, FindPoint { row: 0, offset: 2 });
     assert_eq!(earlier.end, FindPoint { row: 0, offset: 3 });
+}
+
+#[cfg(test)]
+#[test]
+fn zone_match_never_crosses_boundaries_even_on_a_shared_row() {
+    let mut terminal = Terminal::new(4, 80).unwrap();
+    terminal.track_transcript_rows();
+    terminal.enable_grapheme_clusters();
+    terminal.set_history_row_limit(5000);
+    terminal.feed("needle> ".as_bytes()).unwrap();
+    let input = terminal.transcript_cursor().unwrap();
+    terminal.feed("echo 项目 needle".as_bytes()).unwrap();
+    let output = terminal.transcript_cursor().unwrap();
+    terminal.feed("我 e\u{301} needle".as_bytes()).unwrap();
+    let end = terminal.transcript_cursor().unwrap();
+    terminal.feed("needle> 后续 e\u{301}".as_bytes()).unwrap();
+    let field = |terminal: &Terminal, start, end| {
+        let span = FindRegion::CommandSpan { start, end };
+        let snapshot = capture(terminal, Weak::new(), span, None, 4096, &mut || false).unwrap();
+        assert!(!snapshot.incomplete);
+        assert_eq!(snapshot.windows.len(), 1);
+        snapshot.windows.into_iter().next().unwrap()
+    };
+    for pass in 0..2 {
+        let command = field(&terminal, input, output);
+        let text = field(&terminal, output, end);
+        assert_eq!(command.text(), "echo 项目 needle");
+        assert_eq!(text.text(), "我 e\u{301} needle");
+        let start = text.text().find("needle").unwrap();
+        let hit = text.match_at(start..start + 6).unwrap();
+        if pass == 0 {
+            assert_eq!(
+                hit.start,
+                FindPoint {
+                    row: 0,
+                    offset: "needle> echo 项目 needle我 e\u{301} ".chars().count() as i32
+                }
+            );
+            assert_eq!(hit.end.offset, hit.start.offset + 6);
+            terminal.feed(b"\r\n1\r\n2\r\n3\r\n4\r\n5").unwrap();
+            terminal.resize(4, 13).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn zone_match_keeps_the_selected_repeat_across_history_and_live_text() {
+    let mut terminal = Terminal::new(5, 14).unwrap();
+    terminal.track_transcript_rows();
+    terminal.enable_grapheme_clusters();
+    terminal.set_history_row_limit(5000);
+    terminal.feed(b"needle> cmd\r\n").unwrap();
+    let start = terminal.transcript_cursor().unwrap();
+    let line = "needle 项目 e\u{301} and needle";
+    for _ in 0..850 {
+        terminal.feed(line.as_bytes()).unwrap();
+        terminal.feed(b"\r\n").unwrap();
+    }
+    let end = terminal.transcript_cursor().unwrap();
+    terminal.feed(b"needle> ").unwrap();
+    let span = FindRegion::CommandSpan { start, end };
+    let snapshot = capture(&terminal, Weak::new(), span, None, 64 * 1024, &mut || false).unwrap();
+    assert!(!snapshot.incomplete);
+    let text = &snapshot.windows[0];
+    assert_eq!(text.text(), vec![line; 850].join("\n"));
+    let byte = (line.len() + 1) * 499;
+    let hit = text.match_at(byte..byte + 6).unwrap();
+    assert_eq!(
+        hit.start,
+        FindPoint {
+            row: 999,
+            offset: 0
+        }
+    );
+    assert_eq!(
+        hit.end,
+        FindPoint {
+            row: 999,
+            offset: 6
+        }
+    );
+    assert!(
+        capture(&terminal, Weak::new(), span, None, 100, &mut || false)
+            .unwrap()
+            .incomplete
+    );
+    assert!(
+        capture(&terminal, Weak::new(), span, None, 64 * 1024, &mut || true)
+            .is_none_or(|snapshot| snapshot.incomplete)
+    );
+    terminal.set_history_row_limit(0);
+    assert!(capture(&terminal, Weak::new(), span, None, 64 * 1024, &mut || false).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn zone_match_rejects_empty_reversed_and_excessive_spans() {
+    let mut terminal = Terminal::new(3, 10).unwrap();
+    terminal.set_history_row_limit(5000);
+    terminal.track_transcript_rows();
+    let start = terminal.transcript_cursor().unwrap();
+    terminal.feed(&b"\r\n".repeat(4097)).unwrap();
+    let end = terminal.transcript_cursor().unwrap();
+    assert!(terminal.locate_transcript_source(start).is_some());
+    for (start, end) in [(start, start), (end, start), (start, end)] {
+        let span = FindRegion::CommandSpan { start, end };
+        assert!(capture(&terminal, Weak::new(), span, None, 64 * 1024, &mut || false).is_none());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn zone_match_never_splits_a_wide_cell_or_searches_the_alternate_screen() {
+    let mut terminal = Terminal::new(4, 24).unwrap();
+    terminal.track_transcript_rows();
+    let start = terminal.transcript_cursor().unwrap();
+    terminal.feed("项needle".as_bytes()).unwrap();
+    let end = terminal.transcript_cursor().unwrap();
+    terminal.feed(b"\r\x1b[C").unwrap();
+    let middle = terminal.transcript_cursor().unwrap();
+    for (start, end) in [(start, middle), (middle, end)] {
+        let span = FindRegion::CommandSpan { start, end };
+        assert!(
+            capture(&terminal, Weak::new(), span, None, 512, &mut || false)
+                .is_none_or(|snapshot| snapshot.incomplete)
+        );
+    }
+    let span = FindRegion::CommandSpan { start, end };
+    terminal.feed(b"\x1b[?1049hneedle").unwrap();
+    assert!(capture(&terminal, Weak::new(), span, None, 512, &mut || false).is_none());
 }

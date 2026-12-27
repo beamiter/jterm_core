@@ -1,6 +1,31 @@
-use crate::{EmbeddedTerminal, HistoryAnchor, Pty};
+use crate::{EmbeddedTerminal, FindRegion, HistoryAnchor, Pty};
 use jterm_engine::terminal::{Terminal, TranscriptAnchor};
 use std::{cell::RefCell, collections::BTreeMap, ops::Range, rc::Rc};
+
+const MAX_MATCH_BYTES: usize = 64 * 1024;
+
+/// Both producers strip outside whitespace. The PTY snapshot can also keep
+/// CRLF where GTK's logical rows contain LF. Require the complete remaining
+/// text to agree. Substring search could land in a different repeated run.
+fn verified_match(displayed: &str, scanned: &str, selected: Range<usize>) -> Option<Range<usize>> {
+    let matched = scanned.get(selected.clone())?;
+    if matched.is_empty() || matched.contains(['\n', '\r']) {
+        return None;
+    }
+    let before = &scanned[..selected.start];
+    let removed = before.matches("\r\n").count();
+    let normalized = scanned.replace("\r\n", "\n");
+    let expected = normalized.trim();
+    if expected.is_empty() || displayed.trim() != expected {
+        return None;
+    }
+    let prefix = normalized.len() - normalized.trim_start().len();
+    let start = selected.start.checked_sub(removed + prefix)?;
+    let base = displayed.len() - displayed.trim_start().len();
+    let bytes = base + start..base + start + matched.len();
+    (start + matched.len() <= expected.len() && displayed.get(bytes.clone())? == matched)
+        .then_some(bytes)
+}
 
 /// Whether a zone was admitted from this session's lifecycle or re-rendered
 /// from the application's persisted display snapshot.
@@ -159,6 +184,49 @@ impl<P: Pty> TranscriptView<P> {
             .is_some_and(|start| self.terminal.reveal_transcript_source(start))
     }
 
+    /// Reveal the selected match only if the entire retained field still
+    /// agrees with its source zone. A clipped snapshot, changed presentation,
+    /// expired layout or over-budget scan leaves the original position intact.
+    pub fn reveal_zone_match(
+        &self,
+        id: u64,
+        is_output: bool,
+        scanned: &str,
+        selected: Range<usize>,
+    ) -> bool {
+        use std::time::{Duration, Instant};
+        if scanned.len() > MAX_MATCH_BYTES || selected.is_empty() {
+            return false;
+        }
+        let Some(zone) = self.source_zone(id) else {
+            return false;
+        };
+        let range = if is_output { zone.output } else { zone.input };
+        let deadline = Instant::now() + Duration::from_millis(24);
+        let Some(snapshot) = self.terminal.find_snapshot(
+            FindRegion::CommandSpan {
+                start: range.start,
+                end: range.end,
+            },
+            MAX_MATCH_BYTES,
+            &mut || Instant::now() >= deadline,
+        ) else {
+            return false;
+        };
+        let [window] = snapshot.windows.as_slice() else {
+            return false;
+        };
+        if snapshot.incomplete {
+            return false;
+        }
+        let Some(hit) = verified_match(window.text(), scanned, selected)
+            .and_then(|bytes| window.match_at(bytes))
+        else {
+            return false;
+        };
+        self.terminal.show_find(&snapshot.frame, Rc::from([hit]), 0)
+    }
+
     /// Redraw decorations after the same frame has reached the text and image layers.
     pub fn on_painted(&self, observer: impl Fn() + 'static) -> bool {
         self.terminal.when_transcript_painted(observer)
@@ -236,4 +304,40 @@ impl<P: Pty> TranscriptView<P> {
                 .then_some([start, input, output, end])
         })
     }
+}
+
+#[cfg(test)]
+#[test]
+fn zone_match_maps_exact_utf8_bytes_after_outer_spacing_and_crlf() {
+    let shown = "  项目\n我 needle\n我 needle \n";
+    let recorded = "\r\n项目\r\n我 needle\r\n我 needle";
+    let start = recorded.rfind("needle").unwrap();
+    let expected = shown.rfind("needle").unwrap();
+    assert_eq!(
+        verified_match(shown, recorded, start..start + 6),
+        Some(expected..expected + 6)
+    );
+    let first = recorded.find('我').unwrap();
+    assert_eq!(
+        verified_match(shown, recorded, first..first + 3),
+        Some(9..12)
+    );
+    assert_eq!(verified_match(shown, recorded, first..first + 1), None);
+}
+
+#[cfg(test)]
+#[test]
+fn zone_match_rejects_partial_stale_empty_and_multiline_targets() {
+    let shown = "left\nneedle\nneedle\nright";
+    assert_eq!(verified_match(shown, "needle\nneedle", 0..6), None);
+    assert_eq!(
+        verified_match(shown, "left\nneedle\nneedle\nwrong", 5..11),
+        None
+    );
+    assert_eq!(verified_match(shown, shown, 5..5), None);
+    assert_eq!(verified_match(shown, shown, 5..12), None);
+    assert_eq!(verified_match(shown, shown, 5..usize::MAX), None);
+    assert_eq!(verified_match("  ", "  ", 0..1), None);
+    assert_eq!(verified_match("needle", " needle ", 0..1), None);
+    assert_eq!(verified_match("needle", " needle ", 7..8), None);
 }
