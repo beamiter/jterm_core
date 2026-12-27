@@ -28,7 +28,11 @@ Hosted frame capture checks the grid's public wrap flags even on cursor-only
 updates. Only soft-wrapped rows need separate evidence of a synthetic gap or
 a resized edge. The captured cells already distinguish written spaces. Run
 `cargo run --release --locked --example frame_publication_baseline` to measure
-feed, capture and delta construction separately at two grid sizes.
+feed, capture and delta construction separately at two grid sizes. Add
+`-- --scroll-log` to measure full-screen and partial scrolling with new
+text on each line, both plain and with colored underlines. For small
+scroll regions, capture uses each row's source and last mutation to
+update only moved, inserted or edited rows.
 
 The standalone `terminal::Terminal` owns one parser, primary and alternate
 screens, modes, bounded physical history, normalized input encoding, and

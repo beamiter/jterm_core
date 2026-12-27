@@ -100,8 +100,44 @@ fn measure(
 
 fn main() {
     let smoke = std::env::args().any(|arg| arg == "--smoke");
+    let scrolling_log = std::env::args().any(|arg| arg == "--scroll-log");
     println!("rows,cols,scenario,sample,feed_ns,capture_ns,delta_ns,changed_rows,shared_rows,retained_delivery_bytes,full_frame");
     for (rows, cols) in [(40, 120), (128, 256)] {
+        if scrolling_log {
+            // Every scroll inserts new text. Consecutive lines differ in
+            // both content and, for the colored variants, decoration.
+            for (name, seq) in [
+                ("log_full", ["\x1b[999;1H\r\nfoo", "\x1b[999;1H\r\nbar"]),
+                (
+                    "log_region",
+                    ["\x1b[3;8r\x1b[8;1H\nfoo", "\x1b[3;8r\x1b[8;1H\nbar"],
+                ),
+                (
+                    "log_colored",
+                    [
+                        "\x1b[999;1H\r\n\x1b[4;58;5;33mfoo\x1b[0m",
+                        "\x1b[999;1H\r\n\x1b[4;58;5;31mbar\x1b[0m",
+                    ],
+                ),
+                (
+                    "log_color_region",
+                    [
+                        "\x1b[3;8r\x1b[8;1H\n\x1b[4;58;5;33mfoo\x1b[0m",
+                        "\x1b[3;8r\x1b[8;1H\n\x1b[4;58;5;31mbar\x1b[0m",
+                    ],
+                ),
+            ] {
+                measure(
+                    rows,
+                    cols,
+                    name,
+                    [seq[0].as_bytes(), seq[1].as_bytes()],
+                    None,
+                    smoke,
+                );
+            }
+            continue;
+        }
         measure(rows, cols, "query_only", [b"\x1b[6n"; 2], Some(None), smoke);
         measure(
             rows,

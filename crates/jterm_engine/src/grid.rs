@@ -728,6 +728,22 @@ impl ScrollOrigins {
         }
     }
 
+    /// Include edits both before and after a move. The grid moves
+    /// mutation revisions with the rows, and a hole has no source.
+    /// Full upward scrolls have no explicit mapping and use dense capture.
+    pub(crate) fn sparse_changes(&self, grid: &TerminalGrid, revision: u64) -> Option<u128> {
+        if self.explicit.len() != grid.rows || grid.rows > u128::BITS as usize {
+            return None;
+        }
+        let mut changed = 0u128;
+        for (row, &source) in self.explicit.iter().enumerate() {
+            if source != Some(row) || grid.row_changed_after(row, revision) {
+                changed |= 1 << row;
+            }
+        }
+        ((changed.count_ones() as usize) < (grid.rows / 4).max(2)).then_some(changed)
+    }
+
     #[inline]
     fn shift(&mut self, height: usize, source: Range<usize>, target: usize, blank: Range<usize>) {
         if self.explicit.is_empty() {

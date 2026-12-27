@@ -7573,8 +7573,18 @@ impl Terminal {
         // once, then visit just those rows for cells and both metadata tables.
         const _: () = assert!(MAX_ROWS <= u128::BITS as usize);
         let all_rows = u128::MAX >> (u128::BITS as usize - grid.rows());
-        let paint_rows = if previous.is_none() || rows_moved {
+        let scroll_origins = previous
+            .filter(|frame| {
+                rows_moved && frame.cols() == grid.cols() && frame.rows().len() == grid.rows()
+            })
+            .and_then(|_| grid.scroll_origins(last_observation));
+        let paint_rows = if previous.is_none() {
             all_rows
+        } else if rows_moved {
+            // A small region can use the sparse row and metadata updates.
+            scroll_origins
+                .and_then(|origins| origins.sparse_changes(grid, last_observation))
+                .unwrap_or(all_rows)
         } else {
             grid.captured_row_changes_after(last_observation)
                 .unwrap_or(all_rows)
@@ -7603,14 +7613,10 @@ impl Terminal {
             .or_else(|| grid.copy_suffixes());
         debug_assert_eq!(copy_suffixes.as_deref(), grid.copy_suffixes().as_deref());
         let mut comparison = RowComparison::default();
-        let scroll_origins = previous
-            .filter(|frame| {
-                rows_moved && frame.cols() == grid.cols() && frame.rows().len() == grid.rows()
-            })
-            .and_then(|_| grid.scroll_origins(last_observation));
         let mut touched = paint_rows;
-        let (rows, underline_colors) = if let Some((previous, origins)) =
-            previous.zip(scroll_origins)
+        let (rows, underline_colors) = if let Some((previous, origins)) = previous
+            .zip(scroll_origins)
+            .filter(|_| paint_rows == all_rows)
         {
             capture_scrolled_rows(
                 grid,
@@ -7622,6 +7628,11 @@ impl Terminal {
             )
         } else {
             let mut capture = capture_cells(grid, paint_rows);
+            let retained_row = |index| {
+                let (frame, origins) = previous.zip(scroll_origins)?;
+                let source = origins.source(index, grid.rows())?;
+                (!grid.row_changed_after(index, last_observation)).then_some((frame, source))
+            };
             let rows = if let Some(previous) = previous {
                 // This legacy vector can change independently of the grid's
                 // mutation revisions.
@@ -7637,10 +7648,24 @@ impl Terminal {
                 let single_row = updated.is_power_of_two();
                 let changes = row_indices(updated).filter_map(|index| {
                     let row = &previous.rows()[index];
+                    let wrapped = grid.row_wrapped[index];
+                    if let Some((frame, source)) = retained_row(index) {
+                        let cells = &frame.rows()[source].cells;
+                        debug_assert_eq!(cells.as_ref(), &grid[index][..]);
+                        if row.wrapped == wrapped && Arc::ptr_eq(cells, &row.cells) {
+                            return None;
+                        }
+                        return Some((
+                            index,
+                            Row {
+                                cells: cells.clone(),
+                                wrapped,
+                            },
+                        ));
+                    }
                     let cells_changed = (single_row
                         && comparison.differs_at(previous.probe_column, &row.cells, &grid[index]))
                         || !bounds.matches(&row.cells, grid, index, &mut comparison);
-                    let wrapped = grid.row_wrapped[index];
                     (row.wrapped != wrapped || cells_changed).then(|| {
                         let cells = if cells_changed {
                             capture(index)
@@ -7663,16 +7688,27 @@ impl Terminal {
                 let mut changed = None;
                 let mut underlines = UnderlineCapture::default();
                 for row in row_indices(paint_rows) {
-                    let before = previous.map_or(&[][..], |frame| frame.underline_color_runs(row));
-                    if grid.underline_color_runs(row).eq(before.iter().copied()) {
-                        continue;
+                    let retained = retained_row(row);
+                    if let Some((frame, source)) = retained {
+                        if frame.underline_row(source) == frame.underline_row(row) {
+                            continue;
+                        }
+                    } else {
+                        let before =
+                            previous.map_or(&[][..], |frame| frame.underline_color_runs(row));
+                        if grid.underline_color_runs(row).eq(before.iter().copied()) {
+                            continue;
+                        }
                     }
                     let table = changed.get_or_insert_with(|| {
                         previous
                             .and_then(CellFrame::shared_underline_rows)
                             .map_or_else(|| vec![None; grid.rows()], |colors| colors.to_vec())
                     });
-                    table[row] = underlines.row(grid, row, Some(table));
+                    table[row] = match retained {
+                        Some((frame, source)) => frame.underline_row(source).cloned(),
+                        None => underlines.row(grid, row, Some(table)),
+                    };
                 }
                 match changed {
                     Some(colors) => colors.iter().any(Option::is_some).then(|| colors.into()),
@@ -8079,6 +8115,71 @@ mod frame_certificate_regressions {
         advance(&mut t);
         t.vt.screen.grid.row_wrapped[1] = false;
         assert!(!t.frame().unwrap().rows()[1].wrapped);
+    }
+
+    #[test]
+    fn partial_scroll_reuses_unaffected_cell_and_decoration_tables() {
+        let mut t = Terminal::new(128, 12).unwrap();
+        t.enable_underline_colors();
+        t.enable_grapheme_clusters();
+        t.feed("\x1b[4;58;5;33mA\u{301}\x1b[0m\x1b[63;66r\x1b[66;1H".as_bytes())
+            .unwrap();
+        let before = t.frame().unwrap();
+        t.feed(b"\n").unwrap();
+        let after = t.frame().unwrap();
+        assert!(Arc::ptr_eq(&before.shared_rows(), &after.shared_rows()));
+        assert!(Arc::ptr_eq(
+            &before.shared_underline_rows().unwrap(),
+            &after.shared_underline_rows().unwrap()
+        ));
+        assert!(Arc::ptr_eq(
+            &before.shared_annotations().unwrap(),
+            &after.shared_annotations().unwrap()
+        ));
+        assert!(before.changed_row_indices(&after).unwrap().is_empty());
+    }
+
+    #[test]
+    fn partial_scroll_keeps_moved_and_repainted_rows_across_word_boundaries() {
+        let mut t = Terminal::new(128, 12).unwrap();
+        t.enable_underline_colors();
+        t.enable_grapheme_clusters();
+        t.feed("\x1b[64;1HB\x1b[65;1H\x1b[4;58;5;33mC\u{301}\x1b[0m\x1b[66;1HD".as_bytes())
+            .unwrap();
+        let before = t.frame().unwrap();
+        t.feed(b"\x1b[128;1HZ\x1b[64;66r\x1b[66;1H\nE\x1b[1;1HA")
+            .unwrap();
+        t.vt.screen.grid.row_wrapped[67] = true;
+        let after = t.frame().unwrap();
+        assert_eq!(
+            before.changed_row_indices(&after).unwrap(),
+            [0, 63, 64, 65, 67, 127]
+        );
+        assert!(Arc::ptr_eq(
+            &before.rows()[64].cells,
+            &after.rows()[63].cells
+        ));
+        assert_eq!(after.underline_color(63, 0), Some(Color::Indexed(33)));
+        assert_eq!(after.cluster_text(63, 0), Some("C\u{301}"));
+        assert_eq!(after.underline_color(64, 0), None);
+        assert_eq!(after.cluster_text(64, 0), None);
+        assert_eq!(after.rows()[65].cells[0].character, 'E');
+        assert!(after.rows()[67].wrapped);
+        assert_eq!(after.rows()[127].cells[0].character, 'Z');
+        let delta = before.delta_to(&after).unwrap();
+        assert_eq!(
+            before
+                .apply(
+                    &delta,
+                    Limits {
+                        max_rows: 128,
+                        max_cols: 12,
+                        max_cells: 1536
+                    }
+                )
+                .unwrap(),
+            after
+        );
     }
 
     #[test]
