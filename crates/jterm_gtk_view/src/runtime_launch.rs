@@ -98,7 +98,11 @@ mod tests {
         assert!(admit_configured_shell(&shell, false, None));
         assert!(!admit_local_argv(&shell, false, None));
         assert!(!admit_configured_shell(&shell, true, None));
-        assert!(!admit_configured_shell(&shell, false, Some(OsStr::new("0"))));
+        assert!(!admit_configured_shell(
+            &shell,
+            false,
+            Some(OsStr::new("0"))
+        ));
         assert!(admit_configured_shell(&["sh".into()], false, None));
         assert!(!admit_configured_shell(&["./fish".into()], false, None));
         assert!(!admit_configured_shell(&[], false, None));

@@ -232,12 +232,7 @@ impl Trust {
             .then(|| self.observed())
     }
 
-    pub(super) fn seal(
-        &self,
-        start: Option<[u64; 6]>,
-        rows: &[PresentedRow],
-        tags: usize,
-    ) {
+    pub(super) fn seal(&self, start: Option<[u64; 6]>, rows: &[PresentedRow], tags: usize) {
         let Some(mut expected) = start else {
             return;
         };
@@ -1030,13 +1025,19 @@ fn full_rebuild_reestablishes_trust_in_the_cleared_private_buffer() {
     terminal.feed(b"private terminal text").unwrap();
     assert!(present(&terminal));
     terminal.resize(3, 32).unwrap();
-    assert!(present(&terminal), "clean rebuild can certify fresh native ranges");
+    assert!(
+        present(&terminal),
+        "clean rebuild can certify fresh native ranges"
+    );
     assert_eq!(buffer.line_count(), 3);
 
     let host = gtk4::TextTag::new(Some("cursor-test-host"));
     assert!(buffer.tag_table().add(&host));
     terminal.resize(4, 32).unwrap();
-    assert!(!present(&terminal), "foreign native tags prevent certification");
+    assert!(
+        !present(&terminal),
+        "foreign native tags prevent certification"
+    );
     assert_eq!(buffer.line_count(), 4);
     assert_eq!(buffer.tag_table().lookup("cursor-test-host"), Some(host));
 }

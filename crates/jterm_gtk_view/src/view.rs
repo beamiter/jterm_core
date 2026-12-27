@@ -994,7 +994,10 @@ impl<'a> RowSource<'a> {
         // Row annotations and underline ranges are already ordered by
         // physical column. Only raw cells past their last endpoint matter.
         let clusters_end = self.clusters().last().map_or(0, |(column, _)| column + 1);
-        let underline_end = self.underline_colors().last().map_or(0, |run| usize::from(run.end));
+        let underline_end = self
+            .underline_colors()
+            .last()
+            .map_or(0, |run| usize::from(run.end));
         let decoration_end = clusters_end.max(underline_end);
         let end = row
             .cells
@@ -1037,7 +1040,8 @@ impl<'a> RowSource<'a> {
         }
         (colored
             && row.cells[..end].iter().any(|cell| {
-                !cell.flags.wide_continuation() && (cell.character != ' ' || cell.is_written_space())
+                !cell.flags.wide_continuation()
+                    && (cell.character != ' ' || cell.is_written_space())
             }))
         .then_some(end)
     }
@@ -1306,7 +1310,7 @@ impl TerminalView {
                     .borrow()
                     .as_ref()
                     .is_some_and(|tags| tags.contains(tag));
-                let in_flight_layout_tag=fit_tag.borrow().as_ref()==Some(tag);
+                let in_flight_layout_tag = fit_tag.borrow().as_ref() == Some(tag);
                 if !find_tag && !in_flight_layout_tag {
                     restore_dense_styles(&presentation, 0..usize::MAX);
                 }
@@ -1705,7 +1709,7 @@ impl TerminalView {
         *self.row_fit_timer.borrow_mut() = Some(source);
     }
 
-pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
+    pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
         let (width, height, _) = self.cell_geometry();
         (MARGIN, MARGIN, width, height)
     }
@@ -3151,7 +3155,9 @@ fn selected_text(view: &gtk4::TextView, shown: Option<&Presentation>) -> Option<
         let mut copy = row.copy;
         if let Some(cutoff) = live
             .filter(|_| index < last_row)
-            .and_then(|(frame, gaps)| RowSource::Live(frame, index, *gaps).linear_colored_erase_end())
+            .and_then(|(frame, gaps)| {
+                RowSource::Live(frame, index, *gaps).linear_colored_erase_end()
+            })
             .map(|column| row.character_offset(column) as usize)
             .filter(|&cutoff| index != first_row || first_offset < cutoff)
         {
@@ -4774,7 +4780,10 @@ fn cursor_strokes_use_text_geometry_and_leave_the_caret_available() {
     // A block cursor changes the head's paint without replacing the
     // wide character. The next glyph must keep its own background.
     let block_color = |offset| {
-        buffer.iter_at_offset(offset).tags().into_iter()
+        buffer
+            .iter_at_offset(offset)
+            .tags()
+            .into_iter()
             .any(|tag| tag.background_rgba() == Some(color))
     };
     assert!(stroke().is_none());
@@ -8472,7 +8481,11 @@ mod hard_line_copy_suffix_tests {
         t.feed(b"abc\x1b[41m  \x1b[K\x1b[0m\r\nB").unwrap();
         let frame = t.frame().unwrap();
         let row = live(&frame, 0);
-        assert_eq!(row.copy_suffix_start(), None, "rectangle and link policy unchanged");
+        assert_eq!(
+            row.copy_suffix_start(),
+            None,
+            "rectangle and link policy unchanged"
+        );
         assert_eq!(row.linear_colored_erase_end(), Some(5));
         let mut t = Terminal::new(2, 8).unwrap();
         t.feed(b"\x1b[41m\x1b[2K\r\nB").unwrap();

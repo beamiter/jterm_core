@@ -21,6 +21,8 @@ mod renderer;
 #[cfg(target_os = "linux")]
 pub use renderer::prefer_cairo_renderer;
 mod keyboard;
+#[cfg(target_os = "linux")]
+mod observer;
 mod pane;
 #[cfg(target_os = "linux")]
 mod prepared_pty;
@@ -28,23 +30,21 @@ mod pty_dispatch;
 #[cfg(target_os = "linux")]
 mod runtime_launch;
 #[cfg(target_os = "linux")]
+mod runtime_observer;
+#[cfg(target_os = "linux")]
 mod runtime_shell;
 #[cfg(target_os = "linux")]
 mod runtime_timing;
-#[cfg(target_os = "linux")]
-mod runtime_observer;
-#[cfg(target_os = "linux")]
-mod observer;
-mod text_link;
-mod selection;
 pub mod search_results;
+mod selection;
 mod terminal_find;
+mod text_link;
 mod transcript;
 mod view;
 mod viewport;
+mod workspace_viewport;
 #[cfg(target_os = "linux")]
 mod workspace_wake;
-mod workspace_viewport;
 pub use workspace_viewport::{WorkspaceViewport, WorkspaceViewportInput};
 
 #[cfg(target_os = "linux")]
@@ -56,7 +56,6 @@ pub use command::{
 };
 pub use document::DocumentView;
 pub use find::{FindFrame, FindMatch, FindRegion, FindSnapshot, FindWindow};
-pub use terminal_find::{TerminalFind, TerminalFindStatus};
 pub use finished_output::{scroll_finished_output, FinishedOutputView};
 pub use history_checkpoint::HistoryCheckpoint;
 pub use inline_images::{InlineImageRequest, KittyScreenRouting, PendingInlineImage};
@@ -80,6 +79,7 @@ pub use prepared_pty::{PreparedPtySession, WriteError};
 pub use pty_dispatch::{PtyDispatch, PtyEvent};
 #[cfg(target_os = "linux")]
 pub use runtime_shell::RuntimeShell;
+pub use terminal_find::{TerminalFind, TerminalFindStatus};
 pub use transcript::{TranscriptRowChrome, TranscriptView, TranscriptZone, TranscriptZoneOrigin};
 pub use view::{default_ansi_palette, is_terminal_text_view, terminal_view_selection};
 

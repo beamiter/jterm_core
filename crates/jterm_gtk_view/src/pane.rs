@@ -2127,7 +2127,10 @@ impl<P: Pty> TerminalPane<P> {
         self.sync_scrollback(total, history_top, frame.rows().len());
         self.view
             .present(&frame, live_margin_gaps, history.as_ref(), colors.as_ref());
-        if history.as_ref().is_some_and(|history| history.page.is_some()) {
+        if history
+            .as_ref()
+            .is_some_and(|history| history.page.is_some())
+        {
             // TextView normally validates newly spliced rows on an idle turn.
             // The transformed parent can snapshot first and reuse stale
             // lines. Validate the bounded projection and invalidate its node
@@ -3098,7 +3101,8 @@ impl<P: Pty> TerminalPane<P> {
             keyboard.modifiers(key, state, true)
         };
         let shift_space = keyboard::shift_space(key, modifiers, self.preedit_active.get());
-        let direct_text = ((flags & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES) != 0 || shift_space)
+        let direct_text = ((flags & (KITTY_REPORT_ALL_KEYS | KITTY_REPORT_EVENT_TYPES) != 0
+            || shift_space)
             && !self.preedit_active.get()
             && !modifiers.alt
             && !modifiers.ctrl
@@ -3497,12 +3501,22 @@ fn pointer_buttons(modifiers: gdk::ModifierType) -> u8 {
         | (u8::from(modifiers.contains(gdk::ModifierType::BUTTON3_MASK)) << 2)
 }
 
-fn accumulate_wheel(previous: (f64, f64), delta: (f64, f64), reset: bool) -> ((f64, f64), (f64, f64)) {
-    let pending = if reset { delta } else { (previous.0 + delta.0, previous.1 + delta.1) };
+fn accumulate_wheel(
+    previous: (f64, f64),
+    delta: (f64, f64),
+    reset: bool,
+) -> ((f64, f64), (f64, f64)) {
+    let pending = if reset {
+        delta
+    } else {
+        (previous.0 + delta.0, previous.1 + delta.1)
+    };
     (pending, (pending.0.fract(), pending.1.fract()))
 }
 
-fn wheel_event_count(amount: f64) -> usize { amount.trunc().abs().min(8.0) as usize }
+fn wheel_event_count(amount: f64) -> usize {
+    amount.trunc().abs().min(8.0) as usize
+}
 
 #[test]
 fn wheel_axes_keep_independent_fractional_steps_and_retire_with_generation() {
@@ -3511,10 +3525,22 @@ fn wheel_axes_keep_independent_fractional_steps_and_retire_with_generation() {
     let (whole, whole_remainder) = accumulate_wheel((0.0, 0.0), (1.25, -1.25), false);
     assert_eq!((split, remainder), (whole, whole_remainder));
     assert_eq!(remainder, (0.25, -0.25));
-    assert_eq!((wheel_event_count(split.0), wheel_event_count(split.1)), (1, 1));
-    assert_eq!(accumulate_wheel((0.75, -0.75), (0.5, 0.25), true), ((0.5, 0.25), (0.5, 0.25)));
-    assert_eq!(accumulate_wheel((0.5, 0.0), (0.0, 0.5), false).1, (0.5, 0.5));
-    assert_eq!(accumulate_wheel((0.75, -0.75), (-0.75, 0.75), false).0, (0.0, 0.0));
+    assert_eq!(
+        (wheel_event_count(split.0), wheel_event_count(split.1)),
+        (1, 1)
+    );
+    assert_eq!(
+        accumulate_wheel((0.75, -0.75), (0.5, 0.25), true),
+        ((0.5, 0.25), (0.5, 0.25))
+    );
+    assert_eq!(
+        accumulate_wheel((0.5, 0.0), (0.0, 0.5), false).1,
+        (0.5, 0.5)
+    );
+    assert_eq!(
+        accumulate_wheel((0.75, -0.75), (-0.75, 0.75), false).0,
+        (0.0, 0.0)
+    );
     assert_eq!(wheel_event_count(20.75), 8);
     assert_eq!(wheel_event_count(-20.5), 8);
 }
@@ -3704,7 +3730,9 @@ mod transcript_tests {
         );
         clipboard.set_texture(&image);
         assert!(!pane.paste_image_if_available());
-        output.apply(b"\x1b[?1049h\x1b]7501;state=idle:app=codex\x07").unwrap();
+        output
+            .apply(b"\x1b[?1049h\x1b]7501;state=idle:app=codex\x07")
+            .unwrap();
         pane.paste();
         assert_eq!(pane.input_revision(), revision + 5);
         clipboard.set_text("ordinary text");
@@ -3712,11 +3740,19 @@ mod transcript_tests {
         pane.paste();
         clipboard.set_texture(&image);
         assert!(pane.paste_image_if_available());
-        assert_eq!(pane.input_revision(), revision + 5, "earlier read has priority");
+        assert_eq!(
+            pane.input_revision(),
+            revision + 5,
+            "earlier read has priority"
+        );
         output.apply(b"\x1b[?1049l").unwrap();
         wait(&|| pane.paste_queue.borrow().is_empty());
         assert!(!pane.paste_image_if_available());
-        assert_eq!(pane.input_revision(), revision + 5, "retired paste rejected");
+        assert_eq!(
+            pane.input_revision(),
+            revision + 5,
+            "retired paste rejected"
+        );
         window.close();
     }
 

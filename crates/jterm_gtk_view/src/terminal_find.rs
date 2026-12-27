@@ -234,8 +234,7 @@ impl<P: Pty> TerminalFind<P> {
             origin,
             MAX_CAPTURE_BYTES,
             &mut || Instant::now() >= deadline,
-        )
-        else {
+        ) else {
             self.source.clear_find();
             self.state.borrow_mut().frame = None;
             self.report(TerminalFindStatus::Error(
