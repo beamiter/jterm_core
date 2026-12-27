@@ -109,6 +109,11 @@ expand a model's context window. External text imports are bounded to 32
 documents per batch and 256 KiB per document. Failed or partial imports must
 remain visible as coverage limits.
 
+A new revision with the same redacted, bounded text keeps its document ID and
+FTS postings. A revision or truncation change alone also leaves the source and
+message indexes untouched. The old revision can no longer be opened. Reusing
+the same revision with different evidence still rejects the entire batch.
+
 ## Context and handoff
 
 `ReadContext` and revision-checked `SaveContext` persist a goal, completed work,

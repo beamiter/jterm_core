@@ -188,19 +188,24 @@ fn revision(text: &str) -> String {
 }
 
 fn bounded_text(text: &str) -> (String, bool) {
-    let safe = crate::redact::redact_secrets(text);
-    let safe: String = safe
-        .chars()
-        .filter(|ch| {
-            (!ch.is_control() || matches!(*ch, '\n' | '\t'))
-                && (ch.is_control() || !crate::review_input::is_visual_spoofing_character(*ch))
-        })
-        .collect();
+    let mut safe = crate::redact::redact_secrets(text);
+    safe.retain(|ch| {
+        if ch.is_control() {
+            matches!(ch, '\n' | '\t')
+        } else {
+            !crate::review_input::is_visual_spoofing_character(ch)
+        }
+    });
     let mut end = safe.len().min(WORKSPACE_TEXT_BYTES);
     while !safe.is_char_boundary(end) {
         end -= 1;
     }
-    (safe[..end].to_owned(), end < safe.len())
+    let clipped = end < safe.len();
+    safe.truncate(end);
+    if safe.capacity() > WORKSPACE_TEXT_BYTES {
+        safe.shrink_to_fit();
+    }
+    (safe, clipped)
 }
 
 fn put_document(db: &Connection, document: &WorkspaceTextDocument) -> Result<(), String> {
@@ -209,31 +214,69 @@ fn put_document(db: &Connection, document: &WorkspaceTextDocument) -> Result<(),
     if document.event_id.is_empty() || document.revision.is_empty() {
         return Err("Search records require stable event and revision identities".into());
     }
+    // Keep the final scrub even for generated revisions: filtering controls
+    // in the first pass can join previously separated parts of a secret.
     let (body, clipped) = bounded_text(&document.text);
     let source = serde_json::to_string(&document.source).map_err(err)?;
     let sequence = document.message_sequence.map(to_i64).transpose()?;
     let truncated = clipped || document.truncated;
-    let previous: Option<(String, String, String, Option<i64>, bool)> = db.query_row(
-        "SELECT revision,body,source,message_sequence,truncated FROM workspace_text WHERE conversation_id=?1 AND event_id=?2",
-        params![document.conversation.0, document.event_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))).optional().map_err(err)?;
-    if let Some((version, old_body, old_source, old_sequence, old_truncated)) = previous {
-        if version == document.revision {
-            if old_body != body
-                || old_source != source
-                || old_sequence != sequence
-                || old_truncated != truncated
-            {
-                return Err("An indexed revision is immutable. Provide a new source revision when its evidence changes.".into());
+    let unchanged_body = {
+        let mut statement = db
+            .prepare_cached(
+                "SELECT document_id,revision,body,source,message_sequence,truncated
+                 FROM workspace_text WHERE conversation_id=?1 AND event_id=?2",
+            )
+            .map_err(err)?;
+        let mut rows = statement
+            .query(params![document.conversation.0, document.event_id])
+            .map_err(err)?;
+        if let Some(row) = rows.next().map_err(err)? {
+            // Compare borrowed columns before releasing the read statement.
+            let text = |i: usize| row.get_ref(i).map_err(err)?.as_str().map_err(err);
+            let same_body = text(2)? == body;
+            let previous_sequence = row.get::<_, Option<i64>>(4).map_err(err)?;
+            let previous_truncated = row.get::<_, bool>(5).map_err(err)?;
+            let same_source = text(3)? == source && previous_sequence == sequence;
+            if text(1)? == document.revision {
+                if !same_body || !same_source || previous_truncated != truncated {
+                    return Err("An indexed revision is immutable. Provide a new source revision when its evidence changes.".into());
+                }
+                return Ok(());
             }
-            return Ok(());
+            same_body.then_some((row.get::<_, i64>(0).map_err(err)?, same_source))
+        } else {
+            None
         }
+    };
+
+    // SQLite fires UPDATE OF body even when its value is unchanged. Omit
+    // that column to preserve FTS postings, and omit unchanged provenance
+    // to leave the message and external coverage indexes untouched too.
+    match unchanged_body {
+        Some((id, true)) => db
+            .prepare_cached("UPDATE workspace_text SET revision=?2,truncated=?3 WHERE document_id=?1")
+            .map_err(err)?
+            .execute(params![id, document.revision, truncated]),
+        Some((id, false)) => db
+            .prepare_cached(
+                "UPDATE workspace_text SET revision=?2,truncated=?3,source=?4,message_sequence=?5
+                 WHERE document_id=?1",
+            )
+            .map_err(err)?
+            .execute(params![id, document.revision, truncated, source, sequence]),
+        None => db
+            .prepare_cached(
+                "INSERT INTO workspace_text(conversation_id,event_id,revision,source,message_sequence,body,truncated)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(conversation_id,event_id) DO UPDATE SET
+                 revision=excluded.revision,source=excluded.source,message_sequence=excluded.message_sequence,
+                 body=excluded.body,truncated=excluded.truncated
+                 WHERE workspace_text.revision<>excluded.revision",
+            )
+            .map_err(err)?
+            .execute(params![document.conversation.0, document.event_id, document.revision,
+                source, sequence, body, truncated]),
     }
-    db.execute("INSERT INTO workspace_text(conversation_id,event_id,revision,source,message_sequence,body,truncated)
-        VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(conversation_id,event_id) DO UPDATE SET
-        revision=excluded.revision,source=excluded.source,message_sequence=excluded.message_sequence,body=excluded.body,truncated=excluded.truncated
-        WHERE workspace_text.revision<>excluded.revision",
-        params![document.conversation.0, document.event_id, document.revision, source,
-            sequence, body, truncated]).map_err(err)?;
+    .map_err(err)?;
     Ok(())
 }
 
@@ -255,11 +298,10 @@ pub(super) fn index_api_message(
             truncated: false,
         },
     )?;
-    db.execute(
-        "DELETE FROM workspace_message_pending WHERE sequence=?1",
-        [sequence],
-    )
-    .map_err(err)?;
+    db.prepare_cached("DELETE FROM workspace_message_pending WHERE sequence=?1")
+        .map_err(err)?
+        .execute([sequence])
+        .map_err(err)?;
     Ok(())
 }
 
@@ -397,10 +439,9 @@ impl Store {
                 )?;
             }
             self.db
-                .execute(
-                    "DELETE FROM workspace_index_pending WHERE conversation_id=?1",
-                    [id],
-                )
+                .prepare_cached("DELETE FROM workspace_index_pending WHERE conversation_id=?1")
+                .map_err(err)?
+                .execute([id])
                 .map_err(err)?;
         }
         let messages: Vec<(i64, String, String)> = self.db.prepare("SELECT m.sequence,m.conversation_id,m.body FROM workspace_message_pending p JOIN messages m ON m.sequence=p.sequence ORDER BY p.sequence LIMIT ?1").map_err(err)?
@@ -756,6 +797,70 @@ mod tests {
         drop(store);
         let _ = std::fs::remove_dir_all(paths.state);
     }
+
+    #[test]
+    fn version_changes_preserve_postings_and_rollback_with_the_batch() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "project");
+        let mut record = document(&id, "a", "1", "ne\redle");
+        store.index_external_text(vec![record.clone()]).unwrap();
+        let sql = "SELECT rowid FROM workspace_text_fts WHERE workspace_text_fts MATCH 'needle'";
+        let row_id = || store.db.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let original = row_id();
+        // Compare the stored body after scrubbing. Metadata-only revisions
+        // should touch one document and none of the FTS shadow tables.
+        record.text = "needle".into();
+        record.truncated = true;
+        for (revision, source) in [
+            ("2", SearchSource::ImportedHistory),
+            ("3", SearchSource::ProviderHistory),
+        ] {
+            record.revision = revision.into();
+            record.source = source;
+            let before = store.db.total_changes();
+            store.index_external_text(vec![record.clone()]).unwrap();
+            assert_eq!(store.db.total_changes() - before, 1);
+            assert_eq!(row_id(), original);
+            let stored = store
+                .read_search_document(&id, "external:a", revision)
+                .unwrap();
+            assert_eq!(stored.source, source);
+            assert_eq!(stored.text, "needle");
+            assert!(stored.truncated);
+        }
+        assert!(store.read_search_document(&id, "external:a", "1").is_err());
+
+        let mut next = record.clone();
+        next.revision = "4".into();
+        let mut conflicting = next.clone();
+        conflicting.truncated = false;
+        assert!(store
+            .index_external_text(vec![next.clone(), conflicting])
+            .is_err());
+        assert!(
+            store
+                .read_search_document(&id, "external:a", "3")
+                .unwrap()
+                .truncated
+        );
+
+        next.text = "replacement".into();
+        store.index_external_text(vec![next]).unwrap();
+        store.db.execute_batch(
+            "INSERT INTO workspace_text_fts(workspace_text_fts,rank) VALUES('integrity-check',1)",
+        ).unwrap();
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn bounded_search_text_keeps_line_breaks_and_clips_on_utf8_boundaries() {
+        let input = "中\t文\n\r\u{202e}\x1b☕";
+        assert_eq!(bounded_text(input), ("中\t文\n☕".into(), false));
+        let prefix = "a".repeat(WORKSPACE_TEXT_BYTES - 1);
+        assert_eq!(bounded_text(&format!("{prefix}界")), (prefix, true));
+    }
+
     #[test]
     fn reopening_backfills_external_coverage_and_tracks_source_changes() {
         let (mut store, paths) = fixture();
