@@ -30,10 +30,13 @@ See the [engine guide](crates/jterm_engine/README.md) and
 The shared GTK pane supports [retained history search](crates/jterm_gtk_view/README.md#find-terminal-history).
 Press F3 to find older matches and Shift+F3 to revisit newer ones. The
 dialog keeps the search on its original history while the PTY continues
-to produce output.
+to produce output. After a short search misses, the engine can skip windows
+that lack a required byte even when the next search uses a different length.
+See [search and media measurements](docs/benchmarks/search-media-20261227/README.md)
+for the cost of the first short miss and the savings on subsequent queries.
 
 The optional [inline media guide and runnable example](crates/jterm_media/README.md)
-cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, APNG,
+cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, 8- and 16-bit APNG,
 WebP and short VP8 WebM/IVF clips. Use the `inline-media` Cargo feature
 for the shared in-process decoders. On Linux, `inline-media-ffmpeg` adds
 H.264, AV1, VP9 and stereo audio, with hardware acceleration where available.
@@ -82,6 +85,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   screen-snapshot reconnect. Native Codex has verified durable thread resume
   and history paging; native Claude supports sequential exact-session turns.
   Managed CLI PTYs can detach without stopping their provider.
+  [Document search](docs/agent-workspace-v2.md#search-and-exact-evidence)
+  uses mandatory `body:` and `content:` phrases to narrow the candidate list
+  and centers excerpts on a matching phrase in the redacted text.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -170,9 +176,10 @@ v2 is selected only for a peer that has already advertised v2 support.
   newline. Case-insensitive searches can match uncased queries such as Chinese
   words directly and use full Unicode lowercasing when the query needs it.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
-  context between widely separated edits in long command outputs. Logs with
-  more than 128 edits can still align exactly when their changed region has
-  at most 16,384 matching line pairs. Coarse results carry a visible notice.
+  context even across reordered runs of repeated lines. Within the 4096-line,
+  256 KiB limit per capture, it finds a shortest edit script without storing
+  a full matrix for large inputs. Partial captures and clipped reports carry
+  visible notices.
 - Command correction ranks up to 50,000 executable or package names directly
   from probe output. It reuses three rows of edit distances, including adjacent
   transpositions, and keeps the best 12 results. Cancellation and deadline
