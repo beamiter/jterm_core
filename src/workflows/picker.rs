@@ -89,23 +89,47 @@ fn append_query(query: &mut String, text: &str) {
     }
 }
 
+// Both Skim scorers require an ordered subsequence. Check it on borrowed
+// UTF-8 before asking Skim to expand a potentially large template to chars.
+// Smart case only folds ASCII, and only for a query without ASCII capitals.
+fn may_match(mut text: &str, query: &str, case_sensitive: bool) -> bool {
+    if query.len() > text.len() {
+        return false;
+    }
+    // A pasted template can contain thousands of characters. Limit the
+    // probe to a short prefix so a hit does not pay for a second full scan.
+    for ch in query.chars().take(8) {
+        let found = if !case_sensitive && ch.is_ascii_lowercase() {
+            let byte = ch as u8;
+            memchr::memchr2(byte, byte.to_ascii_uppercase(), text.as_bytes())
+        } else {
+            text.find(ch)
+        };
+        let Some(at) = found else {
+            return false;
+        };
+        text = &text[at + ch.len_utf8()..];
+    }
+    true
+}
+
+#[derive(Default)]
+struct QueryResults {
+    query: String,
+    /// All matches, including rows below the drawing cap.
+    candidates: Vec<bool>,
+    /// Indices into `entries`, in exactly the order callers draw them.
+    visible: Vec<usize>,
+}
+
 /// Query, highlight and filtered view over one loaded library.
 pub struct WorkflowPicker {
     entries: Vec<Workflow>,
     policy: PickerPolicy,
-    matcher: SkimMatcherV2,
-    query: String,
-    /// All matches for the last nonempty query, including rows below the
-    /// drawing cap. One byte per workflow, allocated on the first search.
-    candidates: Vec<bool>,
-    /// Indices into `entries`, in exactly the order callers draw them.
-    ///
-    /// Fuzzy matching is proportional to the whole loaded library (and, when
-    /// command search is enabled, to every command template). Keeping that
-    /// work at the query-change boundary prevents a single frame from doing
-    /// it again for drawing, keyboard navigation, mouse resolution and
-    /// activation.
-    filtered_indices: Vec<usize>,
+    current: QueryResults,
+    // The library and policy are immutable for this picker's lifetime.
+    // A single undo can restore the exact list, including hidden hits.
+    previous: QueryResults,
     selected: usize,
 }
 
@@ -117,17 +141,17 @@ impl WorkflowPicker {
     /// [`LoadOrder`](super::LoadOrder) the caller chose. Order is the loader's
     /// decision, stated once.
     pub fn new(entries: Vec<Workflow>, policy: PickerPolicy) -> Self {
-        let mut picker = Self {
+        let visible = (0..entries.len()).take(policy.max_results).collect();
+        Self {
             entries,
             policy,
-            matcher: SkimMatcherV2::default(),
-            query: String::new(),
-            candidates: Vec::new(),
-            filtered_indices: Vec::new(),
+            current: QueryResults {
+                visible,
+                ..QueryResults::default()
+            },
+            previous: QueryResults::default(),
             selected: 0,
-        };
-        picker.rebuild_filtered(false);
-        picker
+        }
     }
 
     pub fn policy(&self) -> PickerPolicy {
@@ -145,7 +169,7 @@ impl WorkflowPicker {
     }
 
     pub fn query(&self) -> &str {
-        &self.query
+        &self.current.query
     }
 
     pub fn selected(&self) -> usize {
@@ -160,18 +184,21 @@ impl WorkflowPicker {
         let text = query.into();
         let mut query = String::with_capacity(text.len().min(MAX_PICKER_QUERY_BYTES));
         append_query(&mut query, &text);
-        // Widget toolkits can report the same value more than once (forge's
-        // SearchEntry does this after the normalization write-back). Preserve
-        // `set_query`'s existing highlight-reset contract, but do not rescan
-        // the whole library when the effective query did not change.
-        if query == self.query {
-            self.selected = 0;
-            return;
-        }
-        let extends_previous = !self.query.is_empty() && query.starts_with(&self.query);
-        self.query = query;
+        self.replace_query(query);
+    }
+
+    fn replace_query(&mut self, query: String) -> bool {
         self.selected = 0;
-        self.rebuild_filtered(extends_previous);
+        // A widget may send the same value after normalization.
+        if query == self.current.query {
+            return false;
+        }
+        std::mem::swap(&mut self.current, &mut self.previous);
+        if query != self.current.query {
+            self.current.query = query;
+            self.rebuild_filtered();
+        }
+        true
     }
 
     /// Append typed text, dropping control characters. Returns whether the
@@ -181,73 +208,73 @@ impl WorkflowPicker {
     /// A whole `&str` rather than a `char` because iced delivers key text as a
     /// string; frost had this filter inline in a 16,000-line `main.rs`.
     pub fn push_query_text(&mut self, text: &str) -> bool {
-        let old_len = self.query.len();
-        append_query(&mut self.query, text);
-        self.selected = 0;
-        if self.query.len() == old_len {
-            return false;
-        }
-        self.rebuild_filtered(old_len != 0);
-        true
+        let mut query =
+            String::with_capacity((self.query().len() + text.len()).min(MAX_PICKER_QUERY_BYTES));
+        query.push_str(self.query());
+        append_query(&mut query, text);
+        self.replace_query(query)
     }
 
     /// Delete the last character of the query. Returns whether anything was
     /// deleted.
     pub fn backspace(&mut self) -> bool {
-        if self.query.is_empty() {
+        let Some((end, _)) = self.query().char_indices().next_back() else {
             return false;
-        }
-        // Mutate directly rather than `take` + `set_query`: the latter makes
-        // the temporarily empty stored query compare equal when deleting the
-        // final character, incorrectly skipping the cache rebuild and
-        // highlight reset.
-        self.query.pop();
-        self.selected = 0;
-        self.rebuild_filtered(false);
-        true
+        };
+        self.replace_query(self.query()[..end].to_owned())
     }
 
     /// The rows to draw, capped by the policy. An empty query keeps the
     /// library's own order; otherwise entries rank by fuzzy score, with equal
     /// scores keeping library order (the sort is stable).
     pub fn filtered(&self) -> Vec<&Workflow> {
-        self.filtered_indices
+        self.current
+            .visible
             .iter()
             .map(|index| &self.entries[*index])
             .collect()
     }
 
     /// Recompute the drawn-order index once, when the query changes.
-    fn rebuild_filtered(&mut self, extends_previous: bool) {
+    fn rebuild_filtered(&mut self) {
+        self.current.visible.clear();
+        self.current.candidates.clear();
         if self.policy.max_results == 0 {
-            self.filtered_indices.clear();
             return;
         }
-        if self.query.is_empty() {
-            self.filtered_indices = (0..self.entries.len())
-                .take(self.policy.max_results)
-                .collect();
+        let query = &self.current.query;
+        if query.is_empty() {
+            self.current
+                .visible
+                .extend((0..self.entries.len()).take(self.policy.max_results));
             return;
         }
         // Score-only Skim stores two rows, so its allocation limit alone does
         // not bound work for a long pattern. Scale the allowed columns by the
         // query length as well; the fallback preserves full-text matching.
-        let columns = (MAX_PICKER_SCORE_CELLS / self.query.chars().count().max(1)).max(1);
-        self.matcher = std::mem::take(&mut self.matcher).element_limit(2 * columns);
+        let columns = (MAX_PICKER_SCORE_CELLS / query.chars().count()).max(1);
+        // Skim 0.3.7 can carry a cached bonus into the next search. Share
+        // its matrix only within this query so typing and pasting agree.
+        let matcher = SkimMatcherV2::default().element_limit(2 * columns);
+        let case_sensitive = query.bytes().any(|b| b.is_ascii_uppercase());
         let mut haystack = String::new();
         // Skim requires a complete subsequence before choosing either
         // scorer. Appending can only tighten smart case, so prior misses
         // remain misses. Rescore every survivor: even a hidden row can win.
-        self.candidates.resize(self.entries.len(), true);
+        let extends_previous =
+            !self.previous.query.is_empty() && query.starts_with(&self.previous.query);
+        self.current.candidates.resize(self.entries.len(), false);
         let mut scored = Vec::new();
         for (index, workflow) in self.entries.iter().enumerate() {
-            if extends_previous && !self.candidates[index] {
+            if extends_previous && !self.previous.candidates[index] {
                 continue;
             }
             self.write_haystack(workflow, &mut haystack);
-            let score = self.matcher.fuzzy_match(&haystack, &self.query);
-            self.candidates[index] = score.is_some();
-            if let Some(score) = score {
+            if !may_match(&haystack, query, case_sensitive) {
+                continue;
+            }
+            if let Some(score) = matcher.fuzzy_match(&haystack, query) {
+                self.current.candidates[index] = true;
                 scored.push((score, index));
             }
         }
@@ -260,11 +287,9 @@ impl WorkflowPicker {
             scored.truncate(self.policy.max_results);
         }
         scored.sort_unstable_by(compare);
-        self.filtered_indices = scored
-            .into_iter()
-            .take(self.policy.max_results)
-            .map(|(_, index)| index)
-            .collect();
+        self.current
+            .visible
+            .extend(scored.into_iter().map(|(_, index)| index));
     }
 
     /// Name, description and tags — plus the command template when the policy
@@ -288,7 +313,7 @@ impl WorkflowPicker {
 
     /// Move the highlight down, wrapping within the drawn rows.
     pub fn select_next(&mut self) {
-        let len = self.filtered_indices.len();
+        let len = self.current.visible.len();
         self.selected = if len == 0 {
             0
         } else {
@@ -298,7 +323,7 @@ impl WorkflowPicker {
 
     /// Move the highlight up, wrapping within the drawn rows.
     pub fn select_prev(&mut self) {
-        let len = self.filtered_indices.len();
+        let len = self.current.visible.len();
         self.selected = match len {
             0 => 0,
             _ if self.selected == 0 => len - 1,
@@ -310,7 +335,7 @@ impl WorkflowPicker {
     /// indices are ignored rather than clamped, so a click on a row that has
     /// just been filtered away does not silently select a different workflow.
     pub fn select(&mut self, index: usize) -> bool {
-        if index < self.filtered_indices.len() {
+        if index < self.current.visible.len() {
             self.selected = index;
             return true;
         }
@@ -319,14 +344,16 @@ impl WorkflowPicker {
 
     /// The highlighted workflow, if the filtered list is non-empty.
     pub fn selected_workflow(&self) -> Option<&Workflow> {
-        self.filtered_indices
+        self.current
+            .visible
             .get(self.selected)
             .map(|index| &self.entries[*index])
     }
 
     /// The workflow at a position in the drawn list — mouse-click dispatch.
     pub fn workflow_at_filtered(&self, index: usize) -> Option<&Workflow> {
-        self.filtered_indices
+        self.current
+            .visible
             .get(index)
             .map(|index| &self.entries[*index])
     }
@@ -430,7 +457,7 @@ mod tests {
                     WorkflowPicker::new(entries.clone(), PickerPolicy::new(limit, false));
                 picker.set_query(query);
                 assert_eq!(
-                    picker.filtered_indices,
+                    picker.current.visible,
                     expected
                         .iter()
                         .take(limit)
@@ -457,12 +484,101 @@ mod tests {
         assert!(picker.push_query_text("界"));
         assert_eq!(names(&picker), ["abZ界"]);
         picker.set_query("abZ");
-        assert_eq!(picker.candidates, [false, false, true]);
+        assert_eq!(picker.current.candidates, [false, false, true]);
         assert!(picker.backspace());
-        assert_eq!(picker.candidates, [true, true, true]);
+        assert_eq!(picker.current.candidates, [true, true, true]);
         picker.set_query("");
         picker.set_query("z");
-        assert_eq!(picker.candidates, [false, true, true]);
+        assert_eq!(picker.current.candidates, [false, true, true]);
+    }
+
+    #[test]
+    fn typing_and_pasting_choose_the_same_workflow() {
+        // A previous search for "aa" used to change Skim's score for
+        // "baaa" enough to promote it above the fresh winner.
+        let entries = ["baaa", "caaa", "abc-a-a"].map(|name| described(name, "", &[]));
+        let mut pasted = WorkflowPicker::new(entries.to_vec(), OVERLAY);
+        pasted.set_query("aaa");
+        assert_eq!(names(&pasted), ["abc-a-a", "baaa", "caaa"]);
+        let mut typed = WorkflowPicker::new(entries.to_vec(), OVERLAY);
+        typed.set_query("aa");
+        typed.select_next();
+        assert!(typed.push_query_text("a"));
+        assert_eq!(names(&typed), names(&pasted));
+        assert_eq!(typed.selected_workflow(), pasted.selected_workflow());
+    }
+
+    #[test]
+    fn undo_restores_hidden_matches_before_a_different_extension() {
+        let entries = vec![
+            described("run", "", &[]),
+            described("run界", "", &[]),
+            described("runZ", "", &[]),
+        ];
+        let mut picker = WorkflowPicker::new(entries, PickerPolicy::new(1, false));
+        picker.set_query("run");
+        assert_eq!(names(&picker), ["run"]);
+        let visible = picker.current.visible.as_ptr();
+        picker.push_query_text("界");
+        assert_eq!(names(&picker), ["run界"]);
+        assert!(picker.backspace());
+        assert_eq!(picker.current.visible.as_ptr(), visible);
+        assert_eq!(picker.current.candidates, [true; 3]);
+        picker.push_query_text("Z");
+        assert_eq!(names(&picker), ["runZ"]);
+        picker.set_query("run\n");
+        assert_eq!(names(&picker), ["run"]);
+        picker.set_query("runZ");
+        assert_eq!(names(&picker), ["runZ"]);
+        picker.set_query("missing");
+        assert!(names(&picker).is_empty());
+        picker.set_query("");
+        assert_eq!(names(&picker), ["run"]);
+    }
+
+    #[test]
+    fn prefilter_keeps_skim_matches_across_field_and_utf8_boundaries() {
+        let entries = vec![
+            described("Compile", "Déployer", &["Ops", "界"]),
+            described("COMPILE", "déployer", &["ops", "🎯"]),
+            described("compile", "DÉPLOYER", &["ops", "界"]),
+        ];
+        let mut picker = WorkflowPicker::new(entries.clone(), PickerPolicy::new(3, true));
+        for query in [
+            "c",
+            "co",
+            "coM",
+            "C D",
+            "cé",
+            "É",
+            "🎯 e",
+            "界 echo",
+            " o",
+            "compile d",
+            "compile D",
+            "compile Déployer O界 ok",
+            "compile 🎯!",
+            "compile",
+        ] {
+            let matcher = SkimMatcherV2::default();
+            let mut expected = Vec::new();
+            for entry in &entries {
+                let text = format!(
+                    "{} {} {} {}",
+                    entry.name,
+                    entry.description,
+                    entry.tags.join(" "),
+                    entry.command
+                );
+                if let Some(score) = matcher.fuzzy_match(&text, query) {
+                    expected.push((score, entry));
+                }
+            }
+            expected.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
+            picker.set_query(query);
+            let expected: Vec<_> = expected.into_iter().map(|(_, entry)| entry).collect();
+            assert_eq!(picker.filtered(), expected, "query={query:?}");
+        }
     }
 
     #[test]
@@ -486,8 +602,8 @@ mod tests {
                 picker.set_query(&query);
                 let mut fresh = WorkflowPicker::new(entries.clone(), policy);
                 fresh.set_query(&query);
-                assert_eq!(picker.candidates, fresh.candidates);
-                assert_eq!(picker.filtered_indices, fresh.filtered_indices);
+                assert_eq!(picker.current.candidates, fresh.current.candidates);
+                assert_eq!(picker.current.visible, fresh.current.visible);
             }
         }
     }
@@ -588,12 +704,12 @@ mod tests {
         );
         picker.select_next();
         assert_eq!(picker.selected(), 1);
-        let cached = picker.filtered_indices.clone();
+        let cached = picker.current.visible.clone();
 
         picker.set_query("\n\t");
         assert!(picker.query().is_empty());
         assert_eq!(picker.selected(), 0);
-        assert_eq!(picker.filtered_indices, cached);
+        assert_eq!(picker.current.visible, cached);
         assert_eq!(
             picker
                 .selected_workflow()
@@ -610,7 +726,7 @@ mod tests {
         let mut picker = WorkflowPicker::new(entries, OVERLAY);
         picker.set_query("deploy");
 
-        let cached = picker.filtered_indices.clone();
+        let cached = picker.current.visible.clone();
         assert_eq!(cached.len(), OVERLAY.max_results());
         assert_eq!(picker.filtered().len(), cached.len());
         assert_eq!(
@@ -627,7 +743,7 @@ mod tests {
         );
         picker.select_next();
         picker.select_prev();
-        assert_eq!(picker.filtered_indices, cached);
+        assert_eq!(picker.current.visible, cached);
     }
 
     #[test]
@@ -653,7 +769,7 @@ mod tests {
         let paste = format!("{prefix}\t界b{}", "c".repeat(1024 * 1024));
         picker.set_query(paste.clone());
         assert_eq!(picker.query(), prefix);
-        assert!(picker.query.capacity() <= MAX_PICKER_QUERY_BYTES);
+        assert!(picker.current.query.capacity() <= MAX_PICKER_QUERY_BYTES);
 
         picker.set_query("");
         assert!(picker.push_query_text(&paste));
