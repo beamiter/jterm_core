@@ -140,6 +140,46 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
 }
 
 #[test]
+fn kept_bands_survive_clipping_clears_and_temporary_overlays() {
+    use DisposalMethod::{Any, Background, Keep, Previous};
+
+    // At height 131 each band holds three rows, except the last which
+    // holds two. Keep patches across a boundary and in the last band.
+    let patches = [
+        (0, 2, 3, 2, Keep),
+        (4, 129, 5, 4, Any),
+        (1, 61, 4, 3, Previous),
+        (0, 3, 2, 2, Background),
+        (0, 0, 5, 10, Previous),
+        (1, 70, 3, 2, Keep),
+        (9, 1, 3, 4, Keep),
+        (2, 132, 3, 4, Keep),
+        (0, 0, 7, 131, Background),
+        (4, 128, 2, 1, Keep),
+        (0, 1, 5, 4, Keep),
+    ];
+    let frames: Vec<_> = patches
+        .into_iter()
+        .enumerate()
+        .map(|(n, (left, top, width, height, dispose))| Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            interlaced: n % 2 == 1,
+            transparent: (n == 4 || n == 8).then_some(1),
+            buffer: (0..width * height)
+                .map(|i| (i % 2) as u8)
+                .collect::<Vec<_>>()
+                .into(),
+            ..Frame::default()
+        })
+        .collect();
+    assert_pixels_match_image(7, 131, &frames);
+}
+
+#[test]
 fn excess_frames_and_oversized_patches_reject_the_whole_gif() {
     let pixel = Frame {
         width: 1,

@@ -129,6 +129,13 @@ copying the preceding canvas. For the 16 moving patches below, this avoids
 the budget. The example reports peak RSS on Linux. Use `keep` in place
 of `background` to measure a clip that needs its earlier pixels.
 
+The decoder tracks rows touched by `Keep` patches in up to 64 horizontal
+bands. When there is no pending clear and at most half the bands may
+contain pixels, the decoder copies only those bands into the next patch
+canvas. The others stay transparent. Use `bands` for patches alternating
+between two distant strips, or `keep` for patches spread across the canvas.
+Both clips retain the same 32 MiB.
+
 If a GIF `Background` clear spans every column and at least half the
 rows after clipping, the decoder copies only the surviving rows above
 and below it. Use `restore` to clear 504 of 512 rows, or `half` to clear

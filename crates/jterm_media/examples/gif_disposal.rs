@@ -17,6 +17,13 @@ fn encode(mode: &str, path: &str) {
     let mut encoder = Encoder::new(file, WIDTH, HEIGHT, &[15, 40, 250, 15, 255, 100]).unwrap();
     for n in 0..FRAMES {
         let (left, top, width, height, dispose) = match (mode, n) {
+            ("bands", _) => (
+                n * 89 % WIDTH,
+                if n % 2 == 1 { 16 } else { 448 },
+                32,
+                24,
+                Keep,
+            ),
             ("restore" | "half", 0) => (0, 0, WIDTH, HEIGHT, Keep),
             ("restore", 1) => (0, 4, WIDTH, HEIGHT - 8, Background),
             ("half", 1) => (0, HEIGHT / 4, WIDTH, HEIGHT / 2, Background),
@@ -72,14 +79,17 @@ fn main() {
     match args.as_slice() {
         [cmd, mode, path]
             if cmd == "encode"
-                && matches!(mode.as_str(), "background" | "keep" | "restore" | "half") =>
+                && matches!(
+                    mode.as_str(),
+                    "background" | "keep" | "bands" | "restore" | "half"
+                ) =>
         {
             encode(mode, path)
         }
         [cmd, path] if cmd == "measure" => measure(path),
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep|restore|half FILE\n       gif_disposal measure FILE"
+                "Usage: gif_disposal encode background|keep|bands|restore|half FILE\n       gif_disposal measure FILE"
             );
             std::process::exit(2);
         }

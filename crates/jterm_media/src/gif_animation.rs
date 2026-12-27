@@ -88,6 +88,25 @@ impl Rect {
     }
 }
 
+// Kept patches often touch just a few bands of rows. Start from
+// transparent black and copy those bands, or use one contiguous copy
+// once the patches may have touched more than half the bands.
+fn copy_canvas(previous: &[u8], occupied: &[bool], band_bytes: usize) -> Vec<u8> {
+    if occupied.iter().filter(|&&used| used).count() * 2 > occupied.len() {
+        return previous.to_vec();
+    }
+    let mut pixels = vec![0; previous.len()];
+    let bands = pixels
+        .chunks_mut(band_bytes)
+        .zip(previous.chunks(band_bytes));
+    for ((dst, src), &used) in bands.zip(occupied) {
+        if used {
+            dst.copy_from_slice(src);
+        }
+    }
+    pixels
+}
+
 // Missing palette entries leave the initialized RGBA decoder buffer at
 // transparent black. Like the declared transparent index, they preserve
 // the underlying canvas when composited.
@@ -158,6 +177,11 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // The next canvas is a retained frame with at most one pending clear.
     // Previous leaves both unchanged, even across consecutive restores.
     let mut base: Option<(usize, Option<Rect>)> = None;
+    // Bound the bookkeeping independently of the canvas height.
+    // A set flag means a kept patch may have left pixels in these rows.
+    let mut occupied = [false; 64];
+    let band_rows = (h as usize).div_ceil(occupied.len());
+    let occupied = &mut occupied[..(h as usize).div_ceil(band_rows)];
     for _ in 0..count {
         let frame = decoder.next_frame_info().ok()??;
         let rect = Rect {
@@ -199,7 +223,9 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                 Some((index, Some(clear))) => {
                     clear.cleared_canvas(&frames[index].0, w as usize, h as usize)
                 }
-                Some((index, None)) => frames[index].0.clone(),
+                Some((index, None)) => {
+                    copy_canvas(&frames[index].0, occupied, band_rows * w as usize * 4)
+                }
                 None => vec![0; w as usize * h as usize * 4],
             };
             let mut lines = rect.scanlines(w as usize, h as usize, interlaced);
@@ -219,10 +245,21 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         };
 
         base = match dispose {
-            DisposalMethod::Any | DisposalMethod::Keep => Some((frames.len(), None)),
+            DisposalMethod::Any | DisposalMethod::Keep => {
+                if rect.top < h as usize && rect.left < w as usize {
+                    let bottom = (rect.top + rect.height).min(h as usize);
+                    occupied[rect.top / band_rows..bottom.div_ceil(band_rows)].fill(true);
+                }
+                Some((frames.len(), None))
+            }
             // Clearing a patch on a blank canvas returns it to blank, as
             // does clearing a patch that covers the screen after clipping.
-            DisposalMethod::Background if base.is_none() || rect.covers_canvas(w, h) => None,
+            DisposalMethod::Background if base.is_none() || rect.covers_canvas(w, h) => {
+                occupied.fill(false);
+                None
+            }
+            // A partial clear can only remove pixels from the prior
+            // canvas. Keep the conservative flags through both disposals.
             DisposalMethod::Background => Some((frames.len(), Some(rect))),
             DisposalMethod::Previous => base,
         };
