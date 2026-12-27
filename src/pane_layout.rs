@@ -21,6 +21,26 @@ pub struct Rect {
     pub height: f32,
 }
 
+/// Return the lower edge for a floating Find bar when its active hit is
+/// near the top of the workspace. The middle third preserves the previous
+/// edge so adjacent hits and small scrolls keep the controls within reach.
+///
+/// Measure the center of the highlighted row relative to the overlay's
+/// usable height, including the active pane's origin and any header. Leave
+/// the edge unchanged while the hit is off screen or awaiting refresh.
+pub fn find_panel_below(previous: bool, center: f32, height: f32) -> bool {
+    if !height.is_finite() || height <= 0.0 || !(0.0..=height).contains(&center) {
+        return previous;
+    }
+    if center < height / 3.0 {
+        true
+    } else if center > height * (2.0 / 3.0) {
+        false
+    } else {
+        previous
+    }
+}
+
 /// The axis a split node divides its children along.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Axis {
@@ -539,6 +559,29 @@ fn focus_rect_is_valid(rect: Rect) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn find_panel_uses_workspace_edges_and_keeps_still_in_the_middle() {
+        for previous in [false, true] {
+            for y in [240.0, 360.0, 480.0] {
+                assert_eq!(find_panel_below(previous, y, 720.0), previous);
+            }
+            assert!(find_panel_below(previous, 20.0, 720.0));
+            // An identical row in the lower split pushes the bar above it.
+            assert!(!find_panel_below(previous, 510.0 + 20.0, 720.0));
+            assert!(find_panel_below(previous, 8.0, 56.0));
+            assert!(!find_panel_below(previous, 48.0, 56.0));
+            for (y, height) in [
+                (0.0, 0.0),
+                (f32::NAN, 1.0),
+                (1.0, f32::INFINITY),
+                (-1.0, 10.0),
+                (10.5, 10.0),
+            ] {
+                assert_eq!(find_panel_below(previous, y, height), previous);
+            }
+        }
+    }
 
     const DIVIDER: f32 = 6.0;
 
