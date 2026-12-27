@@ -363,7 +363,8 @@ pub fn position(value: &str) -> Option<u32> {
         .filter(|&n| n > 0 && !value.starts_with('+'))
 }
 
-fn explicit_port(text: &str) -> Option<u16> {
+/// A displayed decimal port in 0..=65535. Leading signs are invalid.
+pub fn explicit_port(text: &str) -> Option<u16> {
     // u16::from_str also accepts a leading '+', unlike a socket address.
     text.parse().ok().filter(|_| !text.starts_with('+'))
 }

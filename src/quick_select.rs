@@ -8,18 +8,21 @@
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
 mod copy;
+mod endpoint;
 mod location;
 mod pattern;
 mod tokens;
 mod trace;
 pub use copy::{copy_path, path_components, unique_lines, PathComponents};
+pub use endpoint::{PortGroup, SchemeFilter};
 pub use location::{
     local_root, matches_endpoints, matches_location, FileReference, PositionGroup, PositionRange,
     SourceSpan,
 };
 pub use pattern::WildcardPattern;
 pub use tokens::{
-    grep_location, path_text, position, unsafe_path_text, windows_path, PathText, URL_SCHEMES,
+    explicit_port, grep_location, path_text, position, unsafe_path_text, windows_path, PathText,
+    URL_SCHEMES,
 };
 
 /// Upper bounds shared by all sources in one frozen snapshot.
