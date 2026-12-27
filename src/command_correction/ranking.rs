@@ -20,17 +20,56 @@ impl NameDistance {
     /// A path of cost at most k can never leave the k-wide band on
     /// either side of the diagonal. Reset its edges on each row so that
     /// old cells from wider bands and earlier candidates stay unreachable.
-    fn within(&mut self, word: &str, k: usize) -> Option<usize> {
-        let n = self.needle.len();
-        if n.abs_diff(word.chars().count()) > k {
+    fn within(&mut self, word: &str, mut word_len: usize, k: usize) -> Option<usize> {
+        debug_assert_eq!(word_len, word.chars().count());
+        let mut needle = self.needle.as_slice();
+        if needle.len().abs_diff(word_len) > k {
             return None;
+        }
+        // Equal ends can always be aligned for free. A swap across
+        // either boundary would have to exchange two equal characters.
+        let mut chars = word.chars();
+        while let Some((&head, rest)) = needle.split_first() {
+            let mut next = chars.clone();
+            if next.next().map(|c| c.to_ascii_lowercase()) != Some(head) {
+                break;
+            }
+            chars = next;
+            needle = rest;
+            word_len -= 1;
+        }
+        while let Some((&tail, rest)) = needle.split_last() {
+            let mut next = chars.clone();
+            if next.next_back().map(|c| c.to_ascii_lowercase()) != Some(tail) {
+                break;
+            }
+            chars = next;
+            needle = rest;
+            word_len -= 1;
+        }
+        let n = needle.len();
+        if n == 0 || word_len == 0 {
+            return Some(n.max(word_len));
+        }
+        // One insertion or deletion would have left an empty side. Only
+        // a single substitution or an adjacent swap can still fit.
+        if k <= 1 {
+            if k == 0 || n != word_len {
+                return None;
+            }
+            let swap = n == 2
+                && chars
+                    .rev()
+                    .map(|c| c.to_ascii_lowercase())
+                    .eq(needle.iter().copied());
+            return (n == 1 || swap).then_some(1);
         }
         let outside = k + 1;
         for (j, cell) in self.rows[1][..=outside.min(n)].iter_mut().enumerate() {
             *cell = j;
         }
         let mut last = None;
-        for (index, ch) in word.chars().enumerate() {
+        for (index, ch) in chars.enumerate() {
             let ch = ch.to_ascii_lowercase();
             let i = index + 1;
             let lo = i.saturating_sub(k).max(1);
@@ -42,11 +81,11 @@ impl NameDistance {
             }
             let mut best = current[lo - 1];
             for j in lo..=hi {
-                let target = self.needle[j - 1];
+                let target = needle[j - 1];
                 let mut cost = (previous[j] + 1)
                     .min(current[j - 1] + 1)
                     .min(previous[j - 1] + usize::from(ch != target));
-                if j > 1 && last == Some(target) && ch == self.needle[j - 2] {
+                if j > 1 && last == Some(target) && ch == needle[j - 2] {
                     cost = cost.min(older[j - 2] + 1);
                 }
                 current[j] = cost;
@@ -71,7 +110,7 @@ pub(super) fn closest_command_word(command: &str, suggested: &str) -> Option<Str
         .filter(|word| !word.is_empty() && !word.starts_with('-'))
         .filter(|word| !matches!(*word, "sudo" | "doas" | "env" | "command"))
     {
-        if let Some(distance) = metric.within(word, limit) {
+        if let Some(distance) = metric.within(word, word.chars().count(), limit) {
             closest = Some(word);
             // Keep the first word on ties.
             if distance == 0 {
@@ -122,22 +161,32 @@ pub(super) fn rank_names<S: AsRef<str>>(
             continue;
         }
         let first = name.chars().next().unwrap().to_ascii_lowercase();
-        let limit = if first == metric.needle[0] {
+        let mut limit = if first == metric.needle[0] {
             max_distance
         } else {
             1
         };
-        let Some(distance) = metric.within(name, limit) else {
+        // Only longer names can contain the non-exact query as a subsequence.
+        // Preserve their scoring order: Skim 0.3.7 reuses matrix cells and
+        // skipping an earlier match can change a later candidate's score.
+        let length = name.chars().count();
+        if length <= n && ranked.len() == MAX_RANKED_NAMES {
+            limit = limit.min(ranked[MAX_RANKED_NAMES - 1].distance);
+        }
+        let Some(distance) = metric.within(name, length, limit) else {
             continue;
         };
         let lower = name.to_ascii_lowercase();
         if seen.contains(&lower) {
             continue;
         }
-        let fuzzy_score = matcher
-            .fuzzy_match(&lower, &normalized)
-            .unwrap_or(i64::MIN / 4);
-        let length_delta = lower.chars().count().abs_diff(n);
+        let fuzzy_score = if length > n {
+            matcher.fuzzy_match(&lower, &normalized)
+        } else {
+            None
+        }
+        .unwrap_or(i64::MIN / 4);
+        let length_delta = length.abs_diff(n);
         seen.insert(lower);
         let at = ranked.partition_point(|left| {
             left.distance
@@ -213,7 +262,7 @@ mod tests {
                 let expected = reference(needle, word);
                 for k in [4, 0, 3, 1, 2] {
                     assert_eq!(
-                        metric.within(word, k),
+                        metric.within(word, word.chars().count(), k),
                         (expected <= k).then_some(expected),
                         "{needle:?} {word:?} {k}"
                     );
@@ -237,6 +286,58 @@ mod tests {
         let mut names = std::iter::repeat_n("noop", MAX_RANKED_INPUTS - 1).chain(["gio", "git"]);
         assert_eq!(rank_names("gti", &mut names, || false), ["gio"]);
         assert_eq!(names.next(), Some("git"));
+    }
+
+    #[test]
+    fn a_full_list_keeps_the_same_fuzzy_scoring_order() {
+        // The first twelve names are one edit away. "a-a-a" cannot place,
+        // but scoring it affects the tie between "baaa" and "caaa" in
+        // fuzzy-matcher 0.3.7. Keep the order of the unpruned ranking.
+        let names = [
+            "aab", "aac", "aad", "aae", "aaf", "aag", "aah", "aai", "aaj", "aak", "aal", "baaa",
+            "a-a-a", "caaa",
+        ];
+        let ranked = rank_names("aaa", names, || false);
+        assert_eq!(&ranked[..2], ["caaa", "baaa"]);
+    }
+
+    #[test]
+    fn shrinking_cutoff_matches_full_sort_with_unicode_and_late_ties() {
+        use std::cmp::Reverse;
+
+        let needle = "tool-界ab";
+        let mut names = Vec::new();
+        for ch in ('a'..='z').rev().chain(['界', 'À', 'à', '🛠']) {
+            names.extend([
+                format!("tool-{ch}xy"),
+                format!("Tool-界{ch}b"),
+                format!("tool-界{ch}b"),
+                format!("tool-界a{ch}b"),
+                format!("{ch}ool-界ab"),
+            ]);
+        }
+        names.extend(["tool-界ba".into(), "tool-界a".into(), "tool-界abx".into()]);
+
+        let mut seen = HashSet::new();
+        let matcher = SkimMatcherV2::default();
+        let mut expected = Vec::new();
+        for name in &names {
+            let lower = name.to_ascii_lowercase();
+            let distance = reference(needle, name);
+            let limit = if lower.starts_with('t') { 3 } else { 1 };
+            if distance > 0 && distance <= limit && seen.insert(lower.clone()) {
+                let score = matcher.fuzzy_match(&lower, needle).unwrap_or(i64::MIN / 4);
+                let delta = lower.chars().count().abs_diff(needle.chars().count());
+                expected.push((distance, Reverse(score), delta, name.clone()));
+            }
+        }
+        expected.sort_unstable();
+        let expected: Vec<_> = expected
+            .into_iter()
+            .take(MAX_RANKED_NAMES)
+            .map(|(_, _, _, name)| name)
+            .collect();
+        assert_eq!(rank_names(needle, names, || false), expected);
     }
 
     #[test]
