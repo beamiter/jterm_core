@@ -276,9 +276,27 @@ fn same_shared_table<T: ?Sized>(before: &Option<Arc<T>>, after: &Option<Arc<T>>)
 fn patch_row_metadata<T: ?Sized>(
     table: &mut Option<RowMetadata<T>>,
     edited: &[(usize, Row)],
-    patches: &[(usize, Arc<T>)],
+    changes: &MetadataChanges<Arc<T>>,
     row_count: usize,
 ) {
+    let fallback;
+    let patches = match changes {
+        MetadataChanges::Sparse(patches) => patches,
+        MetadataChanges::Full(rows) if rows.len() == row_count && edited.len() == row_count => {
+            *table = Some(rows.clone());
+            return;
+        }
+        // The public edits can be shortened after capture. Missing edits
+        // on undecorated rows must preserve their original metadata.
+        MetadataChanges::Full(rows) => {
+            fallback = rows
+                .iter()
+                .enumerate()
+                .filter_map(|(i, value)| value.as_ref().map(|value| (i, value.clone())))
+                .collect();
+            &fallback
+        }
+    };
     if patches.is_empty() {
         if edited.len() == row_count {
             *table = None;
@@ -523,9 +541,9 @@ pub struct Delta {
     // Only full-height updates can share a producer's entire row table.
     complete_rows: Option<Weak<[Row]>>,
     properties: Option<FrameProperties>,
-    underline_colors: Vec<(usize, Arc<[UnderlineColorRun]>)>,
+    underline_colors: MetadataChanges<Arc<[UnderlineColorRun]>>,
     hyperlinks: HyperlinkDelta,
-    annotations: Vec<(usize, Arc<RowAnnotations>)>,
+    annotations: MetadataChanges<Arc<RowAnnotations>>,
 }
 
 // Captured deltas carry all of these together. A raw delta has none and
@@ -537,6 +555,33 @@ struct FrameProperties {
     wrap_provenance: WrapProvenance,
     copy_suffixes: Option<Arc<[Option<usize>]>>,
     paint_colors: Option<Arc<ColorState>>,
+}
+
+#[derive(Clone, Debug)]
+enum MetadataChanges<T> {
+    Sparse(Vec<(usize, T)>),
+    Full(Arc<[Option<T>]>),
+}
+
+impl<T> MetadataChanges<T> {
+    // Sparse deltas are built incrementally. A full table is installed
+    // directly when the scan already proved every row changed.
+    fn patches_mut(&mut self) -> &mut Vec<(usize, T)> {
+        let Self::Sparse(patches) = self else {
+            unreachable!("complete metadata has no incremental edits");
+        };
+        patches
+    }
+
+    fn any(&self, mut check: impl FnMut(usize, &T) -> bool) -> bool {
+        match self {
+            Self::Sparse(patches) => patches.iter().any(|(i, value)| check(*i, value)),
+            Self::Full(rows) => rows
+                .iter()
+                .enumerate()
+                .any(|(i, value)| value.as_ref().is_some_and(|value| check(i, value))),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -555,9 +600,9 @@ impl Delta {
             rows,
             complete_rows: None,
             properties: None,
-            underline_colors: Vec::new(),
+            underline_colors: MetadataChanges::Sparse(Vec::new()),
             hyperlinks: HyperlinkDelta::Inherit,
-            annotations: Vec::new(),
+            annotations: MetadataChanges::Sparse(Vec::new()),
         }
     }
 
@@ -588,18 +633,22 @@ impl Delta {
 
         self.rows.reserve_exact(indices.len());
         self.underline_colors
+            .patches_mut()
             .reserve_exact(count(&frame.underline_colors, indices));
         self.annotations
+            .patches_mut()
             .reserve_exact(count(&frame.annotations, indices));
     }
 
     fn push_row(&mut self, frame: &CellFrame, index: usize, row: &Row) {
         self.rows.push((index, row.clone()));
         if let Some(runs) = frame.underline_row(index) {
-            self.underline_colors.push((index, runs.clone()));
+            self.underline_colors
+                .patches_mut()
+                .push((index, runs.clone()));
         }
         if let Some(line) = frame.row_annotations(index) {
-            self.annotations.push((index, line.clone()));
+            self.annotations.patches_mut().push((index, line.clone()));
         }
     }
 }
@@ -1053,14 +1102,16 @@ impl CellFrame {
                 .map(|(index, _)| index)
                 .eq(delta.rows.iter().map(|(index, _)| *index)));
         } else if let Some(indices) = self.scan_into(next, &mut [0; 128]) {
-            // A full-height scroll often changes every plain row. Fill
-            // the delta directly without looking up two empty metadata
-            // tables or indexing the new frame through the scratch list.
-            if indices.len() == next.rows.len()
-                && next.underline_colors.is_none()
-                && next.annotations.is_none()
-            {
+            // A scroll or redraw can change every row. Keep the immutable
+            // decoration tables instead of copying each entry into a patch.
+            if indices.len() == next.rows.len() {
                 delta.rows = next.rows.iter().cloned().enumerate().collect();
+                if let Some(colors) = next.shared_underline_rows() {
+                    delta.underline_colors = MetadataChanges::Full(colors);
+                }
+                if let Some(lines) = next.shared_annotations() {
+                    delta.annotations = MetadataChanges::Full(lines);
+                }
             } else {
                 delta.reserve_changed_rows(next, indices);
                 for &index in indices {
@@ -1328,15 +1379,14 @@ impl CellFrame {
         if delta.cursor.row >= self.rows.len() || delta.cursor.col >= self.cols {
             return Err(Error::Cursor);
         }
-        if delta.underline_colors.iter().any(|(index, runs)| {
-            patch_at(*index).is_none() || !valid_underline_colors(runs, self.cols)
+        if delta.underline_colors.any(|index, runs| {
+            patch_at(index).is_none() || !valid_underline_colors(runs, self.cols)
         }) {
             return Err(Error::Bounds);
         }
         if delta
             .annotations
-            .iter()
-            .any(|(index, line)| patch_at(*index).is_none_or(|row| !line.valid_for(&row.cells)))
+            .any(|index, line| patch_at(index).is_none_or(|row| !line.valid_for(&row.cells)))
         {
             return Err(Error::Bounds);
         }
@@ -2072,8 +2122,10 @@ fn dense_delta_prefix_keeps_later_gaps_and_mixed_row_metadata() {
         delta.rows.iter().map(|(row, _)| *row).collect::<Vec<_>>(),
         [0, 1, 2, 3, 4, 5, 6, 7, 8, 23]
     );
-    assert_eq!(delta.underline_colors.len(), 4);
-    assert_eq!(delta.annotations.len(), 4);
+    assert!(
+        matches!(&delta.underline_colors, MetadataChanges::Sparse(patches) if patches.len() == 4)
+    );
+    assert!(matches!(&delta.annotations, MetadataChanges::Sparse(patches) if patches.len() == 4));
     let limits = Limits {
         max_rows: 24,
         max_cols: 16,

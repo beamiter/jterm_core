@@ -408,3 +408,66 @@ fn a_single_decoration_patch_must_still_name_its_original_row() {
     receiver.delta(&delta, LIMITS).unwrap();
     assert_eq!(receiver.frame(), Some(&after));
 }
+
+#[test]
+fn complete_decorations_share_tables_and_validate_modified_public_rows() {
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 8,
+        max_cells: 96,
+    };
+    let mut terminal = Terminal::new(12, 8).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    for row in 1..=12 {
+        terminal
+            .feed(format!("\x1b[{row};1H\x1b[4;58;5;1mX\u{301}\x1b[m").as_bytes())
+            .unwrap();
+    }
+    let before = terminal.frame().unwrap();
+    for row in 1..=12 {
+        terminal.feed(format!("\x1b[{row};1H").as_bytes()).unwrap();
+        let value = if row == 5 {
+            "z"
+        } else {
+            "\x1b[4;58;5;2mY\u{308}\x1b[m"
+        };
+        terminal.feed(value.as_bytes()).unwrap();
+    }
+    let after = terminal.frame().unwrap();
+    let (delta, allocations) = measured(|| before.delta_to(&after));
+    let mut delta = delta.unwrap();
+    assert_eq!(delta.rows.len(), 12);
+    assert_eq!(allocations, 1, "only the public rows");
+    delta.rows.reverse();
+    let (applied, allocations) = measured(|| before.apply(&delta, limits));
+    assert_eq!(applied.as_ref(), Ok(&after));
+    assert_eq!(allocations, 0);
+    assert_eq!(before.cluster_text(4, 0), Some("X\u{301}"));
+    assert_eq!(after.cluster_text(4, 0), None);
+
+    let mut receiver = Receiver::new(before.stamp().epoch);
+    receiver.full(before.clone()).unwrap();
+    let mut invalid = delta.clone();
+    invalid.rows.pop();
+    assert_eq!(receiver.delta(&invalid, limits), Err(Error::Bounds));
+    let mut incompatible = delta.clone();
+    incompatible.rows[0].1 = after.rows()[4].clone();
+    assert_eq!(receiver.delta(&incompatible, limits), Err(Error::Bounds));
+    assert_eq!(receiver.frame(), Some(&before));
+
+    // Omitting an undecorated replacement is valid. Keep the old row and
+    // both of its decorations while still applying all other replacements.
+    delta.rows.retain(|(index, _)| *index != 4);
+    receiver.delta(&delta, limits).unwrap();
+    let current = receiver.frame().unwrap();
+    for i in 0..12 {
+        let expected = if i == 4 { &before } else { &after };
+        assert_eq!(current.rows()[i], expected.rows()[i]);
+        assert_eq!(current.cluster_text(i, 0), expected.cluster_text(i, 0));
+        assert_eq!(
+            current.underline_color_runs(i),
+            expected.underline_color_runs(i)
+        );
+    }
+}

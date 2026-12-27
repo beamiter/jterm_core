@@ -465,6 +465,12 @@ on its own, although it can retain the row table's backing allocation
 until the delta is dropped. Expired hints and edited patches fall back
 to the normal application path.
 
+When a viewport scan finds a change on every row, the delta can also
+share complete underline and grapheme tables. Metadata is checked against
+the actual row edits even if the caller reorders them. Removing an edit
+that supplies metadata is invalid. Omitting an undecorated replacement
+leaves the original row and its decorations intact.
+
 Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --receiver`
 from this crate to compare allocation counts with and without a retained
 snapshot. The measured loop starts after one warmup delta and excludes frame
