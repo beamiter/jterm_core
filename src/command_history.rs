@@ -14,7 +14,7 @@ use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -46,7 +46,17 @@ const READ_RECENT_INITIAL_BYTES: usize = 16 * 1024;
 const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
 const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(5);
 const TEMP_FILE_ATTEMPTS: usize = 128;
-const WRITER_QUEUE_CAPACITY: usize = 256;
+// A burst of small completions can outpace even one slow filesystem sync.
+// Admit more of those, while capping the reserved payload and channel slots
+// together below the previous 256 maximum-sized payloads.
+const WRITER_QUEUE_CAPACITY: usize = 1024;
+const WRITER_QUEUE_BYTES: usize = 256
+    * (MAX_HISTORY_PATH_BYTES + MAX_COMMAND_BYTES + MAX_CWD_BYTES)
+    - WRITER_QUEUE_CAPACITY * (size_of::<WriterMessage>() + size_of::<usize>());
+static WRITER_RESERVED_BYTES: AtomicUsize = AtomicUsize::new(0);
+// Keep lock holds bounded during a burst. Large valid records still run alone.
+const WRITER_BATCH_RECORDS: usize = 64;
+const WRITER_BATCH_BYTES: usize = 256 * 1024;
 static APPEND_COUNT: AtomicU64 = AtomicU64::new(0);
 static TEMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 static HISTORY_WRITER: OnceLock<Result<mpsc::SyncSender<WriterMessage>, String>> = OnceLock::new();
@@ -715,10 +725,58 @@ fn encode_prepared_record(record: &CommandHistoryRecord) -> io::Result<Vec<u8>> 
     Ok(encoded)
 }
 
+fn queue_full() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "command-history writer queue is full",
+    )
+}
+
+/// The permit travels with the message. A failed send, worker failure or
+/// discarded receiver releases its charge just like a successful write.
+struct PendingBytes {
+    used: &'static AtomicUsize,
+    bytes: usize,
+}
+
+impl PendingBytes {
+    fn reserve(used: &'static AtomicUsize, bytes: usize) -> io::Result<Self> {
+        used.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current
+                .checked_add(bytes)
+                .filter(|total| *total <= WRITER_QUEUE_BYTES)
+        })
+        .map_err(|_| queue_full())?;
+        Ok(Self { used, bytes })
+    }
+}
+
+impl Drop for PendingBytes {
+    fn drop(&mut self) {
+        self.used.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
 struct AppendRequest {
     path: PathBuf,
     max_entries: usize,
     record: CommandHistoryRecord,
+    _reservation: PendingBytes,
+}
+
+impl AppendRequest {
+    fn new(path: &Path, max_entries: usize, record: CommandHistoryRecord) -> io::Result<Self> {
+        let bytes = path.as_os_str().len()
+            + record.command.len()
+            + record.cwd.as_ref().map_or(0, String::len);
+        let reservation = PendingBytes::reserve(&WRITER_RESERVED_BYTES, bytes)?;
+        Ok(Self {
+            path: path.to_path_buf(),
+            max_entries,
+            record,
+            _reservation: reservation,
+        })
+    }
 }
 
 enum WriterMessage {
@@ -726,13 +784,53 @@ enum WriterMessage {
     Flush(mpsc::SyncSender<io::Result<()>>),
 }
 
+/// The same bound used for queue admission, without pre-encoding another
+/// record while the current one is still being written.
+fn encoded_size_bound(record: &CommandHistoryRecord) -> usize {
+    RECORD_OVERHEAD + 2 * (record.command.len() + record.cwd.as_ref().map_or(0, String::len))
+}
+
+/// Take adjacent writes already in the queue, never waiting to fill a batch.
+/// Pull lazily: an open, lock, write or compaction failure must not discard
+/// unattempted records. Preserve one lookahead message at a barrier and process
+/// it before receiving anything else, including when all senders have left.
+fn queued_followups<'a>(
+    request: &'a AppendRequest,
+    receiver: &'a mpsc::Receiver<WriterMessage>,
+    pending: &'a mut Option<WriterMessage>,
+) -> impl Iterator<Item = AppendRequest> + 'a {
+    let mut remaining = WRITER_BATCH_BYTES.saturating_sub(encoded_size_bound(&request.record));
+    std::iter::from_fn(move || {
+        if pending.is_some() || remaining == 0 {
+            return None;
+        }
+        match receiver.try_recv().ok()? {
+            WriterMessage::Append(other)
+                if other.path.as_os_str() == request.path.as_os_str()
+                    && other.max_entries == request.max_entries
+                    && encoded_size_bound(&other.record) <= remaining =>
+            {
+                remaining -= encoded_size_bound(&other.record);
+                Some(other)
+            }
+            boundary => {
+                *pending = Some(boundary);
+                None
+            }
+        }
+    })
+    .take(WRITER_BATCH_RECORDS - 1)
+}
+
 fn run_history_writer(receiver: mpsc::Receiver<WriterMessage>) {
     let mut pending_error: Option<(io::ErrorKind, String)> = None;
-    while let Ok(message) = receiver.recv() {
+    let mut pending = None;
+    while let Some(message) = pending.take().or_else(|| receiver.recv().ok()) {
         match message {
             WriterMessage::Append(request) => {
+                let more = queued_followups(&request, &receiver, &mut pending);
                 if let Err(error) =
-                    append_prepared(&request.path, request.max_entries, &request.record)
+                    append_prepared(&request.path, request.max_entries, &request.record, more)
                 {
                     log::warn!("command history: {error}");
                     // Preserve the first failure in this flush generation: it
@@ -770,7 +868,8 @@ fn history_writer() -> io::Result<&'static mpsc::SyncSender<WriterMessage>> {
 }
 
 /// Queue a history write without waiting on filesystem locks or compaction in
-/// GTK's main thread. A bounded queue protects memory if storage stalls.
+/// GTK's main thread. Both the entry count and retained bytes are bounded.
+/// A full queue reports `WouldBlock` immediately so the caller can surface it.
 pub fn enqueue(
     path: &Path,
     max_entries: usize,
@@ -782,18 +881,11 @@ pub fn enqueue(
     let Some(record) = prepare_record(path, command, cwd, exit_code, end_time_ms)? else {
         return Ok(());
     };
-    let request = AppendRequest {
-        path: path.to_path_buf(),
-        max_entries,
-        record,
-    };
+    let request = AppendRequest::new(path, max_entries, record)?;
     history_writer()?
         .try_send(WriterMessage::Append(request))
         .map_err(|error| match error {
-            mpsc::TrySendError::Full(_) => io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "command-history writer queue is full",
-            ),
+            mpsc::TrySendError::Full(_) => queue_full(),
             mpsc::TrySendError::Disconnected(_) => {
                 io::Error::new(io::ErrorKind::BrokenPipe, "command-history writer stopped")
             }
@@ -859,13 +951,14 @@ pub fn append(
     let Some(record) = prepare_record(path, command, cwd, exit_code, end_time_ms)? else {
         return Ok(());
     };
-    append_prepared(path, max_entries, &record)
+    append_prepared(path, max_entries, &record, std::iter::empty())
 }
 
 fn append_prepared(
     path: &Path,
     max_entries: usize,
     record: &CommandHistoryRecord,
+    mut followups: impl Iterator<Item = AppendRequest>,
 ) -> io::Result<()> {
     // Keep one physical JSONL record in one write_all call. The flock below is
     // the cross-process consistency boundary; combining the newline also keeps
@@ -902,24 +995,36 @@ fn append_prepared(
             encoded.insert(0, b'\n');
         }
     }
-    file.write_all(&encoded)?;
-    let append_number = APPEND_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
-    let compact = append_number.is_multiple_of(COMPACT_EVERY)
-        || file.metadata()?.len() > MAX_FILE_BYTES as u64;
-    if !compact {
-        // All bytes are in the file and no writes remain on this descriptor.
-        // Let other writers proceed during slow syncs. A concurrent compactor
-        // sees this whole record and syncs its replacement before renaming.
-        // If we compact, keep both locks through the scan and replacement.
+    let written = (|| -> io::Result<bool> {
+        loop {
+            file.write_all(&encoded)?;
+            let append_number = APPEND_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+            if append_number.is_multiple_of(COMPACT_EVERY)
+                || file.metadata()?.len() > MAX_FILE_BYTES as u64
+            {
+                // Compact at the same record as individual append calls.
+                // The next queued write must reopen the replaced file.
+                return Ok(true);
+            }
+            let Some(next) = followups.next() else {
+                return Ok(false);
+            };
+            encoded = encode_prepared_record(&next.record)?;
+        }
+    })();
+    if !matches!(written, Ok(true)) {
+        // No writes remain on this descriptor. Let other writers proceed
+        // during slow syncs. A concurrent compactor sees all complete records
+        // and syncs its replacement before renaming.
         lock.release();
     }
-    // The writer runs off the UI thread, so make an acknowledged append mean
-    // that both the record and a newly created directory entry reached stable
-    // storage rather than only stdio buffers.
-    file.sync_data()?;
-    lock.sync_directory()?;
-
+    // Even on a later write error, attempt to persist the successful prefix.
+    // Report the original error first. No flush acknowledgement can overtake
+    // either the file or directory sync.
+    let synced = file.sync_data().and_then(|_| lock.sync_directory());
     drop(file);
+    let compact = written?;
+    synced?;
     if compact {
         compact_locked(path, max_entries.max(1))?;
     }
@@ -2131,6 +2236,160 @@ mod tests {
         cleanup(&path);
     }
 
+    fn queued_request(path: &Path, max_entries: usize, command: &str) -> AppendRequest {
+        let record = prepare_record(path, command, None, 0, None)
+            .unwrap()
+            .unwrap();
+        AppendRequest::new(path, max_entries, record).unwrap()
+    }
+
+    #[test]
+    fn writer_queue_releases_reserved_bytes_on_full_disconnect_and_drop() {
+        static USED: AtomicUsize = AtomicUsize::new(0);
+        let reserve = |bytes| PendingBytes::reserve(&USED, bytes);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        sender
+            .try_send(reserve(WRITER_QUEUE_BYTES - 1).unwrap())
+            .unwrap();
+        assert_eq!(reserve(2).err().unwrap().kind(), io::ErrorKind::WouldBlock);
+        assert!(matches!(
+            sender.try_send(reserve(1).unwrap()),
+            Err(mpsc::TrySendError::Full(_))
+        ));
+        assert_eq!(USED.load(Ordering::Relaxed), WRITER_QUEUE_BYTES - 1);
+        drop(receiver);
+        assert_eq!(USED.load(Ordering::Relaxed), 0);
+        assert!(matches!(
+            sender.try_send(reserve(WRITER_QUEUE_BYTES).unwrap()),
+            Err(mpsc::TrySendError::Disconnected(_))
+        ));
+        assert_eq!(USED.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn writer_batches_stop_at_raw_path_retention_and_flush_boundaries() {
+        let path = temp_path("batch-boundary");
+        let first = queued_request(&path, 100, "first");
+        let (ack, _received) = mpsc::sync_channel(0);
+        // Path comparison normalizes a trailing separator. Sending that
+        // spelling to the first descriptor would hide an actual open error.
+        for boundary in [
+            WriterMessage::Append(queued_request(&path.join(""), 100, "separator")),
+            WriterMessage::Append(queued_request(&path, 99, "retention")),
+            WriterMessage::Flush(ack),
+        ] {
+            let (sender, receiver) = mpsc::sync_channel(3);
+            sender
+                .send(WriterMessage::Append(queued_request(&path, 100, "second")))
+                .unwrap();
+            sender.send(boundary).unwrap();
+            sender
+                .send(WriterMessage::Append(queued_request(&path, 100, "later")))
+                .unwrap();
+            let mut pending = None;
+            let records: Vec<_> = queued_followups(&first, &receiver, &mut pending).collect();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].record.command, "second");
+            assert!(pending.is_some());
+            assert!(
+                matches!(receiver.try_recv(), Ok(WriterMessage::Append(request)) if request.record.command == "later")
+            );
+        }
+    }
+
+    #[test]
+    fn writer_batches_bound_lock_work_and_never_wait_for_another_record() {
+        let path = temp_path("batch-limits");
+        let first = queued_request(&path, 100, "first");
+        let (sender, receiver) = mpsc::sync_channel(WRITER_BATCH_RECORDS);
+        let mut pending = None;
+        assert_eq!(queued_followups(&first, &receiver, &mut pending).count(), 0);
+        for _ in 0..WRITER_BATCH_RECORDS {
+            sender
+                .send(WriterMessage::Append(queued_request(&path, 100, "next")))
+                .unwrap();
+        }
+        assert_eq!(
+            queued_followups(&first, &receiver, &mut pending).count(),
+            WRITER_BATCH_RECORDS - 1
+        );
+        assert!(pending.is_none());
+        let large = queued_request(&path, 100, &"\\".repeat(MAX_COMMAND_BYTES));
+        assert!(encoded_size_bound(&large.record) >= WRITER_BATCH_BYTES);
+        assert_eq!(queued_followups(&large, &receiver, &mut pending).count(), 0);
+        assert!(pending.is_none());
+        sender.send(WriterMessage::Append(large)).unwrap();
+        assert_eq!(queued_followups(&first, &receiver, &mut pending).count(), 1);
+        assert!(
+            matches!(pending, Some(WriterMessage::Append(request)) if request.record.command.len() == MAX_COMMAND_BYTES)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_open_does_not_consume_followups_or_overtake_a_flush() {
+        use std::os::unix::fs::symlink;
+
+        let path = temp_path("batch-open-failure");
+        let victim = temp_path("batch-open-victim");
+        fs::write(&victim, b"unchanged").unwrap();
+        symlink(&victim, &path).unwrap();
+        let first = queued_request(&path, 100, "blocked");
+        let (sender, receiver) = mpsc::sync_channel(2);
+        sender
+            .send(WriterMessage::Append(queued_request(
+                &path,
+                100,
+                "after repair",
+            )))
+            .unwrap();
+        let (ack, received) = mpsc::sync_channel(1);
+        sender.send(WriterMessage::Flush(ack)).unwrap();
+        drop(sender);
+        let mut pending = None;
+        let more = queued_followups(&first, &receiver, &mut pending);
+        assert!(append_prepared(&path, 100, &first.record, more).is_err());
+        assert!(pending.is_none());
+        assert!(received.try_recv().is_err());
+        fs::remove_file(&path).unwrap();
+        run_history_writer(receiver);
+        received.try_recv().unwrap().unwrap();
+        assert_eq!(read_recent(&path, 10).unwrap()[0].command, "after repair");
+        assert_eq!(fs::read(&victim).unwrap(), b"unchanged");
+        cleanup(&path);
+        cleanup(&victim);
+    }
+
+    #[test]
+    fn writer_drains_queued_history_in_order_across_compaction_and_shutdown() {
+        let path = temp_path("batch-ordered");
+        let other = temp_path("batch-other");
+        // Queue three compaction intervals before running the worker to
+        // simulate a stalled filesystem without relying on timing or sleeps.
+        let count = 3 * COMPACT_EVERY as usize;
+        let (sender, receiver) = mpsc::sync_channel(WRITER_QUEUE_CAPACITY);
+        for index in 0..count {
+            let request = queued_request(&path, count, &format!("record-{index}"));
+            sender.try_send(WriterMessage::Append(request)).unwrap();
+        }
+        let (ack, received) = mpsc::sync_channel(1);
+        sender.try_send(WriterMessage::Flush(ack)).unwrap();
+        sender
+            .try_send(WriterMessage::Append(queued_request(&other, 100, "other")))
+            .unwrap();
+        drop(sender);
+        run_history_writer(receiver);
+        received.try_recv().unwrap().unwrap();
+        let records = read_recent(&path, count).unwrap();
+        assert_eq!(records.len(), count);
+        for (index, record) in records.iter().rev().enumerate() {
+            assert_eq!(record.command, format!("record-{index}"));
+        }
+        assert_eq!(read_recent(&other, 10).unwrap()[0].command, "other");
+        cleanup(&path);
+        cleanup(&other);
+    }
+
     #[test]
     fn queued_appends_are_persisted_by_flush() {
         let path = temp_path("queued");
@@ -2162,13 +2421,7 @@ mod tests {
         let (sender, receiver) = mpsc::sync_channel(4);
         let worker = thread::spawn(move || run_history_writer(receiver));
         sender
-            .send(WriterMessage::Append(AppendRequest {
-                path: path.clone(),
-                max_entries: 100,
-                record: prepare_record(&path, "blocked", None, 0, None)
-                    .unwrap()
-                    .unwrap(),
-            }))
+            .send(WriterMessage::Append(queued_request(&path, 100, "blocked")))
             .unwrap();
 
         let flush = |sender: &mpsc::SyncSender<WriterMessage>| {
