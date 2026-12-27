@@ -149,6 +149,12 @@ directly to the canvas at the patch offset. Both `Source` and `Over` borrow
 RGBA8 from the decoder and use at most one extra RGBA row for other
 formats. This avoids a 16,711,744-byte temporary image for a 2044 × 2044
 patch on a 2048 × 2048 canvas. The retained frame budget is unchanged.
+For `Over`, transparent pixels keep the background and opaque pixels
+replace it. Partial alpha uses a 1 KiB table of normalized byte values
+and preserves the floating-point operation order of `image::Pixel::blend`.
+Use `over` in the example below for the large patch or `dense` for 64
+full 512 × 256 frames with varying alpha. Both retain 32 MiB.
+
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
 

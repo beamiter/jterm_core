@@ -1,7 +1,7 @@
 //! PNG stills and animations share one bounded reader. Retained animation
 //! frames supply the canvases for subsequent disposal operations.
 use super::{expand_to_rgba, frame_limit, image_limits, InlineRaster};
-use image::{Delay, Pixel, Rgba};
+use image::Delay;
 use png::{BitDepth, BlendOp, ColorType, DisposeOp, FrameControl, InterlaceInfo};
 use std::{io::Cursor, num::NonZeroU32, ops::Range, time::Duration};
 
@@ -143,6 +143,41 @@ fn restore_canvas(
     pixels
 }
 
+#[inline]
+fn over(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
+    match fg[3] {
+        0 => bg,
+        255 => fg,
+        _ => translucent_over(bg, fg),
+    }
+}
+
+// Keep channel unpacking out of the transparent and opaque paths.
+// Normalize each possible byte once and preserve image::Pixel::blend's
+// f32 operation order. Using a reciprocal can change the low bit.
+#[inline(never)]
+fn translucent_over(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
+    const UNIT: [f32; 256] = {
+        let mut values = [0.0; 256];
+        let mut i = 0;
+        while i < values.len() {
+            values[i] = i as f32 / 255.0;
+            i += 1;
+        }
+        values
+    };
+    let unit = |x: u8| UNIT[x as usize];
+    let front = unit(fg[3]);
+    let back = unit(bg[3]);
+    // The foreground is translucent, so alpha is positive.
+    let alpha = back + front - back * front;
+    let channel = |i: usize| {
+        let color = unit(fg[i]) * front + unit(bg[i]) * back * (1.0 - front);
+        (255.0 * (color / alpha)) as u8
+    };
+    [channel(0), channel(1), channel(2), (255.0 * alpha) as u8]
+}
+
 // Adam7 revisits rows but visits each pixel exactly once. Apply each
 // sample directly to the retained canvas, even when blending Over.
 fn read_patch(
@@ -207,7 +242,7 @@ fn read_patch(
             for (dst, src) in pixels.zip(source.as_chunks::<4>().0) {
                 match frame.blend_op {
                     BlendOp::Source => *dst = *src,
-                    BlendOp::Over => Rgba::from_slice_mut(dst).blend(Rgba::from_slice(src)),
+                    BlendOp::Over => *dst = over(*dst, *src),
                 }
             }
         }
@@ -221,9 +256,7 @@ fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>) {
     let previous = previous.map(|rgba| rgba.as_chunks::<4>().0);
     for (index, front) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if front[3] != 255 {
-            let mut background = Rgba(previous.map_or([0; 4], |rgba| rgba[index]));
-            background.blend(Rgba::from_slice(front));
-            *front = background.0;
+            *front = over(previous.map_or([0; 4], |rgba| rgba[index]), *front);
         }
     }
 }
@@ -329,4 +362,25 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     }
     reader.finish().ok()?;
     InlineRaster::from_frames(w, h, frames, NonZeroU32::new(animation.num_plays))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::over;
+    use image::{Pixel, Rgba};
+
+    #[test]
+    fn over_matches_image_for_every_pair_of_alpha_bytes() {
+        for back in 0..=u8::MAX {
+            for front in 0..=u8::MAX {
+                // Exercise both channel extremes, varying colors, and
+                // hidden RGB when both foreground and background are clear.
+                let bg = [255, 0, back.wrapping_mul(53), back];
+                let fg = [0, 255, front.wrapping_mul(37), front];
+                let mut expected = Rgba(bg);
+                expected.blend(&Rgba(fg));
+                assert_eq!(over(bg, fg), expected.0, "{fg:?} over {bg:?}");
+            }
+        }
+    }
 }

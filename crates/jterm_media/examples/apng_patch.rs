@@ -10,7 +10,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|blank|restore|tiny|slice rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|blank|restore|tiny|slice rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
     std::process::exit(2);
 }
 
@@ -20,6 +20,7 @@ fn encode(mode: &str, format: &str, path: &str) {
 
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
+        "dense" => (512, 256, 64),
         "blank" | "restore" | "tiny" | "slice" => (1024, 512, 16),
         _ => usage(),
     };
@@ -42,6 +43,7 @@ fn encode(mode: &str, format: &str, path: &str) {
             (_, 0) => ((0, 0, width, height), Source, None),
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
             ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
+            ("dense", _) => ((0, 0, width, height), Over, None),
             ("restore", 1) => ((0, 4, width, height - 8), Source, Background),
             ("slice", _) => ((n * 89 % (width - 8), 0, 8, height), Over, Background),
             _ => {
@@ -76,7 +78,7 @@ fn measure(path: &str) {
     let raster = jterm_media::decode(&bytes, BUDGET).unwrap();
     assert!(matches!(
         (raster.width(), raster.height(), raster.frame_count()),
-        (SIDE, SIDE, 2) | (1024, 512, 16)
+        (SIDE, SIDE, 2) | (1024, 512, 16) | (512, 256, 64)
     ));
     assert_eq!(raster.retained_bytes(), BUDGET);
     // Compare hashes using the same Rust toolchain.
