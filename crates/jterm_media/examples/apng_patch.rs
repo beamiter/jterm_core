@@ -10,14 +10,17 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
+    eprintln!("Usage: apng_patch encode source|over|blank|restore|tiny|slice rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
     std::process::exit(2);
 }
 
 fn encode(mode: &str, format: &str, path: &str) {
-    let blend = match mode {
-        "source" => BlendOp::Source,
-        "over" => BlendOp::Over,
+    use BlendOp::{Over, Source};
+    use DisposeOp::{Background, None, Previous};
+
+    let (width, height, count) = match mode {
+        "source" | "over" => (SIDE, SIDE, 2),
+        "blank" | "restore" | "tiny" | "slice" => (1024, 512, 16),
         _ => usage(),
     };
     let (color, depth) = match format {
@@ -26,26 +29,44 @@ fn encode(mode: &str, format: &str, path: &str) {
         "rgba16" => (ColorType::Rgba, BitDepth::Sixteen),
         _ => usage(),
     };
-    let mut encoder = Encoder::new(fs::File::create(path).unwrap(), SIDE, SIDE);
+    let mut encoder = Encoder::new(fs::File::create(path).unwrap(), width, height);
     encoder.set_color(color);
     encoder.set_depth(depth);
-    encoder.set_animated(2, 0).unwrap();
+    encoder.set_animated(count, 0).unwrap();
     encoder.set_compression(Compression::Balanced);
     encoder.set_filter(Filter::NoFilter);
     let mut writer = encoder.write_header().unwrap();
-    for n in 0..2 {
-        let size = SIDE - 4 * n;
-        let stride = size as usize * color.samples() * (depth as usize / 8);
+    for n in 0..count {
+        let ((x, y, w, h), blend, dispose) = match (mode, n) {
+            ("blank", 0) => ((0, 0, width, height), Source, Background),
+            (_, 0) => ((0, 0, width, height), Source, None),
+            ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
+            ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
+            ("restore", 1) => ((0, 4, width, height - 8), Source, Background),
+            ("slice", _) => ((n * 89 % (width - 8), 0, 8, height), Over, Background),
+            _ => {
+                let patch = (n * 89 % (width - 32), n * 91 % (height - 24), 32, 24);
+                (
+                    patch,
+                    Over,
+                    if mode == "restore" {
+                        Previous
+                    } else {
+                        Background
+                    },
+                )
+            }
+        };
+        writer.reset_frame_position().unwrap();
+        writer.set_frame_dimension(w, h).unwrap();
+        writer.set_frame_position(x, y).unwrap();
+        writer.set_blend_op(blend).unwrap();
+        writer.set_dispose_op(dispose).unwrap();
+        let stride = w as usize * color.samples() * (depth as usize / 8);
         let row: Vec<_> = (0..stride)
             .map(|i| (31 * i + 7 * n as usize) as u8)
             .collect();
-        if n == 1 {
-            writer.set_frame_dimension(size, size).unwrap();
-            writer.set_frame_position(2, 2).unwrap();
-            writer.set_blend_op(blend).unwrap();
-            writer.set_dispose_op(DisposeOp::Background).unwrap();
-        }
-        writer.write_image_data(&row.repeat(size as usize)).unwrap();
+        writer.write_image_data(&row.repeat(h as usize)).unwrap();
     }
     writer.finish().unwrap();
 }
@@ -53,7 +74,10 @@ fn encode(mode: &str, format: &str, path: &str) {
 fn measure(path: &str) {
     let bytes = fs::read(path).unwrap();
     let raster = jterm_media::decode(&bytes, BUDGET).unwrap();
-    assert_eq!(raster.frame_count(), 2);
+    assert!(matches!(
+        (raster.width(), raster.height(), raster.frame_count()),
+        (SIDE, SIDE, 2) | (1024, 512, 16)
+    ));
     assert_eq!(raster.retained_bytes(), BUDGET);
     // Compare hashes using the same Rust toolchain.
     let mut hash = DefaultHasher::new();

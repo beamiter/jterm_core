@@ -145,6 +145,21 @@ formats. This avoids a 16,711,744-byte temporary image for a 2044 × 2044
 patch on a 2048 × 2048 canvas. The retained frame budget is unchanged.
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
+
+Clearing a patch on an empty APNG canvas leaves it empty. Otherwise the
+decoder can skip copying pixels covered by a pending clear or a replacement
+`Source` patch at least half as wide as the canvas. Narrow patches keep
+the contiguous copy. Use `blank` to measure small overlays on an empty
+canvas or `restore` for temporary overlays after a wide clear. The controls
+`tiny` and `slice` both keep the initial background. All four clips retain
+16 frames of 1024 × 512 pixels, charged at 32 MiB. Peak RSS on Linux
+depends on how many zero-filled pages the allocator and OS materialize.
+
+```sh
+cargo run --locked --release --example apng_patch -- encode restore rgba8 patch.png
+cargo run --locked --release --example apng_patch -- measure patch.png
+```
+
 The JPEG decoder borrows the compressed file and writes YCbCr and grayscale
 images directly into the final RGBA buffer.
 

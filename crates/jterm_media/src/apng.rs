@@ -106,6 +106,36 @@ fn rows(frame: FrameControl, width: u32) -> impl Iterator<Item = Range<usize>> {
     })
 }
 
+// A pending Background must leave transparent black. Without a pending
+// clear, Source replaces every channel in its rectangle, even at zero alpha.
+fn restore_canvas(
+    previous: &[u8],
+    width: u32,
+    clear: Option<FrameControl>,
+    frame: FrameControl,
+) -> Vec<u8> {
+    let skip = clear.or((frame.blend_op == BlendOp::Source).then_some(frame));
+    // Split the copy only when it skips at least as many pixels as it
+    // preserves on each affected row. Narrow cuts favor a contiguous copy.
+    if let Some(skip) = skip.filter(|rect| rect.width * 2 >= width) {
+        let mut pixels = vec![0; previous.len()];
+        let mut start = 0;
+        for row in rows(skip, width) {
+            pixels[start..row.start].copy_from_slice(&previous[start..row.start]);
+            start = row.end;
+        }
+        pixels[start..].copy_from_slice(&previous[start..]);
+        return pixels;
+    }
+    let mut pixels = previous.to_vec();
+    if let Some(clear) = clear {
+        for row in rows(clear, width) {
+            pixels[row].fill(0);
+        }
+    }
+    pixels
+}
+
 // Adam7 revisits rows but visits each pixel exactly once. Apply each
 // sample directly to the retained canvas, even when blending Over.
 fn read_patch(
@@ -261,13 +291,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels
         } else {
             let mut pixels = if let Some((i, clear)) = base {
-                let mut pixels = frames[i].0.clone();
-                if let Some(clear) = clear {
-                    for row in rows(clear, w) {
-                        pixels[row].fill(0);
-                    }
-                }
-                pixels
+                restore_canvas(&frames[i].0, w, clear, frame)
             } else {
                 vec![0; canvas]
             };
@@ -276,7 +300,8 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         };
         base = match frame.dispose_op {
             DisposeOp::None => Some((index, None)),
-            DisposeOp::Background if full => None,
+            // Clearing a patch on a blank canvas leaves it blank.
+            DisposeOp::Background if full || base.is_none() => None,
             DisposeOp::Background => Some((index, Some(frame))),
             DisposeOp::Previous => base,
         };
