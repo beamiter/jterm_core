@@ -2864,7 +2864,10 @@ fn native_terminal_eva_draft_requires_explicit_start_and_recovers_without_a_gui_
     assert!(!trace.exists());
     request(&client, start(true)).unwrap();
     assert!(request(&client, start(true)).is_err());
-    wait_native(&client, &restored.id, |_| trace.exists());
+    // Opening the fixture's append log creates it before the first write.
+    wait_native(&client, &restored.id, |_| {
+        std::fs::read_to_string(&trace).is_ok_and(|calls| calls.ends_with('\n'))
+    });
     assert_eq!(std::fs::read_to_string(&trace).unwrap().lines().count(), 1);
 }
 
