@@ -12,6 +12,7 @@ use std::ops::Range;
 
 mod delimited_reference;
 mod document_reference;
+mod projection;
 
 pub use delimited_reference::{
     detect_delimited_references, detect_explicit_file_references_with_wrapping,
@@ -21,6 +22,7 @@ pub use delimited_reference::{
 pub use document_reference::{
     document_local_reference_at, document_local_source_at, document_url_at, DocumentLocalReference,
 };
+pub use projection::{retain_uncovered_links, visit_link_lines, LinkColumns, LinkLine, LinkSpan};
 
 /// Clickable-target text is terminal-controlled data, not a bulk payload;
 /// this ceiling also bounds the allocation a frontend makes per candidate.
