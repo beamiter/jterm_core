@@ -99,10 +99,13 @@ for the workloads and API boundaries.
 Literal history searches can skip previously visited 64-row windows.
 Fully indexed windows hash every overlapping three-byte sequence, so the
 filter also works for a single Han character or a three-letter word.
-Sampled windows start with disjoint four-byte sequences. A full scan that
-misses a one-, two- or three-byte query records the exact set of bytes in the
-window. For example, a window containing only `cafè` can exclude `é`
-because 0xA9 is absent, even though both characters start with 0xC3.
+Sampled windows start with disjoint four-byte sequences. For either index,
+a temporary 1024-byte array on the stack records occupied hash slots. The
+engine packs those flags into 16 words once per window, avoiding repeated
+updates to individual bits. A full scan that misses a one-, two- or
+three-byte query records the exact set of bytes in the window. For example,
+a window containing only `cafè` can exclude `é` because 0xA9 is absent,
+even though both characters start with 0xC3.
 When all bytes are present, their order still needs to be checked.
 Repeated rows can share the work of indexing their common suffixes.
 In sampled windows of at least 4096 bytes where each row contributes

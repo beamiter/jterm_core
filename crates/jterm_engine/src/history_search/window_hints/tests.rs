@@ -359,6 +359,30 @@ fn byte_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
 }
 
 #[test]
+fn packed_samples_match_direct_bit_updates_at_every_alignment() {
+    let mut data = vec![0u8; FILTER_BITS * 8 + 32];
+    let mut state = 9u32;
+    for byte in &mut data {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        *byte = (state >> 24) as u8;
+    }
+    for start in 0..16 {
+        for len in [0, 4, 16, FILTER_BITS, FILTER_BITS * 4, FILTER_BITS * 8] {
+            let sample = &data[start..start + len];
+            let mut expected = [0u64; WORDS];
+            for bytes in sample.chunks_exact(SAMPLE_BYTES) {
+                let (slot, bit) = Entry::position(bytes);
+                expected[slot] |= bit;
+            }
+            for tail in 0..SAMPLE_BYTES {
+                let bytes = &data[start..start + len + tail];
+                assert_eq!(Entry::sample_words(bytes), expected);
+            }
+        }
+    }
+}
+
+#[test]
 fn packed_byte_filter_matches_every_bit_pattern_at_every_position() {
     // Each group of eight flags traverses all 256 masks. Offset the masks
     // independently so that a swapped group cannot pass by coincidence.
@@ -824,9 +848,13 @@ fn paired_trigrams_match_scalar_windows_at_every_byte_boundary() {
     for start in 0..=bytes.len() {
         for end in start..=bytes.len() {
             let part = &bytes[start..end];
-            let mut entry = Entry::default();
-            entry.index_trigrams(part);
-            assert_eq!(entry.bits, scalar_trigrams(part), "{start}..{end}");
+            let mut flags = [0u8; FILTER_BITS];
+            Entry::mark_trigrams(&mut flags, part);
+            assert_eq!(
+                Entry::pack_bytes::<WORDS>(&flags),
+                scalar_trigrams(part),
+                "{start}..{end}"
+            );
         }
     }
 }

@@ -139,13 +139,13 @@ impl Entry {
             [a, b, c] => u32::from_le_bytes([*a, *b, *c, 0]),
             _ => u32::from_le_bytes(bytes.try_into().unwrap()),
         };
-        Self::word_position(word)
+        let index = Self::word_index(word);
+        (index / 64, 1u64 << (index % 64))
     }
 
     #[inline]
-    fn word_position(word: u32) -> (usize, u64) {
-        let index = (word.wrapping_mul(0x9e37_79b1) >> 22) as usize;
-        (index / 64, 1u64 << (index % 64))
+    fn word_index(word: u32) -> usize {
+        (word.wrapping_mul(0x9e37_79b1) >> 22) as usize
     }
 
     #[inline]
@@ -211,11 +211,20 @@ impl Entry {
         }
         // For long or high-entropy rows sample one disjoint word at a
         // time. Overlapping words could fill the signature on the first scan.
-        for bytes in slice.chunks_exact(SAMPLE_BYTES) {
-            let (word, bit) = Self::position(bytes);
-            entry.bits[word] |= bit;
-        }
+        entry.bits = Self::sample_words(slice);
         Some(entry)
+    }
+
+    fn sample_words(text: &[u8]) -> [u64; WORDS] {
+        // Mark one byte per hash slot while sampling. Independent stores
+        // avoid serial read/modify/write operations on the same bitmap word.
+        // Only the packed bitmap survives this call.
+        let mut flags = [0u8; FILTER_BITS];
+        for bytes in text.chunks_exact(SAMPLE_BYTES) {
+            let word = u32::from_le_bytes(bytes.try_into().unwrap());
+            flags[Self::word_index(word)] = 1;
+        }
+        Self::pack_bytes(&flags)
     }
 
     // Sampling only chooses a construction strategy. Every suffix used
@@ -245,6 +254,7 @@ impl Entry {
 
     fn index_rows<const INCLUDE_BYTES: bool>(&mut self, text: &[u8]) {
         let mut flags = [0u8; 256];
+        let mut trigrams = [0u8; FILTER_BITS];
         self.coverage = Coverage::Full;
         // Widths are exact u8 counts here. Compact offsets let distinct
         // row lengths reuse separate slots when their suffix hashes collide.
@@ -270,7 +280,7 @@ impl Entry {
             // are redundant. Retain two bytes on each side of the change.
             let first = start.saturating_sub(MIN_QUERY - 1);
             let chunk = &text[first..(until + MIN_QUERY - 1).min(end)];
-            self.index_trigrams(chunk);
+            Self::mark_trigrams(&mut trigrams, chunk);
             if INCLUDE_BYTES {
                 // Every skipped suffix byte occurred in a prior row too.
                 Self::mark_bytes(&mut flags, chunk);
@@ -278,6 +288,7 @@ impl Entry {
             start = end;
         }
         debug_assert_eq!(start, text.len());
+        self.bits = Self::pack_bytes(&trigrams);
         if INCLUDE_BYTES {
             self.install_bytes(Self::pack_bytes(&flags));
         }
@@ -288,9 +299,10 @@ impl Entry {
         // remains valid when switching from samples to trigrams.
         let seen = (self.coverage == Coverage::SampledWithShortBytes)
             .then(|| self.bits[..BYTE_WORDS].try_into().unwrap());
-        self.bits.fill(0);
         self.coverage = Coverage::Full;
-        self.index_trigrams(text.as_bytes());
+        let mut trigrams = [0u8; FILTER_BITS];
+        Self::mark_trigrams(&mut trigrams, text.as_bytes());
+        self.bits = Self::pack_bytes(&trigrams);
         if let Some(seen) = seen {
             self.install_bytes(seen);
         }
@@ -299,18 +311,16 @@ impl Entry {
     // One four-byte load contains two adjacent three-byte words. Advance
     // by two, keeping the overlap even when it falls inside a UTF-8 scalar.
     #[inline]
-    fn index_trigrams(&mut self, mut text: &[u8]) {
+    fn mark_trigrams(flags: &mut [u8; FILTER_BITS], mut text: &[u8]) {
         while let Some(block) = text.first_chunk::<4>() {
             let pair = u32::from_le_bytes(*block);
             for word in [pair & 0x00ff_ffff, pair >> 8] {
-                let (slot, bit) = Self::word_position(word);
-                self.bits[slot] |= bit;
+                flags[Self::word_index(word)] = 1;
             }
             text = &text[2..];
         }
-        if text.len() == MIN_QUERY {
-            let (slot, bit) = Self::position(text);
-            self.bits[slot] |= bit;
+        if let [a, b, c] = text {
+            flags[Self::word_index(u32::from_le_bytes([*a, *b, *c, 0]))] = 1;
         }
     }
 
@@ -339,8 +349,9 @@ impl Entry {
         self.install_bytes(Self::collect_bytes(text));
     }
 
-    fn pack_bytes(flags: &[u8; 256]) -> [u64; BYTE_WORDS] {
-        let mut seen = [0u64; BYTE_WORDS];
+    fn pack_bytes<const N: usize>(flags: &[u8]) -> [u64; N] {
+        debug_assert_eq!(flags.len(), N * u64::BITS as usize);
+        let mut seen = [0u64; N];
         for (out, bytes) in seen.iter_mut().zip(flags.chunks_exact(64)) {
             for (i, chunk) in bytes.chunks_exact(8).enumerate() {
                 // The input bytes are 0 or 1. In the high byte of this
