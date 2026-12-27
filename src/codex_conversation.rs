@@ -564,6 +564,57 @@ fn requires_input(s: &str) -> bool {
 /// Project only the bounded tail, never parsing raw escapes. An unfamiliar
 /// bullet starts a visible message. Tool details require explicit structure.
 pub fn project(lines: &[String]) -> Conversation {
+    project_messages(lines, |_| {})
+}
+
+/// Automatically show the reader only for structured activities or local
+/// references inside an explicit user or assistant message. A bare build
+/// log can contain many paths. It should keep the native rows, selection
+/// and paging intact. Use [`project`] for an explicit, unfiltered request.
+///
+/// Ineligible input returns no items and zero groups. Always respect
+/// [`Conversation::blocked`], including when showing a previously pinned view.
+pub fn project_reader(lines: &[String]) -> Conversation {
+    let mut messages = Vec::new();
+    let view = project_messages(lines, |index| messages.push(index));
+    if view.groups > 0
+        || messages.into_iter().any(|index| match &view.items[index] {
+            Item::User(text) | Item::Assistant(text) => !links(text).is_empty(),
+            Item::Activity { .. } => false,
+        })
+    {
+        return view;
+    }
+    Conversation {
+        blocked: view.blocked,
+        ..Conversation::default()
+    }
+}
+
+/// Adjust a keyboard page when the live reader leaves only `native_rows`
+/// of the original terminal visible. `offset` counts rows above the live edge,
+/// positive `delta` moves toward older output. Apply the result with normal
+/// viewport clamping and update the offset before handling the next key.
+///
+/// The first page keeps two rows of context where possible. Coming back
+/// from an arbitrary wheel or scrollbar position can require an extra stop
+/// before the reader reappears. Interior pages keep their normal stride.
+pub fn reader_page_delta(offset: usize, delta: isize, native_rows: usize) -> isize {
+    let first = native_rows.saturating_sub(2).max(1);
+    if offset == 0 && delta > 0 {
+        return (delta as usize).min(first) as isize;
+    }
+    if delta < 0 && offset > first && offset <= delta.unsigned_abs() {
+        // first >= 1, so even isize::MIN leaves a representable magnitude.
+        return -((offset - first) as isize);
+    }
+    delta
+}
+
+// Record message starts where the parser actually consumes a marker. A
+// second pass over raw lines would mistake fenced examples for real replies.
+// The completed item includes any continuation rows and can be scanned once.
+fn project_messages(lines: &[String], mut mark_message: impl FnMut(usize)) -> Conversation {
     let mut start = lines.len();
     let mut bytes = 0;
     for s in lines.iter().rev().take(ROW_LIMIT) {
@@ -596,6 +647,7 @@ pub fn project(lines: &[String]) -> Conversation {
         activity.finish(&mut result, &mut seen);
         if !fenced {
             if let Some(question) = s.strip_prefix("› ").or_else(|| s.strip_prefix("❯ ")) {
+                mark_message(result.items.len());
                 result.items.push(Item::User(question.to_owned()));
                 separate = false;
                 continue;
@@ -606,6 +658,9 @@ pub fn project(lines: &[String]) -> Conversation {
             }
         }
         let message = if fenced { None } else { heading(&clean) };
+        if message.is_some() {
+            mark_message(result.items.len());
+        }
         if message.unwrap_or(s).starts_with("```") {
             fenced = !fenced;
         }
@@ -633,6 +688,107 @@ mod tests {
 
     fn screen(text: &str) -> Conversation {
         project(&text.lines().map(str::to_owned).collect::<Vec<_>>())
+    }
+
+    fn reader(text: &str) -> Conversation {
+        project_reader(&text.lines().map(str::to_owned).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn path_logs_keep_native_rows_until_a_message_or_activity_qualifies() {
+        for text in [
+            "compile ./src/tools/test-007.rs:42:11 done",
+            "编译 ./src/路径/测试-007.rs:42:11 👩🏽‍💻tail e\u{301}",
+            "› check\n./src/test.rs:42:11",
+            "• Done.\n\n./src/test.rs:42:11",
+            "./src/test.rs:42:11\n• Done.",
+            "```text\n• See src/main.rs\n› src/check.rs\n```",
+            "• See [src/main.rs](https://example.test/guide)",
+        ] {
+            assert!(!screen(text).items.is_empty(), "{text}");
+            assert_eq!(reader(text), Conversation::default(), "{text}");
+        }
+    }
+
+    #[test]
+    fn reader_keeps_the_entire_projection_for_explicit_links_and_activity() {
+        for text in [
+            "• Ran cargo check\n  └ finished successfully",
+            "› check src/main.rs",
+            "❯ look here\n  ./src/example.rs:22",
+            "• See `src/路径/测试.rs:42:11`",
+            "◦ Details\n  [local report](./docs/my report.md)",
+            "earlier log\n● [image](./plots/latest.png)\n\nadditional text",
+            "• No links\n\n• See src/file.rs",
+        ] {
+            assert!(!reader(text).items.is_empty(), "{text}");
+            assert_eq!(reader(text), screen(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn reader_checks_approvals_even_when_no_attachment_or_activity_is_present() {
+        for prefix in ["log ./src/main.rs", "• See src/main.rs", "• Ran ls"] {
+            let text = format!("{prefix}\nWould you like to run this command?");
+            assert!(reader(&text).blocked, "{text}");
+        }
+    }
+
+    #[test]
+    fn reader_does_not_authorize_paths_using_markers_outside_the_bounded_tail() {
+        let mut lines = vec!["• See src/main.rs".to_owned()];
+        lines.extend(vec!["compile ./src/main.rs".to_owned(); ROW_LIMIT - 1]);
+        assert_eq!(project_reader(&lines), project(&lines));
+        lines.push("compile ./src/main.rs".to_owned());
+        assert_eq!(project_reader(&lines), Conversation::default());
+        let lines = ["› check src/main.rs".to_owned(), "x".repeat(BYTE_LIMIT)];
+        assert_eq!(project_reader(&lines), Conversation::default());
+    }
+
+    #[test]
+    fn reader_pages_cross_the_live_boundary_once_and_keep_interior_strides() {
+        let mut offset = 0usize;
+        for (page, expected) in [(33, 5), (33, 38), (33, 71), (-33, 38), (-33, 5), (-33, 0)] {
+            offset = offset.saturating_add_signed(reader_page_delta(offset, page, 7));
+            assert_eq!(offset, expected);
+        }
+        // A wheel need not stop on an exact page boundary.
+        for (position, expected) in [(31, 5), (5, 0), (3, 0), (0, 0), (34, 1)] {
+            let delta = reader_page_delta(position, -33, 7);
+            assert_eq!(position.saturating_add_signed(delta), expected);
+        }
+        assert_eq!(reader_page_delta(0, 0, 7), 0);
+        assert_eq!(reader_page_delta(0, 2, 8), 2);
+        assert_eq!(reader_page_delta(0, isize::MAX, usize::MAX), isize::MAX);
+        assert_eq!(
+            reader_page_delta(isize::MIN.unsigned_abs(), isize::MIN, 1),
+            -isize::MAX
+        );
+    }
+
+    #[test]
+    fn reader_pages_always_progress_and_overlap_in_small_or_partial_panes() {
+        for rows in 1usize..=40 {
+            let page = rows.saturating_sub(2).max(1) as isize;
+            for native in 1..=rows {
+                for maximum in [0, 1, 4, rows - 1, rows * 3 + 1] {
+                    for offset in 0..=maximum {
+                        for delta in [page, -page] {
+                            let step = reader_page_delta(offset, delta, native);
+                            let next = offset.saturating_add_signed(step).min(maximum);
+                            if delta > 0 {
+                                assert_eq!(next > offset, offset < maximum);
+                            } else {
+                                assert_eq!(next < offset, offset > 0);
+                            }
+                            let visible = if offset.min(next) == 0 { native } else { rows };
+                            let overlap = visible.saturating_sub(offset.abs_diff(next));
+                            assert!(overlap >= visible.saturating_sub(1).min(2));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
