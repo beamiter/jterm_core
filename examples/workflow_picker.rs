@@ -72,8 +72,10 @@ fn main() {
     for bytes in [0, 1024, 8192] {
         let mut picker = WorkflowPicker::new(library(bytes), PickerPolicy::new(15, bytes != 0));
         let queries: &[&str] = match bytes {
-            0 => &["zz", "备份", "dply", "ops", "build"],
-            1024 => &["zone", "备份", "zzt", "DATA", "ops", "data"],
+            0 => &["zz", "备份", "dply", "ops", "build", "a", "aa", "os"],
+            1024 => &[
+                "zone", "备份", "zzt", "DATA", "ops", "data", "a", "aa", "da",
+            ],
             _ => &["zone", "tools"],
         };
         for query in queries {

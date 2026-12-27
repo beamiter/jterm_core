@@ -1,10 +1,20 @@
 //! Shared fuzzy scoring for the project, command and workflow pickers.
-use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
+use fuzzy_matcher::{
+    skim::{SkimMatcherV2, SkimScoreConfig},
+    FuzzyMatcher,
+};
+
+enum MatrixScoring {
+    Single,
+    Pair,
+    Isolated,
+    Shared,
+}
 
 pub(crate) struct PickerQuery<'a> {
     pattern: &'a str,
     case_sensitive: bool,
-    isolate: bool,
+    matrix: MatrixScoring,
     last: char,
     columns: usize,
     matcher: SkimMatcherV2,
@@ -28,17 +38,21 @@ impl<'a> PickerQuery<'a> {
         let first = chars
             .next()
             .expect("pickers handle empty queries separately");
-        let last = chars.next_back().unwrap_or(first);
-        // Skim 0.3.7 can retain a bonus at a first-character match.
-        // The bonus is used only for a consecutive match, so it can
-        // leak into a later score only if that character occurs again
-        // *before* the final pattern character.
-        let isolate = chars.any(|ch| ch.eq_ignore_ascii_case(&first));
+        let last = chars.next_back();
+        let matrix = match last {
+            None => MatrixScoring::Single,
+            Some(_) if chars.as_str().is_empty() => MatrixScoring::Pair,
+            // Skim 0.3.7 can retain a first-character bonus. It can affect
+            // a consecutive match only if that character appears again
+            // before the end of the pattern.
+            Some(_) if chars.any(|ch| ch.eq_ignore_ascii_case(&first)) => MatrixScoring::Isolated,
+            Some(_) => MatrixScoring::Shared,
+        };
         Self {
             pattern,
             case_sensitive,
-            isolate,
-            last,
+            matrix,
+            last: last.unwrap_or(first),
             columns,
             matcher: matcher(case_sensitive).element_limit(2 * columns),
         }
@@ -95,10 +109,13 @@ impl<'a> PickerQuery<'a> {
             text.rfind(last)
         }?;
         let window = &text[..end + last.len_utf8()];
-        if self.isolate {
-            matcher(self.case_sensitive).fuzzy_match(window, self.pattern)
-        } else {
-            self.matcher.fuzzy_match(window, self.pattern)
+        match self.matrix {
+            MatrixScoring::Single => short_score(window, first, None, self.case_sensitive),
+            MatrixScoring::Pair => short_score(window, first, Some(last), self.case_sensitive),
+            MatrixScoring::Isolated => {
+                matcher(self.case_sensitive).fuzzy_match(window, self.pattern)
+            }
+            MatrixScoring::Shared => self.matcher.fuzzy_match(window, self.pattern),
         }
     }
 }
@@ -111,9 +128,114 @@ fn matcher(case_sensitive: bool) -> SkimMatcherV2 {
     }
 }
 
+// With at most two pattern characters, Skim's matrix reduces to the
+// score of a first hit at the previous column and the best earlier hit
+// followed by a nonempty gap. Every eligible second hit finishes a path.
+// Track both in scalar columns, including on UTF-8 and repeated letters.
+fn short_score(text: &str, first: char, second: Option<char>, case_sensitive: bool) -> Option<i64> {
+    let config = SkimScoreConfig::default();
+    let reward = |ch: char, pattern: char| {
+        if ch == pattern {
+            Some(config.score_match)
+        } else if !case_sensitive && ch.eq_ignore_ascii_case(&pattern) {
+            Some(config.score_match + config.penalty_case_mismatch)
+        } else {
+            None
+        }
+    };
+    let mut best = None;
+    let mut adjacent = None;
+    let mut gapped = None;
+    let mut previous = None;
+    for ch in text.chars() {
+        // Skim 0.3.7 distinguishes hard separators, other ASCII
+        // punctuation, and transitions into ASCII capitals.
+        let bonus = || match previous {
+            None => config.bonus_head * config.bonus_first_char_multiplier,
+            Some('\0' | ' ' | '/' | '\\' | '|' | '(' | ')' | '[' | ']' | '{' | '}') => {
+                config.bonus_head
+            }
+            Some(c) if c.is_ascii_punctuation() => config.bonus_break,
+            Some(c) if !c.is_ascii_uppercase() && ch.is_ascii_uppercase() => config.bonus_camel,
+            _ => 0,
+        };
+        let first_here = reward(ch, first).map(|points| points + config.gap_extension + bonus());
+        if let Some(second) = second {
+            if let Some(points) = reward(ch, second) {
+                let consecutive =
+                    adjacent.map(|score| score + bonus().max(config.bonus_consecutive));
+                let separated = gapped.map(|score| score + bonus());
+                best = best.max(consecutive.max(separated).map(|score| score + points));
+            }
+            gapped = gapped
+                .max(adjacent.map(|score| score + config.gap_start))
+                .map(|score| score + config.gap_extension);
+            adjacent = first_here;
+        } else {
+            // No later column can beat a case-exact word head.
+            best = best.max(first_here);
+            if best >= Some(config.score_match + config.gap_extension + config.bonus_head) {
+                break;
+            }
+        }
+        previous = Some(ch);
+    }
+    best.map(i64::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_patterns_match_skim_across_separators_case_and_competing_gaps() {
+        for pattern in ["a", "A", "aa", "aA", "ab", "AB", "界B", "a🎯"] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            for separator in (0..=127)
+                .map(char::from)
+                .chain(['é', '界', '🎯', '\u{301}'])
+            {
+                for text in [
+                    format!("x{separator}Ab"),
+                    format!("a{separator}B/ab"),
+                    format!("a{separator}aAb"),
+                    format!("A{separator}a🎯"),
+                    format!("界{separator}B"),
+                    format!("x{separator}A/a"),
+                ] {
+                    let full = SkimMatcherV2::default().ignore_case();
+                    assert_eq!(
+                        vim.score(&text),
+                        full.fuzzy_match(&text, pattern),
+                        "{pattern} {text:?}"
+                    );
+                    let full = SkimMatcherV2::default();
+                    assert_eq!(
+                        workflow.score(&text),
+                        full.fuzzy_match(&text, pattern),
+                        "{pattern} {text:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn two_character_scores_keep_long_negative_matches_and_the_original_cutoff() {
+        for columns in [2048, 32768] {
+            let scorer = PickerQuery::smart_case("ab", 2 * columns);
+            let full = SkimMatcherV2::default().element_limit(2 * columns);
+            for length in [columns - 1, columns, columns + 1] {
+                let text = format!("xA{}B", "界".repeat(length - 3));
+                let expected = full.fuzzy_match(&text, "ab").unwrap();
+                if length < columns {
+                    assert!(expected < 0);
+                }
+                assert_eq!(scorer.score(&text), Some(expected), "{columns} {length}");
+            }
+        }
+    }
 
     #[test]
     fn trimmed_scores_preserve_start_boundary_case_and_linear_fallback() {
