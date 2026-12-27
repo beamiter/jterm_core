@@ -6,11 +6,18 @@ The script must exec its arguments unchanged and share the output directory.
 All applications run in separate Xvfb sessions. Choose a new output path and
 five unused X display numbers. See native-pty-burst-smoke.py for dependencies.
 
+Add --stream-lines 65536 --rounds 3 to synchronize primary-screen output
+instead. Each round measures the actual writer overlap and verifies keyboard
+dispatch during the shared interval. Add --require-live-input to require
+one key per display to reach its PTY inside the same interval. Aether uses
+jsh from PATH in this mode.
+
 python3 scripts/native-pty-parallel-smoke.py --output /tmp/new-pty-stress \
   anvil=/path/anvil forge=/path/forge ember=/path/ember frost=/path/frost \
   aether=/path/tauri-terminal-lab
 """
 import argparse
+from functools import partial
 import importlib.util
 import json
 import os
@@ -49,7 +56,7 @@ def wait_for_all(directory, index, app):
     return ready, target
 
 
-def worker(app, binary, script, root):
+def worker(app, binary, script, root, stream_lines=0, rounds=1):
     spec = importlib.util.spec_from_file_location("native_raw", script)
     raw = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(raw)
@@ -76,10 +83,18 @@ def worker(app, binary, script, root):
         row.update(board.sync)
         return row, offset
 
-    raw.NativeKeys = SynchronizedKeys
-    raw.trial = record
+    def stream_gate(number):
+        ready, target = wait_for_all(root, number, app)
+        return dict(ready_ns=ready, target_ns=target, display=os.environ["DISPLAY"])
+
     os.environ["JTERM_PRIVATE_PTY_TEST"] = "1"
-    sys.argv = [str(script), "--rounds", "1", "--output", str(root / app), f"{app}={binary}"]
+    sys.argv = [str(script), "--rounds", str(rounds), "--output", str(root / app), f"{app}={binary}"]
+    if stream_lines:
+        raw.stream_trial = partial(raw.stream_trial, gate=stream_gate)
+        sys.argv.extend(["--stream-lines", str(stream_lines), "--timeout", "90"])
+    else:
+        raw.NativeKeys = SynchronizedKeys
+        raw.trial = record
     # Unwind the raw test's native_app context before the display is stopped.
     # This also releases the child PTY host, which has its own process group.
     def cancelled(signum, frame):
@@ -135,30 +150,107 @@ def assess_timing(group, name):
     return report
 
 
-def collect(root):
+def assess_stream(group, *, require_live_input=False):
+    """Require five overlapping PTY writes and a real dispatch per display during overlap."""
+    if (len(group) != len(APPS) or {r["app"] for r in group} != set(APPS)
+            or len({r["display"] for r in group}) != len(APPS)
+            or any(len({r[key] for r in group}) != 1 for key in ("round", "stream_lines", "target_ns"))):
+        raise RuntimeError("Inconsistent stream participants, settings or clocks")
+    target = group[0]["target_ns"]
+    if max(r["ready_ns"] for r in group) + LEAD_NS != target:
+        raise RuntimeError("Unexpected writer start target")
+    report = dict(case="stream", round=group[0]["round"], stream_lines=group[0]["stream_lines"],
+                  scope="local writes, X11 dispatch and PTY reads on five isolated displays",
+                  require_live_input=require_live_input,
+                  max_allowed_start_lag_ns=MAX_START_LAG_NS, timing_proven=False)
+    if any(r.get(key) is None for r in group for key in ("write_started_ns", "write_finished_ns", "visible_ns")):
+        return dict(report, reason="Missing final frame or writer interval")
+    for row in group:
+        if not (0 <= row["ready_ns"] <= target <= row["write_started_ns"]
+                <= row["write_finished_ns"] <= row["visible_ns"]):
+            raise RuntimeError(f"Invalid stream timestamps for {row['app']}")
+        sent, received = row["sent_ns"], row["received_ns"]
+        probes = bytes.fromhex(row["expected_hex"])
+        if (len(sent) < 2 or sent != sorted(sent)
+                or len(sent) != len(probes) or probes[-1:] != b"z"
+                or probes[:-1] != bytes(ord("a") + i % 15 for i in range(len(probes) - 1))
+                or not (row["write_started_ns"] <= sent[0] <= sent[-2] <= row["visible_ns"] <= sent[-1])):
+            raise RuntimeError(f"Invalid stream key dispatch for {row['app']}")
+        if row["ok"] and (len(received) != len(sent) or received != sorted(received)
+                          or any(a > b for a, b in zip(sent, received))):
+            raise RuntimeError(f"Invalid stream arrivals for {row['app']}")
+    starts = [r["write_started_ns"] for r in group]
+    left = max(starts)
+    right = min(r["write_finished_ns"] for r in group)
+    # The final post-paint 'z' only confirms responsiveness after the burst.
+    sent = {r["app"]: sum(left <= t < right for t in r["sent_ns"][:-1]) for r in group}
+    received = {r["app"]: sum(left <= t < right for t in r["received_ns"][:-1]) for r in group}
+    # Arrival of an earlier dispatch and dispatch of a later key do not
+    # prove that a single key traversed the whole path during the overlap.
+    delivered = {r["app"]: sum(left <= start <= end < right
+                               for start, end in zip(r["sent_ns"][:-1], r["received_ns"][:-1]))
+                 if r["ok"] else 0 for r in group}
+    common = left - target <= MAX_START_LAG_NS
+    report.update(write_start_spread_ns=left - min(starts), maximum_start_lag_ns=left - target,
+                  write_overlap_ns=max(0, right - left), common_start_proven=common,
+                  dispatches_during_overlap=sent, arrivals_during_overlap=received,
+                  all_readers_received_during_overlap=all(received.values()),
+                  deliveries_during_overlap=delivered,
+                  timing_proven=(common and right > left and all(sent.values())
+                                 and (not require_live_input or all(delivered.values()))))
+    return report
+
+
+def collect(root, stream_lines=0, rounds=1, *, require_live_input=False):
     summary, rows = {}, []
     for app in APPS:
         data = root / app
         info = json.loads((data / "summary.json").read_text())[app]
         work = data / app
         trials = [json.loads(line) for line in (work / "trials.jsonl").read_text().splitlines()]
-        raw = b"".join(bytes.fromhex(json.loads(line)[1])
-                       for line in (work / "rx.jsonl").read_text().splitlines())
+        chunks = [json.loads(line) for line in (work / "rx.jsonl").read_text().splitlines()]
+        raw = b"".join(bytes.fromhex(data) for _, data in chunks)
         if raw != b"q" + b"".join(bytes.fromhex(r["actual_hex"]) for r in trials):
             raise RuntimeError(f"Unaccounted input bytes for {app}")
-        if (tuple(r["case"] for r in trials) != CASES
-                or info["total"] != len(CASES) or info["passed"] != sum(r["ok"] for r in trials)):
+        cases = ("stream",) * rounds if stream_lines else CASES
+        if (tuple(r["case"] for r in trials) != cases or info["total"] != len(cases)
+                or info["passed"] != sum(r["ok"] for r in trials)):
             raise RuntimeError(f"Incomplete trial set for {app}")
+        if stream_lines:
+            if (info["stream_lines"] != stream_lines or info["mode"] != "block"
+                    or any(row["round"] != index or row["stream_lines"] != stream_lines
+                           for index, row in enumerate(trials, 1))):
+                raise RuntimeError(f"Unexpected stream round or line count for {app}")
+            if any(row["ok"] and row["actual_hex"] != row["expected_hex"] for row in trials):
+                raise RuntimeError(f"Stream input bytes disagree for {app}")
+            # Check every reported byte against the independent raw TTY log.
+            # Skip only the calibrated 'q' before the first round.
+            observed = [when for when, data in chunks for _ in bytes.fromhex(data)][1:]
+            if observed != [when for row in trials for when in row["received_ns"]]:
+                raise RuntimeError(f"Unaccounted stream input times for {app}")
+            if any(previous.get("visible_ns") is not None
+                   and previous["visible_ns"] > current["ready_ns"]
+                   for previous, current in zip(trials, trials[1:])):
+                raise RuntimeError(f"Overlapping stream rounds for {app}")
         info["status"] = "pass" if all(r["ok"] for r in trials) else "fail"
         summary[app] = info
         rows.extend(dict(app=app, **r) for r in trials)
     timing = []
-    for name in dict.fromkeys(r["case"] for r in rows):
-        group = [r for r in rows if r["case"] == name]
-        receipt = assess_timing(group, name)
-        timing.append(receipt)
-        print(f'{name}: first-key spread {receipt["first_key_spread_ns"]/1e6:.3f} ms; '
-              f'timing {"proven" if receipt["timing_proven"] else "inconclusive"}')
+    if stream_lines:
+        for index in range(1, rounds + 1):
+            receipt = assess_stream([row for row in rows if row["round"] == index],
+                                    require_live_input=require_live_input)
+            timing.append(receipt)
+            overlap = receipt.get("write_overlap_ns", 0) / 1e6
+            print(f'stream {index}: {overlap:.3f} ms of shared writes, '
+                  f'timing {"proven" if receipt["timing_proven"] else "inconclusive"}')
+    else:
+        for name in dict.fromkeys(r["case"] for r in rows):
+            group = [r for r in rows if r["case"] == name]
+            receipt = assess_timing(group, name)
+            timing.append(receipt)
+            print(f'{name}: first-key spread {receipt["first_key_spread_ns"]/1e6:.3f} ms; '
+                  f'timing {"proven" if receipt["timing_proven"] else "inconclusive"}')
     (root / "pty-parallel-timing.json").write_text(json.dumps(timing, indent=2) + "\n")
     (root / "pty-parallel.json").write_text(json.dumps(summary, indent=2) + "\n")
     (root / "pty-parallel.jsonl").write_text("".join(
@@ -206,6 +298,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--script", type=Path, default=Path(__file__).with_name("native-pty-burst-smoke.py"),
                         help="raw PTY test script (default: sibling native-pty-burst-smoke.py)")
+    parser.add_argument("--stream-lines", type=int, metavar="N",
+                        help="synchronize N lines of colored output instead of the keyboard cases")
+    parser.add_argument("--rounds", type=int, default=1, help="synchronized stream rounds in each live PTY")
+    parser.add_argument("--require-live-input", action="store_true",
+                        help="require one complete key delivery per PTY during the shared write interval")
     parser.add_argument("--display-start", type=int, default=203)
     parser.add_argument("--runner", action="append", default=[], metavar="NAME=SCRIPT")
     parser.add_argument("binaries", nargs=5, metavar="NAME=PATH")
@@ -216,6 +313,10 @@ def main():
         parser.error(str(error))
     if args.display_start <= 0 or not args.script.is_file():
         parser.error("provide a positive private display number and the test script path")
+    if args.rounds < 1 or (args.stream_lines is not None and args.stream_lines < 1):
+        parser.error("provide positive rounds and stream lines")
+    if (args.rounds != 1 or args.require_live_input) and not args.stream_lines:
+        parser.error("--rounds and --require-live-input need --stream-lines")
     os.umask(0o077)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -229,13 +330,14 @@ def main():
             cmd = ["xvfb-run", "-n", str(args.display_start + index), "-s",
                    "-screen 0 1700x1100x24 -nolisten tcp", "dbus-run-session", "--",
                    sys.executable, str(Path(__file__).resolve()), "--worker", name,
-                   str(bins[name]), str(args.script.resolve()), str(root)]
+                   str(bins[name]), str(args.script.resolve()), str(root),
+                   str(args.stream_lines or 0), str(args.rounds)]
             if name in runners:
                 cmd.insert(0, str(runners[name]))
             with (root / f"{name}.log").open("w") as log:
                 children[name] = subprocess.Popen(cmd, stdout=log, stderr=log, env=env,
                                                   start_new_session=True)
-        deadline = time.monotonic() + 240
+        deadline = time.monotonic() + 240 * args.rounds
         while any(child.poll() is None for child in children.values()):
             for app, child in children.items():
                 if child.poll() and not (root / app / "summary.json").is_file():
@@ -245,7 +347,7 @@ def main():
             time.sleep(.1)
         if (root / "abort").exists() or not all((root / app / "summary.json").is_file() for app in APPS):
             raise RuntimeError("Calibration or barrier failed. See the individual frontend logs.")
-        passed = collect(root)
+        passed = collect(root, args.stream_lines, args.rounds, require_live_input=args.require_live_input)
         return int(not passed or any(child.returncode for child in children.values()))
     finally:
         stop_workers(root, children)
@@ -253,7 +355,8 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
-        sys.exit(worker(sys.argv[2], sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5])))
+        sys.exit(worker(sys.argv[2], sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5]),
+                        *map(int, sys.argv[6:])))
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         sys.exit(main())

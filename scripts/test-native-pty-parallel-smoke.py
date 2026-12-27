@@ -33,6 +33,107 @@ def rows(name="hold", offsets=(0, 1, 2, 3, 4), hold_ms=650):
     return result
 
 
+def streams(number=1, offsets=(0, 1, 2, 3, 4), duration=500):
+    data = rows("stream", offsets=offsets)
+    for row in data:
+        start = row.pop("first_ns")
+        shift = (number - 1) * 2_000 * MS
+        row["ready_ns"] += shift
+        row["target_ns"] += shift
+        start += shift
+        end = start + duration * MS
+        row.update(round=number, stream_lines=8192, write_started_ns=start, write_finished_ns=end,
+                   sent_ns=[start + 8 * MS, end + 100 * MS], received_ns=[start + 10 * MS, end + 101 * MS],
+                   visible_ns=end + 90 * MS, actual_hex="617a", expected_hex="617a")
+    return data
+
+
+class StreamTimingTests(unittest.TestCase):
+    def test_all_writers_and_first_probes_overlap(self):
+        report = parallel.assess_stream(streams())
+        self.assertTrue(report["timing_proven"])
+        self.assertEqual(report["write_overlap_ns"], 496 * MS)
+        self.assertEqual(report["write_start_spread_ns"], 4 * MS)
+        self.assertEqual(set(report["dispatches_during_overlap"].values()), {1})
+
+    def test_late_serial_or_unobserved_streams_cannot_claim_concurrency(self):
+        for offsets, duration in [((0, 10, 20, 30, 40), 40), ((0, 1, 2, 3, 151), 500)]:
+            self.assertFalse(parallel.assess_stream(streams(offsets=offsets, duration=duration))["timing_proven"])
+        data = streams()
+        data[0]["sent_ns"][0] += 500 * MS
+        data[0]["received_ns"][0] += 500 * MS
+        self.assertFalse(parallel.assess_stream(data)["timing_proven"])
+        data = streams()
+        data[1]["visible_ns"] = None
+        self.assertFalse(parallel.assess_stream(data)["timing_proven"])
+
+    def test_dispatch_and_arrival_are_measured_separately(self):
+        data = streams()
+        data[0]["received_ns"][0] += 500 * MS
+        report = parallel.assess_stream(data)
+        self.assertTrue(report["timing_proven"])
+        self.assertFalse(report["all_readers_received_during_overlap"])
+        self.assertEqual(report["arrivals_during_overlap"]["anvil"], 0)
+
+    def test_live_input_pairs_each_key_with_its_own_arrival(self):
+        data = streams()
+        self.assertTrue(parallel.assess_stream(data, require_live_input=True)["timing_proven"])
+        first = data[0]
+        # a sent before all writers started, b received after one stopped.
+        first.update(sent_ns=[TARGET + MS, TARGET + 50 * MS, TARGET + 600 * MS],
+                     received_ns=[TARGET + 6 * MS, TARGET + 501 * MS, TARGET + 601 * MS],
+                     expected_hex="61627a", actual_hex="61627a")
+        report = parallel.assess_stream(data, require_live_input=True)
+        self.assertTrue(report["all_readers_received_during_overlap"])
+        self.assertEqual(report["dispatches_during_overlap"]["anvil"], 1)
+        self.assertEqual(report["deliveries_during_overlap"]["anvil"], 0)
+        self.assertFalse(report["timing_proven"])
+        self.assertTrue(parallel.assess_stream(data)["timing_proven"])
+
+    def test_missing_post_paint_probe_or_unexpected_pattern_is_rejected(self):
+        for probes in ("6162", "627a", "717a", "7a", ""):
+            data = streams()
+            data[0].update(expected_hex=probes, actual_hex=probes)
+            with self.subTest(probes=probes), self.assertRaises(RuntimeError):
+                parallel.assess_stream(data)
+
+    def test_crossed_displays_rounds_or_timestamps_are_rejected(self):
+        for key, value in (("display", ":203"), ("round", 2), ("stream_lines", 10),
+                           ("target_ns", TARGET - 1), ("write_started_ns", TARGET - 1),
+                           ("write_finished_ns", TARGET - 1), ("visible_ns", TARGET)):
+            data = streams()
+            data[-1][key] = value
+            with self.subTest(key=key), self.assertRaises(RuntimeError):
+                parallel.assess_stream(data)
+
+    def test_two_rounds_require_all_expected_bytes_and_one_receipt_per_round(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for before, after in zip(streams(1), streams(2)):
+                app = before.pop("app")
+                self.assertEqual(app, after.pop("app"))
+                work = root / app / app
+                work.mkdir(parents=True)
+                info = dict(total=2, passed=2, stream_lines=8192, mode="block")
+                (work.parent / "summary.json").write_text(json.dumps({app: info}))
+                (work / "trials.jsonl").write_text(json.dumps(before) + "\n" + json.dumps(after) + "\n")
+                chunks = [[1, "71"]] + [[t, b] for row in (before, after)
+                                         for t, b in zip(row["received_ns"], ("61", "7a"))]
+                (work / "rx.jsonl").write_text("".join(json.dumps(r) + "\n" for r in chunks))
+            self.assertTrue(parallel.collect(root, 8192, 2))
+            receipts = json.loads((root / "pty-parallel-timing.json").read_text())
+            self.assertEqual([r["round"] for r in receipts], [1, 2])
+            with self.assertRaises(RuntimeError):
+                parallel.collect(root, 4096, 2)
+            after["received_ns"][0] += 1
+            (work / "trials.jsonl").write_text(json.dumps(before) + "\n" + json.dumps(after) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "input times"):
+                parallel.collect(root, 8192, 2)
+            (work / "trials.jsonl").write_text(json.dumps(before) + "\n" + json.dumps(before) + "\n")
+            with self.assertRaises(RuntimeError):
+                parallel.collect(root, 8192, 2)
+
+
 class TimingTests(unittest.TestCase):
     def test_overlap(self):
         result = parallel.assess_timing(rows(), "hold")

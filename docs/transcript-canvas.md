@@ -512,6 +512,18 @@ the actual spread of the first key times. It verifies the raw bytes,
 including any trailing input, before exporting the data. This exercise
 measures concurrent PTY delivery. Run the latency benchmark separately.
 
+For simultaneous colored output and keyboard input, add
+`--stream-lines 131072 --rounds 3 --require-live-input` to that command.
+Put `jsh` on PATH for Aether. The driver keeps the same five terminals
+open, clears the previous frame before each barrier and requires a fresh
+final marker and an exact byte transcript, including a post-paint probe.
+`pty-parallel-timing.json` reports the intersection of the five writer
+intervals. Each frontend must dispatch a key during that interval.
+`--require-live-input` also requires the same key to arrive at its PTY
+inside that interval. Compare `deliveries_during_overlap` with the separate
+dispatch and arrival counts. The post-paint probe never counts towards
+this check. If a short stream yields no overlap, increase the line count.
+
 For a separate comparison of PTY input, sampled pixel changes and exact
 Codex submissions across terminals, run the
 [local X11 benchmark](../scripts/terminal-performance/codex-cli/README.md).

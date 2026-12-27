@@ -442,7 +442,7 @@ def stream_marker(path):
     return any(b"\xff" * 32 in pixels[i:i + mask.width] for i in range(0, len(pixels), mask.width))
 
 
-def stream_trial(board, desktop, path, lines, number, offset, timeout):
+def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=None):
     name = path.parent / f"stream-{number}"
     if number > 1:
         name.with_suffix(".reset").touch()
@@ -461,6 +461,9 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout):
         expected.extend(letter.encode())
 
     finished = name.with_suffix(".json")
+    # Synchronize writers only after each desktop has painted a clean
+    # calibration frame. Key dispatch continues independently per client.
+    timing = gate(number) if gate else {}
     name.with_suffix(".go").touch()
     sidebar.wait_for(name.with_suffix(".started").exists, "PTY writer", desktop.app, timeout=timeout)
     deadline = clock() + timeout * 1_000_000_000
@@ -492,6 +495,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout):
                expected_bytes=len(expected), received_bytes=len(got), sent_ns=stamps,
                received_ns=arrivals, visible_ns=visible, ok=valid and visible is not None)
     row["wayland_acks" if board.backend == "wayland" else "x11_presses"] = len(observed)
+    row.update(timing)
     if valid:
         row["key_ms"] = [round((end - start) / 1e6, 3)
                          for start, end in zip(stamps[:-1], arrivals)]
