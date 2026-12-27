@@ -22,6 +22,8 @@ pub mod click_cursor;
 pub mod codex_conversation;
 #[cfg(unix)]
 pub mod codex_ide;
+#[cfg(unix)]
+pub mod codex_preview;
 pub mod command_correction;
 pub mod command_history;
 pub mod completed_history;
