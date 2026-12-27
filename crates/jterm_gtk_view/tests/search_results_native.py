@@ -4,9 +4,13 @@
 From crates/jterm_gtk_view, run
     /usr/bin/python3 tests/search_results_native.py /path/to/anvil /path/to/forge
     /usr/bin/python3 tests/search_results_native.py --mode unified /path/to/anvil /path/to/forge
+    /usr/bin/python3 tests/search_results_native.py --mode filtered /path/to/anvil /path/to/forge
 
 The default Block scenario covers list recycling and input. Unified also
-checks that the clicked matching line itself reached the visible viewport.
+checks the clicked match on the visible terminal. Add --mode filtered to
+open the last card's output filter, refuse a hidden hit, then jump to a
+retained line by its original position in an 850-line document. This mode
+also uses xset to exercise key repeat and checks foreground PTY input.
 
 Supply one or both built GUI binaries. On Linux this needs Xvfb, xvfb-run,
 xauth, dbus-run-session, xdotool, xclip, python3-gi, gir1.2-atspi-2.0 and
@@ -34,10 +38,29 @@ prompt = '\x1b]133;A\x07history> \x1b]133;B\x07'
 command = input(prompt)
 print(f'\x1b]133;C;id=test;cmdline_url={command};cwd_url=%2Fwork%2FSample\x07')
 for index in range(850):
-    print(ROW_TEMPLATE.format(index=index))
+    suffix = " show" if FILTERED and index >= 200 else ""
+    print(ROW_TEMPLATE.format(index=index) + suffix)
 print('\x1b]133;D;0;id=test\x07' + prompt, end='', flush=True)
 (root / 'done').touch()
 (root / 'receipt').write_text(input())
+if FILTERED:
+    # A running program owns its shortcuts on both the primary and
+    # alternate screens. Read exactly the bytes from the private PTY.
+    import os
+    import tty
+    tty.setraw(0)
+    os.write(1, b'\x1b]133;C;id=program;cmdline_url=deliberate\x07')
+    for label in ('primary', 'alternate'):
+        if label == 'alternate':
+            os.write(1, b'\x1b[?1049h')
+        os.write(1, ('\r\nowner-' + label + '\r\n').encode())
+        payload = bytearray()
+        while not payload.endswith(b'x'):
+            data = os.read(0, 128)
+            if not data:
+                raise SystemExit(1)
+            payload += data
+        (root / label).write_bytes(payload)
 input()
 """.replace('ROW_TEMPLATE', repr(ROW))
 
@@ -83,10 +106,12 @@ def exercise(binary, mode):
     except GLib.Error as error:
         skip(f'AT-SPI bus unavailable ({error})')
     shell = root / 'fixture'
-    shell.write_text(SHELL)
+    filtered = mode == 'filtered'
+    shell.write_text(SHELL.replace('FILTERED', str(filtered)))
     shell.chmod(0o700)
     config = root / f'{binary.name}.toml'
-    config.write_text(f'shell = {json.dumps(str(shell))}\nterminal_mode = "{mode}"\n'
+    terminal_mode = 'block' if filtered else mode
+    config.write_text(f'shell = {json.dumps(str(shell))}\nterminal_mode = "{terminal_mode}"\n'
                       'sidebar_visible = false\nagent_workspace_enabled = false\n'
                       'eva_companion_enabled = false\njsh_update_check = "never"\n')
     config.chmod(0o600)
@@ -138,18 +163,77 @@ def exercise(binary, mode):
                 xdotool('click', '1')
 
         def copy(index):
-            expected = ROW.format(index=index).encode()
+            suffix = ' show' if filtered and index >= 200 else ''
+            expected = (ROW.format(index=index) + suffix).encode()
             key('ctrl+shift+c')
             wait_for(f'clipboard line {index}', lambda: subprocess.run(
                 ['xclip', '-selection', 'clipboard', '-o'], capture_output=True, timeout=3
             ).stdout == expected)
 
+        def output():
+            return next((n for n in shown() if n.get_role() == Atspi.Role.TEXT
+                         and n.get_name() == 'Completed command output'), None)
+
+        def current_hit(index):
+            node = shared_screen(pid) if mode == 'unified' else output()
+            if not node:
+                return False
+            text = accessible_text(node)
+            offset = text.find(ROW.format(index=index))
+            if offset < 0:
+                return False
+            interface = node.get_text_iface()
+            style, start, end = Atspi.Text.get_attribute_run(interface, offset + 1, False)
+            if not style or (start, end) != (offset, offset + len('needle')):
+                return False
+            if mode != 'unified':
+                return style.get('underline') == 'single'
+            neighbor, _, _ = Atspi.Text.get_attribute_run(interface, end + 1, False)
+            return neighbor and style.get('bg-color') != neighbor.get('bg-color')
+
+        def check_pty():
+            wait_for('focus restored to terminal', lambda: shared_screen(pid))
+            send('deliberate')
+            receipt = root / 'receipt'
+            wait_for('deliberate input', lambda: receipt.exists() and receipt.stat().st_size)
+            if receipt.read_bytes() != b'deliberate':
+                raise AssertionError(f'Unexpected PTY input {receipt.read_bytes()!r}')
+
         xdotool('windowsize', '--sync', window, '1200', '720')
         wait_for('fixture prompt', lambda: 'history> ' in accessible_text(shared_screen(pid)))
         send('fixture')
         wait_for('completed fixture', (root / 'done').exists)
+        filter_entry = None
+        if filtered:
+            wait_for('completed card', lambda: 'needle-0849' in accessible_text(output()))
+            # Releasing both modifiers while F is held must not type text
+            # into the newly opened filter.
+            subprocess.run(['xset', 'r', 'rate', '250', '25'], check=True)
+            xdotool('keydown', 'Alt_L', 'keydown', 'Shift_L', 'keydown', 'f')
+            try:
+                filter_entry = wait_for('latest card filter without preselection', focused_entry)
+                xdotool('keyup', 'Shift_L', 'keyup', 'Alt_L')
+                time.sleep(0.7)
+            finally:
+                xdotool('keyup', 'f', 'keyup', 'Shift_L', 'keyup', 'Alt_L')
+            if accessible_text(filter_entry):
+                raise AssertionError('A held shortcut typed into the filter')
+            xdotool('type', '--clearmodifiers', '--delay', '5', '--', 'show')
+            wait_for('first 200 rows removed', lambda:
+                     accessible_text(output()).startswith('needle-0200 '))
+            key('ctrl+shift+u', '4', '1', 'Escape')
+            wait_for('Escape cancels preedit only', lambda:
+                     focused_entry() == filter_entry and accessible_text(filter_entry) == 'show')
+            key('alt+shift+f')
+            wait_for('filter toggle restores the prompt', lambda: shared_screen(pid))
+            key('alt+shift+f')
+            filter_entry = wait_for('filter reopened', focused_entry)
+            wait_for('filter restored its query', lambda:
+                     accessible_text(filter_entry) == 'show' and
+                     accessible_text(output()).startswith('needle-0200 '))
         key('ctrl+shift+g')
-        entry = wait_for('search query focus', focused_entry)
+        entry = wait_for('search query focus', lambda:
+                         node if (node := focused_entry()) != filter_entry else None)
         # Unified also exposes a live/reading-history status bar.
         statuses = [n for n in shown() if n.get_role() == Atspi.Role.STATUS_BAR
                     and n.get_text_iface()]
@@ -164,6 +248,35 @@ def exercise(binary, mode):
             print(f'{binary.name} {mode}: {count} {unit} after {(time.monotonic() - start) * 1000:.0f} ms')
 
         search('needle', 500)
+        if filtered:
+            key('ctrl+Home', 'Return')
+            wait_for('hidden result refused', lambda:
+                     any('Highlight unavailable' in accessible_text(n) for n in statuses))
+            wait_for('query focus after hidden result', lambda: focused_entry() == entry)
+            key('shift+Return')
+            copy(0)
+            key('ctrl+End')
+            copy(499)
+            key('Return')
+            # Reusing the retained ordinal in the filtered document would
+            # select 699, despite the palette identifying 499 correctly.
+            wait_for('retained match underlined on row 499', lambda: current_hit(499))
+            if current_hit(699):
+                raise AssertionError('Filtered ordinal 699 was also marked current')
+            wait_for('filter regains focus after search', lambda: focused_entry() == filter_entry)
+            key('Escape')
+            check_pty()
+            for label in ('primary', 'alternate'):
+                wait_for('foreground ' + label, lambda:
+                         'owner-' + label in accessible_text(shared_screen(pid)))
+                key('alt+shift+f', 'ctrl+shift+b', 'alt+shift+o', 'x')
+                captured = root / label
+                wait_for('input ' + label, lambda: captured.exists() and captured.stat().st_size)
+                data = captured.read_bytes()
+                if data != b'\x1bF\x02\x1bOx':
+                    raise AssertionError(f'Unexpected foreground input on {label}: {data!r}')
+            print(f'{binary.name} {mode}: filter, hidden result, retained hit and PTY passed')
+            return
         key('ctrl+End')
         # Hover over another row while the keyboard selection is at the end.
         # GTK single-click activation would steal the selection on hover.
@@ -199,11 +312,8 @@ def exercise(binary, mode):
             # 499 was selected by keyboard. A click on 498 must show that
             # exact row, hundreds of lines away from both heading and tail.
             wait_text(pid, ROW.format(index=498))
-        send('deliberate')
-        receipt = root / 'receipt'
-        wait_for('deliberate input', lambda: receipt.exists() and receipt.stat().st_size)
-        if receipt.read_bytes() != b'deliberate':
-            raise AssertionError(f'Unexpected PTY input {receipt.read_bytes()!r}')
+        wait_for('row 498 has the active match', lambda: current_hit(498))
+        check_pty()
         print(f'{binary.name} {mode}: 500 results, review, exact copy, bookmark sync and PTY passed')
 
 
@@ -226,7 +336,7 @@ def private_home():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--mode', choices=('block', 'unified'), default='block')
+    parser.add_argument('--mode', choices=('block', 'chat', 'unified', 'filtered'), default='block')
     parser.add_argument('binaries', nargs='+', type=Path)
     args = parser.parse_args()
     binaries = [path.absolute() for path in args.binaries]
@@ -234,6 +344,8 @@ def main():
         if binary.name not in ('anvil', 'forge') or not (binary.is_file() and os.access(binary, os.X_OK)):
             parser.error(f'Expected an executable named anvil or forge, got {binary}')
     tools = ('Xvfb', 'xvfb-run', 'xauth', 'dbus-run-session', 'xdotool', 'xclip')
+    if args.mode == 'filtered':
+        tools += ('xset',)
     missing = [tool for tool in tools if not shutil.which(tool)]
     if missing:
         skip('missing ' + ', '.join(missing))
