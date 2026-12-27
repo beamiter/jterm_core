@@ -436,6 +436,56 @@ fn child_failed(status: &StartupWriter, stage: StartupStage) -> ! {
     status.report_and_exit(stage, startup_status::errno(), exit_code)
 }
 
+/// Restore terminal signals in a newly forked PTY child. A terminal started
+/// as a background job may inherit ignored SIGINT and SIGQUIT. Ignored
+/// dispositions survive exec, as does a blocked signal mask. Leave unrelated
+/// masks alone for hosts that supply their own child setup.
+///
+/// Returns false on a syscall error, leaving errno for the startup channel.
+///
+/// # Safety
+/// Call only in the single-threaded child between fork and exec. This changes
+/// process-wide dispositions and must never run in the parent.
+#[must_use]
+pub unsafe fn reset_terminal_signals() -> bool {
+    // SAFETY: the caller owns this child's signal dispositions.
+    unsafe { reset_child_signals(false) }
+}
+
+unsafe fn reset_child_signals(standalone: bool) -> bool {
+    let mut action: libc::sigaction = std::mem::zeroed();
+    action.sa_sigaction = libc::SIG_DFL;
+    if libc::sigemptyset(&mut action.sa_mask) < 0 {
+        return false;
+    }
+    let mut unblocked = action.sa_mask;
+    for signal in [
+        libc::SIGINT,
+        libc::SIGQUIT,
+        libc::SIGTERM,
+        libc::SIGTSTP,
+        libc::SIGTTIN,
+        libc::SIGTTOU,
+        libc::SIGWINCH,
+    ] {
+        if libc::sigaction(signal, &action, std::ptr::null_mut()) < 0
+            || libc::sigaddset(&mut unblocked, signal) < 0
+        {
+            return false;
+        }
+    }
+    if standalone {
+        for signal in [libc::SIGALRM, libc::SIGCHLD, libc::SIGHUP, libc::SIGPIPE] {
+            if libc::sigaction(signal, &action, std::ptr::null_mut()) < 0 {
+                return false;
+            }
+        }
+        libc::sigprocmask(libc::SIG_SETMASK, &action.sa_mask, std::ptr::null_mut()) == 0
+    } else {
+        libc::sigprocmask(libc::SIG_UNBLOCK, &unblocked, std::ptr::null_mut()) == 0
+    }
+}
+
 /// # Safety
 /// Called by the forked child with its own live status writer.
 unsafe fn prepare_child_signals(
@@ -444,38 +494,7 @@ unsafe fn prepare_child_signals(
     standalone: bool,
     status: &StartupWriter,
 ) {
-    let mut action: libc::sigaction = std::mem::zeroed();
-    action.sa_sigaction = libc::SIG_DFL;
-    if libc::sigemptyset(&mut action.sa_mask) < 0 {
-        child_failed(status, StartupStage::Signals);
-    }
-    let mut unblocked = action.sa_mask;
-    let signals: &[libc::c_int] = if standalone {
-        &[
-            libc::SIGALRM,
-            libc::SIGCHLD,
-            libc::SIGHUP,
-            libc::SIGINT,
-            libc::SIGPIPE,
-            libc::SIGQUIT,
-            libc::SIGTERM,
-        ]
-    } else {
-        &[libc::SIGTERM, libc::SIGINT]
-    };
-    for &signal in signals {
-        if libc::sigaction(signal, &action, std::ptr::null_mut()) < 0
-            || libc::sigaddset(&mut unblocked, signal) < 0
-        {
-            child_failed(status, StartupStage::Signals);
-        }
-    }
-    let (operation, mask) = if standalone {
-        (libc::SIG_SETMASK, &action.sa_mask)
-    } else {
-        (libc::SIG_UNBLOCK, &unblocked)
-    };
-    if libc::sigprocmask(operation, mask, std::ptr::null_mut()) < 0 {
+    if !reset_child_signals(standalone) {
         child_failed(status, StartupStage::Signals);
     }
 

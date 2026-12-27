@@ -333,3 +333,56 @@ fn partial_status_failure_and_timeout_both_reap_the_startup_child() {
         assert_reaped(pid);
     }
 }
+
+#[test]
+fn interactive_children_restore_ignored_and_blocked_terminal_signals() {
+    // SAFETY: exercise signal changes in an isolated child. No Rust runtime
+    // calls, allocations or inherited locks between fork and _exit.
+    let pid = unsafe { libc::fork() };
+    assert!(pid >= 0, "fork: {}", io::Error::last_os_error());
+    if pid == 0 {
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = libc::SIG_IGN;
+            if libc::sigemptyset(&mut action.sa_mask) < 0
+                || libc::sigaction(libc::SIGINT, &action, std::ptr::null_mut()) < 0
+                || libc::sigaction(libc::SIGQUIT, &action, std::ptr::null_mut()) < 0
+            {
+                libc::_exit(10);
+            }
+            let mut mask = action.sa_mask;
+            if libc::sigaddset(&mut mask, libc::SIGINT) < 0
+                || libc::sigaddset(&mut mask, libc::SIGQUIT) < 0
+                || libc::sigaddset(&mut mask, libc::SIGUSR1) < 0
+                || libc::sigprocmask(libc::SIG_BLOCK, &mask, std::ptr::null_mut()) < 0
+            {
+                libc::_exit(11);
+            }
+            if !reset_terminal_signals()
+                || libc::sigprocmask(libc::SIG_BLOCK, std::ptr::null(), &mut mask) < 0
+                || libc::sigismember(&mask, libc::SIGUSR1) != 1
+                || libc::sigismember(&mask, libc::SIGQUIT) != 0
+                || libc::sigaction(libc::SIGQUIT, std::ptr::null(), &mut action) < 0
+                || action.sa_sigaction != libc::SIG_DFL
+            {
+                libc::_exit(12);
+            }
+            libc::kill(libc::getpid(), libc::SIGINT);
+            libc::_exit(13);
+        }
+    }
+    let mut status = 0;
+    loop {
+        // SAFETY: this test is the only waiter for its own direct child.
+        let result = unsafe { libc::waitpid(pid, &mut status, 0) };
+        if result == pid {
+            break;
+        }
+        assert_eq!(
+            io::Error::last_os_error().kind(),
+            io::ErrorKind::Interrupted
+        );
+    }
+    assert!(libc::WIFSIGNALED(status), "child wait status: {status}");
+    assert_eq!(libc::WTERMSIG(status), libc::SIGINT);
+}
