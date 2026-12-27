@@ -186,11 +186,12 @@ v2 is selected only for a peer that has already advertised v2 support.
   256 KiB limit per capture, it finds a shortest edit script without storing
   a full matrix for large inputs. A report can fill the entire 512 KiB
   display budget. Partial captures and clipped reports carry visible notices.
-- Command correction ranks up to 50,000 executable or package names directly
-  from probe output. It reuses three rows of edit distances, including adjacent
-  transpositions, and keeps the best 12 results. Cancellation and deadline
-  checks discard partial rankings. Fallback names obey the same 256-byte
-  limit as names extracted from error messages.
+- [Command correction](docs/benchmarks/search-media-20261227/round-4.md#command-correction)
+  ranks up to 50,000 executable or package names from probe output and
+  keeps the best 12. It skips matching prefixes and suffixes, recognizes
+  adjacent swaps and reuses three rows of edit distances. Cancellation and
+  deadline checks discard partial rankings. Fallback names obey the same
+  256-byte limit as names extracted from error messages.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.
