@@ -119,7 +119,7 @@ fn read_project_execution_with(
     let Some(record) = record else {
         return Ok(None);
     };
-    if !record.exit_code.is_some_and(|code| code != 0)
+    if record.exit_code.is_none_or(|code| code == 0)
         || record
             .output
             .as_ref()

@@ -753,9 +753,7 @@ fn rewrite_inner(
                 }
                 let mut run = pango::GlyphString::new();
                 run.set_size((index - start) as i32);
-                for (to, from) in run.glyph_info_mut().iter_mut().zip(&glyphs[start..index]) {
-                    *to = from.clone();
-                }
+                run.glyph_info_mut().copy_from_slice(&glyphs[start..index]);
                 if let Some(run) = gsk::TextNode::new(
                     &text.font(),
                     &run,

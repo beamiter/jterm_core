@@ -54,6 +54,7 @@ impl OutputSource {
         }
     }
 
+    #[cfg(all(unix, feature = "session-actor"))]
     pub(crate) fn coalesced_owned(
         &mut self,
         bytes: Vec<u8>,
@@ -229,17 +230,18 @@ impl OutputBuffer {
                     continue;
                 }
             }
-            self.spans.push_back(span);
-            if self.spans.len() > MAX_ORIGIN_SPANS {
-                self.spans.clear();
-                self.spans.push_back(OriginSpan {
+            if self.spans.len() == MAX_ORIGIN_SPANS {
+                // Admission would immediately discard every origin. Avoid
+                // doubling the table and retaining it for a single span.
+                self.spans = VecDeque::from([OriginSpan {
                     len: self.bytes.len(),
                     origin: None,
                     offset: 0,
                     quarantined: true,
-                });
+                }]);
                 return;
             }
+            self.spans.push_back(span);
         }
     }
     pub fn split_off(&mut self, at: usize) -> Self {
@@ -355,7 +357,9 @@ mod tests {
         }
         assert_eq!(data.len(), MAX_ORIGIN_SPANS + 1);
         assert_eq!(data.spans.len(), 1);
+        assert!(data.spans.capacity() < MAX_ORIGIN_SPANS / 4);
         assert!(data.spans[0].origin.is_none());
+        assert!(data.spans[0].quarantined);
         data.extend(source.batch(vec![7], Instant::now()));
         assert_eq!(data.spans.len(), 2);
         assert!(data.spans[1].origin.is_some());

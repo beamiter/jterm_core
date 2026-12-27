@@ -2,6 +2,7 @@
 //! visible. A new device starts with PCM from the current media time, never a
 //! mid-container seek or replay of the hidden part of a stream.
 use super::{audio_timestamp, tool, AudioLease, Player, Process};
+use crate::audio::{read_pcm_block, FRAME_BYTES, RATE};
 use std::{
     io::{self, Read, Write},
     process::{ChildStdin, Command, Stdio},
@@ -11,8 +12,6 @@ use std::{
 };
 
 // JTS carries continuous stereo Opus on the video's presentation timeline.
-const RATE: usize = 48000;
-const FRAME_BYTES: usize = 4;
 const BLOCK: usize = RATE * FRAME_BYTES / 50; // 20 ms
 
 // Cap the source lead at sixteen blocks. Even at maximum overlap this
@@ -175,20 +174,9 @@ impl Player {
         let mut pcm = [0; BLOCK];
         let mut pts = Duration::ZERO;
         loop {
-            let mut n = 0;
-            while n < pcm.len() {
-                match pipe.read(&mut pcm[n..]) {
-                    Ok(0) => break,
-                    Ok(size) => n += size,
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(e) => return Err(e),
-                }
-            }
+            let n = read_pcm_block(&mut pipe, &mut pcm)?;
             if n == 0 {
                 return Ok(());
-            }
-            if n % FRAME_BYTES != 0 {
-                return Err(io::ErrorKind::InvalidData.into());
             }
             let end = pts + Duration::from_secs_f64(n as f64 / (FRAME_BYTES * RATE) as f64);
             loop {

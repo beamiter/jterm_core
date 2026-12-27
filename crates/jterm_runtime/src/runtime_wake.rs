@@ -31,6 +31,7 @@ impl WakeSink {
         self
     }
 
+    #[cfg(any(test, all(unix, feature = "session-actor")))]
     pub(crate) fn output_published(&self) {
         self.wake();
         if let Some(notify) = &self.published_output {

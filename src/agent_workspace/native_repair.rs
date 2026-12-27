@@ -104,11 +104,11 @@ pub(super) fn prepare_resolution(
         || snapshot.preparing
         || snapshot.handoff_pending
         || snapshot.task.validation.status != TaskValidationStatus::Failed
-        || !snapshot
+        || snapshot
             .task
             .validation
             .exit_code
-            .is_some_and(|code| code > 0)
+            .is_none_or(|code| code <= 0)
         || snapshot.task.validation.attempt != receipt.evidence.target_validation_attempt
         || snapshot.task.validation.terminal_session_id.as_deref()
             != Some(receipt.evidence.target_validation_run_id.as_str())

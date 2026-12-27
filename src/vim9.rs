@@ -38,6 +38,10 @@ pub use picks::{Vim9FileAction, Vim9FileItem, Vim9QuickfixPick, Vim9WorkbenchPic
 #[path = "vim9_file_tests.rs"]
 mod file_tests;
 
+#[cfg(all(test, target_os = "linux"))]
+#[path = "vim9_benchmarks.rs"]
+mod benchmarks;
+
 #[path = "vim9_palette.rs"]
 mod palette;
 pub use palette::{vim9_palette_matches, vim9_palette_query, Vim9PaletteCommand};
@@ -56,6 +60,8 @@ pub use workbench::{
 
 #[path = "vim9_render.rs"]
 mod render;
+#[path = "vim9_wire.rs"]
+mod wire;
 pub use render::{
     Vim9DisplayRow, Vim9IndentGuide, Vim9RenderCompletion, Vim9RenderCursor, Vim9RenderFrame,
     Vim9RenderMarginRow, Vim9RenderPopup, Vim9RenderRect, Vim9RenderRun, Vim9RenderStyle,
@@ -1305,6 +1311,7 @@ fn connection(
             if !wait_for_editor(&stream, wake, timeout)? {
                 continue;
             }
+            let buffered = pending_bytes.len();
             match stream.read(&mut chunk) {
                 Ok(0) => return Ok(authenticated),
                 Ok(size) => pending_bytes.extend_from_slice(&chunk[..size]),
@@ -1321,18 +1328,17 @@ fn connection(
                 Err(error) => return Err(error),
             }
             let mut consumed = 0;
-            while let Some(offset) = pending_bytes[consumed..]
-                .iter()
-                .position(|byte| *byte == b'\n')
-            {
-                let end = consumed + offset;
+            // Prior reads already checked the partial line. Only scan the
+            // newly appended bytes, including any coalesced follow-up events.
+            for offset in memchr::memchr_iter(b'\n', &pending_bytes[buffered..]) {
+                let end = buffered + offset;
                 if end - consumed > MAX_FRAME {
                     return Err(invalid("Editor state exceeds the 1 MiB frame limit"));
                 }
-                let value: Value = serde_json::from_slice(&pending_bytes[consumed..end])
-                    .map_err(io::Error::other)?;
+                let bytes = &pending_bytes[consumed..end];
                 consumed = end + 1;
                 if !authenticated {
+                    let value: Value = serde_json::from_slice(bytes).map_err(io::Error::other)?;
                     if value.get("event").and_then(Value::as_str) != Some("hello")
                         || value.get("protocol").and_then(Value::as_u64) != Some(PROTOCOL)
                         || value.get("token").and_then(Value::as_str) != Some(token)
@@ -1353,7 +1359,8 @@ fn connection(
                     state.snapshot.connected = true;
                     state.snapshot.error = None;
                 } else {
-                    apply_event(value, shared)?;
+                    let event = EditorEvent::decode(bytes).map_err(io::Error::other)?;
+                    apply_event(event, shared)?;
                 }
             }
             if consumed > 0 {
@@ -1398,17 +1405,89 @@ fn wait_for_editor(stream: &TcpStream, mut wake: &UnixStream, timeout: i32) -> i
     Ok(descriptors[0].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0)
 }
 
-fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
+enum EditorEvent {
+    State(serde_json::Result<Box<Vim9Snapshot>>),
+    Render(serde_json::Result<Vim9RenderFrame>),
+    RenderDelta {
+        revision: Option<u64>,
+        delta: Option<render::RenderDelta>,
+    },
+    RenderDisabled,
+    Response(Value),
+    Error(Value),
+    Unknown,
+}
+
+impl EditorEvent {
+    fn decode(bytes: &[u8]) -> serde_json::Result<Self> {
+        if let Some(event) = Self::decode_typed(bytes) {
+            return Ok(event);
+        }
+        // Keep the legacy handling of incomplete, old or malformed events,
+        // including delta recovery when the revision itself is unavailable.
+        serde_json::from_slice::<Value>(bytes).map(Self::from)
+    }
+
+    fn decode_typed(bytes: &[u8]) -> Option<Self> {
+        let json = std::str::from_utf8(bytes).ok()?;
+        // Check even the fields ignored by both the header and the payload.
+        // All parsing happens before taking the session lock.
+        Some(match wire::event_name(json).ok()? {
+            "state" => Self::State(Ok(serde_json::from_str(json).ok()?)),
+            "render" => Self::Render(Ok(serde_json::from_str(json).ok()?)),
+            "render_delta" => {
+                // Separate typed passes avoid buffering all window margins
+                // in the intermediate representation used by serde(flatten).
+                #[derive(Deserialize)]
+                struct Update {
+                    revision: Option<u64>,
+                    base_revision: u64,
+                    row_updates: Vec<render::RenderRow>,
+                }
+                let update: Update = serde_json::from_str(json).ok()?;
+                Self::RenderDelta {
+                    revision: update.revision,
+                    delta: Some(render::RenderDelta {
+                        base_revision: update.base_revision,
+                        row_updates: update.row_updates,
+                        frame: serde_json::from_str(json).ok()?,
+                    }),
+                }
+            }
+            "render_disabled" => Self::RenderDisabled,
+            _ => return None,
+        })
+    }
+}
+
+impl From<Value> for EditorEvent {
+    fn from(value: Value) -> Self {
+        match value.get("event").and_then(Value::as_str) {
+            Some("state") => Self::State(serde_json::from_value(value)),
+            Some("render") => Self::Render(serde_json::from_value(value)),
+            Some("render_delta") => Self::RenderDelta {
+                revision: value.get("revision").and_then(Value::as_u64),
+                delta: serde_json::from_value(value).ok(),
+            },
+            Some("render_disabled") => Self::RenderDisabled,
+            Some("response") => Self::Response(value),
+            Some("error") => Self::Error(value),
+            _ => Self::Unknown,
+        }
+    }
+}
+
+fn apply_event(event: impl Into<EditorEvent>, shared: &Mutex<Shared>) -> io::Result<()> {
+    let event = event.into();
     let mut shared = shared.lock();
     let mut completed_palette = None;
     if shared.entry_id.is_none() {
         return Ok(());
     }
     let previous_render = shared.snapshot.render.clone();
-    match value.get("event").and_then(Value::as_str) {
-        Some("state") => {
-            let mut snapshot: Vim9Snapshot =
-                serde_json::from_value(value).map_err(io::Error::other)?;
+    match event {
+        EditorEvent::State(snapshot) => {
+            let mut snapshot = *snapshot.map_err(io::Error::other)?;
             snapshot.buffers_truncated |= snapshot.buffers.len() > MAX_ITEMS;
             snapshot.diagnostics_truncated |= snapshot.diagnostics.len() > MAX_ITEMS;
             // Older or third-party bridges may send an uncapped list. Keep
@@ -1487,8 +1566,8 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                 .bound_results(&snapshot.root, allow_results);
             shared.snapshot = snapshot;
         }
-        Some("render") => {
-            let frame: Vim9RenderFrame = serde_json::from_value(value)
+        EditorEvent::Render(frame) => {
+            let frame = frame
                 .inspect_err(|_| {
                     shared.render_diagnostics.invalid_frames =
                         shared.render_diagnostics.invalid_frames.saturating_add(1);
@@ -1508,21 +1587,21 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                 shared.render_resync = false;
             }
         }
-        Some("render_delta") => {
-            let observed_revision = value.get("revision").and_then(Value::as_u64);
+        EditorEvent::RenderDelta {
+            revision: observed_revision,
+            delta,
+        } => {
             // Duplicates and delayed old data cannot resurrect an old buffer,
             // even after metadata or compatibility mode hid its native paint.
             if observed_revision.is_some_and(|revision| revision <= shared.render_revision) {
                 return Ok(());
             }
-            let frame = serde_json::from_value::<render::RenderDelta>(value)
-                .ok()
-                .and_then(|delta| {
-                    shared
-                        .render_baseline
-                        .as_ref()
-                        .and_then(|previous| delta.apply(previous))
-                });
+            let frame = delta.and_then(|delta| {
+                shared
+                    .render_baseline
+                    .as_ref()
+                    .and_then(|previous| delta.apply(previous))
+            });
             if let Some(frame) = frame {
                 shared.render_diagnostics.observe(&frame);
                 shared.render_revision = frame.revision;
@@ -1544,12 +1623,12 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                     shared.render_diagnostics.rejected_deltas.saturating_add(1);
             }
         }
-        Some("render_disabled") => {
+        EditorEvent::RenderDisabled => {
             shared.snapshot.render = None;
             shared.render_baseline = None;
             shared.render_resync = false;
         }
-        Some("response") => {
+        EditorEvent::Response(value) => {
             let id = value
                 .get("id")
                 .and_then(Value::as_u64)
@@ -1582,7 +1661,7 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
                 }
             }
         }
-        Some("error") => {
+        EditorEvent::Error(value) => {
             shared.snapshot.error = Some(
                 value
                     .get("error")
@@ -1593,7 +1672,7 @@ fn apply_event(value: Value, shared: &Mutex<Shared>) -> io::Result<()> {
         }
         // New informational events are forward-compatible; no data from an
         // unknown event is interpreted as a command or written to the PTY.
-        _ => {}
+        EditorEvent::Unknown => {}
     }
     let changed = match (&previous_render, &shared.snapshot.render) {
         (Some(before), Some(after)) => !Arc::ptr_eq(before, after),
@@ -1674,6 +1753,163 @@ mod tests {
         json!({"event":"render","revision":revision,"supported":true,"mode":"n",
             "rows":5,"columns":10,"window":10,"buffer":1,
             "view":{"row":0,"column":0,"rows":4,"columns":10}})
+    }
+
+    #[test]
+    fn typed_events_require_objects_and_valid_utf8_even_in_ignored_fields() {
+        let array = br#"["render_disabled",0,0,[]]"#;
+        assert!(EditorEvent::decode_typed(array).is_none());
+        assert!(matches!(
+            EditorEvent::decode(array),
+            Ok(EditorEvent::Unknown)
+        ));
+        let malformed = b"{\"event\":\"render_disabled\",\"extra\":\"\xff\"}";
+        assert!(EditorEvent::decode(malformed).is_err());
+        assert!(matches!(
+            EditorEvent::decode(br#" {"event":"render_disabled"} "#),
+            Ok(EditorEvent::RenderDisabled)
+        ));
+    }
+
+    #[test]
+    fn typed_events_check_unknown_fields_at_every_depth() {
+        let nested = |count: usize| format!("{}1{}", "[".repeat(count), "]".repeat(count));
+        for value in [
+            "1e400",
+            r#""\ud800""#,
+            r#""\udfff""#,
+            r#"{"\ud800":1}"#,
+            r#"{"$serde_json::private::RawValue":"!"}"#,
+            r#"{"$serde_json::private::Raw\u0056alue":"!"}"#,
+            &nested(128),
+        ] {
+            for event in [
+                "state",
+                "render",
+                "render_delta",
+                "render_disabled",
+                "response",
+                "error",
+                "future",
+            ] {
+                let json = format!(
+                    r#"{{"event":"{event}","revision":2,"base_revision":1,"row_updates":[],"extra":{value}}}"#
+                );
+                assert!(serde_json::from_str::<Value>(&json).is_err(), "{json}");
+                assert!(EditorEvent::decode(json.as_bytes()).is_err(), "{json}");
+            }
+            for template in [
+                r#"{"event":"state","buffers":[{"extra":VALUE}]}"#,
+                r#"{"event":"render","windows":[{"overscan":[{"runs":[{"extra":VALUE}]}]}]}"#,
+                r#"{"event":"render_delta","revision":2,"base_revision":1,"row_updates":[{"row":0,"runs":[{"extra":VALUE}]}]}"#,
+            ] {
+                let json = template.replace("VALUE", value);
+                assert!(EditorEvent::decode(json.as_bytes()).is_err(), "{json}");
+            }
+        }
+        // The envelope contributes one nesting level. Preserve the final
+        // legal level and reject extra data after the end of the object.
+        for count in [126, 127] {
+            let json = format!(r#"{{"event":"render_disabled","extra":{}}}"#, nested(count));
+            let expected = serde_json::from_str::<Value>(&json).is_ok();
+            assert_eq!(expected, count == 126);
+            assert_eq!(EditorEvent::decode(json.as_bytes()).is_ok(), expected);
+        }
+        assert!(EditorEvent::decode(br#"{"event":"render_disabled"} null"#).is_err());
+    }
+
+    #[test]
+    fn typed_events_keep_legacy_reserved_objects_and_escaped_fields() {
+        for json in [
+            r#"{"event":"state","buffers":[{"$serde_json::private::RawValue":"{\"id\":7}"}]}"#,
+            r#"{"event":"state","buffers":[{"$serde_json::private::Raw\u0056alue":"{\"id\":7}"}]}"#,
+            r#"{"$serde_json::private::RawValue":"{\"event\":\"state\",\"buffers\":[{\"id\":7}]}"}"#,
+            r#"{"event":"render_disabled","event":"state","buffers":[{"id":7}]}"#,
+            r#"{"ev\u0065nt":"state","buffers":[{"id":7}]}"#,
+        ] {
+            let Ok(EditorEvent::State(Ok(state))) = EditorEvent::decode(json.as_bytes()) else {
+                panic!("expected state for {json}");
+            };
+            assert_eq!(state.buffers[0].id, 7);
+        }
+        assert!(matches!(
+            EditorEvent::decode_typed(
+                br#"{"extra":[1.25,-2,3,true,false,null,"\ud83d\ude00"],"event":"render_disabled"}"#
+            ),
+            Some(EditorEvent::RenderDisabled)
+        ));
+    }
+
+    #[test]
+    fn typed_paint_preserves_source_margins_and_complete_row_replacements() {
+        let mut full = watch_frame(1);
+        full["windows"] = json!([{
+            "window":10, "buffer":1, "view":full["view"], "topline":2, "botline":5,
+            "line_count":5, "line_lengths":[3,3,1,1], "native_scroll":true,
+            "overscan":[{"row":-1,"line":1,"byte_length":1,"runs":[
+                {"row":0,"window":10,"line":1,"text":"x","cells":1,"byte_end":1}]}]
+        }]);
+        full["runs"] = json!([
+            {"row":0,"window":10,"line":2,"text":"界","cells":2,"byte_end":3},
+            {"row":1,"window":10,"line":3,"text":"e\u{301}","cells":1,"byte_end":3}
+        ]);
+        let bytes = serde_json::to_vec(&full).unwrap();
+        let Some(EditorEvent::Render(Ok(frame))) = EditorEvent::decode_typed(&bytes) else {
+            panic!("full paint should take the typed path")
+        };
+        assert!(frame.valid());
+        assert_eq!(frame, serde_json::from_value(full.clone()).unwrap());
+
+        let mut update = full;
+        update.as_object_mut().unwrap().remove("runs");
+        update["event"] = json!("render_delta");
+        update["revision"] = json!(2);
+        update["base_revision"] = json!(1);
+        update["row_updates"] = json!([
+            {"row":2,"runs":[{"row":2,"line":4,"window":10,"cells":1,"text":"y","byte_end":1}]},
+            {"row":0,"runs":[]}
+        ]);
+        let bytes = serde_json::to_vec(&update).unwrap();
+        let Some(EditorEvent::RenderDelta {
+            revision: Some(2),
+            delta: Some(delta),
+        }) = EditorEvent::decode_typed(&bytes)
+        else {
+            panic!("delta should take the typed path")
+        };
+        let expected = serde_json::from_value::<render::RenderDelta>(update)
+            .unwrap()
+            .apply(&frame)
+            .unwrap();
+        let actual = delta.apply(&frame).unwrap();
+        assert_eq!(actual, expected);
+        assert_eq!(actual.runs[0].text, "e\u{301}");
+        assert_eq!(actual.runs[1].text, "y");
+        assert_eq!(frame.runs[0].text, "界");
+    }
+
+    #[test]
+    fn incomplete_wire_deltas_keep_old_revision_and_resync_rules() {
+        let scratch = Scratch::new();
+        let editor = session(&scratch);
+        let receive = |value| {
+            let bytes = serde_json::to_vec(&value).unwrap();
+            apply_event(EditorEvent::decode(&bytes).unwrap(), &editor.0.shared).unwrap();
+        };
+        receive(watch_frame(9));
+        receive(json!({"event":"render_delta","revision":8,"row_updates":"invalid"}));
+        assert_eq!(editor.render_snapshot().unwrap().revision, 9);
+        assert_eq!(editor.render_diagnostics().rejected_deltas, 0);
+        receive(json!({"event":"render_delta","base_revision":9,"row_updates":[]}));
+        assert!(editor.render_snapshot().is_none());
+        assert_eq!(editor.render_diagnostics().rejected_deltas, 1);
+        receive(watch_frame(10));
+        receive(json!({"event":"render_delta","revision":12,"base_revision":10}));
+        receive(watch_frame(11));
+        assert!(editor.render_snapshot().is_none());
+        assert_eq!(editor.render_diagnostics().rejected_deltas, 2);
+        receive(watch_frame(13));
+        assert_eq!(editor.render_snapshot().unwrap().revision, 13);
     }
 
     #[test]
@@ -2152,6 +2388,38 @@ mod tests {
     }
 
     #[test]
+    fn full_size_fragmented_paint_and_coalesced_followups_keep_their_boundaries() {
+        let scratch = Scratch::new();
+        let editor = session(&scratch);
+        let (mut writer, mut reader) = attach(&editor, None);
+        reader.read_line(&mut String::new()).unwrap();
+
+        let mut full = watch_frame(1);
+        full["runs"] = json!([{"row":0,"text":"界","cells":2}]);
+        let mut wire = serde_json::to_vec(&full).unwrap();
+        wire.resize(MAX_FRAME, b' ');
+        wire.push(b'\n');
+        let mut delta = watch_frame(2);
+        delta["event"] = json!("render_delta");
+        delta["base_revision"] = json!(1);
+        delta["row_updates"] = json!([{"row":1,"runs":[{"row":1,"text":"e\u{301}","cells":1}]}]);
+        writeln!(wire, "{delta}").unwrap();
+        writeln!(
+            wire,
+            "{}",
+            json!({"event":"state","mode":"n","file":"wire.rs"})
+        )
+        .unwrap();
+        writer.write_all(&wire).unwrap();
+        wait_for(|| editor.snapshot().file == "wire.rs");
+        let paint = editor.render_snapshot().unwrap();
+        assert_eq!(paint.revision, 2);
+        assert_eq!(paint.runs[0].text, "界");
+        assert_eq!(paint.runs[1].text, "e\u{301}");
+        assert_eq!(editor.render_diagnostics().native_frames, 2);
+    }
+
+    #[test]
     fn fragmented_delta_gap_requests_keyframe_and_preserves_command_channel() {
         let scratch = Scratch::new();
         let editor = session(&scratch);
@@ -2416,11 +2684,21 @@ mod tests {
         assert!(!legacy.navigation.can_go_forward);
         assert_eq!(legacy.search.options.case, Vim9SearchCase::Smart);
         assert!(!legacy.search.cancelled);
-        let snapshot: Vim9Snapshot = serde_json::from_value(json!({
+        let value = json!({
+            "event":"state","render":{"revision":77,"supported":true},
             "navigation":{"can_go_back":true,"can_go_forward":false},
             "quickfix":{"source":"build","title":"Build: cargo check","index":2,"count":4},
             "search":{"cancelled":true,"options":{"case":"sensitive","regex":true,"whole_word":true,"glob":"*.rs"}}
-        })).unwrap();
+        });
+        let bytes = serde_json::to_vec(&value).unwrap();
+        let Some(EditorEvent::State(Ok(snapshot))) = EditorEvent::decode_typed(&bytes) else {
+            panic!("state should take the typed path")
+        };
+        assert_eq!(
+            *snapshot,
+            serde_json::from_value::<Vim9Snapshot>(value).unwrap()
+        );
+        assert!(snapshot.render.is_none());
         assert!(snapshot.navigation.can_go_back);
         assert!(!snapshot.navigation.can_go_forward);
         assert_eq!(snapshot.quickfix.source, "build");

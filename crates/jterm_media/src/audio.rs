@@ -1,6 +1,6 @@
 use crate::InlineRaster;
 use std::{
-    io::Write,
+    io::{self, Read, Write},
     process::{Command, Stdio},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -9,6 +9,27 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+pub(super) const RATE: usize = 48_000;
+pub(super) const FRAME_BYTES: usize = 4;
+
+// Both FFmpeg paths produce stereo s16le. Pipe reads can split either
+// sample, but a short final block must still contain whole stereo frames.
+pub(super) fn read_pcm_block(pipe: &mut impl Read, pcm: &mut [u8]) -> io::Result<usize> {
+    let mut n = 0;
+    while n < pcm.len() {
+        match pipe.read(&mut pcm[n..]) {
+            Ok(0) => break,
+            Ok(size) => n += size,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    if !n.is_multiple_of(FRAME_BYTES) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(n)
+}
 
 static PLAYERS: AtomicUsize = AtomicUsize::new(0);
 
@@ -114,4 +135,42 @@ pub fn play_audio(raster: &Arc<InlineRaster>) -> Option<AudioPlayback> {
         })
         .ok()?;
     Some(AudioPlayback { _stop: tx, worker })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pcm_blocks_retry_interruptions_and_propagate_real_pipe_errors() {
+        struct Fragments<'a> {
+            bytes: &'a [u8],
+            interrupted: bool,
+        }
+
+        impl Read for Fragments<'_> {
+            fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+                self.interrupted = !self.interrupted;
+                if self.interrupted {
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                if self.bytes.is_empty() {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
+                self.bytes.read(&mut out[..1])
+            }
+        }
+
+        let mut pipe = Fragments {
+            bytes: b"abcdEF",
+            interrupted: false,
+        };
+        let mut block = [0; FRAME_BYTES];
+        assert_eq!(read_pcm_block(&mut pipe, &mut block).unwrap(), FRAME_BYTES);
+        assert_eq!(&block, b"abcd");
+        assert_eq!(
+            read_pcm_block(&mut pipe, &mut block).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+    }
 }

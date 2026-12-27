@@ -99,12 +99,14 @@ for the workloads and API boundaries.
 Literal history searches can skip previously visited 64-row windows.
 Fully indexed windows hash every overlapping three-byte sequence, so the
 filter also works for a single Han character or a three-letter word.
-Sampled windows start with disjoint four-byte sequences. After a one- or
-two-byte miss, a window can also record its printable ASCII bytes and the
-lead bytes of its two-byte UTF-8 characters. For example, a search for Ω
-can skip a window with no 0xCE lead. A window containing λ shares that
-lead, so the search still checks the complete character. The set fits in
-the existing index and costs no extra pass for longer queries alone.
+Sampled windows start with disjoint four-byte sequences. A first miss for
+a one-, two- or three-byte query records the exact set of bytes in the
+window. For example, a window containing only `cafè` can exclude `é`
+because 0xA9 is absent, even though both characters start with 0xC3.
+When all bytes are present, their order still needs to be checked.
+Repeated rows can share the work of indexing their common suffixes.
+When byte and trigram coverage coexist, four words of the trigram filter
+fold into the remaining words to keep the 512 entries within 104 KiB.
 Later searches can reuse the index without storing queries or text in it.
 A possible match or hash collision triggers an ordinary scan. Skipping a
 window preserves byte charges and checks for matches across soft wraps.
@@ -112,6 +114,18 @@ To measure cold and repeat searches on mixed Unicode and
 styled rows, run
 `cargo run --release --locked --example history_operation_baseline -- --short-series`
 on Linux. Each query reports the first match or end and both clocks.
+The [paired measurements](../../docs/benchmarks/history-navigation-20261227/README.md)
+separate the first query from later searches of the same archive.
+
+For a bounded search, `BudgetedHistorySearch::check_source` checks that all
+the original rows still belong to the same terminal archive. A replacement
+terminal invalidates the search even with identical row coordinates and
+revision. Moving the original terminal preserves its identity. A view can use
+this before showing a previously visited result without rescanning or
+renewing the allowance. At a tight byte limit a single-row window keeps
+the complete row and as much following context as fits on a UTF-8 boundary.
+If a match across a soft wrap would need more context than fits, the search
+reports the snapshot limit. Hard line breaks remain part of the window.
 
 During full-screen upward scrolling the Hosted frame cache tracks a
 distance until a mixed or partial shift needs an explicit source map.
@@ -211,6 +225,12 @@ To measure page jumps on ASCII, mixed text, combining marks and emoji,
 run `cargo run --release --locked --example history_operation_baseline -- --viewport-pages`
 on Linux. The example cycles through four disjoint 40-row viewports at
 the original width and after a resize. See the [read and X11 measurements](../../docs/benchmarks/visible-and-history-20261217/README.md).
+
+For smaller scrolls, use
+`cargo run --release --locked --example history_operation_baseline -- --viewport-scroll`.
+The cache can reuse an unshared row list when moving up to eight rows.
+The [scroll measurements](../../docs/benchmarks/history-navigation-20261227/README.md#small-viewport-scrolls)
+include both retained and released previous pages at three heights.
 
 For UTF-16 copy offsets on an already captured page, use
 `cargo run --release --locked --example history_operation_baseline -- --copy-offsets`

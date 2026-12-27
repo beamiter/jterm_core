@@ -131,12 +131,30 @@ class OverscanTests(unittest.TestCase):
 
     def test_v3_delta_carries_fresh_margin_metadata(self):
         e = self.editor
+        e.ex("set cursorline cursorlineopt=line")
+        e.ex("highlight CursorLine guibg=#124578")
         before = self.frame()
-        e.messages = collections.deque()
-        e.keys('l')
-        message = e.wait(lambda m: m.get('event') in ('render', 'render_delta') and m.get('revision', 0) > before['revision'])
-        self.assertIn('overscan', message['windows'][0])
-        self.assertEqual(message['windows'][0]['overscan'], before['windows'][0]['overscan'])
+        margins = before["windows"][0]["overscan"]
+        self.assertEqual(len(margins), self.margin * 2)
+        # A horizontal motion touches no source row. Vertical motions change
+        # only the old and new CursorLine rows, even after margin packing has
+        # translated all of the cached run coordinates on the previous frame.
+        for key in "ljkhljkh":
+            e.messages = collections.deque()
+            e.keys(key)
+            delta = e.wait(lambda m: m.get("event") in ("render", "render_delta")
+                           and m["revision"] > before["revision"])
+            self.assertEqual(delta["event"], "render_delta")
+            self.assertEqual(delta["base_revision"], before["revision"])
+            self.assertEqual(delta["windows"][0]["overscan"], margins)
+            rows = delta["row_updates"]
+            self.assertEqual([row["row"] for row in rows], [0, 1] if key in "jk" else [])
+            for row in rows:
+                glyph = next(r for r in row["runs"] if r["text"] == "界")
+                self.assertEqual((glyph["row"], glyph["line"]), (row["row"], 30 + row["row"]))
+                self.assertEqual(glyph["style"]["background"] == 0x124578,
+                                 glyph["line"] == delta["cursor"]["line"])
+            before = delta
 
 
 class WheelOverscanTests(OverscanTests):

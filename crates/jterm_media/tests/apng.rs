@@ -15,6 +15,8 @@ fn animation(color: ColorType, poster: bool, plays: u32) -> Vec<u8> {
         ((2, 2, 1, 1), None, Over),
         ((0, 0, 9, 5), Background, Source),
         ((0, 0, 9, 5), None, Over),
+        ((0, 0, 9, 5), Previous, Over),
+        ((5, 2, 3, 2), None, Over),
     ];
     let mut bytes = Vec::new();
     let mut encoder = Encoder::new(&mut bytes, 9, 5);
@@ -37,9 +39,17 @@ fn animation(color: ColorType, poster: bool, plays: u32) -> Vec<u8> {
         writer
             .set_frame_delay(i as u16, if i == 3 { 0 } else { 37 })
             .unwrap();
-        let pixels: Vec<_> = (0..w as usize * h as usize * color.samples())
+        let mut pixels: Vec<_> = (0..w as usize * h as usize * color.samples())
             .map(|n| (n * 83 + i * 11) as u8)
             .collect();
+        if matches!(color, ColorType::GrayscaleAlpha | ColorType::Rgba)
+            && blend == Over
+            && (w, h) == (9, 5)
+        {
+            for (j, pixel) in pixels.chunks_exact_mut(color.samples()).enumerate() {
+                *pixel.last_mut().unwrap() = [0, 1, 127, 254, 255][j % 5];
+            }
+        }
         writer.write_image_data(&pixels).unwrap();
     }
     drop(writer);
@@ -48,7 +58,12 @@ fn animation(color: ColorType, poster: bool, plays: u32) -> Vec<u8> {
 
 #[test]
 fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
-    for color in [ColorType::Rgb, ColorType::Rgba] {
+    for color in [
+        ColorType::Grayscale,
+        ColorType::GrayscaleAlpha,
+        ColorType::Rgb,
+        ColorType::Rgba,
+    ] {
         for (poster, plays) in [(true, 2), (false, 0)] {
             let bytes = animation(color, poster, plays);
             let reference = PngDecoder::new(Cursor::new(&bytes))
@@ -64,12 +79,38 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
                 .collect();
             let expected =
                 InlineRaster::from_frames(9, 5, reference, NonZeroU32::new(plays)).unwrap();
-            assert_eq!(expected.frame_count(), 7);
+            assert_eq!(expected.frame_count(), 9);
             let budget = expected.retained_bytes();
             assert_eq!(decode(&bytes, budget).unwrap(), expected);
             assert!(decode(&bytes, budget - 1).is_none());
             assert!(decode(&bytes[..bytes.len() / 2], budget).is_none());
         }
+    }
+}
+
+#[test]
+fn adam7_patches_use_their_own_row_stride_and_canvas_offsets() {
+    // Three RGB frames encoded in Adam7 pass order, with no row filters.
+    // The patches span multiple passes and are narrower than the 7x6 canvas.
+    let bytes = include_bytes!("data/adam7-patches.png");
+    let raster = decode(bytes, 7 * 6 * 4 * 3).unwrap();
+    assert_eq!(raster.frame_count(), 3);
+    for (index, (rgba, delay)) in raster.frames().enumerate() {
+        assert_eq!(delay, Duration::from_millis(100));
+        for (i, pixel) in rgba.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % 7, i / 7);
+            let expected = if index == 2 && x == 4 && y < 5 {
+                [220, 31, 42, 255]
+            } else if index >= 1 && (2..5).contains(&x) && (1..5).contains(&y) {
+                [75, 133, 209, 255]
+            } else {
+                [12, 25, 48, 255]
+            };
+            assert_eq!(pixel, &expected, "frame {index}, ({x},{y})");
+        }
+    }
+    for cut in 0..bytes.len() {
+        assert!(decode(&bytes[..cut], usize::MAX).is_none(), "cut at {cut}");
     }
 }
 

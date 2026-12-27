@@ -146,9 +146,14 @@ tracker holds weak references and does not renew leases by itself.
 The decoder supervisor sleeps until the nearest watchdog deadline. First
 paint, explicit detach, cancellation and pipe completion wake it directly.
 Ordinary frame and audio timestamp updates use a separate condition variable.
+The built-in pipe writers sleep until new bytes arrive or ingress closes.
+Shutdown closes ingress and joins the workers before releasing the player
+slot, including when a worker fails to start.
 
 Ingress is bounded by unread bytes, so fragmenting the same data into many
-small envelopes does not use up additional queue slots. Each worker reads
+small envelopes does not use up additional queue slots. Admission charges
+the entire ring limit. The backing buffer starts empty and grows with the
+unread backlog up to that limit. Each worker reads
 through its own cursor. A blocked video pipe no longer serializes all writes
 to the audio decoder. The ring reclaims bytes once both readers have consumed them.
 Overflow still closes the stream. The video worker also discards superseded

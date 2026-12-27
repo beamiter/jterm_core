@@ -116,7 +116,10 @@ class TerminalEditor(Editor):
     def release_negotiation(self):
         self.hold_negotiation = False
         if self.held_reply:
-            os.write(self.master, self.held_reply)
+            written = os.write(self.master, self.held_reply)
+            self.last_reply = time.monotonic()
+            if written != len(self.held_reply):
+                raise AssertionError('Held terminal replies must be complete')
             self.held_reply.clear()
 
     def sample(self):
@@ -179,7 +182,13 @@ class StartupInputTests(unittest.TestCase):
                 editor.keys(b'0inative \x1b')
                 editor.state_where(lambda state: state['modified'] and state['mode'] == 'n')
                 editor.release_negotiation()
-                editor.until(lambda editor=editor: len(re.findall(br'\x1bP\+q[^\x1b]*\x1b\\', editor.output)) >= 37)
+                # The last XTGETTCAP query can be visible while Vim is still
+                # decoding its reply. A quit at that point can legitimately
+                # hit the busy guard before :qall gets to check dirty buffers.
+                early = editor.request('quit', ok=False)
+                self.assertRegex(early['error'], 'Vim is busy|E37')
+                self.assertIsNone(editor.process.poll())
+                editor.settled()
                 reply = editor.request('quit', ok=False)
                 self.assertIn('E37', reply['error'])
                 self.assertIsNone(editor.process.poll())

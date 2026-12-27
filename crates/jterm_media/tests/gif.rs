@@ -118,3 +118,49 @@ fn missing_palette_entries_keep_the_prior_pixel_and_truncation_rejects_the_clip(
         assert!(decode(&bytes[..end], 16).is_none(), "cut at {end}");
     }
 }
+
+#[test]
+fn full_frames_match_image_with_transparency_and_pending_clears() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    let mut frames = Vec::new();
+    for (n, (dispose, transparent)) in [
+        (Keep, Some(0)),
+        (Background, None),
+        (Previous, Some(1)),
+        (Previous, None),
+        (Keep, Some(0)),
+        (Keep, None),
+        (Keep, Some(128)),
+        (Background, Some(1)),
+        (Keep, Some(1)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (width, height) = if n == 1 { (7, 5) } else { (33, 11) };
+        let local = (5..=6).contains(&n);
+        let pixels: Vec<u8> = (0..width * height)
+            .map(|x| (x as u8).wrapping_add(n as u8) & if local { 255 } else { 1 })
+            .collect();
+        frames.push(Frame {
+            width,
+            height,
+            dispose,
+            transparent,
+            palette: local.then(|| (0..768).map(|i| (i * 13 + 19) as u8).collect()),
+            buffer: pixels.into(),
+            ..Frame::default()
+        });
+    }
+    let bytes = encode(33, 11, &frames);
+    let reference = GifDecoder::new(Cursor::new(&bytes))
+        .unwrap()
+        .into_frames()
+        .map(|frame| frame.unwrap().into_buffer().into_raw());
+    let actual = decode(&bytes, usize::MAX).unwrap();
+    assert_eq!(actual.frame_count(), frames.len());
+    for (n, ((pixels, _), expected)) in actual.frames().zip(reference).enumerate() {
+        assert_eq!(pixels, expected, "frame {n}");
+    }
+}

@@ -14,6 +14,14 @@ from statistics import median
 CASES = ("status", "bands", "stripes", "distinct", "highlight", "unicode")
 BUILDS = ("baseline", "candidate")
 STAGES = ("prepare", "snapshot", "render", "readback", "total")
+RENDERERS = {"gl": "GskGLRenderer", "ngl": "GskNglRenderer", "vulkan": "GskVulkanRenderer"}
+GDK_DIAGNOSTICS = {
+    "gl": "opengl",
+    # GTK 4.14 has a separate unified renderer. On this path require a
+    # desktop GL context to compare glyph placement and colors with Vulkan.
+    "ngl": "opengl,gl-prefer-gl,gl-disable-gles",
+    "vulkan": "vulkan",
+}
 
 
 PTY_CASES = ("echo", "recolor", "column")
@@ -44,13 +52,59 @@ def digest(value):
     ).hexdigest()
 
 
+def egl_evidence(diagnostics):
+    # GTK 4.14 on Wayland reports NVIDIA on the EGL display. Its GLES
+    # shading language string does not include the vendor. Keep the whole
+    # display/context tuple so that offline verification can replay it.
+    lines = {line.strip().lstrip("*- ") for line in diagnostics.splitlines()}
+
+    def unique(prefix):
+        matching = [line for line in lines if line.startswith(prefix)]
+        if len(matching) != 1:
+            raise ValueError(f"Missing or ambiguous EGL evidence for {prefix}")
+        return matching[0]
+
+    api = unique("EGL API version")
+    vendor = unique("Vendor:")
+    device = unique("Device:")
+    backend = unique("Using OpenGL backend")
+    context = unique(("OpenGL ES version:", "OpenGL version:"))
+    glsl = unique("GLSL version:")
+    render_node = re.fullmatch(r"Device: /dev/dri/renderD(\d+), 226 \1", device)
+    if (
+        api != "EGL API version 1.5 found"
+        or vendor != "Vendor: NVIDIA"
+        or not render_node
+        or int(render_node[1]) < 128
+        or backend != "Using OpenGL backend EGL"
+    ):
+        raise ValueError("NVIDIA EGL hardware evidence missing")
+    es = re.fullmatch(r"OpenGL ES version: (3\.[012]) \(core\)", context)
+    desktop = re.fullmatch(r"OpenGL version: (4\.\d) \(core\)", context)
+    if es and glsl != f"GLSL version: OpenGL ES GLSL ES {es[1]}0":
+        raise ValueError("Inconsistent GLES versions")
+    if not es and (not desktop or glsl != f"GLSL version: {desktop[1]}0 NVIDIA"):
+        raise ValueError("NVIDIA GL context evidence missing")
+    return [api, vendor, device, backend, context, glsl]
+
+
 def device_evidence(diagnostics, backend):
-    if backend == "gl":
-        vendor = re.search(r"Vendor: (NVIDIA Corporation)", diagnostics)
-        version = re.search(r"GLSL version: ([^\n]*NVIDIA[^\n]*)", diagnostics)
-        if not vendor or not version:
-            raise ValueError("NVIDIA GL evidence missing")
-        return ["Vendor: " + vendor[1], "GLSL version: " + version[1].strip()]
+    if backend in ("gl", "ngl"):
+        if backend == "ngl" and "OpenGL ES" in diagnostics:
+            raise ValueError("The ngl comparison requires desktop GL")
+        # Reject conflicting contexts before reducing older GLX diagnostics
+        # to their two-line offline record. Identical repeats are harmless.
+        if re.search(r"llvmpipe|lavapipe|softpipe|software rasterizer", diagnostics, re.I):
+            raise ValueError("Software GL renderer detected")
+        vendors = {v.strip() for v in re.findall(r"\bVendor:([^\n]*)", diagnostics)}
+        versions = {v.strip() for v in re.findall(r"\bGLSL version:([^\n]*)", diagnostics)}
+        if vendors - {"NVIDIA Corporation", "NVIDIA"} or len(versions) > 1:
+            raise ValueError("Conflicting GL vendor or GLSL evidence")
+        if "NVIDIA Corporation" in vendors and versions:
+            version = versions.pop()
+            if "NVIDIA" in version:
+                return ["Vendor: NVIDIA Corporation", "GLSL version: " + version]
+        return egl_evidence(diagnostics)
     selected = re.findall(r"Using Vulkan device (\d+), queue (\d+)", diagnostics)
     if not selected or len(set(selected)) != 1:
         raise ValueError("Vulkan selected device is ambiguous")
@@ -82,7 +136,7 @@ def device_evidence(diagnostics, backend):
 
 
 def parse(stdout, stderr, backend, mode="scene"):
-    renderer = {"gl": "GskGLRenderer", "vulkan": "GskVulkanRenderer"}[backend]
+    renderer = RENDERERS[backend]
     if re.findall(r"gpu-renderer (\w+)", stdout) != [renderer]:
         raise ValueError("Missing or incorrect renderer")
     modes = re.findall(r"gpu-rebuild (true|false)", stdout)
@@ -142,7 +196,7 @@ def validate_record(record, backend, rebuild, pixels, mode="scene"):
     raw = {key: value for key, value in record.items() if key != "sha256"}
     if record.get("sha256") != digest(raw):
         raise ValueError("Raw record digest mismatch")
-    expected_renderer = {"gl": "GskGLRenderer", "vulkan": "GskVulkanRenderer"}[backend]
+    expected_renderer = RENDERERS[backend]
     if record["renderer"] != expected_renderer or record["rebuild"] is not rebuild:
         raise ValueError("Incorrect renderer or rebuild mode")
     if device_evidence("\n".join(record["evidence"]), backend) != record["evidence"]:
@@ -196,7 +250,7 @@ def verify(report):
     mode = report.get("mode", "scene")
     cases, _, stages = configuration(mode)
     if (
-        backend not in ("gl", "vulkan")
+        backend not in RENDERERS
         or report["trials"] < 2
         or len(report["pairs"]) != report["trials"]
     ):
@@ -310,9 +364,14 @@ def verify_files(paths):
             for row in report["rebuilt_candidate"]["samples"]
         }
         identity = report.get("mode", "scene"), report["binaries"], frames
-        if reference is not None and identity != reference:
+        if reference is not None and identity[:2] != reference[:2]:
+            raise ValueError("Backends used different binaries or modes")
+        if reference is not None and frames != reference[2]:
+            changed = [key for key, value in frames.items() if reference[2][key] != value]
+            case, index = changed[0]
             raise ValueError(
-                "Backends used different binaries or produced different pixels"
+                f"Backends produced different pixels in {len(changed)}/{len(frames)} "
+                f"frames, starting with {case} sample {index}"
             )
         reference = identity
     return results
@@ -356,7 +415,7 @@ FIXED_ARMS = ("full", "buffer", "strip")
 
 
 def parse_fixed(stdout, stderr, backend):
-    renderer = {"gl": "GskGLRenderer", "vulkan": "GskVulkanRenderer"}[backend]
+    renderer = RENDERERS[backend]
     if re.findall(r"gpu-renderer (\w+)", stdout) != [renderer]:
         raise ValueError("Incorrect fixed renderer")
     textures = re.findall(r"gpu-texture (\w+)", stdout)
@@ -386,7 +445,7 @@ def parse_fixed(stdout, stderr, backend):
 def validate_fixed(record, backend):
     if record["sha256"] != digest({k: v for k, v in record.items() if k != "sha256"}):
         raise ValueError("Fixed record digest mismatch")
-    renderer = {"gl": "GskGLRenderer", "vulkan": "GskVulkanRenderer"}[backend]
+    renderer = RENDERERS[backend]
     if record["renderer"] != renderer or record["texture"] not in (
         "GdkGLTexture",
         "GdkDmabufTexture",
@@ -413,7 +472,7 @@ def validate_fixed(record, backend):
 
 
 def verify_fixed(report):
-    if report.get("mode") != "fixed" or report["backend"] not in ("gl", "vulkan"):
+    if report.get("mode") != "fixed" or report["backend"] not in RENDERERS:
         raise ValueError("Incorrect fixed mode")
     if not re.fullmatch("[0-9a-f]{64}", report["binary"]):
         raise ValueError("Invalid fixed binary")
@@ -458,7 +517,7 @@ def collect_fixed(args, parser):
     env = dict(
         os.environ,
         GSK_RENDERER=args.backend,
-        GDK_DEBUG="opengl" if args.backend == "gl" else "vulkan",
+        GDK_DEBUG=GDK_DIAGNOSTICS[args.backend],
         GTK_A11Y="none",
     )
     for name in (
@@ -517,7 +576,10 @@ def main():
     )
     for build in BUILDS:
         parser.add_argument("--" + build, type=Path)
-    parser.add_argument("--backend", choices=("gl", "vulkan"))
+    parser.add_argument(
+        "--backend", choices=RENDERERS,
+        help="request an exact GSK renderer (ngl selects GTK 4.14 unified desktop GL)",
+    )
     parser.add_argument(
         "--fixed", action="store_true", help="isolate rendering and texture download"
     )
@@ -607,7 +669,7 @@ def main():
     env = dict(
         os.environ,
         GSK_RENDERER=args.backend,
-        GDK_DEBUG="opengl" if args.backend == "gl" else "vulkan",
+        GDK_DEBUG=GDK_DIAGNOSTICS[args.backend],
         GTK_A11Y="none",
     )
     if args.library_path:

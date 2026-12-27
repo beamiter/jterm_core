@@ -129,11 +129,12 @@ fn gpu_terminal_readback() {
 
 pub(super) fn hidden_renderer() -> (gtk4::Window, gtk4::gsk::Renderer, bool) {
     gtk4::init().unwrap();
-    let requested = std::env::var("GSK_RENDERER").expect("select gl or vulkan");
+    let requested = std::env::var("GSK_RENDERER").expect("select gl, ngl or vulkan");
     let expected = match requested.as_str() {
         "gl" => "GskGLRenderer",
+        "ngl" => "GskNglRenderer",
         "vulkan" => "GskVulkanRenderer",
-        _ => panic!("select gl or vulkan"),
+        _ => panic!("select gl, ngl or vulkan"),
     };
     let window = gtk4::Window::builder()
         .decorated(false)

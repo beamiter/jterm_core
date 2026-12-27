@@ -105,6 +105,9 @@ jobs:
           cargo run --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
             --example history_operation_baseline -- --viewport-eviction --viewport-held --smoke \
             > "$RUNNER_TEMP/organism-performance/viewport-eviction-held.csv"
+          cargo run --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
+            --example history_operation_baseline -- --viewport-scroll --smoke \
+            > "$RUNNER_TEMP/organism-performance/viewport-scroll.csv"
       - name: Preserve timing and workload receipts
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v7.0.1
@@ -295,6 +298,20 @@ jobs:
             runtime_shell::live_replacement_preserves_held_output_and_admitted_delivery \
             --test-threads=1 | tee "$log"
           grep -F '4 passed; 0 failed; 0 ignored;' "$log"
+          cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+            history_search::navigation::tests:: | tee "$output/gtk-search-navigation.log"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed;' "$output/gtk-search-navigation.log"
+          for probe in \
+            repeated_matches_on_one_page_only_move_the_selection \
+            missing_literal_yields_and_scans_the_entire_allowance \
+            replacement_query_cancels_pending_scan_and_keeps_latest_result \
+            finite_work_pause_continue_query_replace_and_source_revocation; do
+            log="$output/gtk-search-$probe.log"
+            xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo G_DEBUG=fatal-warnings \
+              cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+              -- --ignored --exact "history_search::tests::$probe" --nocapture --test-threads=1 | tee "$log"
+            grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          done
           xvfb-run -a cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib selection_joins_wide_wraps_in_live_and_archived_rows -- --ignored --test-threads=1 | tee "$output/gtk-selection.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-selection.log"
           # Exercise the actual GTK buffer/presentation copy path, not the synthetic differential adapter.
@@ -334,6 +351,7 @@ jobs:
           xvfb-run -a env GSK_RENDERER=cairo cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib glyph_admission_preserves_geometry_and_fails_closed_for_opaque_nodes -- --ignored --test-threads=1 | tee "$output/gtk-glyph-admission.log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$output/gtk-glyph-admission.log"
           for probe in \
+            single_row_history_scroll_recovers_the_same_dense_shapes \
             nonadjacent_dense_rows_share_only_matching_text_and_colors \
             padded_ascii_backgrounds_match_individual_fills_after_a_host_tag \
             dense_recolor_retains_untouched_glyphs_and_matches_reshaping \
@@ -351,11 +369,17 @@ jobs:
             cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
             -- --ignored --exact view::conceal_linear::synchronous_publication_reentry_and_later_mutations_fail_closed | tee "$log"
           grep -F '1 passed; 0 failed; 0 ignored;' "$log"
-          log="$output/gtk-grapheme-edit.log"
-          xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo G_DEBUG=fatal-warnings \
-            cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
-            -- --ignored --exact view::live_update_preserves_unchanged_buffer_rows_and_moves_the_caret | tee "$log"
-          grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          for probe in \
+            live_update_preserves_unchanged_buffer_rows_and_moves_the_caret \
+            sparse_cursor_preparation_reuses_native_metadata_until_host_mutation \
+            scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata \
+            scrolling_history_keeps_projected_rows_and_refreshes_changed_live_rows; do
+            log="$output/gtk-$probe.log"
+            xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo G_DEBUG=fatal-warnings \
+              cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib \
+              -- --ignored --exact "view::$probe" | tee "$log"
+            grep -F '1 passed; 0 failed; 0 ignored;' "$log"
+          done
           for renderer in cairo ngl; do
             log="$output/gtk-dense-rows-$renderer.log"
             xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER="$renderer" LIBGL_ALWAYS_SOFTWARE=1 cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib dense_rows_match_native_selection_find_and_scroll -- --ignored --test-threads=1 | tee "$log"

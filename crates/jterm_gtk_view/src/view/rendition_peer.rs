@@ -62,7 +62,7 @@ fn pixels(window: &gtk4::Window, frame: &CellFrame, selected: bool) -> Vec<u8> {
     let snapshot = gtk4::Snapshot::new();
     window.snapshot_child(&view.widget, &snapshot);
     let texture = window.renderer().unwrap().render_texture(
-        &snapshot.to_node().unwrap(),
+        snapshot.to_node().unwrap(),
         Some(&graphene::Rect::new(
             0.,
             0.,

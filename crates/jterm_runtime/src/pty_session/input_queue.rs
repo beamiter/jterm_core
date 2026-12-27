@@ -5,6 +5,28 @@ use std::{collections::VecDeque, num::NonZeroU16};
 pub(super) const INPUT_LIMIT: usize = 16 * 1024;
 pub(super) const WRITE_BATCH: usize = 4096;
 
+/// Append an already admitted input or reply. Take over large payloads,
+/// but keep a larger warm queue for bursts and never retain an oversized
+/// caller allocation. Small batches often share the queue with later events.
+#[inline]
+pub(super) fn append_batch(queue: &mut VecDeque<u8>, batch: Vec<u8>, limit: usize) {
+    debug_assert!(batch.len() <= limit - queue.len());
+    if batch.len() >= INPUT_LIMIT / 2
+        && queue.is_empty()
+        && queue.capacity() <= batch.capacity()
+        && batch.capacity() <= limit
+    {
+        *queue = batch.into();
+        return;
+    }
+    // The usual doubling strategy can overshoot the entire queue limit
+    // on the first append to a large, exactly sized batch.
+    if queue.capacity() - queue.len() < batch.len() && queue.capacity() > limit / 2 {
+        queue.reserve_exact(limit - queue.len());
+    }
+    queue.extend(batch);
+}
+
 // Keep the original contiguous payload batch and track opaque logical
 // boundaries separately. At most one metadata entry per pending byte; empty
 // events do not allocate anything. Only the oldest event can be partial.
@@ -46,23 +68,29 @@ impl InputQueue {
     }
 
     pub(super) fn clear(&mut self) {
+        self.consume_all();
+        // A cancelled burst of one-byte events can leave a large metadata
+        // table. Successful writes keep that storage for the next burst.
+        if self.lengths.capacity() > INPUT_LIMIT / std::mem::size_of::<InputRecord>() {
+            self.lengths = VecDeque::new();
+        }
+    }
+
+    fn consume_all(&mut self) {
         let pending = self.bytes.len();
         self.bytes.clear();
         self.lengths.clear();
         self.head_written = 0;
         self.charge.release(pending);
+        // A streamed paste can otherwise leave several ordinary queues'
+        // worth of storage in an idle session.
+        if self.bytes.capacity() > INPUT_LIMIT {
+            self.bytes = VecDeque::new();
+        }
     }
 
     pub(super) fn enqueue(&mut self, bytes: Vec<u8>) -> Result<(), String> {
-        self.enqueue_with_limit(bytes, INPUT_LIMIT)
-    }
-
-    pub(super) fn enqueue_with_limit(
-        &mut self,
-        bytes: Vec<u8>,
-        limit: usize,
-    ) -> Result<(), String> {
-        self.enqueue_record(bytes, limit, None)
+        self.enqueue_record(bytes, INPUT_LIMIT, None)
     }
 
     pub(super) fn enqueue_paste(
@@ -88,7 +116,7 @@ impl InputQueue {
             self.charge
                 .try_add(bytes.len(), false)
                 .map_err(|_| "process input queue full; event not accepted")?;
-            self.bytes.extend(bytes);
+            append_batch(&mut self.bytes, bytes, limit);
             self.lengths.push_back(InputRecord {
                 length,
                 paste_framing,
@@ -160,6 +188,15 @@ impl InputQueue {
         };
         let written = write(offer)?;
         assert!(written <= limit, "writer exceeded offered input prefix");
+        if written == self.len() {
+            // All logical boundaries were consumed, including any partial
+            // head. No per-record walk is necessary for the common drain.
+            self.consume_all();
+            return Ok(());
+        }
+        if written == 0 {
+            return Ok(());
+        }
         self.bytes.drain(..written);
         self.charge.release(written);
         let mut remaining = written;
@@ -182,6 +219,76 @@ mod tests {
     use super::*;
     use crate::process_input_budget::Budget;
     use std::sync::Arc;
+
+    #[test]
+    fn streamed_paste_uses_its_own_storage_and_drops_it_when_idle() {
+        let limit = u16::MAX as usize;
+        let budget = Arc::new(Budget::new(limit, 0));
+        for cancel in [false, true] {
+            let mut queue = InputQueue::with_charge(budget.empty_charge());
+            let mut paste = vec![b'x'; limit];
+            let framing = BracketedPasteFraming::SevenBit;
+            paste[..6].copy_from_slice(framing.opening());
+            paste[limit - 6..].copy_from_slice(framing.closing());
+            let first = paste.as_ptr();
+            queue.enqueue_paste(paste, limit, Some(framing)).unwrap();
+            assert_eq!(queue.bytes.as_slices().0.as_ptr(), first);
+            assert_eq!(budget.usage().reserved_bytes, limit);
+            queue
+                .flush(|chunk| {
+                    assert_eq!(chunk.as_ptr(), first);
+                    assert_eq!(chunk.len(), WRITE_BATCH);
+                    Ok(3)
+                })
+                .unwrap();
+            assert_eq!(queue.paste_repair().unwrap(), b"00~\x1b[201~");
+            if cancel {
+                queue.clear();
+            } else {
+                while !queue.is_empty() {
+                    let offset = limit - queue.len();
+                    queue
+                        .flush_partial(|bytes, prefix, remaining| {
+                            assert_eq!(bytes.as_ptr(), first.wrapping_add(offset));
+                            assert_eq!(usize::from(prefix.get()), offset);
+                            assert_eq!(remaining, limit - offset);
+                            Ok(bytes.len())
+                        })
+                        .unwrap();
+                }
+            }
+            assert_eq!(budget.usage().reserved_bytes, 0);
+            assert!(queue.bytes.capacity() <= INPUT_LIMIT);
+            assert!(queue.lengths.is_empty());
+            assert_eq!(queue.partial_remaining(), None);
+        }
+    }
+
+    #[test]
+    fn owned_batches_keep_a_warm_queue_and_refuse_excess_capacity() {
+        let mut queue = InputQueue::default();
+        let mut excess = Vec::with_capacity(INPUT_LIMIT * 8);
+        excess.resize(INPUT_LIMIT / 2, 1);
+        queue.enqueue(excess).unwrap();
+        assert!(queue.bytes.capacity() <= INPUT_LIMIT);
+        queue.enqueue(vec![2; INPUT_LIMIT / 2]).unwrap();
+        let storage = queue.bytes.as_slices().0.as_ptr();
+        while !queue.is_empty() {
+            queue.flush(|chunk| Ok(chunk.len())).unwrap();
+        }
+        queue.enqueue(vec![3; WRITE_BATCH]).unwrap();
+        assert_eq!(queue.bytes.as_slices().0.as_ptr(), storage);
+        queue.enqueue(vec![4; WRITE_BATCH]).unwrap();
+        assert_eq!(queue.bytes.as_slices().0.as_ptr(), storage);
+        queue
+            .flush(|chunk| {
+                assert_eq!(chunk, &[3; WRITE_BATCH]);
+                Ok(chunk.len())
+            })
+            .unwrap();
+        assert_eq!(queue.bytes, VecDeque::from([4; WRITE_BATCH]));
+        assert_eq!(queue.partial_remaining(), None);
+    }
 
     #[test]
     fn paste_repair_covers_every_partial_marker_and_excludes_opaque_records() {
@@ -280,6 +387,8 @@ mod tests {
         queue.clear();
         assert!(queue.is_empty());
         assert!(queue.lengths.is_empty());
+        assert_eq!(queue.lengths.capacity(), 0);
+        assert!(queue.bytes.capacity() <= INPUT_LIMIT);
         assert_eq!(full.0.len(), INPUT_LIMIT);
     }
 

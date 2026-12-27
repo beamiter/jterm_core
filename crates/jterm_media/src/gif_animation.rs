@@ -85,29 +85,49 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
         indices.resize(rect.width * rect.height, 0);
         decoder.read_into_buffer(&mut indices).ok()?;
-        let colors = palette(decoder.palette().ok()?, transparent);
-        let mut rgba = if let Some((index, clear)) = base {
-            let mut pixels = frames[index].0.clone();
-            if let Some(clear) = clear {
-                for row in clear.rows(&mut pixels, w as usize) {
-                    row.fill(0);
+        let rgb = decoder.palette().ok()?;
+        let colors = palette(rgb, transparent);
+        // A full frame can be written straight into its final allocation.
+        // Consult the previous canvas for transparency and missing palette
+        // entries. A pending Background clear needs the clipped path below.
+        let rgba = if full && !matches!(base, Some((_, Some(_)))) {
+            let pixels = indices.iter().map(|&n| colors[usize::from(n)]);
+            let frame: Vec<_> = match base {
+                Some((index, _)) if transparent.is_some() || rgb.len() < 256 * 3 => {
+                    let previous = frames[index].0.as_chunks::<4>().0;
+                    pixels
+                        .zip(previous)
+                        .map(|(color, &old)| if color[3] == 0 { old } else { color })
+                        .collect()
                 }
-            }
-            pixels
+                _ => pixels.collect(),
+            };
+            frame.into_flattened()
         } else {
-            vec![0; w as usize * h as usize * 4]
-        };
-        for (dst, src) in rect
-            .rows(&mut rgba, w as usize)
-            .zip(indices.chunks_exact(rect.width.max(1)))
-        {
-            for (pixel, &index) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src) {
-                let color = colors[usize::from(index)];
-                if color[3] != 0 {
-                    *pixel = color;
+            let mut rgba = if let Some((index, clear)) = base {
+                let mut pixels = frames[index].0.clone();
+                if let Some(clear) = clear {
+                    for row in clear.rows(&mut pixels, w as usize) {
+                        row.fill(0);
+                    }
+                }
+                pixels
+            } else {
+                vec![0; w as usize * h as usize * 4]
+            };
+            for (dst, src) in rect
+                .rows(&mut rgba, w as usize)
+                .zip(indices.chunks_exact(rect.width.max(1)))
+            {
+                for (pixel, &index) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src) {
+                    let color = colors[usize::from(index)];
+                    if color[3] != 0 {
+                        *pixel = color;
+                    }
                 }
             }
-        }
+            rgba
+        };
 
         base = match dispose {
             DisposalMethod::Any | DisposalMethod::Keep => Some((frames.len(), None)),

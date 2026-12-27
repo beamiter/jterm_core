@@ -140,10 +140,28 @@ pub(crate) enum ReaderPoll {
 const READY: i16 = libc::POLLIN | libc::POLLHUP | libc::POLLERR;
 
 pub(crate) fn poll_reader(fd: RawFd, shutdown: RawFd, timeout: i32) -> io::Result<ReaderPoll> {
-    let fds = poll_with([fd, shutdown], timeout, Instant::now, |fds, timeout| {
-        poll_kernel(fds, timeout)
-    })?;
+    let fds = poll_with(
+        [fd, shutdown],
+        libc::POLLIN,
+        timeout,
+        Instant::now,
+        |fds, timeout| poll_kernel(fds, timeout),
+    )?;
     Ok(fds.map_or(ReaderPoll::Timeout, |fds| reader_ready(&fds)))
+}
+
+/// Share the reader's EINTR deadline so the actor's writer rechecks
+/// cancellation and its stall timeout even under repeated signals.
+#[cfg(feature = "session-actor")]
+pub(crate) fn poll_writable(fd: BorrowedFd<'_>, timeout: i32) -> io::Result<i16> {
+    let fds = poll_with(
+        [fd.as_raw_fd()],
+        libc::POLLOUT,
+        timeout,
+        Instant::now,
+        |fds, timeout| poll_kernel(fds, timeout),
+    )?;
+    Ok(fds.map_or(0, |fds| fds[0].revents))
 }
 
 fn poll_kernel(fds: &mut [libc::pollfd], timeout: i32) -> io::Result<i32> {
@@ -167,6 +185,7 @@ fn poll_reader_and_child(
     };
     let fds = poll_with(
         [fd, shutdown, exit_notification.as_raw_fd()],
+        libc::POLLIN,
         timeout,
         Instant::now,
         |fds, timeout| poll_kernel(fds, timeout),
@@ -186,6 +205,7 @@ fn poll_ms(wait: Duration) -> i32 {
 
 fn poll_with<const N: usize>(
     descriptors: [RawFd; N],
+    events: i16,
     timeout: i32,
     mut now: impl FnMut() -> Instant,
     mut poll: impl FnMut(&mut [libc::pollfd; N], i32) -> io::Result<i32>,
@@ -194,7 +214,7 @@ fn poll_with<const N: usize>(
     let mut remaining = timeout;
     let mut fds = descriptors.map(|fd| libc::pollfd {
         fd,
-        events: libc::POLLIN,
+        events,
         revents: 0,
     });
     loop {
@@ -372,13 +392,13 @@ pub(crate) struct ObservedChild<'a> {
     pub exit_notification: Option<BorrowedFd<'a>>,
 }
 
-struct Hangup {
+pub(crate) struct Hangup {
     started: Instant,
     delay: Duration,
 }
 
 impl Hangup {
-    fn next(previous: Option<Self>, had_output: bool) -> Self {
+    pub(crate) fn next(previous: Option<Self>, had_output: bool) -> Self {
         // A reopened slave can write and close again between probes. Even
         // when one read batch ends in EIO, its bytes break the old hangup.
         if let Some(mut prior) = previous.filter(|_| !had_output) {
@@ -392,7 +412,7 @@ impl Hangup {
         }
     }
 
-    fn wait_ms(&self, now: Instant, limit: Option<Duration>) -> Option<i32> {
+    pub(crate) fn wait_ms(&self, now: Instant, limit: Option<Duration>) -> Option<i32> {
         let remaining = limit.map_or(self.delay, |limit| {
             limit.saturating_sub(now.duration_since(self.started))
         });
@@ -779,6 +799,7 @@ mod reader_poll_tests {
         let mut waits = Vec::new();
         let result = poll_with(
             [-1, -1],
+            libc::POLLIN,
             50,
             || start + Duration::from_micros(ticks.get() * 500),
             |_, ms| {
@@ -796,10 +817,54 @@ mod reader_poll_tests {
         assert!(waits.iter().all(|&ms| ms > 0));
     }
 
+    #[cfg(feature = "session-actor")]
+    #[test]
+    fn writer_poll_cannot_restart_a_deadline_after_interruptions() {
+        let start = Instant::now();
+        let elapsed = Cell::new(0);
+        let mut waits = Vec::new();
+        let result = poll_with(
+            [42],
+            libc::POLLOUT,
+            50,
+            || start + Duration::from_millis(elapsed.get()),
+            |fds, ms| {
+                assert_eq!(fds[0].events, libc::POLLOUT);
+                waits.push(ms);
+                elapsed.set(elapsed.get() + 17);
+                assert!(waits.len() <= 3);
+                interrupted()
+            },
+        )
+        .unwrap();
+        assert!(result.is_none());
+        assert_eq!(waits, [50, 33, 16]);
+    }
+
+    #[cfg(feature = "session-actor")]
+    #[test]
+    fn writer_poll_reports_writability_and_backpressure() {
+        use std::{io::Write, os::unix::net::UnixStream};
+        let (_peer, mut writer) = UnixStream::pair().unwrap();
+        writer.set_nonblocking(true).unwrap();
+        assert_ne!(poll_writable(writer.as_fd(), 0).unwrap() & libc::POLLOUT, 0);
+        let block = [0; 8192];
+        loop {
+            match writer.write(&block) {
+                Ok(0) => panic!("socket stopped accepting data without WouldBlock"),
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+        assert_eq!(poll_writable(writer.as_fd(), 0).unwrap(), 0);
+    }
+
     #[test]
     fn reader_poll_zero_still_polls_once_and_does_not_spin_on_eintr() {
         let mut calls = 0;
-        let result = poll_with([-1, -1], 0, Instant::now, |_, ms| {
+        let result = poll_with([-1, -1], libc::POLLIN, 0, Instant::now, |_, ms| {
             calls += 1;
             assert_eq!(calls, 1);
             assert_eq!(ms, 0);
@@ -815,6 +880,7 @@ mod reader_poll_tests {
             let mut calls = 0;
             let result = poll_with(
                 [-1, -1],
+                libc::POLLIN,
                 timeout,
                 || panic!("infinite wait must not read the clock"),
                 |fds, ms| {
@@ -841,6 +907,7 @@ mod reader_poll_tests {
         let mut waits = Vec::new();
         let result = poll_with(
             [-1, -1],
+            libc::POLLIN,
             50,
             || start + elapsed.get(),
             |fds, ms| {
@@ -864,7 +931,7 @@ mod reader_poll_tests {
 
     #[test]
     fn reader_poll_non_eintr_errors_are_not_timeout_or_eof() {
-        let error = match poll_with([-1, -1], 50, Instant::now, |_, _| {
+        let error = match poll_with([-1, -1], libc::POLLIN, 50, Instant::now, |_, _| {
             Err(std::io::Error::from_raw_os_error(libc::EINVAL))
         }) {
             Err(error) => error,

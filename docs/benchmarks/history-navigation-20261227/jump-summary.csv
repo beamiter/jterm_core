@@ -1,0 +1,13 @@
+corpus,rows,held,before_ns,after_ns,change
+ascii,40,false,2595,2624,+1.1%
+ascii,40,true,2597,2650,+2.0%
+ascii,128,false,19570,19489,-0.4%
+ascii,128,true,19487,19592,+0.5%
+mixed,40,false,8890,8881,-0.1%
+mixed,40,true,8936,8824,-1.3%
+mixed,128,false,28745,28023,-2.5%
+mixed,128,true,28611,28219,-1.4%
+styled,40,false,9835,9822,-0.1%
+styled,40,true,9682,9923,+2.5%
+styled,128,false,31565,32040,+1.5%
+styled,128,true,31253,31940,+2.2%

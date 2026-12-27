@@ -215,7 +215,7 @@ impl Session {
             self.fail_writer(error.clone());
             return Err(error);
         }
-        if !self.holding_replies && self.input_boundary.is_none() {
+        if self.input_boundary.is_none() {
             self.flush_replies();
         }
         Ok(true)
@@ -435,9 +435,46 @@ mod tests {
             .unwrap();
         assert_eq!(*output.lock().unwrap(), b"US");
         budget.store(1024, Ordering::Release);
+        session.poll().unwrap();
+        assert_eq!(*output.lock().unwrap(), b"US");
+        budget.store(2, Ordering::Release);
         session.drive().unwrap();
+        assert_eq!(*output.lock().unwrap(), b"USER");
+        assert!(!session.input_idle());
+        budget.store(1024, Ordering::Release);
+        session.poll().unwrap();
+        assert!(session.input_idle());
         let mut expected = b"USER".to_vec();
         expected.extend_from_slice(&read_response("secret", b"\x07"));
+        assert_eq!(*output.lock().unwrap(), expected);
+        session.close().unwrap();
+    }
+    #[test]
+    fn output_poll_retries_a_reply_blocked_just_after_the_raw_suffix() {
+        let (mut session, _, output, budget) = fixture();
+        let query = query(&mut session);
+        budget.store(2, Ordering::Release);
+        assert_eq!(session.write_transaction_chunk(b"USER").unwrap(), 2);
+        session
+            .reply_remote_clipboard_query(&query, Some("sample"))
+            .unwrap();
+        // The suffix is accepted, but no capacity remains for its reply.
+        budget.store(2, Ordering::Release);
+        assert_eq!(session.write_transaction_chunk(b"ER").unwrap(), 2);
+        assert_eq!(*output.lock().unwrap(), b"USER");
+        assert!(session.needs_write_retry());
+
+        budget.store(4, Ordering::Release);
+        session.poll().unwrap();
+        assert_eq!(*output.lock().unwrap(), b"USER\x1b]52");
+        assert_eq!(session.write(b"LATER").unwrap(), 0);
+        budget.store(1024, Ordering::Release);
+        session.poll_with_sync_capture(true).unwrap();
+        assert!(!session.needs_write_retry());
+        assert_eq!(session.write(b"LATER").unwrap(), 5);
+        let mut expected = b"USER".to_vec();
+        expected.extend_from_slice(&read_response("sample", b"\x07"));
+        expected.extend_from_slice(b"LATER");
         assert_eq!(*output.lock().unwrap(), expected);
         session.close().unwrap();
     }

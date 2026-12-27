@@ -26,27 +26,34 @@ outside its gutter. Strokes never contribute text runs or source anchors.
 Use `Vim9RenderWindow::indent_guide_rects` with that split's scroll offset
 before painting the cursor. A missing provider leaves the grid intact.
 
-Paint publication reuses the JSON already computed for frame comparison and
-size limits, adding only the numeric revision/protocol/sequence envelope at
-send time. Legacy full-frame hosts skip row-delta indexing; delta-capable
-hosts still seed exact row baselines on keyframes and clear them on fallback.
+Unwrapped source rows without selections or column guides reuse prepared
+paint runs while their text and styles stay unchanged. For delta-capable
+hosts the bridge encodes visible rows once, checks their exact byte lengths
+against the wire budget and assembles the full payload only when selected.
+Keyframes seed exact row baselines and fallback clears them. Legacy full-frame
+hosts skip row-delta indexing. See the
+[live cursor and decode measurements](../../docs/vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
+
 Popup text properties are indexed by source line and their type definitions
 are cached only for the current sample, so provider updates remain immediate.
 The [paired measurements](../../docs/vim9-paint-optimization-benchmark.json)
 separate serialization CPU from semantic-frame timing; neither measures GUI
 FPS or input-to-photon latency.
 
-LSP diagnostic columns decode each source line once before counting UTF-16
-units. Long lines no longer rescan their UTF-8 prefixes for every codepoint;
-combining marks still count separately, positions inside a surrogate pair
+The bridge probes Vim's native UTF-16 mode in `byteidxcomp()` and uses it
+when available. Older Vim 9 builds count decoded code points in one pass.
+Combining marks still count separately, positions inside a surrogate pair
 stay before that character, and positions past EOL clamp to the byte endpoint.
 `python3 -m unittest -v test_lsp_diagnostic_columns` from this directory checks
 the actual authenticated bridge and native Problems metadata with a local
 diagnostic-provider fixture, including long Unicode lines and buffer edits.
 
-Run `python3 runtime/vim9/benchmark_serialization.py` from the repository root
-to repeat the isolated CPU measurement against real captured Vim frames.
-The benchmark reports all alternating samples and excludes its warmup round.
+Run `python3 runtime/vim9/benchmark_lsp.py --samples 5` from the repository root
+to measure live diagnostic refreshes. The fixture reverses the provider order
+on each update and verifies every byte column. It excludes server latency.
+`python3 runtime/vim9/benchmark_serialization.py` repeats the historical
+envelope encoding comparison on frozen Vim frames. Add `--cursor-samples 64`
+to time initial paint and cursor moves through the current bridge.
 
 ## Requirements and loading
 
@@ -306,6 +313,12 @@ GUI colors. `ctermfg`, `ctermbg`, terminal escape sequences and terminal
 palettes are not consulted. Visual selection and supported Search/text-property
 highlights are already composed into the run style.
 
+Search and plugin pattern sampling preserves the bytes before each match.
+This keeps `^`, word boundaries and look-behind tied to Vim's original line.
+For search highlights, `smartcase` considers literal uppercase letters
+including accented characters and skips escapes such as `\V` and `\W`.
+Explicit `\c` and `\C` retain their Vim meanings.
+
 Native paint is driven by a separate 16 ms input/view coalescer. Buffer glyphs
 and syntax styles are cached per window and visible source line. Overlapping
 scrolls reuse unchanged lines; a changed buffer tick invalidates all cached
@@ -393,9 +406,13 @@ first byte rather than guessing a byte position from a visual column.
 
 At most 256 buffers and 256 diagnostics are published. Boolean
 `buffers_truncated` and `diagnostics_truncated` indicate omitted data;
-`buffers_omitted` and `diagnostics_omitted` supply counts. Payloads are trimmed
-below 900,000 bytes to leave room within the host's 1 MiB frame limit. Snapshots
-are coalesced at 40 ms, with a 750 ms reconciliation for changes such as direct
+`buffers_omitted` and `diagnostics_omitted` supply counts. The bridge budgets
+900,000 bytes before adding the transport envelope to leave room within the
+host's 1 MiB frame limit. It charges the exact UTF-8 bytes of escaped JSON
+rows as it removes them, keeping the longest diagnostic prefix that fits and
+favoring the active tab when the buffer list also needs trimming. See the
+[quickfix snapshot benchmark](../../docs/vim9-benchmark-integrity.md#large-quickfix-snapshots).
+Snapshots are coalesced at 40 ms, with a 750 ms reconciliation for changes such as direct
 plugin calls to `setqflist()`. Diagnostic work is cached by quickfix/location
 list id and changedtick, buffer identity/change tick, and LSP update events.
 
@@ -1060,6 +1077,13 @@ numbers, CursorLine and one/two windows. `--runtime /path/to/bridge.vim` compare
 an exported baseline. It reports ordered semantic ack/response latency and Vim
 CPU, not GUI FPS. See the [measured pipeline follow-up](../../docs/vim9-scroll-validation.md)
 for the workload, results and remaining display acceptance boundaries.
+
+`python3 runtime/vim9/benchmark_horizontal.py --offset 2400 --samples 64`
+uses protocol 9 and real `4zl` and `4zh` input. It measures ASCII, mixed
+Chinese and combining text, and Chinese-only lines separately. The repeated
+patterns keep the visible text identical across moves, so each sample checks
+the new source bytes and display positions of all four rows. Use
+`--runtime /path/to/bridge.vim` to repeat the run against a baseline.
 
 ## Primary references
 

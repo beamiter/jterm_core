@@ -17,6 +17,7 @@ const READ_TIMEOUT: Duration = Duration::from_millis(100);
 enum Rejection {
     Sequence,
     PacketSize,
+    Allocation,
     Overflow([usize; 2]),
 }
 
@@ -31,6 +32,24 @@ struct Buffer {
 }
 
 impl Buffer {
+    // Admission charges the entire logical ring. Grow the allocation with
+    // actual backlog so two nearly synchronized cursors do not cycle over
+    // several MiB to hold just a few packets.
+    fn reserve(&mut self, additional: usize) -> bool {
+        let needed = self.bytes.len() + additional;
+        let allocated = self.bytes.capacity();
+        if needed <= allocated {
+            return true;
+        }
+        let target = (allocated * 2)
+            .max(MAX_PACKET)
+            .max(needed)
+            .min(self.capacity);
+        self.bytes
+            .try_reserve_exact(target - self.bytes.len())
+            .is_ok()
+    }
+
     fn release(&mut self) {
         let Some(n) = self.cursor.iter().flatten().copied().min() else {
             // A history snapshot can keep the stream alive indefinitely.
@@ -61,7 +80,7 @@ impl Ingress {
     pub(super) fn open(capacity: usize) -> (Arc<Self>, StreamInput) {
         let source = Arc::new(Self {
             buffer: Mutex::new(Buffer {
-                bytes: VecDeque::with_capacity(capacity),
+                bytes: VecDeque::new(),
                 capacity,
                 high_water: 0,
                 rejection: None,
@@ -104,6 +123,8 @@ impl Ingress {
                 .cursor
                 .map(|offset| offset.map_or(0, |n| b.bytes.len() - n));
             Some(Rejection::Overflow(unread))
+        } else if !b.reserve(data.len()) {
+            Some(Rejection::Allocation)
         } else {
             None
         };
@@ -146,6 +167,10 @@ pub struct StreamInput {
 }
 
 impl StreamInput {
+    pub(super) fn ingress(&self) -> Arc<Ingress> {
+        self.source.clone()
+    }
+
     pub(super) fn audio_reader(&self) -> Self {
         let mut b = self.source.buffer.lock().unwrap();
         debug_assert!(self.index == 0 && b.cursor[1].is_none());
@@ -155,30 +180,26 @@ impl StreamInput {
             index: 1,
         }
     }
-}
 
-impl Drop for StreamInput {
-    fn drop(&mut self) {
-        if let Ok(mut b) = self.source.buffer.lock() {
-            b.cursor[self.index] = None;
-            b.release();
-        }
-    }
-}
-
-impl Read for StreamInput {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+    // Native consumers use the public timeout. The built-in workers have
+    // a supervisor that closes ingress on every exit and can wait for data
+    // without periodically waking to recheck a stop flag.
+    pub(super) fn read_packet(
+        &mut self,
+        out: &mut [u8],
+        timeout: Option<Duration>,
+    ) -> io::Result<usize> {
         if out.is_empty() {
             return Ok(0);
         }
         let buffer = self.source.buffer.lock().unwrap();
-        let (mut b, _) = self
-            .source
-            .ready
-            .wait_timeout_while(buffer, READ_TIMEOUT, |b| {
-                b.next.is_some() && b.cursor[self.index] == Some(b.bytes.len())
-            })
-            .unwrap();
+        let empty =
+            |b: &mut Buffer| b.next.is_some() && b.cursor[self.index] == Some(b.bytes.len());
+        let ready = &self.source.ready;
+        let mut b = match timeout {
+            Some(wait) => ready.wait_timeout_while(buffer, wait, empty).unwrap().0,
+            None => ready.wait_while(buffer, empty).unwrap(),
+        };
         let start = b.cursor[self.index].unwrap();
         let n = (b.bytes.len() - start).min(out.len()).min(MAX_PACKET);
         if n == 0 {
@@ -201,9 +222,50 @@ impl Read for StreamInput {
     }
 }
 
+impl Drop for StreamInput {
+    fn drop(&mut self) {
+        if let Ok(mut b) = self.source.buffer.lock() {
+            b.cursor[self.index] = None;
+            b.release();
+        }
+    }
+}
+
+impl Read for StreamInput {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        self.read_packet(out, Some(READ_TIMEOUT))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_readers_wait_past_the_native_timeout_and_wake_for_the_same_bytes() {
+        let (source, video) = Ingress::open(16);
+        let audio = video.audio_reader();
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            for mut input in [video, audio] {
+                let send = send.clone();
+                scope.spawn(move || {
+                    let mut block = [0; 8];
+                    let n = input.read_packet(&mut block, None);
+                    send.send((n, block)).unwrap();
+                });
+            }
+            let early = receive.recv_timeout(READ_TIMEOUT * 2);
+            let appended = source.append(1, b"both");
+            source.close();
+            assert!(appended && early.is_err());
+            for _ in 0..2 {
+                let (n, block) = receive.recv_timeout(Duration::from_secs(2)).unwrap();
+                assert_eq!(&block[..n.unwrap()], b"both");
+            }
+        });
+        assert_eq!(source.buffer.lock().unwrap().bytes.capacity(), 0);
+    }
 
     #[test]
     fn high_water_counts_retained_bytes_and_survives_clean_eof() {
@@ -345,5 +407,46 @@ mod tests {
         audio.read_to_end(&mut rest).unwrap();
         assert_eq!(&rest[..37], &[65; 37]);
         assert_eq!(&rest[37..], b"end");
+    }
+
+    #[test]
+    fn growing_a_wrapped_ring_preserves_cursors_and_the_exact_admitted_limit() {
+        let capacity = 3 * MAX_PACKET + 17;
+        let (source, mut video) = Ingress::open(capacity);
+        let mut audio = video.audio_reader();
+        assert_eq!(source.buffer.lock().unwrap().bytes.capacity(), 0);
+        assert_eq!(source.stats().capacity_bytes, capacity);
+
+        // Leave thirteen unread bytes near the end of the first allocation.
+        // The second packet wraps, then the third forces a grow with the two
+        // readers on opposite sides of the wrap.
+        let prefix = vec![1; MAX_PACKET - 7];
+        assert!(source.append(1, &prefix));
+        assert!(source.buffer.lock().unwrap().bytes.capacity() < capacity);
+        video.read_exact(&mut vec![0; prefix.len() - 13]).unwrap();
+        audio.read_exact(&mut vec![0; prefix.len()]).unwrap();
+        assert!(source.append(2, &[2; 37]));
+        audio.read_exact(&mut [0; 11]).unwrap();
+
+        let mut expected = vec![1; 13];
+        expected.extend([2; 37]);
+        for seq in 3..=5 {
+            let packet = vec![seq as u8; (capacity - expected.len()).min(MAX_PACKET)];
+            assert!(source.append(seq, &packet));
+            expected.extend(packet);
+        }
+        assert_eq!(expected.len(), capacity);
+        assert!(!source.append(6, b"x"));
+        let stats = source.stats();
+        assert_eq!(stats.high_water_bytes, capacity);
+        assert_eq!(stats.overflow_unread, Some([capacity, capacity - 24]));
+        let mut bytes = Vec::new();
+        video.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, expected);
+        bytes.clear();
+        audio.read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, expected[24..]);
+        assert_eq!(source.buffer.lock().unwrap().bytes.capacity(), 0);
+        assert_eq!(source.stats(), stats);
     }
 }

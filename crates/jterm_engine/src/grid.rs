@@ -4633,6 +4633,11 @@ impl TerminalGrid {
             // A wholly blank wrapped source contributes one selection cell.
             columns.start.max(1)
         } else {
+            // A shrink can clip the entire earlier growth span. Its original
+            // boundary survives, but there are no cells left to certify.
+            if padding.growth_start >= self.cols {
+                return;
+            }
             columns.start.max(padding.growth_start)
         };
         let floor = if active {

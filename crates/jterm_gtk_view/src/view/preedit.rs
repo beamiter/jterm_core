@@ -8,7 +8,14 @@ pub(super) struct Composition {
     label: gtk4::Label,
     caret: gtk4::DrawingArea,
     byte: Cell<Option<i32>>,
-    placed: Cell<Option<(i32, i32, i32, i32, i32)>>,
+    placed: Cell<Option<Placement>>,
+}
+
+#[derive(Clone, Copy)]
+struct Placement {
+    label: (i32, i32),
+    caret: (i32, i32),
+    height: i32,
 }
 
 // GtkIMContext reports Unicode characters. Pango addresses UTF-8 bytes.
@@ -120,12 +127,21 @@ impl Composition {
         let h = pixels(strong.height()).clamp(1, plane.height().max(1));
         let left = place(x, width, dx, 1, plane.width());
         let top = place(y, height, dy, h, plane.height());
-        let key = (left, top, dx, dy, h);
+        let placement = Placement {
+            label: (left, top),
+            caret: (left + dx, top + dy),
+            height: h,
+        };
+        let previous = self.placed.replace(Some(placement));
         // Called from after-paint too. Moving unchanged GtkFixed children
         // there would perpetually queue a new frame.
-        if self.placed.replace(Some(key)) != Some(key) {
+        if previous.is_none_or(|old| old.label != placement.label) {
             self.layer.move_(&self.label, left.into(), top.into());
+        }
+        if previous.is_none_or(|old| old.height != h) {
             self.caret.set_content_height(h);
+        }
+        if previous.is_none_or(|old| old.caret != placement.caret) {
             self.layer
                 .move_(&self.caret, (left + dx).into(), (top + dy).into());
         }

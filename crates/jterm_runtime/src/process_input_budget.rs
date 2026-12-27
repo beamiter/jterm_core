@@ -113,9 +113,12 @@ impl Charge {
             })
             .map_err(|pending| Full { pending, capacity })?;
         self.bytes += extra;
-        self.budget
-            .peak
-            .fetch_max(previous + extra, Ordering::Relaxed);
+        // A peak never falls. Avoid a read-modify-write on every admitted
+        // key once a larger burst has already been measured.
+        let current = previous + extra;
+        if current > self.budget.peak.load(Ordering::Relaxed) {
+            self.budget.peak.fetch_max(current, Ordering::Relaxed);
+        }
         Ok(())
     }
 
@@ -134,5 +137,41 @@ impl Charge {
 impl Drop for Charge {
     fn drop(&mut self) {
         self.release(self.bytes);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_admissions_and_releases_keep_the_high_water_mark() {
+        let budget = Arc::new(Budget::new(5_000, 1_000));
+        let users = std::thread::scope(|scope| {
+            let workers: [_; 4] = std::array::from_fn(|_| {
+                scope.spawn(|| {
+                    let mut charge = budget.empty_charge();
+                    for _ in 0..1_000 {
+                        charge.try_add(1, false).unwrap();
+                    }
+                    charge
+                })
+            });
+            workers.map(|worker| worker.join().unwrap())
+        });
+        assert_eq!(budget.usage().peak_reserved_bytes, 4_000);
+        let mut reply = budget.empty_charge();
+        assert!(reply.try_add(1, false).is_err());
+        assert!(reply.try_add(usize::MAX, true).is_err());
+        assert_eq!(budget.usage().reserved_bytes, 4_000);
+        reply.try_add(1_000, true).unwrap();
+        assert_eq!(budget.usage().peak_reserved_bytes, 5_000);
+        drop(users);
+        assert_eq!(budget.usage().reserved_bytes, 1_000);
+        reply.release(1_000);
+        reply.try_add(1, false).unwrap();
+        drop(reply);
+        assert_eq!(budget.usage().reserved_bytes, 0);
+        assert_eq!(budget.usage().peak_reserved_bytes, 5_000);
     }
 }

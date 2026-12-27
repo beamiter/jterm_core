@@ -570,6 +570,75 @@ fn viewport_pages(smoke: bool) {
     }
 }
 
+// Alternate between two viewport origins. A retained previous page must
+// keep its original rows when the next viewport is delivered.
+fn viewport_scroll(smoke: bool) {
+    println!("corpus,rows,delta,held,iterations,wall_ns,thread_cpu_ns,delivery_bytes,signature");
+    for (corpus, unit) in [
+        ("ascii", "main.rs:9912 error!"),
+        ("mixed", "界 e\u{301} ❄️ 🙂 🎁"),
+        (
+            "styled",
+            "\x1b[32mPASS\x1b[0m ✅ ok \x1b[34mfile.rs\x1b[0m ",
+        ),
+    ] {
+        let mut t = Terminal::new(4, 120).unwrap();
+        t.enable_grapheme_clusters();
+        for i in 0..360 {
+            t.feed(format!("{i:05} {}\r\n", unit.repeat(5)).as_bytes())
+                .unwrap();
+        }
+        let layout = t.history_layout_for_viewport().unwrap();
+        for rows in [16, 40, 128] {
+            for delta in [0, 1, 3, 8, rows] {
+                for held in [false, true] {
+                    let start = |i: usize| 5 + (i % 2) * delta;
+                    let read = |i| {
+                        t.projected_history_viewport_rows(&layout, start(i), rows)
+                            .unwrap()
+                    };
+                    for i in 0..4 {
+                        let page = read(i);
+                        let fresh = t.projected_history_page(&layout, start(i), rows).unwrap();
+                        assert_eq!(page.row_count, rows);
+                        assert_eq!(page.selection_text(0, 0, rows, 0).unwrap(), fresh.text);
+                        for row in 0..rows {
+                            assert_eq!(page.row(row), fresh.row(row));
+                            assert!(page.row_clusters(row).eq(fresh.row_clusters(row)));
+                        }
+                    }
+                    let iterations = if smoke {
+                        8
+                    } else if delta == rows {
+                        144
+                    } else if delta == 0 {
+                        2048
+                    } else {
+                        768
+                    };
+                    let mut signature = 0u64;
+                    let initial = read(0);
+                    let bytes = initial.retained_delivery_bytes();
+                    let mut previous = held.then_some(initial);
+                    let clock = OperationClock::start();
+                    for i in 0..iterations {
+                        let page = black_box(read(i + 1));
+                        signature = signature
+                            .wrapping_mul(17)
+                            .wrapping_add(page.row(0).unwrap().cells[4].character as u64);
+                        if held {
+                            previous = Some(page);
+                        }
+                    }
+                    let (wall, cpu) = clock.finish();
+                    black_box(previous);
+                    println!("{corpus},{rows},{delta},{held},{iterations},{wall},{cpu},{bytes},{signature}");
+                }
+            }
+        }
+    }
+}
+
 // Keep page capture and the boundary checksum outside the measured loop.
 fn copy_pages(smoke: bool, selection: bool) {
     let repetitions = if smoke { 2 } else { 64 };
@@ -669,6 +738,10 @@ fn copy_pages(smoke: bool, selection: bool) {
 
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|argument| argument == "--viewport-scroll") {
+        viewport_scroll(smoke);
+        return;
+    }
     let selection = std::env::args().any(|arg| arg == "--selection-text");
     if selection || std::env::args().any(|arg| arg == "--copy-offsets") {
         copy_pages(smoke, selection);

@@ -12,40 +12,61 @@ import struct
 import subprocess
 import sys
 
-from inline_media import packet
+from inline_media import packet, write_all
 
 MAGIC = b"\x89JTS\r\n\x1a\n"
 CHUNK_SIZE = 32768
 
 
 def probe(path, max_width, max_height):
+    if any(type(n) is not int or n < 2 for n in (max_width, max_height)):
+        raise ValueError("expected integer video bounds of at least two pixels")
     info = subprocess.check_output([
         "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries",
         "stream=codec_type,width,height:stream_disposition=attached_pic", "-of", "json",
         "-i", str(path),
     ], timeout=15)
-    streams = json.loads(info)["streams"]
-    video = next((s for s in streams if s["codec_type"] == "video"
+    result = json.loads(info)
+    streams = result.get("streams") if isinstance(result, dict) else None
+    if not isinstance(streams, list) or not all(
+            isinstance(s, dict) and isinstance(s.get("disposition", {}), dict) for s in streams):
+        raise ValueError("invalid ffprobe stream description")
+    video = next((s for s in streams if s.get("codec_type") == "video"
                   and not s.get("disposition", {}).get("attached_pic")), None)
-    if not video or min(video["width"], video["height"]) <= 0:
+    if not video or any(type(video.get(k)) is not int or video[k] <= 0 for k in ("width", "height")):
         raise ValueError("expected a video stream")
     width, height = video["width"], video["height"]
-    scale = min(1, max_width / width, max_height / height)
-    size = tuple(max(2, int(d * scale) // 2 * 2) for d in (width, height))
-    return size, any(s["codec_type"] == "audio" for s in streams)
+    # Keep an exact limiting dimension before rounding down for yuv420p.
+    if width > max_width or height > max_height:
+        if width * max_height >= height * max_width:
+            width, height = max_width, height * max_width // width
+        else:
+            width, height = width * max_height // height, max_height
+    size = tuple(max(2, d // 2 * 2) for d in (width, height))
+    return size, any(s.get("codec_type") == "audio" for s in streams)
 
 
-def encoder(path, size, fps, audio, av1, cluster_ms=100, av1_kbps=None):
-    # Map both streams onto one CFR presentation timeline. A late audio
-    # track gets silence, a late video track a held first picture.
-    w, h = size
-    if not 50 <= cluster_ms <= 500:
+def _validate_options(fps, av1, cluster_ms, av1_kbps):
+    if type(fps) is not int or not 1 <= fps <= 60:
+        raise ValueError("expected 1–60 fps")
+    if type(cluster_ms) is not int or not 50 <= cluster_ms <= 500:
         raise ValueError("cluster duration must be between 50 and 500 ms")
     if av1_kbps is not None:
         if not av1:
             raise ValueError("--av1-kbps requires --av1")
         if type(av1_kbps) is not int or not 128 <= av1_kbps <= 3500:
             raise ValueError("--av1-kbps must be between 128 and 3500")
+
+
+def encoder(path, size, fps, audio, av1, cluster_ms=100, av1_kbps=None):
+    # Map both streams onto one CFR presentation timeline. A late audio
+    # track gets silence, a late video track a held first picture.
+    w, h = size
+    _validate_options(fps, av1, cluster_ms, av1_kbps)
+    if any(type(d) is not int or not 2 <= d <= 1920 or d % 2 for d in size) or w * h > 1280 * 720:
+        raise ValueError("expected even dimensions within the JTS pixel budget")
+    if av1 and min(size) < 64:
+        raise ValueError("AV1 needs both dimensions >= 64")
     # Allow the first cluster to flush before pacing input in real time.
     burst = (cluster_ms + 200) / 1000
     args = [
@@ -85,6 +106,7 @@ def encoder(path, size, fps, audio, av1, cluster_ms=100, av1_kbps=None):
 
 def play(path, output, width=None, height=None, stretch=False, fps=24, max_width=640,
          max_height=360, mute=False, av1=False, cluster_ms=100, av1_kbps=None):
+    _validate_options(fps, av1, cluster_ms, av1_kbps)
     path = path.resolve(strict=True)
     if not path.is_file():
         raise ValueError("expected a regular local file")
@@ -96,14 +118,14 @@ def play(path, output, width=None, height=None, stretch=False, fps=24, max_width
         if size[0] > max_width or size[1] > max_height:
             raise ValueError("AV1 needs both dimensions >= 64 within the selected bounds")
     audio = has_audio and not mute
+    command = encoder(path, size, fps, audio, av1, cluster_ms, av1_kbps)
     prefix = MAGIC + struct.pack(">Q", secrets.randbits(64) or 1)
     header = prefix + struct.pack(">IHHBB", 0, *size, fps, int(audio) | (int(av1) << 1))
     opening = packet(header, width, height, stretch)
     # The encoder and terminal share a PTY. Some libraries (notably SVT)
     # bypass FFmpeg's log level and print enough lines to scroll the live
     # placement off screen. Report failure once, after the final envelope.
-    with subprocess.Popen(encoder(path, size, fps, audio, av1, cluster_ms, av1_kbps),
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
         try:
             # Encoder startup is outside the receiver's progress watchdog.
             # Send the opening with the first bytes, so a slow or failed
@@ -111,20 +133,27 @@ def play(path, output, width=None, height=None, stretch=False, fps=24, max_width
             chunk = proc.stdout.read1(CHUNK_SIZE)
             if not chunk:
                 raise ValueError("FFmpeg produced no stream")
-            output.write(opening)
+            write_all(output, opening)
             seq = 1
             while True:
-                output.write(packet(prefix + struct.pack(">I", seq) + chunk))
+                write_all(output, packet(prefix + struct.pack(">I", seq) + chunk))
                 output.flush()
                 if not chunk:
                     break
                 seq += 1
                 chunk = proc.stdout.read1(CHUNK_SIZE)
-            if proc.wait():
+            if proc.wait(timeout=5):
                 raise ValueError("FFmpeg could not stream the file")
         finally:
             if proc.poll() is None:
                 proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    # The output pipe may already be full when a terminal
+                    # disconnects. Do not wait forever for a graceful flush.
+                    proc.kill()
+                    proc.wait()
 
 
 def main():
@@ -149,7 +178,8 @@ def main():
         parser.error("expected 1–60 fps, width 2–1280 and height 2–720")
     try:
         play(args.pop("file"), sys.stdout.buffer, **args)
-        sys.stdout.buffer.write(b"\r\n")
+        write_all(sys.stdout.buffer, b"\r\n")
+        sys.stdout.buffer.flush()
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         parser.error(str(error))
 

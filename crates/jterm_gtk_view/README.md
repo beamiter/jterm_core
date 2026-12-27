@@ -189,6 +189,16 @@ need a single fill across the extra line spacing. Selection and copy
 metadata remain per row. See the [GTK refresh measurements](../../docs/benchmarks/gtk-refresh-20261217/README.md)
 and [NVIDIA GL and Vulkan results](../../docs/benchmarks/hardware-gsk-20261217/README.md).
 
+On GTK 4.14, the offscreen test panel also accepts `--backend ngl`.
+It checks for `GskNglRenderer` with desktop OpenGL and compares the
+result with Vulkan using the usual exact pixel checks. This option
+affects only the test process. The application keeps its normal renderer
+selection. On GTK 4.14.5 with NVIDIA, ngl and Vulkan agreed in all six
+panel modes. With the older GL renderer, the scene, PTY, Unicode and
+prompt comparisons showed color or glyph placement differences on both
+the reference and updated builds. The verifier still reports those
+differences as failures.
+
 For dense live ASCII rows whose text and style boundaries stay fixed,
 the view can reuse the previous frame's glyphs. Unchanged runs retain
 their GSK node identity. A different font, a new Pango context serial or
@@ -228,6 +238,30 @@ Run the [family input checks](../../tests/terminal-family/README.md#desktop-keyb
 with `--mode shell --suite paste` and `--mode shell --suite paste-refusal` on
 each GTK frontend built with this core. The Block, Unified and Chat views use
 the applications' existing PTY adapters.
+
+### Find terminal history
+
+Open **Find in retained history** from the terminal context menu. Enter a
+literal query and press Enter. **Older match** or F3 moves toward the start
+of the archive. **Newer match** or Shift+F3 retraces previously visited
+matches. Overlapping matches stay distinct, even across a soft wrap.
+The dialog remembers up to 256 matches within 512 KiB of shared window
+text. Use **Find** to start again at the latest output.
+
+Each scan yields to the main loop between windows of up to 64 rows. A
+single action can request up to 4,096 rows and scan up to 512 KiB. If the
+dialog pauses, choose **Continue search** to resume from that point.
+Navigating a visited match does not spend the remaining scan allowance.
+An append leaves the original results available. Clearing or evicting part
+of the search archive invalidates navigation and clears the old selection.
+Editing the query or closing the dialog cancels the search.
+The [history measurements](../../docs/benchmarks/history-navigation-20261227/README.md)
+cover the engine and the view's scheduling costs.
+
+Run the headless navigation checks with
+`cargo test --locked --lib history_search::navigation` in this crate.
+Add `--shared-runtime --ordinary-panes --history-search` to the native X11
+checks below to exercise both directions with keyboard and clipboard input.
 
 ### Native X11 checks
 

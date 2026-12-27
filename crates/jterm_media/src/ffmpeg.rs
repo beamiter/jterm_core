@@ -1,7 +1,14 @@
 //! Short, local files only. Pass bytes on an anonymous seekable descriptor
 //! (including MP4 with the sample table at EOF). No shell or media paths.
 #[cfg(target_os = "linux")]
-use crate::{frame_limit, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES};
+#[path = "ffmpeg_process.rs"]
+mod process;
+
+#[cfg(target_os = "linux")]
+use crate::{
+    audio::{read_pcm_block, FRAME_BYTES, RATE},
+    frame_limit, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES,
+};
 use crate::{InlineRaster, MAX_MEDIA_BYTES, MAX_MEDIA_PIXELS_BYTES};
 use std::path::PathBuf;
 #[cfg(target_os = "linux")]
@@ -10,9 +17,8 @@ use std::{
     io::{Read, Seek, Write},
     num::NonZeroU32,
     path::Path,
-    process::{ChildStdout, Command, Stdio},
-    thread,
-    time::{Duration, Instant},
+    process::{Command, Stdio},
+    time::Duration,
 };
 
 // Only the launch environment may select a tool directory. Never search
@@ -127,6 +133,9 @@ struct FileDecoder {
 const MAX_SECONDS: usize = 30;
 
 #[cfg(target_os = "linux")]
+const MAX_PCM_BYTES: usize = MAX_SECONDS * RATE * FRAME_BYTES;
+
+#[cfg(target_os = "linux")]
 impl FileDecoder {
     fn new(bytes: &[u8], format: &'static str, probe: PathBuf, decoder: PathBuf) -> Option<Self> {
         use rustix::fs::{memfd_create, MemfdFlags};
@@ -162,47 +171,17 @@ impl FileDecoder {
         Some(cmd)
     }
 
-    fn run(&self, cmd: &mut Command, cap: usize) -> Option<Vec<u8>> {
-        Self::run_with_reader(cmd, move |output| {
-            let mut data = Vec::new();
-            output.take(cap as u64 + 1).read_to_end(&mut data).ok()?;
-            (data.len() <= cap).then_some(data)
-        })
-    }
-
-    // Drain while polling, close on overflow, kill and reap on every error.
-    fn run_with_reader<T: Send + 'static>(
-        cmd: &mut Command,
-        read: impl FnOnce(ChildStdout) -> Option<T> + Send + 'static,
-    ) -> Option<T> {
-        // A failed device must never consume the fallback decoder's time.
-        let deadline = Instant::now() + Duration::from_secs(4);
-        let mut child = cmd.spawn().ok()?;
-        let output = child.stdout.take()?;
-        let reader = thread::Builder::new().spawn(move || read(output));
-        let success = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status.success(),
-                Ok(None) if reader.is_ok() && Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(4));
-                }
-                _ => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    break false;
-                }
-            }
-        };
-        let data = reader.ok()?.join().ok()??;
-        success.then_some(data)
-    }
-
     fn decode(mut self, budget: usize, mode: Acceleration) -> Option<Decoded> {
         let mut cmd = self.input(true)?;
         cmd.args(["-show_entries",
             "stream=index,codec_type,codec_name,width,height,avg_frame_rate:packet=stream_index,pts_time,duration_time",
             "-of", "compact=p=1:nk=0", "-i", "fd:"]);
-        let probe = String::from_utf8(self.run(&mut cmd, 512 * 1024)?).ok()?;
+        let probe = process::run(&mut cmd, |output| {
+            const CAP: usize = 512 * 1024;
+            let mut data = String::new();
+            output.take(CAP as u64 + 1).read_to_string(&mut data).ok()?;
+            (data.len() <= CAP).then_some(data)
+        })?;
         let mut video = None;
         let mut audio = false;
         for stream in probe.lines().filter(|s| s.starts_with("stream|")) {
@@ -275,17 +254,11 @@ impl FileDecoder {
             let cost = image
                 .as_ref()
                 .map_or(320 * 64 * 4, InlineRaster::retained_bytes);
-            let cap = budget.checked_sub(cost)?.min(MAX_SECONDS * 48_000 * 4);
-            let bytes = self.run(&mut cmd, cap)?;
-            if bytes.is_empty() || bytes.len() % 4 != 0 {
+            let cap = budget.checked_sub(cost)?.min(MAX_PCM_BYTES);
+            if cap < FRAME_BYTES {
                 return None;
             }
-            let pcm: Vec<_> = bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| i16::from_le_bytes(*p))
-                .collect();
+            let pcm = process::run(&mut cmd, |pipe| read_pcm(pipe, cap))?;
             image.or_else(|| waveform(&pcm))?.with_audio(pcm)?
         } else {
             image?
@@ -344,7 +317,31 @@ impl FileDecoder {
             "rawvideo",
             "pipe:1",
         ]);
-        Self::run_with_reader(&mut cmd, move |pipe| read_frames(pipe, stride, count))
+        process::run(&mut cmd, |pipe| read_frames(pipe, stride, count))
+    }
+}
+
+// Decode directly into the retained sample allocation. The one extra byte
+// makes overflow a partial stereo frame, even when the caller's budget
+// itself ends between samples.
+#[cfg(target_os = "linux")]
+fn read_pcm(pipe: impl Read, cap: usize) -> Option<Vec<i16>> {
+    let cap = cap / FRAME_BYTES * FRAME_BYTES;
+    let mut pipe = pipe.take(cap as u64 + 1);
+    let mut samples = Vec::with_capacity(cap / 2);
+    let mut block = [0; 8192];
+    loop {
+        let n = read_pcm_block(&mut pipe, &mut block).ok()?;
+        samples.extend(
+            block[..n]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| i16::from_le_bytes(*p)),
+        );
+        if n < block.len() {
+            return (!samples.is_empty()).then_some(samples);
+        }
     }
 }
 
@@ -373,7 +370,7 @@ fn display_size((w, h): (u32, u32), count: usize, audio: bool) -> Option<(u32, u
     if w.min(h) == 0 || w.max(h) > MAX_MEDIA_DIMENSION || w * h > 8_388_608 {
         return None;
     }
-    let pcm = if audio { MAX_SECONDS * 48_000 * 4 } else { 0 };
+    let pcm = if audio { MAX_PCM_BYTES } else { 0 };
     let pixels = (MAX_MEDIA_PIXELS_BYTES - pcm) / count / 4;
     for divisor in 1..=MAX_MEDIA_DIMENSION {
         let size = (w.div_ceil(divisor), h.div_ceil(divisor));
@@ -460,6 +457,43 @@ fn waveform(pcm: &[i16]) -> Option<InlineRaster> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stereo_pcm_survives_fragmented_reads_and_never_retains_a_prefix() {
+        let expected = [i16::MIN, 1, -2, i16::MAX, 0x1234, -0x5678];
+        let bytes: Vec<_> = expected.into_iter().flat_map(i16::to_le_bytes).collect();
+        for split in 0..=bytes.len() {
+            for spare in 0..FRAME_BYTES {
+                let pipe = bytes[..split].chain(&bytes[split..]);
+                assert_eq!(read_pcm(pipe, bytes.len() + spare).unwrap(), expected);
+            }
+        }
+        for cap in 0..bytes.len() {
+            assert!(read_pcm(bytes.as_slice(), cap).is_none());
+        }
+        for cut in [0, 1, 2, 3, 5, 6, 7, 9, 10, 11] {
+            assert!(read_pcm(&bytes[..cut], bytes.len()).is_none());
+        }
+        for spare in 0..FRAME_BYTES {
+            let mut pipe = bytes.as_slice().chain(bytes.as_slice());
+            assert!(read_pcm(&mut pipe, bytes.len() + spare).is_none());
+            assert_eq!(pipe.get_ref().1.len(), bytes.len() - 1);
+        }
+    }
+
+    #[test]
+    fn stereo_pcm_checks_one_extra_byte_at_a_block_boundary() {
+        let bytes = [0x93; 8192];
+        let expected = vec![i16::from_le_bytes([0x93; 2]); 4096];
+        assert_eq!(read_pcm(bytes.as_slice(), bytes.len()).unwrap(), expected);
+        let mut extra = bytes.as_slice().chain(bytes.as_slice());
+        assert!(read_pcm(&mut extra, bytes.len()).is_none());
+        assert_eq!(extra.get_ref().1.len(), bytes.len() - 1);
+        let mut expected = expected;
+        expected.extend([1, 2]);
+        let pipe = bytes.as_slice().chain([1, 0, 2, 0].as_slice());
+        assert_eq!(read_pcm(pipe, bytes.len() + 4).unwrap(), expected);
+    }
 
     #[test]
     fn raw_frames_require_exact_output_across_pipe_boundaries() {

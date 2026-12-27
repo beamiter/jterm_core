@@ -3894,7 +3894,9 @@ fn scrolling_keeps_existing_text_tags_and_moves_copy_and_caret_metadata() {
         let count = insertions.clone();
         move |_, _, _| count.set(count.get() + 1)
     });
-    for (direction, expected_insertions, first_new) in [(b'S', 3, 5), (b'T', 1, 0)] {
+    // Each gap, including its boundary newline, needs a single insertion.
+    // Scrolling up also repaints the non-adjacent cursor row.
+    for (direction, expected_insertions, first_new) in [(b'S', 2, 5), (b'T', 1, 0)] {
         let mut seed = String::from("\x1b[r\x1b[?25h\x1b[2 q");
         for row in 0..7 {
             use std::fmt::Write;
@@ -5761,7 +5763,9 @@ impl Presentation {
             return None;
         }
         let mut painted = Vec::with_capacity(new.len());
-        if new.len() > 1 {
+        // A single row needs the same cached archive shape and newline
+        // ownership as a longer run. Insert them in one GTK mutation.
+        if !new.is_empty() {
             scratch.text.clear();
             scratch.run_lengths.clear();
             for index in new {
@@ -5818,35 +5822,6 @@ impl Presentation {
                 tail,
                 !tail,
             );
-        } else {
-            for index in new {
-                if tail {
-                    self.conceal_trust.gate.insert(
-                        &self.buffer,
-                        &mut start,
-                        "\n",
-                        &[&self.tags.font],
-                    );
-                }
-                painted.push(paint_row(
-                    &self.buffer,
-                    &mut start,
-                    viewport.row(index),
-                    theme,
-                    &mut self.tags,
-                    viewport.caret(index),
-                    scratch,
-                    dense_context,
-                ));
-                if !tail {
-                    self.conceal_trust.gate.insert(
-                        &self.buffer,
-                        &mut start,
-                        "\n",
-                        &[&self.tags.font],
-                    );
-                }
-            }
         }
         let cache = &mut self.archive_shapes;
         self.tags.retire(
@@ -6676,32 +6651,6 @@ fn insert_formatted_rows(
     }
     debug_assert!(run_lengths.is_empty());
     debug_assert_eq!(position, *end);
-}
-
-fn paint_row(
-    buffer: &gtk4::TextBuffer,
-    end: &mut gtk4::TextIter,
-    source: RowSource<'_>,
-    theme: &PaintTheme<'_>,
-    tags: &mut PaintTags,
-    cursor: Option<Cursor>,
-    scratch: &mut RowPaintScratch,
-    dense_context: Option<&pango::Context>,
-) -> PresentedRow {
-    let mut row = prepare_row(
-        source,
-        theme,
-        tags,
-        cursor,
-        scratch,
-        dense_context,
-        DenseReuse::recent(&[]),
-    );
-    if row.has_prompt_runs() {
-        row.native_run_lengths = scratch.run_lengths.as_slice().into();
-    }
-    insert_prepared_row(buffer, end, &row, tags, scratch);
-    row
 }
 
 fn prepare_row(
@@ -8224,7 +8173,7 @@ fn palette_reuse_matches_full_rebuild_pixels_and_coordinates() {
                 let texture = window
                     .renderer()
                     .unwrap()
-                    .render_texture(&snapshot.to_node().unwrap(), None);
+                    .render_texture(snapshot.to_node().unwrap(), None);
                 gdk::TextureDownloader::new(&texture)
                     .download_bytes()
                     .0
@@ -9680,20 +9629,25 @@ fn sparse_cursor_preparation_reuses_native_metadata_until_host_mutation() {
     assert_eq!(styled(1), block_style);
     assert_eq!(styled(2), block_style);
     assert_eq!(buffer.cursor_position(), 1);
-    let fixed_space = || {
-        styled(3)
+    // Both the base font and the fixed-space override set fallback.
+    // Check the effective tag independently of GTK's enumeration order.
+    let fallback_tag = |offset| {
+        styled(offset)
             .into_iter()
-            .find(|tag| tag.is_fallback_set())
+            .filter(|tag| tag.is_fallback_set())
+            .max_by_key(|tag| tag.priority())
             .unwrap()
     };
-    let paper = fixed_space();
+    assert!(fallback_tag(0).is_fallback());
+    let paper = fallback_tag(3);
     assert!(!paper.is_fallback());
     terminal.feed(b"\x1b[1;4H").unwrap();
     publish(&terminal);
     assert_eq!(span_storage(), original);
     assert_eq!(buffer.cursor_position(), 3);
-    assert_ne!(fixed_space(), paper);
-    assert!(!fixed_space().is_fallback());
+    let cursor = fallback_tag(3);
+    assert_ne!(cursor, paper);
+    assert!(!cursor.is_fallback());
     assert_eq!(text(), unchanged);
 
     terminal.feed(b"\x1b[1 q\x1b[1;3H").unwrap();

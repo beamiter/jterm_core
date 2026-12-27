@@ -3274,7 +3274,7 @@ fn assert_durable_draft_queue_admission(eva: bool) {
     let id = snapshot.id.clone();
     let incarnation = snapshot.incarnation.clone();
     assert!(
-        snapshot.saved_draft == !eva
+        snapshot.saved_draft != eva
             && !snapshot.preparing
             && !snapshot.live
             && !snapshot.ownership_locked

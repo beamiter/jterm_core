@@ -1,15 +1,16 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
-use image::{
-    codecs::{jpeg::JpegDecoder, png::PngDecoder, webp::WebPDecoder},
-    metadata::LoopCount,
-    AnimationDecoder, ColorType, DynamicImage, ImageDecoder, ImageFormat, Limits,
-};
+use image::{ImageFormat, Limits};
+use image_webp::{LoopCount, WebPDecoder};
 pub use jterm_engine::terminal::{
     InlineRaster, RasterSample, Terminal, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES,
     MAX_MEDIA_PIXELS_BYTES,
 };
 use std::{io::Cursor, time::Duration};
+use zune_jpeg::{
+    zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
+    JpegDecoder,
+};
 
 mod apng;
 mod gif_animation;
@@ -40,12 +41,7 @@ pub fn decode_kitty_png(bytes: &[u8], width: u32, height: u32) -> Option<Vec<u8>
     if bytes.len() > MAX_MEDIA_BYTES {
         return None;
     }
-    let decoder = PngDecoder::with_limits(Cursor::new(bytes), image_limits()).ok()?;
-    if decoder.dimensions() != (width, height) {
-        return None;
-    }
-    frame_limit((width, height), MAX_MEDIA_BYTES)?;
-    read_rgba(decoder)
+    apng::poster(bytes, (width, height), MAX_MEDIA_BYTES)
 }
 
 /// Decode PNG/APNG, JPEG, GIF, WebP and VP8 WebM/IVF clips. Reject the whole file
@@ -58,41 +54,11 @@ pub fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     if bytes.starts_with(b"DKIF") || bytes.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) {
         return video::decode(bytes, budget);
     }
-    let limits = image_limits();
-    let reader = Cursor::new(bytes);
     match image::guess_format(bytes).ok()? {
         ImageFormat::Gif => gif_animation::decode(bytes, budget),
-        ImageFormat::Png => {
-            let decoder = PngDecoder::with_limits(reader, limits).ok()?;
-            if decoder.is_apng().ok()? {
-                let size = decoder.dimensions();
-                if matches!(decoder.color_type(), ColorType::Rgb8 | ColorType::Rgba8) {
-                    drop(decoder);
-                    apng::decode(bytes, size, budget)
-                } else {
-                    animation(decoder.apng().ok()?, size, budget)
-                }
-            } else {
-                still(decoder, budget, read_rgba)
-            }
-        }
-        ImageFormat::WebP => {
-            let mut decoder = WebPDecoder::new(reader).ok()?;
-            decoder.set_limits(limits).ok()?;
-            if decoder.has_animation() {
-                let size = decoder.dimensions();
-                animation(decoder, size, budget)
-            } else {
-                // WebP already needs a full-size scratch canvas during decode.
-                // Defer RGB expansion until that canvas has been released.
-                still(decoder, budget, image_rgba)
-            }
-        }
-        ImageFormat::Jpeg => {
-            let mut decoder = JpegDecoder::new(reader).ok()?;
-            decoder.set_limits(limits).ok()?;
-            still(decoder, budget, read_rgba)
-        }
+        ImageFormat::Png => apng::decode(bytes, budget),
+        ImageFormat::WebP => webp(bytes, budget),
+        ImageFormat::Jpeg => jpeg(bytes, budget),
         _ => None,
     }
 }
@@ -105,50 +71,103 @@ fn frame_limit((width, height): (u32, u32), budget: usize) -> Option<usize> {
     (limit > 0).then_some(limit.min(MAX_MEDIA_FRAMES))
 }
 
-fn still<D: ImageDecoder>(
-    decoder: D,
-    budget: usize,
-    read: fn(D) -> Option<Vec<u8>>,
-) -> Option<InlineRaster> {
-    let (w, h) = decoder.dimensions();
+fn jpeg(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
+    // Borrow the compressed file. Older zune versions select the YCbCr
+    // converter while parsing the headers, so request RGBA up front.
+    let options = DecoderOptions::default()
+        .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_strict_mode(false)
+        .set_max_width(MAX_MEDIA_DIMENSION as usize)
+        .set_max_height(MAX_MEDIA_DIMENSION as usize);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder.decode_headers().ok()?;
+    let (width, height) = decoder.dimensions()?;
+    let (w, h) = (width as u32, height as u32);
     frame_limit((w, h), budget)?;
-    InlineRaster::new(w, h, read(decoder)?)
+    let channels = match decoder.input_colorspace()? {
+        ColorSpace::YCbCr | ColorSpace::Luma | ColorSpace::RGBA => 4,
+        input => {
+            // Match image's packed output for native RGB, CMYK and YCCK.
+            // zune 0.5.15 uses a three-byte stride for CMYK and YCCK.
+            let color = if input == ColorSpace::LumaA {
+                input
+            } else {
+                ColorSpace::RGB
+            };
+            decoder = JpegDecoder::new_with_options(
+                ZCursor::new(bytes),
+                options.jpeg_set_out_colorspace(color),
+            );
+            color.num_components()
+        }
+    };
+    let pixels = width * height;
+    let mut rgba = vec![0; pixels * 4];
+    decoder.decode_into(&mut rgba[..pixels * channels]).ok()?;
+    expand_to_rgba(&mut rgba, channels)?;
+    InlineRaster::new(w, h, rgba)
 }
 
-fn image_rgba(decoder: impl ImageDecoder) -> Option<Vec<u8>> {
-    Some(
-        DynamicImage::from_decoder(decoder)
-            .ok()?
-            .into_rgba8()
-            .into_raw(),
-    )
+fn webp(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
+    // At a chunk boundary the decoder can mistake a truncated animation
+    // for a shorter, complete one. Require all bytes promised by RIFF.
+    let size = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
+    let bytes = bytes.get(..size.checked_add(8)?)?;
+    let mut decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
+    decoder.set_memory_limit(image_limits().max_alloc?.try_into().ok()?);
+    let (w, h) = decoder.dimensions();
+    let limit = frame_limit((w, h), budget)?;
+    let animated = decoder.is_animated();
+    // The RIFF scan already counted all frames. Reject before allocating
+    // any canvases, including when the last frame alone exceeds the budget.
+    let count = if animated {
+        decoder.num_frames() as usize
+    } else {
+        1
+    };
+    if count == 0 || count > limit {
+        return None;
+    }
+    let plays = match decoder.loop_count() {
+        LoopCount::Forever => None,
+        LoopCount::Times(n) => Some(n.into()),
+    };
+    let len = decoder.output_buffer_size()?;
+    let rgba_len = w as usize * h as usize * 4;
+    let mut frames = Vec::with_capacity(count);
+    for _ in 0..count {
+        let mut rgba = vec![0; if animated { rgba_len } else { len }];
+        let delay = if animated {
+            decoder.read_frame(rgba.get_mut(..len)?).ok()?
+        } else {
+            // A lossless RGB still needs a temporary RGBA canvas. Wait
+            // until the decoder releases it before expanding the result.
+            decoder.read_image(&mut rgba).ok()?;
+            rgba.reserve_exact(rgba_len.checked_sub(len)?);
+            rgba.resize(rgba_len, 0);
+            0
+        };
+        if !decoder.has_alpha() {
+            expand_to_rgba(&mut rgba, 3)?;
+        }
+        frames.push((rgba, Duration::from_millis(u64::from(delay.max(10)))));
+    }
+    InlineRaster::from_frames(w, h, frames, plays)
 }
 
-fn read_rgba(decoder: impl ImageDecoder) -> Option<Vec<u8>> {
-    match decoder.color_type() {
-        ColorType::Rgb8 => expand(decoder, |[r, g, b]| [r, g, b, 255]),
-        ColorType::L8 => expand(decoder, |[l]| [l, l, l, 255]),
-        ColorType::La8 => expand(decoder, |[l, a]| [l, l, l, a]),
-        _ => image_rgba(decoder),
+// Expand packed 8-bit L, LA, RGB or RGBA from the start of the final allocation.
+fn expand_to_rgba(rgba: &mut [u8], channels: usize) -> Option<()> {
+    match channels {
+        1 => expand_pixels(rgba, |[l]| [l, l, l, 255]),
+        2 => expand_pixels(rgba, |[l, a]| [l, l, l, a]),
+        3 => expand_pixels(rgba, |[r, g, b]| [r, g, b, 255]),
+        4 => Some(()),
+        _ => None,
     }
 }
 
-// Both callers have already checked the final RGBA size against their budget.
-// Decode into the start of that allocation. Read complete blocks back to
-// front before expanding them so no write overwrites an unread channel.
-fn expand<const C: usize>(
-    decoder: impl ImageDecoder,
-    pixel: impl Fn([u8; C]) -> [u8; 4],
-) -> Option<Vec<u8>> {
-    let (w, h) = decoder.dimensions();
-    let end = w as usize * h as usize;
-    let mut rgba = vec![0; end * 4];
-    decoder.read_image(&mut rgba[..end * C]).ok()?;
-
-    expand_pixels(&mut rgba, pixel)?;
-    Some(rgba)
-}
-
+// Read complete blocks back to front before expanding them so no write
+// overwrites an unread channel.
 fn expand_pixels<const C: usize>(
     rgba: &mut [u8],
     pixel: impl Fn([u8; C]) -> [u8; 4],
@@ -169,32 +188,6 @@ fn expand_pixels<const C: usize>(
         rgba[i * 4..][..4].copy_from_slice(&pixel(src));
     }
     Some(())
-}
-
-fn animation<'a>(
-    decoder: impl AnimationDecoder<'a>,
-    size: (u32, u32),
-    budget: usize,
-) -> Option<InlineRaster> {
-    let limit = frame_limit(size, budget)?;
-    let plays = match decoder.loop_count() {
-        LoopCount::Infinite => None,
-        LoopCount::Finite(n) => Some(n),
-    };
-    let mut frames = Vec::new();
-    for frame in decoder.into_frames() {
-        if frames.len() == limit {
-            return None;
-        }
-        let frame = frame.ok()?;
-        let delay = Duration::from(frame.delay()).max(Duration::from_millis(10));
-        let pixels = frame.into_buffer();
-        if pixels.dimensions() != size {
-            return None;
-        }
-        frames.push((pixels.into_raw(), delay));
-    }
-    InlineRaster::from_frames(size.0, size.1, frames, plays)
 }
 
 #[cfg(feature = "ffmpeg")]

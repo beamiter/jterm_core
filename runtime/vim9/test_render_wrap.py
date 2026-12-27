@@ -268,6 +268,34 @@ class RenderWrapTests(unittest.TestCase):
                   skipcol=window["skipcol"] + 1, lines=1, ok=False)
         self.assert_screen()
 
+    def test_smoothscroll_retargets_parts_when_the_same_lines_fill_the_sample(self):
+        e = self.editor
+        e.ex("set nonumber norelativenumber signcolumn=no scrolloff=0")
+        e.ex("call setline(1,map(range(1,70),{_,n -> printf('%04d-', n) .. repeat('0123456789', 11)})) | normal! gg")
+        frame = self.native()
+        # A 33-column window shows four rows per line. Once both margins
+        # fill, successive samples can have the same first and last buffer
+        # lines while every screen row points at a different source range.
+        seen = {}
+        for distance in (9, 1, 1, -1, -1):
+            window = self.window(frame)
+            source = {key: window[key] for key in
+                      ("window", "buffer", "changedtick", "topline", "leftcol", "skipcol")}
+            e.request("scroll_view", lines=distance, **source)
+            frame, _ = self.assert_screen()
+            window = self.window(frame)
+            self.assertEqual(window["scroll_rows"], distance)
+            edges = window["overscan"]
+            bounds = (edges[0]["line"], edges[-1]["line"])
+            seen.setdefault(bounds, set()).add((edges[0]["part"], edges[-1]["part"]))
+            for edge in edges:
+                text = f'{edge["line"]:04d}-' + "0123456789" * 11
+                width = window["view"]["columns"]
+                start = edge["part"] * width
+                actual = "".join(run["text"] for run in edge["runs"] if run["line"] == edge["line"])
+                self.assertEqual(actual, text[start:start + width], (distance, edge["row"]))
+        self.assertTrue(any(len(parts) > 1 for parts in seen.values()))
+
     def test_visual_rows_search_and_eob_fillchars_match_vim(self):
         e = self.editor
         e.ex("set fillchars=eob:\\  hlsearch | let @/ = 'cd'")

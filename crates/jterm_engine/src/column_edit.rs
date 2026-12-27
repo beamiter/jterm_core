@@ -29,7 +29,8 @@ pub(crate) fn prepare_column_edit(
         return None;
     }
     let horizontal_scroll = intermediates == b" " && matches!(command, '@' | 'A');
-    if !horizontal_scroll && !(intermediates == b"'" && matches!(command, '}' | '~')) {
+    let insert_or_delete = intermediates == b"'" && matches!(command, '}' | '~');
+    if !horizontal_scroll && !insert_or_delete {
         return None;
     }
     let margins = screen.horizontal_margins();

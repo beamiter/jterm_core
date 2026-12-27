@@ -7,6 +7,12 @@ from tempfile import TemporaryDirectory
 
 panel = runpy.run_path(str(Path(__file__).with_name("gtk-gpu-panel.py")))
 GL = "Vendor: NVIDIA Corporation\nGLSL version: 4.60 NVIDIA"
+EGL = """EGL API version 1.5 found
+ - Vendor: NVIDIA
+ - Device: /dev/dri/renderD129, 226 129
+Using OpenGL backend EGL
+OpenGL ES version: 3.2 (core)
+* GLSL version: OpenGL ES GLSL ES 3.20"""
 VK = (
     "Vulkan Device 0:\n    llvmpipe (CPU)\n    Vendor ID: 0x10005u\n"
     "Vulkan Device 3:\n    NVIDIA Example (Discrete GPU)\n    Vendor ID: 0x10DEu\n"
@@ -19,7 +25,11 @@ def seal(row):
 
 
 def fixture(backend="gl", pixel=0):
-    name = "GskGLRenderer" if backend == "gl" else "GskVulkanRenderer"
+    name = {
+        "gl": "GskGLRenderer",
+        "ngl": "GskNglRenderer",
+        "vulkan": "GskVulkanRenderer",
+    }[backend]
     stdout = f"test example ... gpu-renderer {name}\ngpu-rebuild false\n" + "\n".join(
         f"gpu-sample {case} {i} 1 2 3 {i} {pixel + i:016x}"
         for case in panel["CASES"]
@@ -46,8 +56,62 @@ def fixture(backend="gl", pixel=0):
 
 
 class PanelTests(unittest.TestCase):
+    def test_legacy_gl_evidence_rejects_conflicts_before_recording(self):
+        for backend in ("gl", "ngl"):
+            # Multiple contexts may report the same vendor and GLSL string.
+            repeated = GL + "\n - Vendor: NVIDIA Corporation\n* GLSL version: 4.60 NVIDIA"
+            self.assertEqual(panel["device_evidence"](repeated, backend), GL.splitlines())
+            for other in (
+                "Renderer: llvmpipe (LLVM 17.0.0, 256 bits)",
+                "Renderer: Software Rasterizer",
+                " - Vendor: Mesa Project",
+                "* GLSL version: 3.30",
+                "* GLSL version: 4.50 NVIDIA",
+            ):
+                for log in (GL + "\n" + other, other + "\n" + GL):
+                    with self.subTest(backend=backend, log=log), self.assertRaises(ValueError):
+                        panel["device_evidence"](log, backend)
+
+    def test_ngl_requires_its_own_renderer_and_desktop_gl_context(self):
+        data = fixture("ngl")
+        panel["verify"](data)
+        with self.assertRaisesRegex(ValueError, "desktop GL"):
+            panel["device_evidence"](EGL, "ngl")
+        for renderer in ("GskGLRenderer", "GskVulkanRenderer", "GskCairoRenderer"):
+            row = data["pairs"][0]["candidate"]
+            row["renderer"] = renderer
+            seal(row)
+            with self.subTest(renderer=renderer), self.assertRaisesRegex(ValueError, "renderer"):
+                panel["verify"](data)
+
+    def test_gtk_414_wayland_egl_evidence_survives_offline_verification(self):
+        desktop = EGL.replace(" ES version: 3.2", " version: 4.6").replace(
+            "OpenGL ES GLSL ES 3.20", "4.60 NVIDIA"
+        )
+        for log in (EGL, desktop):
+            # GDK may initialize more than one context on the same display.
+            record = panel["device_evidence"](log + "\n" + log, "gl")
+            self.assertEqual(len(record), 6)
+            self.assertEqual(panel["device_evidence"]("\n".join(record), "gl"), record)
+
+    def test_incomplete_or_conflicting_egl_evidence_is_rejected(self):
+        lines = EGL.splitlines()
+        for log in [
+            *("\n".join(lines[:i] + lines[i + 1 :]) for i in range(len(lines))),
+            EGL.replace("NVIDIA", "Mesa Project"),
+            EGL.replace("226 129", "226 128"),
+            EGL.replace("renderD129", "card0"),
+            EGL.replace("GLSL ES 3.20", "GLSL ES 3.00"),
+            EGL + "\n - Device: /dev/dri/renderD128, 226 128",
+            EGL + "\n - Vendor: Mesa Project",
+            EGL + "\n* GLSL version: 3.30",
+            EGL + "\nRenderer: llvmpipe (LLVM 17.0.0, 256 bits)",
+        ]:
+            with self.subTest(log=log), self.assertRaises(ValueError):
+                panel["device_evidence"](log, "gl")
+
     def test_complete_pairs_and_phase_summary(self):
-        for backend in ("gl", "vulkan"):
+        for backend in ("gl", "ngl", "vulkan"):
             result = panel["verify"](fixture(backend))
             self.assertEqual(
                 result["status"]["candidate"]["total"], {"p50_ns": 15.5, "p95_ns": 24}
@@ -115,7 +179,15 @@ class PanelTests(unittest.TestCase):
                 write(path)
             self.assertEqual(set(panel["verify_files"](paths)), {"gl", "vulkan"})
             write(paths[1], offset=1)
-            with self.assertRaisesRegex(ValueError, "different pixels"):
+            with self.assertRaisesRegex(
+                ValueError, "different pixels in 120/120 .*status sample 0"
+            ):
+                panel["verify_files"](paths)
+            report = fixture("vulkan")
+            report["binaries"]["candidate"] = "d" * 64
+            report["summary"] = panel["verify"](report)
+            paths[1].write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, "different binaries"):
                 panel["verify_files"](paths)
             write(paths[1], corrupt=True)
             with self.assertRaisesRegex(ValueError, "summary"):

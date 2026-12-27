@@ -301,7 +301,11 @@ partial results and failures are reported. No recursive I/O runs in a render
 callback, snapshots share immutable file lists, and ranking is recalculated
 only when the query or index changes. Broad queries select the best candidates
 before sorting the displayed results (at most 256), retaining the same filename
-priority and deterministic order without sorting every matching path.
+priority and deterministic order without sorting every matching path. The
+ranker checks that query characters occur in order before scoring a path.
+Once the displayed results all have filename matches, lower-priority
+directory-only matches can be skipped. See the [reproducible Quick Open and
+paint measurements](vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
 Install ripgrep for Quick Open.
 
 Quick Open also accepts `path:line[:byte-column]`, including fuzzy paths such as
@@ -741,6 +745,13 @@ without blocking a UI thread. Commands are bounded to 64 KiB, incoming frames
 to 1 MiB, and outstanding requests to 64. Commands are never replayed into a
 replacement editor after disconnection. Errors are visible in the snapshot;
 `clear_error()` dismisses them.
+
+After resizing the PTY, a host can send `editor.send(Vim9Command::Snapshot)?`
+once for the latest dimensions. On some Vim 9.1 builds a resize signal can
+remain pending while Vim waits for input. This read-only channel request
+lets Vim process the new geometry without injecting keys. The local
+`editor.snapshot()` call only reads the worker's cache. Wait for a paint
+frame matching the resized grid before using its coordinates for input.
 
 For a native Quick Open picker, create `Vim9ProjectIndex::start(editor.root())`
 when the picker is first requested. `snapshot()` cheaply clones an immutable

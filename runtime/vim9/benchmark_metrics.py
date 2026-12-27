@@ -99,3 +99,59 @@ def scroll_frame_matches(
         if type(ack) is not int or ack != request_id:
             return False
     return True
+
+
+def check_horizontal_frame(
+    frame: Mapping[str, Any],
+    pattern: str,
+    leftcol: int,
+    source_rows: int,
+    previous: Mapping[str, Any] | None = None,
+) -> None:
+    """Check all four-cell repeats of the horizontal benchmark in source order."""
+    windows = _window_map(frame)
+    if (not frame.get("supported") or not windows or len(windows) != 1
+            or frame.get("window") not in windows):
+        raise AssertionError("Expected one native Vim window")
+    window = windows[frame["window"]]
+    width = window["view"]["columns"]
+    keys = ("buffer", "changedtick", "view", "leftcol", "topline", "line_count", "textoff")
+    if (any(window[key] != frame[key] for key in keys)
+            or window["leftcol"] != leftcol or window["topline"] != 1
+            or window["line_count"] != source_rows or width != 120 or window["textoff"] != 0):
+        raise AssertionError("Unexpected horizontal viewport")
+    if previous is not None:
+        if (frame["revision"] <= previous["revision"]
+                or any(frame[key] != previous[key] for key in
+                       ("window", "buffer", "changedtick", "view", "rows", "columns"))):
+            raise AssertionError("Horizontal scroll did not retain the expected source")
+    if frame["event"] == "render_delta":
+        if previous is None or frame.get("base_revision") != previous["revision"]:
+            raise AssertionError("Delta did not name the immediately preceding frame")
+        runs = []
+        for update in frame["row_updates"]:
+            if any(run["row"] != update["row"] for run in update["runs"]):
+                raise AssertionError("Paint belongs to a different delta row")
+            runs.extend(update["runs"])
+    elif frame["event"] == "render":
+        runs = frame["runs"]
+    else:
+        raise AssertionError("Expected a render or render_delta event")
+    expected = pattern * (width // 4)
+    for row in range(source_rows):
+        byte = leftcol // 4 * len(pattern.encode())
+        column = 0
+        text = []
+        for run in runs:
+            if run["line"] != row + 1:
+                continue
+            if (run["window"] != frame["window"] or
+                    (run["row"], run["column"], run["byte_start"]) != (row, column, byte)):
+                raise AssertionError("Paint lost its source or display position")
+            byte += len(run["text"].encode())
+            if run["byte_end"] != byte:
+                raise AssertionError("Incorrect UTF-8 byte range")
+            column += run["cells"]
+            text.append(run["text"])
+        if column != width or "".join(text) != expected:
+            raise AssertionError("Painted row does not cover the expected text")

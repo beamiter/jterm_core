@@ -5,10 +5,14 @@ use serde::{Deserialize, Serialize};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     num::NonZeroU32,
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, Command, ExitStatus, Stdio},
     sync::{mpsc, Arc, Mutex},
     time::{Duration, Instant},
 };
+
+mod event_decode;
+#[cfg(unix)]
+mod helper_io;
 
 const MAX_EVENT_BYTES: u64 = 64 * 1024;
 pub const TICK: Duration = Duration::from_millis(100);
@@ -255,6 +259,63 @@ struct Snapshot {
     clipboard: Option<ClipboardStatus>,
 }
 
+impl Snapshot {
+    fn live(&self) -> bool {
+        self.failure.is_none()
+            && matches!(self.state.as_str(), "viewing" | "waiting_for_presentation")
+    }
+
+    fn source_control(&self) -> bool {
+        self.wayland_input.is_none() || self.wayland_source_control
+    }
+
+    fn can_release_input(&self) -> bool {
+        self.failure.is_none()
+            && self.state == "viewing"
+            && (self.input_grabbed == Some(true)
+                || self.wayland_input == Some(WaylandInput::Active))
+    }
+
+    fn can_request_input(&self) -> bool {
+        self.failure.is_none()
+            && self.state == "viewing"
+            && self.wayland_input == Some(WaylandInput::Available)
+            && self.wayland_source_control
+            && self.catalog.as_ref().is_some_and(|catalog| {
+                catalog
+                    .entries
+                    .iter()
+                    .any(|entry| entry.source_id == catalog.source_id)
+            })
+    }
+
+    fn accepts(&self, request: &Request) -> bool {
+        let catalog_for = |selection: &Selection| {
+            self.catalog.as_ref().filter(|catalog| {
+                selection.session_id.as_ref() == catalog.session_id
+                    && selection.source_epoch.as_ref() == catalog.source_epoch
+            })
+        };
+        match request {
+            Request::ReleaseInput { .. } => self.can_release_input(),
+            Request::EnableInput { selection, .. } => {
+                self.can_request_input()
+                    && catalog_for(selection).is_some_and(|c| selection.source_id == c.source_id)
+            }
+            Request::SelectSource { selection, .. } => {
+                self.live()
+                    && self.source_control()
+                    && catalog_for(selection).is_some_and(|c| {
+                        selection.source_id != c.source_id
+                            && c.entries
+                                .iter()
+                                .any(|entry| entry.source_id == selection.source_id)
+                    })
+            }
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct WaylandGestures {
     ready_frame: Option<u64>,
@@ -309,54 +370,21 @@ impl std::fmt::Display for Timing {
     }
 }
 
-// Keep the protocol on each tagged variant. Flattening an outer
-// envelope would buffer the full catalog twice during deserialization.
+#[derive(Deserialize)]
+struct CommandResult {
+    protocol: u32,
+    accepted: bool,
+    error: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 enum Event {
     Snapshot(Box<Snapshot>),
-    CommandResult {
-        protocol: u32,
-        accepted: bool,
-        error: Option<String>,
-    },
+    CommandResult(CommandResult),
 }
 
-impl Event {
-    fn decode(bytes: &[u8]) -> io::Result<Self> {
-        // The old flattened envelope also admitted numeric variant indices
-        // (0 for snapshot, 1 for command_result). Keep that compatibility
-        // path off the ordinary named-event path.
-        #[derive(Deserialize)]
-        struct Legacy {
-            #[serde(flatten)]
-            event: Event,
-        }
-
-        // Serde also accepts positional arrays for internally tagged enums.
-        // The v1 helper envelope is an object, including for numeric tags.
-        let first = bytes
-            .iter()
-            .find(|&&b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
-        if first != Some(&b'{') {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let event = match serde_json::from_slice(bytes) {
-            Err(error) if error.is_data() => serde_json::from_slice::<Legacy>(bytes)?.event,
-            result => result?,
-        };
-        let protocol = match &event {
-            Event::Snapshot(snapshot) => snapshot.protocol,
-            Event::CommandResult { protocol, .. } => *protocol,
-        };
-        if protocol != 1 {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(event)
-    }
-}
-
-#[derive(Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "command", rename_all = "snake_case")]
 enum Request {
     ReleaseInput {
@@ -384,6 +412,9 @@ pub struct Selection {
 #[derive(Default)]
 struct Updates {
     latest: Option<Box<Snapshot>>,
+    // The channel is bounded. Keep only the queued requests that remain
+    // valid, sharing the selection strings instead of retaining a catalog.
+    pending: Vec<Request>,
     message: Option<String>,
     failed: bool,
     events_closed: bool,
@@ -394,6 +425,18 @@ struct Updates {
 impl Updates {
     fn stopping(&self) -> bool {
         self.ending || self.events_closed || self.complete
+    }
+
+    // A snapshot can arrive between painting a choice, submitting it and
+    // the controller starting the write. Keep valid metrics-only updates
+    // transparent while rejecting a retired selection or control state.
+    fn accepts(&self, request: &Request) -> bool {
+        !self.stopping()
+            && !self.failed
+            && self
+                .latest
+                .as_ref()
+                .is_none_or(|snapshot| snapshot.accepts(request))
     }
 
     // Command feedback is transient. A session error must survive refresh()
@@ -411,7 +454,12 @@ struct Adapter {
 
 impl Drop for Adapter {
     fn drop(&mut self) {
-        self.updates.lock().unwrap().ending = true;
+        // A panic while holding the UI lock must not trigger another one
+        // during unwinding. We only publish cancellation in Drop.
+        self.updates
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .ending = true;
     }
 }
 
@@ -495,13 +543,30 @@ fn run_helper(
     receiver: mpsc::Receiver<Request>,
     updates: Arc<Mutex<Updates>>,
 ) -> io::Result<()> {
-    let mut child = command
+    let child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let mut input = child.stdin.take();
+    supervise_helper(child, receiver, updates)
+}
+
+fn supervise_helper(
+    mut child: Child,
+    receiver: mpsc::Receiver<Request>,
+    updates: Arc<Mutex<Updates>>,
+) -> io::Result<()> {
+    let input = child.stdin.take().unwrap();
     let output = child.stdout.take().unwrap();
+    #[cfg(unix)]
+    let (output, stop_reader) = match helper_io::configure(&input, output) {
+        Ok(pipes) => pipes,
+        Err(error) => {
+            drop(input);
+            reap_helper(&mut child);
+            return Err(error);
+        }
+    };
     let reader_updates = Arc::clone(&updates);
     let reader = std::thread::Builder::new()
         .name("jwm-remote-controller-events".into())
@@ -516,57 +581,128 @@ fn run_helper(
     let reader = match reader {
         Ok(reader) => reader,
         Err(error) => {
-            drop(input.take());
-            let _ = child.kill();
-            let _ = child.wait();
+            drop(input);
+            reap_helper(&mut child);
             return Err(error);
         }
     };
-    // A helper can close its event stream and wait for stdin EOF before
-    // exiting. Keep this separate from an explicit disconnect so an
-    // unsuccessful exit still reaches the caller.
-    let closing = || updates.lock().unwrap().stopping();
-    let mut deadline = None;
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if closing() {
-            drop(input.take());
-        }
-        if input.is_none() {
-            let end = *deadline.get_or_insert_with(|| Instant::now() + Duration::from_secs(8));
-            if Instant::now() >= end {
-                let _ = child.kill();
-                break child.wait()?;
-            }
-            std::thread::sleep(TICK);
-            continue;
-        }
-        match receiver.recv_timeout(TICK) {
-            Ok(request) if !closing() => {
-                let pipe = input.as_mut().unwrap();
-                let sent = serde_json::to_writer(&mut *pipe, &request)
-                    .map_err(io::Error::other)
-                    .and_then(|()| pipe.write_all(b"\n"))
-                    .and_then(|()| pipe.flush());
-                if sent.is_err() {
-                    drop(input.take());
-                }
-            }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => {
-                drop(input.take());
-            }
-        }
-    };
-    drop(input);
-    let _ = reader.join();
+    let status = forward_requests(&mut child, input, receiver, &updates);
+    if status.is_err() {
+        reap_helper(&mut child);
+    }
+    #[cfg(unix)]
+    drop(stop_reader);
+    let joined = reader.join();
+    let status = status?;
+    joined.map_err(|_| io::Error::other("jwm-remote event worker stopped unexpectedly"))?;
     let mut view = updates.lock().unwrap();
     if !status.success() && !view.ending && !view.failed {
         view.fail("The jwm-remote helper exited before the session closed.".into());
     }
     Ok(())
+}
+
+fn reap_helper(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+// None skips a retired command. Once any bytes have entered the pipe,
+// finish the same JSON line even if a newer snapshot changes the selection.
+fn write_if_current(
+    updates: &Mutex<Updates>,
+    unstarted: &mut Option<Request>,
+    write: impl FnOnce() -> io::Result<usize>,
+) -> io::Result<Option<usize>> {
+    let Some(request) = unstarted.as_ref() else {
+        return write().map(Some);
+    };
+    let mut view = updates.lock().unwrap();
+    let Some(index) = view.pending.iter().position(|pending| pending == request) else {
+        return Ok(None);
+    };
+    if view.stopping() || view.failed {
+        view.pending.swap_remove(index);
+        return Ok(None);
+    }
+    // The Unix pipe is nonblocking. Order only its first write with snapshot
+    // publication. Interrupted and WouldBlock keep the request revocable,
+    // and the caller waits for space after dropping this lock.
+    #[cfg(unix)]
+    let written = write()?;
+    view.pending.swap_remove(index);
+    drop(view);
+    *unstarted = None;
+    // Never hold the UI lock over a blocking write on other targets.
+    #[cfg(not(unix))]
+    let written = write()?;
+    Ok(Some(written))
+}
+
+fn forward_requests(
+    child: &mut Child,
+    mut input: ChildStdin,
+    receiver: mpsc::Receiver<Request>,
+    updates: &Mutex<Updates>,
+) -> io::Result<ExitStatus> {
+    let closing = || updates.lock().unwrap().stopping();
+    let mut bytes = Vec::new();
+    let mut written = 0;
+    let mut unstarted = None;
+    while !closing() {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        if written == bytes.len() {
+            match receiver.recv_timeout(TICK) {
+                Ok(request) => {
+                    bytes.clear();
+                    serde_json::to_writer(&mut bytes, &request).map_err(io::Error::other)?;
+                    bytes.push(b'\n');
+                    written = 0;
+                    unstarted = Some(request);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+            if closing() {
+                break;
+            }
+        }
+        // Keep exactly one command in flight. A short write never admits a
+        // later command ahead of its suffix or restarts its JSON framing.
+        match write_if_current(updates, &mut unstarted, || input.write(&bytes[written..])) {
+            Ok(None) => {
+                unstarted = None;
+                written = bytes.len();
+            }
+            Ok(Some(0)) => break,
+            Ok(Some(n)) => written += n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            #[cfg(unix)]
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                helper_io::wait_writable(&input)?;
+            }
+            Err(_) => break,
+        }
+    }
+
+    // Some helpers close their event stream and wait for stdin EOF before
+    // exiting. Keep this separate from an explicit disconnect so a failure
+    // exit still reaches the caller.
+    drop(input);
+    let start = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        let remaining = Duration::from_secs(8).saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            let _ = child.kill();
+            return child.wait();
+        }
+        std::thread::sleep(TICK.min(remaining));
+    }
 }
 
 fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result<()> {
@@ -620,16 +756,19 @@ fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result
                     update.failed = false;
                     update.message = Some(String::new());
                 }
+                // refresh() takes the snapshot, so invalidate queued commands
+                // now, even when the UI paints before the writer resumes.
+                update.pending.retain(|request| snapshot.accepts(request));
                 // Drop a superseded catalog outside the UI's update lock.
                 let previous = update.latest.replace(snapshot);
                 drop(update);
                 drop(previous);
             }
-            Event::CommandResult {
+            Event::CommandResult(CommandResult {
                 accepted: false,
                 error,
                 ..
-            } if !update.failed => {
+            }) if !update.failed => {
                 let message = match error.as_deref() {
                     Some("invalid_or_stale_selection") => {
                         "The source list changed. Select a current source."
@@ -640,7 +779,7 @@ fn read_helper(mut output: impl BufRead, updates: &Mutex<Updates>) -> io::Result
                 };
                 update.message = Some(message.into());
             }
-            Event::CommandResult { .. } => {}
+            Event::CommandResult(_) => {}
         }
     }
 }
@@ -855,12 +994,14 @@ impl RemoteDesktop {
 
     fn send(&mut self, request: Request) {
         if let Some(adapter) = self.adapter.as_ref() {
-            let updates = adapter.updates.lock().unwrap();
-            if updates.stopping() || updates.failed {
+            let mut updates = adapter.updates.lock().unwrap();
+            if !updates.accepts(&request) {
                 return;
             }
             self.feedback.clear();
-            if adapter.commands.try_send(request).is_err() {
+            if adapter.commands.try_send(request.clone()).is_ok() {
+                updates.pending.push(request);
+            } else {
                 self.feedback = "The viewer is busy or closing.".into();
             }
         }
@@ -902,26 +1043,24 @@ impl RemoteDesktop {
             return;
         }
         if let Some(snapshot) = latest {
-            self.release_available = snapshot.state == "viewing"
-                && (snapshot.input_grabbed == Some(true)
-                    || snapshot.wayland_input == Some(WaylandInput::Active));
-            self.request_available = snapshot.state == "viewing"
-                && snapshot.wayland_input == Some(WaylandInput::Available)
-                && snapshot.wayland_source_control;
+            self.release_available = snapshot.can_release_input();
+            self.request_available = snapshot.can_request_input();
             self.status = Some(
                 match (
                     snapshot.state.as_str(),
                     snapshot.input_grabbed,
                     snapshot.wayland_input,
                 ) {
+                    ("viewing" | "waiting_for_presentation", _, _) if failed => "Connection failed",
                     ("connecting", _, _) => "Connecting…",
                     ("waiting_for_presentation", _, _) => "Waiting for the selected source…",
                     ("viewing", _, Some(WaylandInput::Pending)) => {
                         "Waiting for Wayland input authorization…"
                     }
-                    ("viewing", _, Some(WaylandInput::Available)) => {
+                    ("viewing", _, Some(WaylandInput::Available)) if self.request_available => {
                         "Viewing only · Request input for this source"
                     }
+                    ("viewing", _, Some(WaylandInput::Available)) => "Viewing only",
                     ("viewing", _, Some(WaylandInput::Active))
                         if snapshot
                             .wayland_gestures
@@ -961,14 +1100,12 @@ impl RemoteDesktop {
             );
             // A retry or closing snapshot can still describe the previous
             // session. Never expose those choices or their frame metrics.
-            let live = matches!(
-                snapshot.state.as_str(),
-                "viewing" | "waiting_for_presentation"
-            );
+            let live = snapshot.live();
+            let source_control = snapshot.source_control();
             // Source control can change without a new catalog or epoch. Cache
             // only the choices this snapshot allows select_source() to use.
             let catalog = snapshot.catalog.filter(|_| live).map(|mut catalog| {
-                if snapshot.wayland_input.is_some() && !snapshot.wayland_source_control {
+                if !source_control {
                     catalog
                         .entries
                         .retain(|source| source.source_id == catalog.source_id);
@@ -1250,6 +1387,190 @@ while IFS= read -r request; do :; done
 
     #[cfg(unix)]
     #[test]
+    fn snapshot_can_revoke_a_blocked_command_until_its_first_byte() {
+        for prefix in [0, 1] {
+            let request = Request::ReleaseInput { request: 2 };
+            let mut line = serde_json::to_vec(&request).unwrap();
+            line.push(b'\n');
+            let updates = Mutex::new(Updates {
+                pending: vec![request.clone()],
+                ..Updates::default()
+            });
+            let mut unstarted = Some(request);
+            let mut output = Vec::new();
+            if prefix > 0 {
+                let accepted =
+                    write_if_current(&updates, &mut unstarted, || output.write(&line[..prefix]));
+                assert_eq!(accepted.unwrap(), Some(prefix));
+            }
+            for kind in [io::ErrorKind::Interrupted, io::ErrorKind::WouldBlock] {
+                let blocked = write_if_current(&updates, &mut unstarted, || Err(kind.into()));
+                assert_eq!(blocked.unwrap_err().kind(), kind);
+            }
+
+            let retired = b"{\"protocol\":1,\"event\":\"snapshot\",\"state\":\"viewing\",\"input_grabbed\":false}\n";
+            read_helper(&retired[..], &updates).unwrap();
+            updates.lock().unwrap().latest.take(); // the UI already painted it
+            let accepted =
+                write_if_current(&updates, &mut unstarted, || output.write(&line[prefix..]));
+            if prefix == 0 {
+                assert_eq!(accepted.unwrap(), None);
+                assert!(output.is_empty());
+            } else {
+                assert_eq!(accepted.unwrap(), Some(line.len() - prefix));
+                assert_eq!(output, line);
+            }
+            assert!(updates.lock().unwrap().pending.is_empty());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn helper_backpressure_preserves_complete_command_lines_in_order() {
+        let first = Request::SelectSource {
+            request: 17,
+            selection: Selection {
+                session_id: "s".repeat(256 * 1024).into(),
+                source_epoch: "3".into(),
+                source_id: 7,
+            },
+        };
+        let second = Request::ReleaseInput { request: 18 };
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            r#"
+IFS= read -r first || exit 11
+[ "${#first}" = "$1" ] || exit 12
+case "$first" in
+    '{"command":"select_source","request":17,'*'"source_epoch":"3","source_id":7}}') ;;
+    *) exit 13 ;;
+esac
+IFS= read -r second || exit 14
+[ "$second" = "$2" ] || exit 15
+"#,
+            "jwm-test-helper",
+            &serde_json::to_vec(&first).unwrap().len().to_string(),
+            &serde_json::to_string(&second).unwrap(),
+        ]);
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter::start(command).unwrap()),
+            ..RemoteDesktop::default()
+        };
+        session.send(first);
+        session.send(second);
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while session.active() {
+            session.refresh();
+            assert!(
+                Instant::now() < deadline,
+                "helper did not receive both commands"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(session.feedback(), "");
+        assert_eq!(session.status(), "Disconnected");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blocked_helper_stdin_is_cancelled_on_event_eof_or_disconnect() {
+        for mode in ["eof", "disconnect"] {
+            let mut command = Command::new("/bin/sh");
+            command.args([
+                "-c",
+                r#"
+dd bs=1 count=1 of=/dev/null 2>/dev/null || exit 11
+if [ "$1" = "eof" ]; then
+    exec 1>&-
+else
+    printf '%s\n' '{"protocol":1,"event":"snapshot","state":"viewing"}'
+fi
+sleep 1
+# A cancelled command must end in EOF before its newline.
+if IFS= read -r request; then printf 'late command\n'; exit 12; fi
+exit 0
+"#,
+                "jwm-test-helper",
+                mode,
+            ]);
+            let adapter = Adapter::start(command).unwrap();
+            let updates = Arc::clone(&adapter.updates);
+            let mut session = RemoteDesktop {
+                adapter: Some(adapter),
+                ..RemoteDesktop::default()
+            };
+            // Force backpressure in a single request instead of issuing a
+            // stream of small commands until the helper's pipe fills.
+            session.send(Request::SelectSource {
+                request: 1,
+                selection: Selection {
+                    session_id: "s".repeat(512 * 1024).into(),
+                    source_epoch: "3".into(),
+                    source_id: 7,
+                },
+            });
+            let deadline = Instant::now() + Duration::from_secs(8);
+            let mut disconnected = false;
+            while session.active() {
+                session.refresh();
+                if mode == "disconnect" && session.status() == "Viewing only" {
+                    disconnected = true;
+                    session.disconnect();
+                }
+                assert!(Instant::now() < deadline, "helper stdin was never closed");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert_eq!(disconnected, mode == "disconnect");
+            assert!(!updates.lock().unwrap().failed);
+            assert_eq!(session.feedback(), "");
+            assert_eq!(session.status(), "Disconnected");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherited_stdout_does_not_delay_helper_exit_or_replace_final_status() {
+        use std::{os::fd::OwnedFd, process::ChildStdout};
+        // Keep a second writer in the test process to model a descendant
+        // without leaving background processes or racing a sleep deadline.
+        let (output, inherited) = io::pipe().unwrap();
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", r#"
+i=0
+while [ "$i" -lt 256 ]; do
+    printf '%s\n' '{"protocol":1,"event":"snapshot","state":"viewing"}'
+    i=$((i+1))
+done
+printf '%s\n' '{"protocol":1,"event":"snapshot","state":"failed","failure":{"category":"host_unreachable"}}'
+exit 7
+"#])
+            .stdin(Stdio::piped())
+            .stdout(inherited.try_clone().unwrap())
+            .spawn().unwrap();
+        child.stdout = Some(ChildStdout::from(OwnedFd::from(output)));
+        let (_commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let view = Arc::clone(&updates);
+        let (done, completed) = mpsc::channel();
+        let controller = std::thread::spawn(move || {
+            done.send(supervise_helper(child, receiver, updates))
+                .unwrap();
+        });
+        let result = completed.recv_timeout(Duration::from_secs(5));
+        drop(inherited);
+        controller.join().unwrap();
+        result.expect("waited for an inherited event pipe").unwrap();
+        let update = view.lock().unwrap();
+        assert!(update.failed && update.events_closed);
+        assert_eq!(
+            update.message.as_deref(),
+            Some("Remote session failed during session: host unreachable.")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn event_eof_closes_helper_stdin_and_preserves_exit_status() {
         let viewing = r#"{"protocol":1,"event":"snapshot","state":"viewing"}"#;
         let failed = r#"{"protocol":1,"event":"snapshot","state":"failed","failure":{"category":"host_unreachable"}}"#;
@@ -1314,6 +1635,159 @@ exit "$2"
         line.push(b'\n');
         read_helper(&line[..], updates).unwrap();
         session.refresh();
+    }
+
+    #[test]
+    fn dropping_the_adapter_after_a_panic_still_requests_cancellation() {
+        let (commands, _receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let adapter = Adapter {
+            commands,
+            updates: Arc::clone(&updates),
+        };
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = updates.lock().unwrap();
+            panic!("simulated UI failure");
+        });
+        drop(adapter);
+        assert!(updates.lock().unwrap_or_else(|e| e.into_inner()).ending);
+    }
+
+    #[test]
+    fn commands_check_an_unpainted_catalog_and_control_state() {
+        let (commands, receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        let event = |state: &str, epoch: &str, input: &str, control: bool| {
+            json!({
+                "protocol":1, "event":"snapshot", "state":state,
+                "wayland_input":input,"wayland_source_control":control,
+                "catalog":{"session_id":"session","source_epoch":epoch,"source_id":1,
+                    "entries":[{"source_id":1,"label":"Current"},{"source_id":2,"label":"Other"}]}
+            })
+        };
+        let initial = event("viewing", "1", "available", true);
+        snapshot(&mut session, &updates, initial.clone());
+        let current = session.current_source().unwrap().selection.clone();
+        let other = session.sources()[1].clone();
+        let publish = |event: Value| {
+            let line = format!("{event}\n");
+            read_helper(line.as_bytes(), &updates).unwrap();
+        };
+        for stale in [
+            event("waiting_to_retry", "1", "available", true),
+            event("viewing", "2", "available", true),
+            event("viewing", "1", "available", false),
+        ] {
+            // The worker has already observed this transition but the UI
+            // still displays the previous snapshot until its next tick.
+            publish(stale);
+            session.select_source(&other);
+            session.request_input(&current);
+            assert!(matches!(
+                receiver.try_recv(),
+                Err(mpsc::TryRecvError::Empty)
+            ));
+        }
+        // A newer metrics-only snapshot must not block valid commands.
+        publish(initial);
+        session.select_source(&other);
+        session.request_input(&current);
+        let selected = receiver.try_recv().unwrap();
+        let enabled = receiver.try_recv().unwrap();
+        assert!(matches!(selected, Request::SelectSource { .. }));
+        assert!(matches!(enabled, Request::EnableInput { .. }));
+        session.refresh();
+        publish(event("viewing", "1", "available", true));
+        let claim = |request| {
+            write_if_current(&updates, &mut Some(request), || Ok(1))
+                .unwrap()
+                .is_some()
+        };
+        assert!(claim(selected));
+        assert!(claim(enabled));
+        session.select_source(&other);
+        session.request_input(&current);
+        // Keep both requests queued until a newer snapshot has reached the UI.
+        // Losing the selection is permanent, even if a later retry reuses it.
+        snapshot(
+            &mut session,
+            &updates,
+            event("viewing", "2", "available", true),
+        );
+        snapshot(
+            &mut session,
+            &updates,
+            event("viewing", "1", "active", true),
+        );
+        session.release_input();
+        let claim_next = || claim(receiver.try_recv().unwrap());
+        assert!(!claim_next());
+        assert!(!claim_next());
+        assert!(claim_next());
+        publish(event("viewing", "1", "released", true));
+        session.release_input();
+        assert!(matches!(
+            receiver.try_recv(),
+            Err(mpsc::TryRecvError::Empty)
+        ));
+    }
+
+    #[test]
+    fn input_controls_require_a_live_snapshot_and_a_known_request_destination() {
+        let (commands, _receiver) = mpsc::sync_channel(4);
+        let updates = Arc::new(Mutex::new(Updates::default()));
+        let mut session = RemoteDesktop {
+            adapter: Some(Adapter {
+                commands,
+                updates: Arc::clone(&updates),
+            }),
+            ..RemoteDesktop::default()
+        };
+        let mut event = json!({
+            "protocol":1, "event":"snapshot", "state":"viewing",
+            "wayland_input":"available", "wayland_source_control":true,
+            "catalog":{"session_id":"s","source_epoch":"7","source_id":3,
+                "entries":[{"source_id":1,"label":"First"}]}
+        });
+        snapshot(&mut session, &updates, event.clone());
+        assert!(session.current_source().is_none());
+        assert!(!session.can_request_input());
+        event["catalog"]["source_id"] = json!(1);
+        snapshot(&mut session, &updates, event.clone());
+        assert!(session.can_request_input());
+        event["failure"] = json!({"category":"host_unreachable"});
+        event["wayland_input"] = json!("active");
+        snapshot(&mut session, &updates, event);
+        assert_eq!(session.status(), "Connection failed");
+        assert!(session.sources().is_empty());
+        assert!(!session.can_release_input());
+        assert!(!session.can_request_input());
+    }
+
+    #[test]
+    fn event_size_limit_includes_the_final_newline_across_short_reads() {
+        let prefix = r#"{"protocol":1,"event":"snapshot","state":"viewing","note":""#;
+        let mut line = prefix.as_bytes().to_vec();
+        line.resize(MAX_EVENT_BYTES as usize - 4, b'x');
+        line.extend_from_slice(b"\"}\r\n");
+        let updates = Mutex::new(Updates::default());
+        read_helper(BufReader::with_capacity(3, &line[..]), &updates).unwrap();
+        assert_eq!(
+            updates.lock().unwrap().latest.take().unwrap().state,
+            "viewing"
+        );
+        for bad in [&line[..line.len() - 1], &[b" ".as_slice(), &line].concat()] {
+            let result = read_helper(BufReader::with_capacity(3, bad), &updates);
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert!(updates.lock().unwrap().latest.is_none());
+        }
     }
 
     #[test]

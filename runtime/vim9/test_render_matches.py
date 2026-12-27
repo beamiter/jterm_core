@@ -95,6 +95,42 @@ class RenderMatchTests(unittest.TestCase):
         self.assertEqual(attrs[0], attrs[5])
         self.assertNotEqual(attrs[0], attrs[10])
 
+    def test_repeated_search_and_plugin_matches_keep_left_context(self):
+        e = self.editor
+        text = "aaa aaa"
+        e.ex(f"call setline(1, '{text}')")
+        for kind, color in (("plugin", 0x654321), ("search", 0x246813)):
+            for pattern, expected in ((r"^a", [0]), (r"\<a", [0, 4]),
+                                      (r"a\@<!a", [0, 4]), (r"a\@<=a", [1, 2, 5, 6])):
+                with self.subTest(kind=kind, pattern=pattern):
+                    if kind == "search":
+                        e.ex(f"let @/ = '{pattern}' | set hlsearch")
+                    else:
+                        e.ex(f"call clearmatches() | call matchadd('PluginHigh', '{pattern}')")
+                    frame = self.native()
+                    attrs = self.screen(1, len(text) + 1)[0]
+                    self.assertEqual([i for i, attr in enumerate(attrs) if attr != attrs[-1]], expected)
+                    self.assertEqual([i for i in range(len(text))
+                                      if self.style(frame, 1, i)["background"] == color], expected)
+            e.ex("call clearmatches()")
+
+    def test_search_smartcase_skips_escapes_and_respects_unicode_and_explicit_case(self):
+        e = self.editor
+        e.ex("set ignorecase")
+        for option, text, pattern in (("smartcase", "ABC abc", r"\Vabc"),
+                                      ("smartcase", "ABC abc", r"\cABC"),
+                                      ("smartcase", "Ébc ébc", "Ébc"),
+                                      ("nosmartcase", "ABC abc", r"\Cabc")):
+            with self.subTest(option=option, pattern=pattern):
+                e.ex(f"set {option} | call setline(1, '{text}') | let @/ = '{pattern}' | set hlsearch")
+                frame = self.native()
+                attrs = self.screen(1, len(text) + 1)[0]
+                expected = [i for i, attr in enumerate(attrs) if attr != attrs[-1]]
+                self.assertTrue(expected)
+                self.assertEqual([i for i in range(len(text))
+                                  if self.style(frame, 1, len(text[:i].encode()))["background"] == 0x246813],
+                                 expected)
+
     def test_positional_bytes_tabs_unicode_whole_lines_and_clipping(self):
         e = self.editor
         e.ex("call setline(1, ['a\t界é end', '', 'abcdef', 'abcdef']) | set tabstop=4")

@@ -633,6 +633,19 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(state["buffers"], [])
         self.assertIsNone(e.process.poll())
 
+    def test_buffer_byte_budget_prefers_the_last_active_tab(self):
+        e = self.editor()
+        e.ex("for n in range(1, 60) | call setbufvar(bufadd(repeat('x', 24000) .. n), "
+             "'&buflisted', 1) | endfor | blast")
+        state = e.snapshot()
+        self.assertIs(state["buffers_truncated"], True)
+        self.assertEqual(len(state["buffers"]) + state["buffers_omitted"], 61)
+        self.assertEqual(state["file"], "x" * 24000 + "60")
+        self.assertEqual([b["name"] for b in state["buffers"] if b["current"]], [state["file"]])
+        self.assertEqual(state["buffers"][-1]["name"], state["file"])
+        self.assertEqual([b["name"] for b in state["buffers"][1:-1]],
+                         ["x" * 24000 + str(i) for i in range(1, len(state["buffers"]) - 1)])
+
     def test_native_navigation_shares_vims_jumplist_and_exact_positions(self):
         e = self.editor()
         e.ex("clearjumps")
@@ -1093,6 +1106,58 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(len(state["diagnostics"]), 256)
         self.assertEqual(state["diagnostics_omitted"], 44)
         self.assertTrue(all(Path(d["filename"]).is_absolute() for d in state["diagnostics"]))
+
+    def test_diagnostic_locations_and_messages_survive_buffer_changes_and_deduplication(self):
+        e = self.editor()
+        hidden = "unseen' [,].rs"
+        message = "漢' ] , [ \\\" 😀 " * 200
+        items = [{"filename": name, "lnum": 1, "col": column, "vcol": 1,
+                  "text": text, "type": "E"} for name, column, text in (
+            ("main.txt", 5, message), ("main.txt", 7, message), (hidden, 7, message),
+            ("main.txt", 5, message), ("main.txt", 7, "] another"),
+        )]
+        # A location-list entry reports the same source byte as the first
+        # visual-column item, after Vim maps the tab and wide character.
+        items.append({**items[0], "col": 2, "vcol": 0, "type": "W"})
+        (self.root / "issues.json").write_text(json.dumps(items, ensure_ascii=False))
+        e.ex('set tabstop=4 | call setline(1, "\\t界ab") | '
+             "let items = json_decode(join(readfile('issues.json'))) | "
+             "call setqflist(items[:-2]) | call setloclist(0, [items[-1]])")
+        state = e.snapshot()
+        self.assertEqual(state["diagnostics_omitted"], 0)
+        self.assertEqual([(Path(row["filename"]).name, row["column"], row["text"], row["kind"])
+                          for row in state["diagnostics"]], [
+            ("main.txt", 2, message[:2048], "error"),
+            ("main.txt", 5, message[:2048], "error"),
+            (hidden, 1, message[:2048], "error"),
+            ("main.txt", 5, "] another", "error"),
+        ])
+
+    def test_diagnostic_byte_budget_keeps_the_longest_prefix_and_cached_rows(self):
+        e = self.editor()
+        message = '汉"😀' * 682
+        e.ex("call setqflist(map(range(1, 256), {_, n -> {'filename': 'main.txt', "
+             "'lnum': n, 'col': 1, 'text': repeat('汉\"😀', 682), 'type': 'E'}}))")
+
+        def encoded_size(value):
+            return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+        for _ in range(2):
+            # The wire envelope is added after the state budget check. Repeated
+            # snapshots must not remove any rows from the diagnostics cache.
+            state = e.snapshot().copy()
+            del state["seq"], state["protocol"]
+            rows = state["diagnostics"]
+            self.assertTrue(rows)
+            self.assertIs(state["diagnostics_truncated"], True)
+            self.assertGreater(state["diagnostics_omitted"], 100)
+            self.assertEqual(len(rows) + state["diagnostics_omitted"], 256)
+            self.assertEqual([row["line"] for row in rows], list(range(1, len(rows) + 1)))
+            self.assertTrue(all(row["text"] == message for row in rows))
+            self.assertLessEqual(encoded_size(state), 900000)
+            state["diagnostics"] = [*rows, {**rows[-1], "line": len(rows) + 1}]
+            state["diagnostics_omitted"] -= 1
+            self.assertGreater(encoded_size(state), 900000)
 
     def test_async_build_keeps_its_working_directory(self):
         e = self.editor()

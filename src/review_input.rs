@@ -43,6 +43,22 @@ pub fn validate(text: &str) -> Result<&str, ReviewInputError> {
     if text.trim().is_empty() {
         return Err(ReviewInputError::Empty);
     }
+    validate_characters(text)?;
+    Ok(text)
+}
+
+/// Check the shared character rules after the caller applies its own length
+/// and blank-text policy. A history directory, for example, may be empty.
+pub(crate) fn validate_characters(text: &str) -> Result<(), ReviewInputError> {
+    // Test a block of printable ASCII together. A different byte falls back
+    // to the scalar rules, preserving the precedence of control characters.
+    let printable = |byte: &u8| (b' '..=b'~').contains(byte);
+    let mut blocks = text.as_bytes().chunks_exact(16);
+    if blocks.all(|block| block.iter().fold(true, |ok, b| ok & printable(b)))
+        && blocks.remainder().iter().all(printable)
+    {
+        return Ok(());
+    }
     let mut visual_spoofing = false;
     for ch in text.chars() {
         if ch.is_control() {
@@ -53,7 +69,7 @@ pub fn validate(text: &str) -> Result<&str, ReviewInputError> {
     if visual_spoofing {
         return Err(ReviewInputError::VisualSpoof);
     }
-    Ok(text)
+    Ok(())
 }
 
 /// Whether text contains Unicode formatting code points that can make a label
@@ -184,6 +200,34 @@ mod tests {
             validate("printf '%s' '你好 🙂'").unwrap(),
             "printf '%s' '你好 🙂'"
         );
+    }
+
+    #[test]
+    fn character_checks_match_scalar_rules_across_ascii_blocks_and_tails() {
+        for offset in 0..=33 {
+            for byte in 0..=127 {
+                let ch = char::from(byte);
+                let text = format!("{}{ch} end", "x".repeat(offset));
+                let expected = if ch.is_control() {
+                    Err(ReviewInputError::ControlCharacter)
+                } else if is_visual_spoofing_character(ch) {
+                    Err(ReviewInputError::VisualSpoof)
+                } else {
+                    Ok(())
+                };
+                assert_eq!(validate_characters(&text), expected, "{offset}/{byte}");
+            }
+        }
+        assert_eq!(validate_characters(""), Ok(()));
+        assert_eq!(validate(""), Err(ReviewInputError::Empty));
+        for suffix in ["中文", "a\u{301}", "🙂"] {
+            let prefix = format!("{}{suffix}", "a".repeat(32));
+            assert_eq!(validate_characters(&prefix), Ok(()));
+            assert_eq!(
+                validate_characters(&format!("{prefix}\u{200b}\t")),
+                Err(ReviewInputError::ControlCharacter)
+            );
+        }
     }
 
     #[test]

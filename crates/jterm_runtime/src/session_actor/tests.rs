@@ -33,6 +33,26 @@ fn short_writes_use_the_existing_message_storage_and_retain_opaque_bytes() {
 }
 
 #[test]
+fn sparse_owned_write_keeps_only_the_small_payload_while_stalled() {
+    let payload = vec![0x80; INLINE_WRITE_BYTES + 1];
+    let budget = Arc::new(ProcessInputBudget::new(payload.len(), 0));
+    let queue = WriteQueue::with_process_budget(WriteQueueLimits::PRODUCTION, Arc::clone(&budget));
+    let mut buffer = Vec::with_capacity(1024 * 1024);
+    buffer.extend_from_slice(&payload);
+    queue.try_enqueue(buffer).unwrap();
+    let message = queue.take().unwrap();
+    let WriteBytes::Heap(bytes) = &message.bytes else {
+        panic!("payload must exceed inline storage");
+    };
+    assert_eq!(bytes, &payload);
+    assert!(bytes.capacity() < 4096);
+    assert_eq!(budget.usage().reserved_bytes, payload.len());
+    queue.finish(&message);
+    drop(message);
+    assert_eq!(budget.usage().reserved_bytes, 0);
+}
+
+#[test]
 fn coalesced_writes_promote_only_after_admission_and_keep_one_charge() {
     let budget = Arc::new(ProcessInputBudget::new(INLINE_WRITE_BYTES + 3, 1));
     let mut queue =
@@ -526,11 +546,39 @@ fn closing_queue_drops_pending_but_keeps_inflight_accounted_until_finish() {
         assert_eq!(state.accounted_bytes, in_flight.bytes.len());
         assert_eq!(state.accounted_messages, 1);
         assert!(state.pending.is_empty());
+        assert_eq!(state.pending.capacity(), 0);
     }
     queue.finish(&in_flight);
     let state = queue.state.lock();
     assert_eq!(state.accounted_bytes, 0);
     assert_eq!(state.accounted_messages, 0);
+}
+
+#[test]
+fn writer_reuses_small_queues_and_releases_a_drained_burst() {
+    let budget = Arc::new(ProcessInputBudget::new(WRITE_QUEUE_MESSAGE_CAP, 0));
+    let queue = WriteQueue::with_process_budget(WriteQueueLimits::PRODUCTION, budget.clone());
+    for count in [1, WRITE_QUEUE_MESSAGE_CAP, 1] {
+        for _ in 0..count {
+            queue
+                .try_enqueue_input(WriteOrigin::User, b"K".as_slice().into())
+                .unwrap();
+        }
+        let capacity = queue.state.lock().pending.capacity();
+        assert!(capacity >= count);
+        for _ in 0..count {
+            let message = queue.take().unwrap();
+            queue.finish(&message);
+        }
+        assert_eq!(budget.usage().reserved_bytes, 0);
+        assert_eq!(queue.drained(), Ok(true));
+        let retained = queue.state.lock().pending.capacity();
+        if count == 1 {
+            assert_eq!(retained, capacity);
+        } else {
+            assert!(retained <= WRITE_INTERACTIVE_RESERVE_MESSAGES);
+        }
+    }
 }
 
 #[test]
@@ -1541,6 +1589,10 @@ fn captured_extent_orders_derived_reply_before_the_user_intent() {
 
 struct OutputCapacityTransport {
     scripted_reads: VecDeque<ReadOutcome>,
+    read_failures: usize,
+    reap_probes: usize,
+    batch_bytes: Option<usize>,
+    hangup_limit: Option<Duration>,
     descriptor: std::os::unix::net::UnixStream,
     capacity: Option<std::num::NonZeroUsize>,
     alive: Arc<AtomicBool>,
@@ -1558,6 +1610,10 @@ impl SessionTransport for OutputCapacityTransport {
         if let Some(outcome) = self.scripted_reads.pop_front() {
             buffer[0] = b'x';
             return Ok(outcome);
+        }
+        if self.read_failures != 0 {
+            self.read_failures -= 1;
+            return Err("temporary read failure".into());
         }
         match self.descriptor.read(buffer) {
             Ok(0) => Ok(ReadOutcome::Eof),
@@ -1584,11 +1640,28 @@ impl SessionTransport for OutputCapacityTransport {
         self.capacity
     }
 
+    fn read_batch_bytes(&self) -> Option<usize> {
+        self.batch_bytes
+    }
+
+    fn hangup_timeout(&self) -> Option<Duration> {
+        self.hangup_limit
+    }
+
+    fn terminate_on_read_error(&mut self) -> bool {
+        if self.hangup_limit.is_none() {
+            return false;
+        }
+        self.signal_terminate();
+        true
+    }
+
     fn is_alive(&mut self) -> bool {
         self.alive.load(Ordering::Acquire)
     }
 
     fn try_reap(&mut self) -> Option<i32> {
+        self.reap_probes += 1;
         (!self.is_alive()).then_some(23)
     }
 
@@ -1613,12 +1686,126 @@ fn output_capacity_transport(
     (
         OutputCapacityTransport {
             scripted_reads: VecDeque::new(),
+            read_failures: 0,
+            reap_probes: 0,
+            batch_bytes: None,
+            hangup_limit: None,
             descriptor,
             capacity: capacity.map(|value| std::num::NonZeroUsize::new(value).unwrap()),
             alive: Arc::new(AtomicBool::new(true)),
         },
         peer,
     )
+}
+
+#[test]
+fn custom_transport_read_failure_retires_input_and_waits_for_cleanup_status() {
+    use std::io::Write;
+    for (outcome, reason) in [
+        (ReadOutcome::Hangup, "hung up"),
+        (ReadOutcome::Eof, "hung up"),
+        (ReadOutcome::Data(0), "invalid read count"),
+    ] {
+        let (mut transport, mut peer) = output_capacity_transport(Some(1));
+        transport.hangup_limit = Some(Duration::ZERO);
+        transport.scripted_reads = [ReadOutcome::Data(1), outcome, outcome].into();
+        let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+        peer.write_all(b"ready").unwrap();
+        let next = || actor.events().recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(matches!(next(), SessionEvent::Output(batch) if batch.as_bytes() == b"x"));
+        assert!(matches!(next(), SessionEvent::Error(message) if message.contains(reason)));
+        assert_eq!(actor.write(b"late"), Err(WriteError::Closed));
+        assert!(matches!(
+            next(),
+            SessionEvent::ExitTail(ExitTail::ReadFailed)
+        ));
+        assert!(matches!(next(), SessionEvent::Exit(23)));
+        assert!(!actor.inspect_transport(|transport| transport.alive.load(Ordering::Acquire)));
+    }
+}
+
+#[test]
+fn exit_already_available_at_hangup_beats_custom_recovery_timeout() {
+    use std::io::Write;
+    let (mut transport, mut peer) = output_capacity_transport(Some(1));
+    transport.hangup_limit = Some(Duration::ZERO);
+    transport.alive.store(false, Ordering::Release);
+    transport.scripted_reads = [ReadOutcome::Hangup, ReadOutcome::Hangup].into();
+    peer.write_all(b"tail").unwrap();
+    let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+    let next = || actor.events().recv_timeout(Duration::from_secs(2)).unwrap();
+    assert!(matches!(next(), SessionEvent::Output(batch) if batch.as_bytes() == b"tail"));
+    assert!(matches!(next(), SessionEvent::Exit(23)));
+}
+
+#[test]
+fn repeated_read_failures_use_recovery_probes_before_resuming_output() {
+    use std::io::Write;
+    let (mut transport, mut peer) = output_capacity_transport(Some(1));
+    transport.scripted_reads.push_back(ReadOutcome::Data(1));
+    transport.read_failures = 3;
+    let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+    peer.write_all(b"ready").unwrap();
+    let next = || actor.events().recv_timeout(Duration::from_secs(3)).unwrap();
+    assert!(matches!(next(), SessionEvent::Output(batch) if batch.as_bytes() == b"x"));
+    assert!(
+        matches!(next(), SessionEvent::Error(error) if error.contains("temporary read failure"))
+    );
+    assert!(matches!(next(), SessionEvent::Output(batch) if batch.as_bytes() == b"ready"));
+    // The failed transport left the descriptor readable throughout. A
+    // normal readiness loop would retry immediately and skip these probes.
+    assert!(actor.inspect_transport(|transport| transport.reap_probes) >= 1);
+    actor.write(b"still writable").unwrap();
+}
+
+#[test]
+fn explicit_read_limit_applies_before_and_after_a_hangup_without_a_child_pid() {
+    use std::io::Write;
+    for (limit, recover) in [(7, false), (7, true), (0, false)] {
+        let (mut transport, mut peer) = output_capacity_transport(Some(1));
+        transport.batch_bytes = Some(limit);
+        if recover {
+            transport.scripted_reads.push_back(ReadOutcome::Hangup);
+        }
+        let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+        let expected = b"one continuous read from the same PTY";
+        peer.write_all(expected).unwrap();
+        let mut received = Vec::new();
+        let mut sequence = 0;
+        while received.len() < expected.len() {
+            let SessionEvent::Output(batch) =
+                actor.events().recv_timeout(Duration::from_secs(2)).unwrap()
+            else {
+                panic!("unexpected terminal notice")
+            };
+            assert!((1..=limit.max(1)).contains(&batch.len()));
+            sequence += 1;
+            let origin = batch.fragments().next().unwrap().origin.unwrap();
+            assert_eq!(origin.total, batch.len());
+            assert_eq!(origin.sequence, sequence);
+            received.extend_from_slice(batch.as_bytes());
+        }
+        assert_eq!(received, expected);
+    }
+}
+
+#[test]
+fn short_reads_do_not_double_storage_beyond_an_explicit_batch_limit() {
+    use std::io::Write;
+    let (mut transport, mut peer) = output_capacity_transport(Some(1));
+    let limit = 10_000;
+    transport.batch_bytes = Some(limit);
+    transport.scripted_reads = [7_000, 2_000, 1_000].map(ReadOutcome::Data).into();
+    let actor = SessionActor::start(transport, WakeSink::new(|| {})).unwrap();
+    peer.write_all(b"!").unwrap();
+    let next = || actor.events().recv_timeout(Duration::from_secs(2)).unwrap();
+    let SessionEvent::Output(batch) = next() else {
+        panic!("expected output");
+    };
+    let bytes = batch.into_bytes();
+    assert_eq!(bytes.len(), limit);
+    assert!(bytes.capacity() <= limit);
+    assert!(matches!(next(), SessionEvent::Output(batch) if batch.as_bytes() == b"!"));
 }
 
 #[test]

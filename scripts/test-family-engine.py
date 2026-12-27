@@ -29,6 +29,7 @@ class EngineRoutingTests(unittest.TestCase):
         (self.family / 'aether/web').mkdir()
         self.nested = self.family / 'jterm_core/crates/jterm_engine'
         self.crate(self.nested, 'jterm_engine')
+        self.crate(self.nested.with_name('jterm_media'), 'jterm_media')
         self.crate(self.nested.with_name('jterm_runtime'), 'jterm_runtime')
         self.crate(self.nested.with_name('jterm_protocol'), 'jterm_protocol')
         self.crate(self.nested.with_name('jterm_gtk_view'), 'jterm_gtk_view')
@@ -95,7 +96,8 @@ class EngineRoutingTests(unittest.TestCase):
                     self.assertEqual(runner.main(), 0)
 
     def test_frontend_git_crates_share_the_candidate_core_types(self):
-        for app, shared_crate in (('ember', 'jterm_protocol'), ('forge', 'jterm_runtime')):
+        for app, shared_crate in (('ember', 'jterm_protocol'), ('forge', 'jterm_runtime'),
+                                  ('frost', 'jterm_media')):
             with self.subTest(app=app):
                 lock = self.family / app / 'Cargo.lock'
                 lock.write_text('[[package]]\n'
@@ -107,6 +109,8 @@ class EngineRoutingTests(unittest.TestCase):
                     patch_key = f'patch."{runner.CORE_GIT}".{shared_crate}.path='
                     self.assertEqual(command.count(patch_key + json.dumps(str(candidate))), 1)
                     self.assertEqual((candidate / 'src').resolve(), self.nested.parent / shared_crate / 'src')
+                    self.assertFalse((candidate / 'Cargo.toml').is_symlink())
+                    self.assertFalse((candidate / 'Cargo.lock').is_symlink())
                     return type('Result', (), {'returncode': 0})()
 
                 with patch.object(runner, '__file__', str(self.script)), \
@@ -123,19 +127,24 @@ class EngineRoutingTests(unittest.TestCase):
         package = ('[[package]]\nname = "{}"\nversion = "0.1.0"\n'
                    'source = "git+https://github.com/beamiter/jterm_core?rev=123#123"\n')
         parent = package.format('jterm_gtk_view')
+        media = package.format('jterm_media')
         helper = package.format('jterm_pcre_subject')
         receipt = self.family / 'forge.json'
 
         def build(cargo_root, paths, patches, args, environment, output):
-            expected = f'patch."{runner.CORE_GIT}".jterm_gtk_view.path='
-            self.assertEqual(patches, ['--config', expected + json.dumps(str(paths['jterm_gtk_view']))])
+            expected = f'patch."{runner.CORE_GIT}".'
+            self.assertEqual(patches, [
+                '--config', expected + 'jterm_gtk_view.path=' + json.dumps(str(paths['jterm_gtk_view'])),
+                '--config', expected + 'jterm_media.path=' + json.dumps(str(paths['jterm_media'])),
+            ])
+            self.assertEqual(paths['jterm_media'], paths['jterm_core'] / 'crates/jterm_media')
             self.assertEqual(output, receipt)
             return 0
 
         with patch.object(runner, '__file__', str(self.script)), \
              patch.object(sys, 'argv', [str(RUNNER), '--candidate-receipt', str(receipt), 'forge', 'check']), \
              patch.object(runner, 'candidate_build', side_effect=build) as candidate_build:
-            lock.write_text(parent + helper)
+            lock.write_text(parent + helper + media)
             self.assertEqual(runner.main(), 0)
             lock.write_text(helper)
             with self.assertRaisesRegex(ValueError, 'unrecognized terminal core packages.*jterm_pcre_subject'):
@@ -145,24 +154,32 @@ class EngineRoutingTests(unittest.TestCase):
     def test_effective_graph_requires_the_nested_pcre_subject_and_gtk_parent(self):
         core = self.family / 'jterm_core'
         gtk = core / 'crates/jterm_gtk_view'
-        paths = {'jterm_core': core, 'jterm_gtk_view': gtk}
+        paths = {'jterm_core': core, 'jterm_gtk_view': gtk, 'jterm_media': core / 'crates/jterm_media'}
         helper_manifest = gtk / 'pcre_subject/Cargo.toml'
         parent = {'name': 'jterm_gtk_view', 'id': 'view', 'source': None, 'version': '0.1.0',
                   'manifest_path': str(gtk / 'Cargo.toml')}
         helper = {'name': 'jterm_pcre_subject', 'id': 'subject', 'source': None, 'version': '0.1.0',
                   'manifest_path': str(helper_manifest)}
+        media = {'name': 'jterm_media', 'id': 'media', 'source': None, 'version': '0.1.0',
+                 'manifest_path': str(paths['jterm_media'] / 'Cargo.toml')}
 
         def graph(*packages):
             return {'packages': packages,
                     'resolve': {'nodes': [{'id': package['id'], 'features': []} for package in packages]}}
 
-        entry = runner.effective_core_graph(graph(parent, helper), paths)['jterm_pcre_subject']
-        self.assertEqual(entry['manifest'], str(helper_manifest.relative_to(core)))
+        entries = runner.effective_core_graph(graph(parent, helper, media), paths)
+        self.assertEqual(entries['jterm_pcre_subject']['manifest'], str(helper_manifest.relative_to(core)))
+        self.assertEqual(entries['jterm_media']['manifest'], 'crates/jterm_media/Cargo.toml')
+        for name, row in entries.items():
+            self.assertEqual(row['manifest'], runner.CORE_MANIFESTS[name])
         with self.assertRaisesRegex(ValueError, 'no candidate GTK parent'):
             runner.effective_core_graph(graph(helper), paths)
         with self.assertRaisesRegex(ValueError, 'escapes the candidate core'):
             runner.effective_core_graph(
                 graph(parent, dict(helper, manifest_path=str(gtk / 'diverted/Cargo.toml'))), paths)
+        with self.assertRaisesRegex(ValueError, 'escapes the candidate core'):
+            runner.effective_core_graph(
+                graph(parent, dict(media, manifest_path=str(core / 'outside/Cargo.toml'))), paths)
 
     def test_aether_local_core_crates_resolve_inside_private_siblings(self):
         source = self.family / 'aether'

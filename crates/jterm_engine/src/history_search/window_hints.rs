@@ -8,6 +8,7 @@ const SLOTS: usize = 512;
 const PAGE: usize = 16;
 type Page = Box<[Entry; PAGE]>;
 const WORDS: usize = 16;
+const BYTE_WORDS: usize = 256 / u64::BITS as usize;
 const FILTER_BITS: usize = WORDS * u64::BITS as usize;
 const SUFFIX_BYTES: usize = 16;
 // Full coverage includes one Han scalar or a three-letter query. For
@@ -44,6 +45,17 @@ impl RowWidths {
     fn prefix(&self, count: usize) -> usize {
         self.0[..count].iter().map(|&n| usize::from(n)).sum()
     }
+}
+
+// A three-byte query can be a single UTF-8 scalar or three ASCII
+// characters. Keep byte evidence beside the trigrams on repeated rows.
+// Other windows can start with the cheaper byte filter and upgrade when
+// the same bytes turn up in a different order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum IndexFor {
+    Short,
+    ThreeBytes,
+    Longer,
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -95,7 +107,7 @@ impl Entry {
         following: bool,
         text: &str,
         mut widths: RowWidths,
-        short: bool,
+        plan: IndexFor,
     ) -> Option<Self> {
         // Mark the whole table as unusable on the first missing width.
         if widths.0.contains(&0) {
@@ -116,7 +128,7 @@ impl Entry {
             widths,
             ..Self::default()
         };
-        if short {
+        if plan == IndexFor::Short {
             // A one- or two-byte miss does not need a trigram index.
             entry.index_short_bytes(slice);
             return Some(entry);
@@ -125,7 +137,15 @@ impl Entry {
         // their identical suffixes again. Small windows and mixed UTF-8
         // are cheap to index relative to a second trip through the codec.
         if widths.shiftable() && Self::repeated_rows(slice, &widths) {
-            entry.index_rows(slice);
+            if plan == IndexFor::ThreeBytes {
+                entry.index_rows::<true>(slice);
+            } else {
+                entry.index_rows::<false>(slice);
+            }
+            return Some(entry);
+        }
+        if plan == IndexFor::ThreeBytes {
+            entry.index_short_bytes(slice);
             return Some(entry);
         }
         if slice.len() >= FILTER_BITS && slice.is_ascii() {
@@ -170,7 +190,8 @@ impl Entry {
         usize::from((text[end - 4] ^ text[end - 8]) & 15)
     }
 
-    fn index_rows(&mut self, text: &[u8]) {
+    fn index_rows<const INCLUDE_BYTES: bool>(&mut self, text: &[u8]) {
+        let mut flags = [0u8; 256];
         self.coverage = Coverage::Full;
         // Widths are exact u8 counts here. Compact offsets let distinct
         // row lengths reuse separate slots when their suffix hashes collide.
@@ -195,10 +216,18 @@ impl Entry {
             // byte. Only words wholly inside an earlier identical suffix
             // are redundant. Retain two bytes on each side of the change.
             let first = start.saturating_sub(MIN_QUERY - 1);
-            self.index_trigrams(&text[first..(until + MIN_QUERY - 1).min(end)]);
+            let chunk = &text[first..(until + MIN_QUERY - 1).min(end)];
+            self.index_trigrams(chunk);
+            if INCLUDE_BYTES {
+                // Every skipped suffix byte occurred in a prior row too.
+                Self::mark_bytes(&mut flags, chunk);
+            }
             start = end;
         }
         debug_assert_eq!(start, text.len());
+        if INCLUDE_BYTES {
+            self.pack_bytes(&flags);
+        }
     }
 
     fn refine(&mut self, text: &str) {
@@ -226,50 +255,68 @@ impl Entry {
         }
     }
 
-    // Reserve two words for short queries only on demand. Queries exclude
-    // controls, so bits 0..32 can store the two-byte UTF-8 leads 0xc2..=0xdf
-    // alongside printable ASCII. The second byte still needs a normal scan.
-    // Fold any existing trigram bits into the last two words. Collisions
-    // can require a scan but cannot discard a possible match.
-    fn index_short_bytes(&mut self, text: &[u8]) {
-        let mut seen = [0u64; 4];
+    // Marking one byte at a time avoids a read/modify/write chain when
+    // many adjacent characters land in the same word of the bitmap.
+    fn mark_bytes(flags: &mut [u8; 256], text: &[u8]) {
         for &byte in text {
-            seen[usize::from(byte / 64)] |= 1u64 << (byte % 64);
+            flags[usize::from(byte)] = 1;
         }
+    }
+
+    fn index_short_bytes(&mut self, text: &[u8]) {
+        let mut flags = [0u8; 256];
+        Self::mark_bytes(&mut flags, text);
+        self.pack_bytes(&flags);
+    }
+
+    fn pack_bytes(&mut self, flags: &[u8; 256]) {
+        let mut seen = [0u64; BYTE_WORDS];
+        for (out, bytes) in seen.iter_mut().zip(flags.chunks_exact(64)) {
+            for (i, chunk) in bytes.chunks_exact(8).enumerate() {
+                // The input bytes are 0 or 1. In the high byte of this
+                // product, bit i is exactly the low bit of input byte i.
+                let input = u64::from_le_bytes(chunk.try_into().unwrap());
+                *out |= (input.wrapping_mul(0x0102_0408_1020_4080) >> 56) << (i * 8);
+            }
+        }
+        self.install_bytes(seen);
+    }
+
+    // Reserve four of the existing words, folding their trigrams into the
+    // last four. Extra collisions can only cause a regular scan.
+    fn install_bytes(&mut self, seen: [u64; BYTE_WORDS]) {
         if self.coverage == Coverage::Full {
-            self.bits[WORDS - 2] |= self.bits[0];
-            self.bits[WORDS - 1] |= self.bits[1];
+            for i in 0..BYTE_WORDS {
+                self.bits[WORDS - BYTE_WORDS + i] |= self.bits[i];
+            }
             self.coverage = Coverage::FullWithShortBytes;
         } else {
             self.coverage = Coverage::ShortBytes;
         }
-        self.bits[0] = (seen[0] & !0xffff_ffff) | (seen[3] & 0xffff_ffff);
-        self.bits[1] = seen[1];
+        self.bits[..BYTE_WORDS].copy_from_slice(&seen);
     }
 
     fn missing(&self, query: &[u8]) -> bool {
         if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii() {
-            // An interior match is impossible. The caller still checks the
-            // neighboring window and the prefix at a soft wrap.
+            return true;
+        }
+        if matches!(
+            self.coverage,
+            Coverage::ShortBytes | Coverage::FullWithShortBytes
+        ) && query
+            .iter()
+            .take(8)
+            .any(|&byte| self.bits[usize::from(byte / 64)] & (1u64 << (byte % 64)) == 0)
+        {
             return true;
         }
         if query.len() < MIN_QUERY || self.coverage == Coverage::ShortBytes {
-            return matches!(
-                self.coverage,
-                Coverage::ShortBytes | Coverage::FullWithShortBytes
-            ) && query.iter().take(8).any(|&byte| {
-                let slot = match byte {
-                    b' '..=b'~' => usize::from(byte / 64),
-                    0xc2..=0xdf => 0,
-                    _ => return false,
-                };
-                self.bits[slot] & (1u64 << (byte % 64)) == 0
-            });
+            return false;
         }
         let absent = |bytes: &[u8]| {
             let (word, bit) = Self::position(bytes);
-            let word = if self.coverage == Coverage::FullWithShortBytes && word < 2 {
-                word + WORDS - 2
+            let word = if self.coverage == Coverage::FullWithShortBytes && word < BYTE_WORDS {
+                word + WORDS - BYTE_WORDS
             } else {
                 word
             };
@@ -375,8 +422,9 @@ impl WindowHints {
         following: bool,
         text: &str,
         widths: RowWidths,
-        short: bool,
+        query_len: usize,
     ) {
+        let short = query_len < MIN_QUERY;
         let Ok(mut entries) = self.0.try_lock() else {
             return;
         };
@@ -389,10 +437,8 @@ impl WindowHints {
         let slot =
             &mut entries[page].get_or_insert_with(|| Box::new([Entry::default(); PAGE]))[index];
         // A later longer query can replace a byte-only entry.
-        if slot.end == end
-            && slot.following == following
-            && (short || slot.coverage != Coverage::ShortBytes)
-        {
+        let same_window = slot.end == end && slot.following == following;
+        if same_window && (short || slot.coverage != Coverage::ShortBytes) {
             // A sampled window that needed a second complete scan can
             // cover every query alignment while its filter is still sparse.
             if matches!(slot.coverage, Coverage::Sampled | Coverage::SampledAscii)
@@ -408,7 +454,20 @@ impl WindowHints {
         // Preserve neighbors across a small append. Replacing a slot at
         // every offset would lose the next pair of adjacent proofs.
         if slot.end == end || slot.end.abs_diff(end) >= SEARCH_ROWS as u64 {
-            if let Some(entry) = Entry::build(end, following, text, widths, short) {
+            let plan = if short {
+                IndexFor::Short
+            } else if query_len == MIN_QUERY && !same_window {
+                IndexFor::ThreeBytes
+            } else {
+                IndexFor::Longer
+            };
+            if let Some(mut entry) = Entry::build(end, following, text, widths, plan) {
+                // A second visit here upgrades a byte-only entry. Retain
+                // the exact byte information without reading the text again.
+                if same_window && entry.coverage == Coverage::Full {
+                    debug_assert!(slot.coverage == Coverage::ShortBytes);
+                    entry.install_bytes(slot.bits[..BYTE_WORDS].try_into().unwrap());
+                }
                 *slot = entry;
             }
         }

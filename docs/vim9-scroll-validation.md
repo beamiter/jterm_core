@@ -5,6 +5,53 @@ signatures and wire protocols. Frontends must update their pinned core revision
 and lockfile before these changes are part of their shipped binaries. Local
 coordinated builds use `scripts/family-cargo.py` without modifying release pins.
 
+## Horizontal motion on long lines
+
+The bridge iterates Vim strings directly so a base character and its composing
+marks stay together without repeatedly scanning the UTF-8 prefix. At horizontal
+offsets of at least 64 columns, `nowrap` windows can start at the first visible
+source character using Vim's `virtcol2col()`. The bridge verifies the byte
+boundary and measures the prefix in Vim cells. This preserves a clipped Tab's
+original byte and width. A clipped wide glyph still delegates to Vim. List
+markers, inline labels and older Vims without the lookup use the full iterator.
+The existing 4,096-character and 16 KiB line bounds remain in force.
+
+The table gives median **Vim process CPU milliseconds per four-column move**
+on Linux with Vim 9.1, a 120-column PTY, protocol 9 and four source rows.
+Each run measured 64 alternating `4zl` and `4zh` moves in pairs. Seven
+baseline/candidate pairs ran at offset 2400 and three pairs at offsets 0 and
+3840, reversing order on successive rounds. Both processes shared CPU 6 at
+nice level 8 on a busy machine. Each entry is the median of the per-run CPU
+averages reported by Linux process ticks. One tick per 64 moves was 0.156 ms
+per move on this host. Wall times varied with scheduling and include the
+render coalescer and JSON decoding. These CPU results isolate the iterator
+and horizontal lookup changes before subsequent paint optimizations.
+
+| Offset | Pattern | Baseline `c9295f52` | Linear iteration and lookup |
+|---:|---|---:|---:|
+| 0 | `abcd` | 2.031 | 2.187 |
+| 0 | `a界é` | 8.906 | 8.594 |
+| 0 | `界汉` | 5.938 | 5.469 |
+| 2400 | `abcd` | 7.344 | 2.656 |
+| 2400 | `a界é` | 57.031 | 9.531 |
+| 2400 | `界汉` | 36.875 | 6.719 |
+| 3840 | `abcd` | 10.312 | 2.969 |
+| 3840 | `a界é` | 122.188 | 9.219 |
+| 3840 | `界汉` | 78.281 | 6.719 |
+
+The [sample checks](vim9-benchmark-integrity.md) require the correct UTF-8
+range, row, text and display positions after each move. To compare the current
+checkout with the baseline from the repository root, run the following
+commands and repeat with the order reversed.
+
+```sh
+baseline=$(mktemp)
+git show c9295f52:runtime/vim9/bridge.vim > "$baseline"
+python3 runtime/vim9/benchmark_horizontal.py --samples 64 --offset 2400 --runtime "$baseline"
+python3 runtime/vim9/benchmark_horizontal.py --samples 64 --offset 2400
+rm "$baseline"
+```
+
 ## Runtime pipeline follow-up — 2026-10-22
 
 Fast browsing could exhaust the eight real margin rows while waiting for a

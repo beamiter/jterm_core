@@ -481,10 +481,12 @@ version = "0.1.0"
 dependencies = [
  "gif",
  "image",
+ "image-webp",
  "jterm_engine",
  "png",
  "rustix",
  "vp8-decoder",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -499,6 +501,7 @@ dependencies = [
 name = "jterm_remote_client"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde",
  "serde_json",
 ]

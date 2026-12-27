@@ -664,12 +664,13 @@ pub struct Session {
     terminal: Emulator,
     input: InputQueue,
     ordered_input: bool,
+    // Every output pump and clipboard callback consults this same fence.
+    // Only the owner finishing the current event may release its replies.
     input_boundary: Option<InputBoundary>,
     replies: VecDeque<u8>,
     clipboard_replies: clipboard::ClipboardReplies,
     reply_charge: Charge,
     read_budget_blocked: bool,
-    holding_replies: bool,
     exited: bool,
     exit_code: Option<i32>,
     exit_tail: ExitTail,
@@ -974,7 +975,6 @@ impl Session {
             clipboard_replies: clipboard::ClipboardReplies::default(),
             reply_charge: shared_budget().empty_charge(),
             read_budget_blocked: false,
-            holding_replies: false,
             exited: false,
             exit_code: None,
             exit_tail: ExitTail::Complete,
@@ -1399,17 +1399,15 @@ impl Session {
     /// Advance terminal output, replies, and admitted input under this owner.
     /// Once a logical event starts, following replies cannot split its bytes.
     pub fn drive_with_sync_capture(&mut self, capture: bool) -> Result<usize, String> {
+        self.advance(capture, true)
+    }
+
+    // Polling and driving share the writer lifecycle. Once the child has
+    // exited, a retained final screen must not keep unsendable input charged.
+    fn advance(&mut self, capture: bool, drive_input: bool) -> Result<usize, String> {
         self.expire_input_boundary();
         let boundary = self.input_boundary;
-        let read = if boundary.is_some() {
-            self.poll_holding_replies(capture)
-        } else {
-            if self.holding_replies {
-                self.release_held_replies();
-            }
-            self.poll_with_sync_capture(capture)
-        };
-        let read = match read {
+        let read = match self.poll_output(capture) {
             Ok(read) => read,
             Err(error) => {
                 self.seal_input_boundary(BOUNDARY_FAILED);
@@ -1430,7 +1428,9 @@ impl Session {
             return Ok(read);
         }
         let held = matches!(boundary, Some(InputBoundary::Queued(_)));
-        if !self.input.is_empty() {
+        // An output-only poll may retry replies blocked immediately after
+        // the queued suffix. Only drive() may send the next input bytes.
+        if drive_input && !self.input.is_empty() {
             let mut pending = std::mem::take(&mut self.input);
             let result = if held && pending.partial_remaining().is_some() {
                 pending.flush_partial(|bytes, prefix, remaining| {
@@ -1452,14 +1452,14 @@ impl Session {
         if held {
             self.expire_input_boundary();
             if self.input_boundary.is_some() && self.input.partial_remaining().is_none() {
-                let released = self.release_held_replies();
+                self.flush_replies();
                 if self.write_error.is_some() {
                     self.seal_input_boundary(BOUNDARY_FAILED);
-                } else if released {
+                } else if !self.has_pending_replies() {
                     self.input_boundary = None;
                 }
             }
-        } else if self.ordered_input && self.input.partial_remaining().is_some() {
+        } else if drive_input && self.ordered_input && self.input.partial_remaining().is_some() {
             self.input_boundary = Some(InputBoundary::Queued(Instant::now()));
         }
         Ok(read)
@@ -1497,7 +1497,6 @@ impl Session {
         self.dropped_reply_bytes = self.dropped_reply_bytes.saturating_add(self.replies.len());
         self.clear_replies();
         self.read_budget_blocked = false;
-        self.holding_replies = false;
         if let Some(io) = &self.io {
             io.actor.close_input();
         }
@@ -1521,7 +1520,6 @@ impl Session {
             None => {
                 let written = self.write(bytes)?;
                 if written > 0 && written < bytes.len() {
-                    self.holding_replies = true;
                     self.input_boundary = Some(InputBoundary::Raw {
                         start: Instant::now(),
                         remaining: bytes.len() - written,
@@ -1540,7 +1538,8 @@ impl Session {
         let remaining = bytes.len() - written;
         if remaining == 0 {
             self.input_boundary = None;
-            self.release_held_replies();
+            // A blocked reply can now be retried by poll() or write().
+            self.flush_replies();
         } else {
             self.input_boundary = Some(InputBoundary::Raw { start, remaining });
         }
@@ -1554,7 +1553,7 @@ impl Session {
         if input.len() > MAX_INPUT {
             return Err("input byte limit".into());
         }
-        if self.holding_replies || !self.input.is_empty() {
+        if self.input_boundary.is_some() || !self.input.is_empty() {
             return Ok(0);
         }
         self.flush_replies();
@@ -1577,7 +1576,7 @@ impl Session {
         if self.closed || self.is_exited() {
             return Err("session is closed".into());
         }
-        if !self.holding_replies
+        if !matches!(self.input_boundary, Some(InputBoundary::Queued(_)))
             || remaining == 0
             || usize::from(accepted_prefix.get()) + remaining > MAX_STREAMED_PASTE_BYTES
             || suffix.len() != remaining.min(input_queue::WRITE_BATCH)
@@ -1636,6 +1635,10 @@ impl Session {
                 Ok(0) => break,
                 Ok(n) => {
                     self.replies.drain(..n);
+                    if self.replies.is_empty() && self.replies.capacity() > input_queue::INPUT_LIMIT
+                    {
+                        self.replies = VecDeque::new();
+                    }
                     self.reply_charge.release(n);
                     self.clipboard_replies.advance_plain(n);
                 }
@@ -1649,7 +1652,7 @@ impl Session {
     fn clear_replies(&mut self) {
         self.clipboard_replies.clear();
         let pending = self.replies.len();
-        self.replies.clear();
+        self.replies = VecDeque::new();
         self.reply_charge.release(pending);
     }
 
@@ -1664,7 +1667,7 @@ impl Session {
             }
             ReadReplies::Reserved(reservation) => {
                 reservation.transfer_to(&mut self.reply_charge, replies.len());
-                self.replies.extend(replies);
+                input_queue::append_batch(&mut self.replies, replies, READ_BUDGET);
                 return;
             }
         };
@@ -1707,28 +1710,15 @@ impl Session {
     }
 
     /// Opt-in bounded snapshot at first completed sync block. Parsing never stops.
+    /// During a partial input event, even an output-only poll defers replies
+    /// until drive() or write_transaction_chunk() finishes the event.
+    /// Input deadlines and child exit still retire an unfinished event.
     pub fn poll_with_sync_capture(&mut self, capture: bool) -> Result<usize, String> {
-        self.poll_output(capture, !self.holding_replies)
+        self.advance(capture, false)
     }
 
-    /// Parse and drain while the current logical input event finishes.
-    fn poll_holding_replies(&mut self, capture: bool) -> Result<usize, String> {
-        self.holding_replies = self.write_error.is_none();
-        self.poll_output(capture, false)
-    }
-
-    /// Release deferred replies at the confirmed input event boundary.
-    fn release_held_replies(&mut self) -> bool {
-        self.flush_replies();
-        if !self.has_pending_replies() {
-            self.holding_replies = false;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn poll_output(&mut self, capture: bool, flush_replies: bool) -> Result<usize, String> {
+    fn poll_output(&mut self, capture: bool) -> Result<usize, String> {
+        let flush_replies = self.input_boundary.is_none();
         self.terminal.engine.begin_update(capture);
         if self.closed {
             return Err("session is closed".into());
@@ -1865,6 +1855,31 @@ mod tests {
     }
 
     #[test]
+    fn full_reply_batches_adopt_the_payload_and_bound_later_growth() {
+        let mut session = Session::spawn(4, 80).unwrap();
+        let budget = Arc::new(crate::process_input_budget::Budget::new(READ_BUDGET, 0));
+        session.reply_charge = budget.empty_charge();
+        session.test_io().writer = Some(Box::new(ScriptedWriter {
+            steps: VecDeque::new(),
+            bytes: Vec::new(),
+        }));
+        let batch = vec![b'X'; READ_BUDGET * 3 / 4];
+        let storage = batch.as_ptr();
+        queue_test_replies(&mut session, batch);
+        assert_eq!(session.replies.as_slices().0.as_ptr(), storage);
+        queue_test_replies(&mut session, b"tail".to_vec());
+        assert_eq!(session.replies.len(), READ_BUDGET * 3 / 4 + 4);
+        assert_eq!(budget.usage().reserved_bytes, session.replies.len());
+        assert!(session.replies.capacity() <= READ_BUDGET);
+        session.flush_replies();
+        assert!(session.replies.is_empty());
+        assert!(session.replies.capacity() <= input_queue::INPUT_LIMIT);
+        assert_eq!(budget.usage().reserved_bytes, 0);
+        session.close().unwrap();
+        await_cleanup(&session);
+    }
+
+    #[test]
     fn process_reply_pressure_defers_the_exact_unread_stream_until_capacity_returns() {
         use crate::process_input_budget::Budget;
 
@@ -1883,7 +1898,7 @@ mod tests {
 
         drop(other_owner);
         // Keep replies queued so the assertion sees the exact retained bytes.
-        session.holding_replies = true;
+        session.test_io().write_limit = Some(0);
         assert_eq!(session.poll().unwrap(), b"KEPT_OUTPUT\x1b[5n".len());
         assert!(session.terminal().visible_text().contains("KEPT_OUTPUT"));
         assert_eq!(session.replies, VecDeque::from(*b"\x1b[0n"));
@@ -2403,6 +2418,114 @@ mod tests {
             session.close().unwrap();
             await_cleanup(&session);
         }
+    }
+
+    #[test]
+    fn output_only_poll_expires_raw_input_and_keeps_draining() {
+        let mut session =
+            Session::spawn_command(2, 80, &["/bin/sleep".into(), "30".into()], None, &[]).unwrap();
+        session.test_io().writer = Some(Box::new(ScriptedWriter {
+            steps: [Ok(1)].into(),
+            bytes: Vec::new(),
+        }));
+        assert_eq!(session.write_transaction_chunk(b"raw").unwrap(), 1);
+        queue_test_replies(&mut session, b"\x1b[0n".to_vec());
+        session.input_boundary = Some(InputBoundary::Raw {
+            start: Instant::now() - INPUT_BOUNDARY_TIMEOUT,
+            remaining: 2,
+        });
+        session.test_io().reader = Some(Box::new(Available(Cursor::new(b"TAIL"))));
+        assert_eq!(session.poll().unwrap(), 4);
+        assert!(session.terminal().visible_text().contains("TAIL"));
+        assert_eq!(session.write_error(), Some(BOUNDARY_STALLED));
+        assert_eq!(session.dropped_reply_bytes(), 4);
+        assert!(session.input_idle());
+        session.close().unwrap();
+        await_cleanup(&session);
+    }
+
+    #[test]
+    fn real_pty_output_only_polls_release_queued_input_after_child_exit() {
+        let script = "stty -echo; printf READY; read -r line || exit 1; printf TAIL; exit 19";
+        let argv = ["/bin/sh", "-c", script].map(OsString::from);
+        let mut session = Session::spawn_command(2, 80, &argv, None, &[]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let wait = || {
+            assert!(Instant::now() < deadline, "PTY did not drain");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        while !session.terminal().visible_text().contains("READY") {
+            session.poll().unwrap();
+            wait();
+        }
+        session.test_io().write_limit = Some(1);
+        let mut batch = vec![b'x'; input_queue::INPUT_LIMIT];
+        batch[0] = b'\n';
+        session.submit_input(batch).unwrap();
+        while session.input.partial_remaining().is_none() {
+            session.drive().unwrap();
+            wait();
+        }
+        while !session.is_drained() {
+            session.poll_with_sync_capture(true).unwrap();
+            wait();
+        }
+        assert_eq!(session.exit_code(), Some(19));
+        assert!(session.terminal().visible_text().contains("TAIL"));
+        assert!(session.input_idle());
+        assert_eq!(session.write_error(), Some(BOUNDARY_FAILED));
+        session.close().unwrap();
+        await_cleanup(&session);
+    }
+
+    #[test]
+    fn real_pty_output_only_polls_cannot_split_a_started_paste() {
+        let script = r#"
+stty raw -echo || exit 30
+printf '\033[?2004hREADY'
+prefix=$(dd bs=1 count=1 2>/dev/null)
+[ "$prefix" = "$(printf '\033')" ] || exit 31
+printf '\033[5nQUERY'
+expected=$(printf '[200~owned\033[201~\033[0n')
+actual=$(dd bs=1 count="${#expected}" 2>/dev/null)
+[ "$actual" = "$expected" ] || exit 32
+printf ORDERED
+exit 23
+"#;
+        let argv = ["/bin/sh", "-c", script].map(OsString::from);
+        let mut session = Session::spawn_command(4, 80, &argv, None, &[]).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let wait = || {
+            assert!(Instant::now() < deadline, "PTY paste or query stalled");
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        while !session.terminal().visible_text().contains("READY") {
+            session.drive().unwrap();
+            wait();
+        }
+        session.test_io().write_limit = Some(1);
+        session.submit_paste("owned").unwrap();
+        while session.input.partial_remaining().is_none() {
+            session.drive().unwrap();
+            wait();
+        }
+        session.test_io().write_limit = None;
+        // The output-only APIs must honor the partial event immediately,
+        // before any further drive() call can continue its suffix.
+        while !session.terminal().visible_text().contains("QUERY") {
+            session.poll_with_sync_capture(true).unwrap();
+            wait();
+        }
+        session.poll().unwrap();
+        while !session.is_drained() {
+            session.drive().unwrap();
+            wait();
+        }
+        assert_eq!(session.exit_code(), Some(23));
+        assert!(session.terminal().visible_text().contains("ORDERED"));
+        assert_eq!(session.dropped_reply_bytes(), 0);
+        session.close().unwrap();
+        await_cleanup(&session);
     }
 
     #[test]

@@ -1,0 +1,133 @@
+//! Opt-in CPU measurements. Keep machine-dependent timings out of assertions.
+//! Run with the release profile and a single test thread.
+
+use super::{EditorEvent, Vim9ProjectFile, Vim9ProjectSnapshot, Vim9RenderFrame};
+use serde_json::Value;
+use std::hint::black_box;
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+use std::time::Duration;
+
+const ROUNDS: usize = 7;
+
+fn cpu_time() -> Duration {
+    let mut stamp = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: stamp is valid writable storage for this synchronous clock read.
+    let status = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut stamp) };
+    assert_eq!(status, 0);
+    Duration::new(stamp.tv_sec as u64, stamp.tv_nsec as u32)
+}
+
+fn cpu_us<T>(iterations: usize, mut operation: impl FnMut() -> T) -> f64 {
+    let start = cpu_time();
+    for _ in 0..iterations {
+        black_box(operation());
+    }
+    (cpu_time() - start).as_secs_f64() * 1_000_000.0 / iterations as f64
+}
+
+fn median(mut samples: [f64; ROUNDS]) -> f64 {
+    samples.sort_by(f64::total_cmp);
+    samples[ROUNDS / 2]
+}
+
+fn replay(bytes: &[u8], previous: Option<&Vim9RenderFrame>, typed: bool) -> Vim9RenderFrame {
+    let event = if typed {
+        EditorEvent::decode(bytes).unwrap()
+    } else {
+        EditorEvent::from(serde_json::from_slice::<Value>(bytes).unwrap())
+    };
+    match event {
+        EditorEvent::Render(Ok(frame)) if frame.valid() => frame,
+        EditorEvent::RenderDelta {
+            delta: Some(delta), ..
+        } => delta.apply(previous.unwrap()).unwrap(),
+        _ => panic!("expected a valid paint sample"),
+    }
+}
+
+#[test]
+#[ignore = "requires Vim 9, Python 3, a PTY and loopback sockets"]
+fn real_vim9_wire_decode() {
+    let output = Command::new("python3")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .args([
+            "runtime/vim9/benchmark_serialization.py",
+            "--decoder-frames",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let mut previous = None;
+    let samples: Vec<_> = output
+        .stdout
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert_eq!(samples.len(), 6);
+    for (index, bytes) in samples.into_iter().enumerate() {
+        let decode = |typed| replay(bytes, previous.as_ref(), typed);
+        let frame = decode(true);
+        assert_eq!(frame, decode(false));
+        assert_eq!(frame.windows.len(), 1 + index / 3);
+        let mut times = [[0.0; 2]; ROUNDS];
+        for (round, pair) in times.iter_mut().enumerate() {
+            for step in 0..2 {
+                let method = (round + step) % 2;
+                pair[method] = cpu_us(16, || decode(method == 1));
+            }
+        }
+        println!(
+            "windows={} sample={} bytes={} value_cpu_us={:.2} typed_cpu_us={:.2}",
+            frame.windows.len(),
+            ["keyframe", "cursor", "two_rows"][index % 3],
+            bytes.len(),
+            median(times.map(|pair| pair[0])),
+            median(times.map(|pair| pair[1])),
+        );
+        previous = Some(frame);
+    }
+}
+
+#[test]
+#[ignore = "20,000-file in-memory Quick Open CPU measurement"]
+fn large_project_picker() {
+    let files = (0..20_000)
+        .map(|index| {
+            let filename = match index % 10 {
+                0 => "src/main.rs".to_owned(),
+                1 => "src/commands/mod.rs".to_owned(),
+                2 => "文档/数据表.md".to_owned(),
+                3 => format!("tests/commands/test_{index}.py"),
+                _ => format!("src/runtime/worker_{index}.rs"),
+            };
+            let relative = format!("workspace/module_{index:05}/{filename}");
+            Vim9ProjectFile {
+                path: Path::new("/project").join(&relative),
+                relative,
+            }
+        })
+        .collect();
+    let snapshot = Vim9ProjectSnapshot {
+        files: Arc::new(files),
+        ..Default::default()
+    };
+    for query in [
+        "a", "rs", "main.rs", "commands", "src/cmd", "数据", "no-hit",
+    ] {
+        let rank = || snapshot.matches(black_box(query), 24);
+        let expected = rank();
+        assert_eq!(expected.len(), if query == "no-hit" { 0 } else { 24 });
+        let samples = std::array::from_fn(|_| cpu_us(4, rank));
+        assert_eq!(expected, rank());
+        println!("query={query} picker_cpu_us={:.2}", median(samples));
+    }
+}

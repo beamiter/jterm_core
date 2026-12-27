@@ -112,7 +112,14 @@ synchronous on the feed owner. Enable it only where this work fits session
 policy. Use a PTY worker when a decoder might block a UI thread.
 
 GIF, APNG and animated WebP use composited frames with a 10 ms minimum
-delay. GIF repeat counts exclude the initial pass. In-process video uses a single
+delay. GIF repeat counts exclude the initial pass. APNG and animated WebP
+must fit the full frame budget before pixel decoding starts. PNG stills
+round 16-bit samples to eight bits one row at a time. APNG accepts eight-bit
+channels after palette and grayscale expansion, including interlaced patches.
+The JPEG decoder borrows the compressed file and writes YCbCr and grayscale
+images directly into the final RGBA buffer.
+
+In-process video uses a single
 fixed-size VP8 track, BT.601 studio-range YUV and increasing presentation
 timestamps. WebM requires finite elements and unlaced SimpleBlocks.
 Reference-only packets also consume the video work budget. Clips play
@@ -151,8 +158,9 @@ a common integer factor before retaining RGBA. The same clip keeps its size
 as history fills up. If the remaining budget is insufficient the file is
 rejected as a unit. A single large clip can exhaust the session allowance.
 The receiver reads FFmpeg output directly into individual RGBA frame buffers
-without staging a second copy of the decoded video. Missing pixels or extra
-bytes beyond the probed frame count invalidate the clip.
+and converts audio in 8 KiB blocks into the retained sample array. Missing
+pixels, extra video data or a partial stereo sample pair invalidate the clip.
+The same subprocess deadline covers reading its output and waiting for exit.
 
 `JTERM_MEDIA_HWACCEL` accepts `auto`, `off`, `vaapi`, `cuda` or `qsv`. Auto
 checks for the first DRM render node and then NVIDIA device zero. Explicit

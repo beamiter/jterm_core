@@ -928,8 +928,10 @@ mod tests {
         use std::time::Instant;
 
         gtk4::init().expect("GTK display");
-        let mut blink = ArchiveStyle::default();
-        blink.foreground = Color::Indexed(33);
+        let mut blink = ArchiveStyle {
+            foreground: Color::Indexed(33),
+            ..ArchiveStyle::default()
+        };
         blink.flags.set_blink(true);
         blink.flags.set_overline(true);
         let mut conceal = ArchiveStyle::default();
@@ -1097,7 +1099,7 @@ mod tests {
         let blocked_at = "./notes.md\n".len();
         view.present_output(&ArchivedText {
             text: source.into(),
-            file_reference_blockers: vec![blocked_at..source.len()],
+            file_reference_blockers: std::iter::once(blocked_at..source.len()).collect(),
             ..ArchivedText::default()
         });
         while main.pending() {

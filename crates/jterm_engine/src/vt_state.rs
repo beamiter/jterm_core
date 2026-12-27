@@ -196,8 +196,10 @@ impl FrostEdgeGrowth<'_> {
         let terminal = host.native_terminal();
         let screen = &terminal.screen;
         let dest_id = screen.grid.raw_row_id(row);
+        let destination_changed = dest_id != target_id;
         if !destination_is_current(terminal)
-            || !dest_id.is_some_and(|id| (Some(id) != target_id) == scrolls)
+            || dest_id.is_none()
+            || destination_changed != scrolls
             || target_before
                 .as_ref()
                 .is_some_and(|before| !screen.grid.print_checkpoint_matches(row, before))

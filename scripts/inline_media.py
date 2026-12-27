@@ -8,18 +8,50 @@ import sys
 MAX_FILE = 4 * 1024 * 1024
 
 
-def packet(data, width=None, height=None, stretch=False):
-    if not 0 < len(data) <= MAX_FILE:
+def write_all(output, data):
+    """Write a complete envelope even when the binary sink accepts short writes."""
+    while data:
+        try:
+            written = output.write(data)
+        except InterruptedError:
+            continue
+        if type(written) is not int or not 0 < written <= len(data):
+            raise OSError("incomplete terminal write")
+        if written == len(data):
+            return
+        data = memoryview(data)[written:]
+
+
+def _header(size, width, height, stretch):
+    if not 0 < size <= MAX_FILE:
         raise ValueError("expected a nonempty file no larger than 4 MiB")
-    fields = [b"inline=1", b"size=%d" % len(data)]
+    fields = [b"inline=1", b"size=%d" % size]
     for name, value in ((b"width", width), (b"height", height)):
         if value is not None:
-            if not 1 <= value <= 65535:
+            if type(value) is not int or not 1 <= value <= 65535:
                 raise ValueError("cell dimensions must be between 1 and 65535")
             fields.append(b"%s=%d" % (name, value))
     if stretch:
         fields.append(b"preserveAspectRatio=0")
-    return b"\x1b]1337;File=" + b";".join(fields) + b":" + base64.b64encode(data) + b"\x07"
+    return b"\x1b]1337;File=" + b";".join(fields) + b":"
+
+
+def packet(data, width=None, height=None, stretch=False):
+    source = memoryview(data).cast("B")
+    return b"".join((_header(len(source), width, height, stretch), base64.b64encode(source), b"\x07"))
+
+
+def write_file(output, data, width=None, height=None, stretch=False):
+    """Write one complete OSC file and newline without a second file-sized buffer."""
+    # Validate contiguity and count bytes before emitting any part of the OSC.
+    source = memoryview(data).cast("B")
+    write_all(output, _header(len(source), width, height, stretch))
+    # Encode at most 64 KiB of output at a time. A multiple of three input
+    # bytes ensures padding can appear only at the end of the OSC payload.
+    block = 3 * 16384
+    for start in range(0, len(source), block):
+        write_all(output, base64.b64encode(source[start:start + block]))
+    write_all(output, b"\x07\r\n")
 
 
 def main():
@@ -32,10 +64,10 @@ def main():
     try:
         with args.file.open("rb") as source:
             data = source.read(MAX_FILE + 1)
-        output = packet(data, args.width, args.height, args.stretch)
+        write_file(sys.stdout.buffer, data, args.width, args.height, args.stretch)
+        sys.stdout.buffer.flush()
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    sys.stdout.buffer.write(output + b"\r\n")
 
 
 if __name__ == "__main__":

@@ -226,6 +226,168 @@ fn style_changes_keep_text_and_external_mutations_force_repair() {
     assert!(edits.get() > 0);
 }
 
+fn scroll_fixture(kind: &str, rows: usize) -> (TerminalView, jterm_engine::terminal::Terminal) {
+    use std::fmt::Write;
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12px"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let mut t = jterm_engine::terminal::Terminal::new(rows, 120).unwrap();
+    t.enable_grapheme_clusters();
+    t.enable_primary_reflow();
+    t.feed(b"\x1b[?25l").unwrap();
+    let run = match kind {
+        "plain" | "links" => 0,
+        "color" => 96,
+        "bands" => 16,
+        "dense" | "wide" | "combining" => 1,
+        _ => unreachable!(),
+    };
+    for row in 0..rows * 6 {
+        let mut line = String::new();
+        let columns = if kind == "wide" { 56 } else { 96 };
+        for column in 0..columns {
+            if run != 0 && column % run == 0 {
+                let color = 31 + (column / run + row) % 6;
+                write!(line, "\x1b[{color}m").unwrap();
+            }
+            if kind == "links" {
+                match column {
+                    12 => line.push_str("\x1b]8;;https://example.test/\x07"),
+                    49 => line.push_str("\x1b]8;;\x07"),
+                    _ => {}
+                }
+            }
+            if kind == "wide" {
+                line.push(if (row + column) % 2 == 0 {
+                    '见'
+                } else {
+                    '文'
+                });
+            } else {
+                line.push(char::from(b'A' + (row % 26) as u8));
+                if kind == "combining" {
+                    line.push('\u{301}');
+                }
+            }
+        }
+        line.push_str("\x1b[m\r\n");
+        t.feed(line.as_bytes()).unwrap();
+    }
+    (view, t)
+}
+
+fn present_scroll(view: &TerminalView, page: &crate::viewport::ViewportFrame) {
+    view.present(
+        &page.frame,
+        page.live_margin_gaps,
+        page.history.as_ref(),
+        page.colors.as_ref(),
+    );
+}
+
+// Measure only synchronous GTK presentation. All viewport frames have
+// already been captured. Returning to the first page must preserve its text.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "manual GTK scroll preparation benchmark, requires a private display"]
+fn archive_scroll_preparation_cost() {
+    gtk4::init().unwrap();
+    let cpu = || {
+        std::fs::read_to_string("/proc/thread-self/schedstat")
+            .unwrap()
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap()
+    };
+    for kind in [
+        "plain",
+        "links",
+        "color",
+        "bands",
+        "dense",
+        "wide",
+        "combining",
+    ] {
+        let (view, terminal) = scroll_fixture(kind, 30);
+        let pages: Vec<_> = (65..=95)
+            .map(|p| capture_scrollback(&terminal, p))
+            .collect();
+        let buffer = view.widget.buffer();
+        let inserts = Rc::new(Cell::new(0));
+        buffer.connect_insert_text({
+            let count = inserts.clone();
+            move |_, _, _| count.set(count.get() + 1)
+        });
+        present_scroll(&view, &pages[0]);
+        let text = || buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        let reference = text();
+        for span in [1, 30] {
+            for trial in 0..4 {
+                inserts.set(0);
+                let start = cpu();
+                for _ in 0..180 / span {
+                    for page in pages[1..=span].iter().chain(pages[..span].iter().rev()) {
+                        present_scroll(&view, page);
+                    }
+                }
+                let elapsed = cpu() - start;
+                assert_eq!(text(), reference);
+                println!(
+                    "archive_scroll corpus={kind} span={span} trial={trial} moves=360 thread_cpu_ns={elapsed} inserts={}",
+                    inserts.get()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires an isolated GTK display"]
+fn single_row_history_scroll_recovers_the_same_dense_shapes() {
+    gtk4::init().unwrap();
+    let (view, t) = scroll_fixture("dense", 8);
+    let current = capture_scrollback(&t, 16);
+    let present = |page: &crate::viewport::ViewportFrame| {
+        present_scroll(&view, page);
+        let buffer = view.widget.buffer();
+        buffer.text(&buffer.start_iter(), &buffer.end_iter(), true)
+    };
+    let shapes = || {
+        let presentation = view.presentation.borrow();
+        presentation
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| row.dense.as_ref().expect("dense archive row").clone())
+            .collect::<Vec<_>>()
+    };
+    let expected = present(&current);
+    let original = shapes();
+    assert_eq!(original.len(), 8);
+    for offset in [15, 17, 15, 17] {
+        let page = capture_scrollback(&t, offset);
+        assert!(Arc::ptr_eq(
+            &current.history.as_ref().unwrap().layout,
+            &page.history.as_ref().unwrap().layout,
+        ));
+        assert_ne!(present(&page), expected);
+        assert_eq!(present(&current), expected);
+        for (index, (before, after)) in original.iter().zip(shapes()).enumerate() {
+            assert!(
+                Rc::ptr_eq(before, &after),
+                "reshaped row {index} via {offset}"
+            );
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires an isolated GTK display"]
 fn nonadjacent_dense_rows_share_only_matching_text_and_colors() {

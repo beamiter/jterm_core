@@ -122,6 +122,11 @@ edge, and lines over 16 KiB or 4,096 characters.
   `display` mode, and `scroll_view` through wrapped rows; checks Visual,
   search, `eob` and `CursorLineNr` attributes against `screenattr()`; and
   checks that protocol 8 keeps the compatibility view.
+- The smooth scrolling regression uses four screen rows per source line.
+  Moving one row can leave both the first and last sampled line numbers
+  unchanged. The cache key therefore includes the sampled parts of wrapped
+  lines, including the margins. The test scrolls in both directions, compares
+  the visible text with Vim and checks each overscan row against its source.
 - Rust unit tests cover the part-aware row map, every validation rejection,
   `topline_shift` across parts, the end-of-line target and the `skipcol`
   acknowledgement.

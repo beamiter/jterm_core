@@ -38,6 +38,8 @@ var workbenchActionDepth = 0
 var shuttingDown = false
 var sending = false
 var sequence = 0
+# Leave room for the transport envelope inside the host's 1 MiB wire limit.
+const MAX_PAYLOAD_BYTES = 900000
 var sendBatchDepth = 0
 var sendBatch = ''
 var pendingQuit = 0
@@ -88,6 +90,8 @@ var checkingSaveInput = false
 var renderEnabled = false
 var renderTimer = -1
 var renderRevision = 0
+# A full object for legacy/unsupported paint, or the common metadata prefix
+# for row-delta hosts. previousRenderRows holds the rest of the latter frame.
 var previousRender = ''
 var renderProtocol = 1
 var previousRenderLayout = ''
@@ -214,8 +218,8 @@ enddef
 
 # Only consumes complete objects produced by json_encode() below, before
 # transport fields are added. Keep the sampled JSON for equality/size checks
-# and add the numeric envelope without traversing all paint runs a second time.
-def SendRenderJson(encoded: string, revision: number = 0)
+# and add the numeric envelope without traversing every row a second time.
+def SendObjectJson(encoded: string, revision: number = 0)
   if ch_status(bridge) !=# 'open'
     return
   endif
@@ -702,10 +706,47 @@ def RenderMatchFallback(matches: list<dict<any>>): string
   return ''
 enddef
 
+def RenderSearchPattern(): string
+  if !&hlsearch || !v:hlsearch || empty(@/)
+    return ''
+  endif
+  # matchstrpos() already obeys 'ignorecase' and explicit \c/\C. Only
+  # 'smartcase' needs help. Escapes such as \V and \W are pattern atoms,
+  # and literal uppercase letters can be outside ASCII.
+  if &ignorecase && &smartcase && substitute(@/, '\\.', '', 'g') =~# '[[:upper:]]'
+    return '\C' .. @/
+  endif
+  return @/
+enddef
+
+def AddPatternRanges(ranges: list<dict<any>>, text: string, pattern: string,
+    priority: number, style: dict<any>, search: bool)
+  var offset = 0
+  while offset <= strlen(text)
+    # With a count Vim keeps the original line start and the bytes before
+    # offset for ^, word boundaries and look-behind (see :help match()).
+    var found = matchstrpos(text, pattern, offset, 1)
+    if found[1] < 0
+      break
+    endif
+    if found[1] == found[2]
+      throw search ? 'Zero-width Vim search highlights use the compatibility view'
+        : 'Zero-width Vim match patterns use the compatibility view'
+    endif
+    add(ranges, {start: found[1], end: found[2], priority: priority, style: style})
+    if len(ranges) > 512
+      throw search ? 'Vim search exceeds the bounded native line decoration budget'
+        : 'Vim matches exceed the bounded native line decoration budget'
+    endif
+    offset = found[2]
+  endwhile
+enddef
+
 # getmatches() is in ascending priority/insertion order. Like Vim, select one
 # winning match rather than merging every overlapping match's attributes.
 # Search has priority zero and wins ties with a priority-zero plugin match.
-def RenderMatchRanges(text: string, lineNumber: number, matches: list<dict<any>>): list<dict<any>>
+def RenderMatchRanges(text: string, lineNumber: number, matches: list<dict<any>>,
+    searchPattern: string): list<dict<any>>
   var ranges: list<dict<any>> = []
   for decoration in matches
     var style = RenderStyle(hlID(decoration.group))
@@ -713,23 +754,9 @@ def RenderMatchRanges(text: string, lineNumber: number, matches: list<dict<any>>
       continue
     endif
     if has_key(decoration, 'pattern')
-      var offset = 0
-      while offset <= strlen(text)
-        # matchadd() always starts case-sensitive and magic, independent of
-        # ignorecase/smartcase/magic. Explicit pattern switches still win.
-        var found = matchstrpos(text, '\m\C' .. decoration.pattern, offset)
-        if found[1] < 0
-          break
-        endif
-        if found[1] == found[2]
-          throw 'Zero-width Vim match patterns use the compatibility view'
-        endif
-        add(ranges, {start: found[1], end: found[2], priority: decoration.priority, style: style})
-        offset = found[2]
-        if len(ranges) > 512
-          throw 'Vim matches exceed the bounded native line decoration budget'
-        endif
-      endwhile
+      # matchadd() always starts case-sensitive and magic, independent of
+      # ignorecase/smartcase/magic. Explicit pattern switches still win.
+      AddPatternRanges(ranges, text, '\m\C' .. decoration.pattern, decoration.priority, style, false)
     else
       for [key, position] in items(decoration)
         if key !~# '^pos\d\+$' || position[0] != lineNumber
@@ -748,12 +775,19 @@ def RenderMatchRanges(text: string, lineNumber: number, matches: list<dict<any>>
       endfor
     endif
   endfor
-  var search: list<dict<any>> = []
+  if empty(searchPattern)
+    return ranges
+  endif
   var searchStyle = RenderStyle(hlID('Search'))
-  if searchStyle != RenderStyle(0)
-    for span in RenderSearchRanges(text)
-      add(search, {start: span[0], end: span[1], priority: 0, style: searchStyle})
-    endfor
+  if searchStyle == RenderStyle(0)
+    return ranges
+  endif
+  var search: list<dict<any>> = []
+  AddPatternRanges(search, text, searchPattern, 0, searchStyle, true)
+  if empty(search)
+    return ranges
+  elseif empty(ranges)
+    return search
   endif
   if len(ranges) + len(search) > 512
     throw 'Vim matches exceed the bounded native line decoration budget'
@@ -781,30 +815,25 @@ def RenderSigns(first: number, last: number): dict<any>
   return result
 enddef
 
-def RenderSearchRanges(text: string): list<list<number>>
-  var ranges: list<list<number>> = []
-  if !&hlsearch || !v:hlsearch || empty(@/)
-    return ranges
+def SourceStyle(glyph: dict<any>, normal: dict<any>, rowStyle: dict<any>,
+    selected: bool = false, visual: dict<any> = {}): dict<any>
+  var style = MergeRenderStyle(normal, glyph.style)
+  if !empty(rowStyle)
+    style = MergeRenderStyle(style, rowStyle)
   endif
-  # matchstrpos() uses the same Vim regex engine. Explicit \c/\C inside the
-  # pattern retain their usual precedence over the search option defaults.
-  var pattern = (&ignorecase && !(&smartcase && @/ =~# '\u') ? '\c' : '\C') .. @/
-  var offset = 0
-  while offset <= strlen(text)
-    var found = matchstrpos(text, pattern, offset)
-    if found[1] < 0
-      break
-    endif
-    if found[1] == found[2]
-      throw 'Zero-width Vim search highlights use the compatibility view'
-    endif
-    add(ranges, [found[1], max([found[1] + 1, found[2]])])
-    if len(ranges) > 512
-      throw 'Vim search exceeds the bounded native line decoration budget'
-    endif
-    offset = found[2] > found[1] ? found[2] : found[1] + 1
-  endwhile
-  return ranges
+  if &list && !selected && !empty(glyph.list_style) && empty(glyph.match_style)
+    style = MergeRenderStyle(style, glyph.list_style)
+  endif
+  if !empty(glyph.match_style)
+    style = MergeRenderStyle(style, glyph.match_style)
+  endif
+  if selected
+    style = MergeRenderStyle(style, visual)
+  endif
+  if !empty(glyph.override_style)
+    style = MergeRenderStyle(style, glyph.override_style)
+  endif
+  return style
 enddef
 
 def AddRenderRun(runs: list<dict<any>>, glyph: dict<any>, style: dict<any>, previousPlain: bool): bool
@@ -834,6 +863,32 @@ def AddRenderRun(runs: list<dict<any>>, glyph: dict<any>, style: dict<any>, prev
     cells: glyph.cells, line: glyph.line, byte_start: glyph.byte_start,
     byte_end: glyph.byte_end, style: style})
   return ascii
+enddef
+
+# For an unwrapped row without selection or column overlays, only its line
+# style can change independently of the glyph cache. A CursorLine move thus
+# recomposes two source rows. Margin packing below remaps row coordinates in
+# place, so restore the current source row before borrowing the cached runs.
+def AppendSourceRow(runs: list<dict<any>>, source: dict<any>, normal: dict<any>, rowStyle: dict<any>)
+  if empty(source.base)
+    return
+  endif
+  if !has_key(source, 'runs') || source.rowStyle !=# rowStyle
+    var paint: list<dict<any>> = []
+    var previousPlain = false
+    for glyph in source.base
+      var style = empty(rowStyle) ? glyph.paint_style : SourceStyle(glyph, normal, rowStyle)
+      previousPlain = AddRenderRun(paint, glyph, style, previousPlain)
+    endfor
+    source.runs = paint
+    source.rowStyle = rowStyle
+  elseif source.runs[0].row != source.base[0].row
+    var row = source.base[0].row
+    for run in source.runs
+      run.row = row
+    endfor
+  endif
+  extend(runs, source.runs)
 enddef
 
 def RenderSelectionSegments(glyph: dict<any>, visual: string, anchor: list<number>, current: list<number>, block: list<number>): list<dict<any>>
@@ -1232,8 +1287,7 @@ def RenderVirtualText(runs: list<dict<any>>, properties: list<any>, context: dic
       style = MergeRenderStyle(style, RenderStyle(hlID(highlight)))
     endif
     var previousPlain = false
-    for index in range(strchars(text, true))
-      var cluster = strcharpart(text, index, 1, true)
+    for cluster in text
       var cells = strdisplaywidth(cluster)
       if cells <= 0 || cells > 2
         return 'Complex Vim virtual text uses the compatibility view'
@@ -1390,9 +1444,9 @@ def WrapLineGlyphs(lineNumber: number, text: string, context: dict<any>): dict<a
   var byteColumn = 0
   var virtualColumn = 0
   var lastEnd = 0
-  var asciiLine = strlen(text) == strchars(text)
-  for charIndex in range(strchars(text, true))
-    var cluster = asciiLine ? strpart(text, charIndex, 1) : strcharpart(text, charIndex, 1, true)
+  # Vim's string iterator includes composing characters in the base
+  # character and advances once, even on a long multibyte source line.
+  for cluster in text
     var tab = cluster ==# "\t"
     # With 'wrap', strdisplaywidth(text, col) already counts the '>' cell of a
     # wide glyph at the row end; the row transition below adds it once.
@@ -1594,8 +1648,7 @@ def RenderFoldRow(runs: list<dict<any>>, context: dict<any>): string
   endif
   var column = textColumn
   var previousPlain = false
-  for index in range(strchars(text, true))
-    var cluster = strcharpart(text, index, 1, true)
+  for cluster in text
     var cells = strdisplaywidth(cluster)
     if cells <= 0 || cells > 2
       return 'Complex fold text uses the compatibility view'
@@ -1682,8 +1735,7 @@ def RenderContinuationRows(runs: list<dict<any>>, context: dict<any>): string
           return 'This wrapped Vim showbreak layout uses the compatibility view'
         endif
         var column = view.column + context.textoff + (context.showbreak_first ? 0 : head - showbreakCells)
-        for index in range(strchars(showbreak, true))
-          var glyph = strcharpart(showbreak, index, 1, true)
+        for glyph in showbreak
           var cells = strdisplaywidth(glyph)
           add(runs, {row: row, column: column, text: glyph, cells: cells,
             line: 0, byte_start: 0, byte_end: 0, style: GuideCellStyle(context, part, column)})
@@ -2112,12 +2164,16 @@ def RenderWindowFrame(margin: number = 0): dict<any>
     renderLineGeneration = generation
     renderLineCache = {}
   endif
-  # Folding changes which source lines own rows without changing any text.
-  var baseKey = string([generation, first, last, view, properties, inlineLines, foldEnds])
+  # Folding and smoothscroll change which source ranges own screen rows
+  # without changing text. Both margins can move by a part while the first
+  # and last sampled line numbers stay fixed.
+  var baseKey = string([generation, first, last, view, foldEnds,
+    wrapped ? displayEntries : [], properties, inlineLines])
   if baseKey !=# renderBaseKey
     renderBase = []
     var nextLines: dict<dict<any>> = {}
-    var noListStyle: dict<any> = {}
+    var emptyStyle: dict<any> = {}
+    var searchPattern = RenderSearchPattern()
     var wrapContext = {width: textWidth, oracle: &linebreak || &breakindent || !empty(RenderShowbreak()),
       showbreak: RenderShowbreak(), breakindent: &breakindent}
     for lineNumber in textRows
@@ -2173,7 +2229,7 @@ def RenderWindowFrame(margin: number = 0): dict<any>
           break
         endif
         var layout = WrapLineGlyphs(lineNumber, text, extend({properties: lineProperties,
-          matches: RenderMatchRanges(text, lineNumber, matches)}, wrapContext))
+          matches: RenderMatchRanges(text, lineNumber, matches, searchPattern)}, wrapContext))
         if !empty(layout.reason)
           reason = layout.reason
           break
@@ -2220,7 +2276,7 @@ def RenderWindowFrame(margin: number = 0): dict<any>
         reason = 'Control and bidirectional text use the compatibility view'
         break
       endif
-      var matchRanges = RenderMatchRanges(text, lineNumber, matches)
+      var matchRanges = RenderMatchRanges(text, lineNumber, matches, searchPattern)
       if len(lineProperties) > 128
         reason = 'This line exceeds the native property paint budget'
         break
@@ -2228,21 +2284,35 @@ def RenderWindowFrame(margin: number = 0): dict<any>
       var runStart = len(renderBase)
       var byteColumn = 0
       var virtualColumn = 0
-      var asciiLine = strlen(text) == strchars(text)
+      var source = text
+      # Start near the first visible character on long horizontal scrolls.
+      # A Tab or wide glyph can straddle the left edge. Keep its actual
+      # start so ordinary clipping and source-byte rules still apply.
+      if savedView.leftcol >= 64 && !&wrap && !&list && empty(inlineAdvances)
+          && exists('*virtcol2col')
+        var firstByte = call('virtcol2col', [0, lineNumber, savedView.leftcol + 1]) - 1
+        if firstByte > 0 && byteidx(text, charidx(text, firstByte)) == firstByte
+          var firstColumn = strdisplaywidth(strpart(text, 0, firstByte))
+          if firstColumn <= savedView.leftcol
+            byteColumn = firstByte
+            virtualColumn = firstColumn
+            source = strpart(text, firstByte)
+          endif
+        endif
+      endif
       var leadEnd = &list ? match(text, '[^ \t]') : 0
       var trailStart = &list ? match(text, '[ \t]*$') : strlen(text)
       if leadEnd < 0
         leadEnd = strlen(text)
       endif
-      for charIndex in range(strchars(text, true))
+      for cluster in source
         if !empty(inlineAdvances)
           virtualColumn += get(inlineAdvances, string(byteColumn), 0)
         endif
-        var cluster = asciiLine ? strpart(text, charIndex, 1) : strcharpart(text, charIndex, 1, true)
         var plain = strlen(cluster) == 1 && cluster !=# "\t"
         var cells = plain ? 1 : strdisplaywidth(cluster, virtualColumn)
         var display = cluster
-        var listStyle = noListStyle
+        var listStyle = emptyStyle
         var listedTab = &list && cluster ==# "\t"
         if &list && cluster ==# ' '
           var field = byteColumn >= trailStart && has_key(listChars, 'trail') ? 'trail'
@@ -2344,17 +2414,7 @@ def RenderWindowFrame(margin: number = 0): dict<any>
       # viewport data. Surviving lines reuse it while cursor/Visual overlays
       # are composed from current Vim state below.
       for glyph in lineBase
-        var paintStyle = MergeRenderStyle(windowNormal, glyph.style)
-        if &list && !empty(glyph.list_style) && empty(glyph.match_style)
-          paintStyle = MergeRenderStyle(paintStyle, glyph.list_style)
-        endif
-        if !empty(glyph.match_style)
-          paintStyle = MergeRenderStyle(paintStyle, glyph.match_style)
-        endif
-        if !empty(glyph.override_style)
-          paintStyle = MergeRenderStyle(paintStyle, glyph.override_style)
-        endif
-        glyph.paint_style = paintStyle
+        glyph.paint_style = SourceStyle(glyph, windowNormal, emptyStyle)
       endfor
       nextLines[string(lineNumber)] = {key: lineKey, base: lineBase}
     endfor
@@ -2508,7 +2568,14 @@ def RenderWindowFrame(margin: number = 0): dict<any>
   var guideLine = -1
   var guideColumns: list<number> = []
   var guideStyles: dict<any> = {}
-  for baseGlyph in renderBase
+  var reuseRows = !wrapped && empty(visual) && !guideEnabled
+  if reuseRows
+    for lineNumber in textRows
+      var key = string(lineNumber)
+      AppendSourceRow(paintRuns, renderLineCache[key], windowNormal, get(rowStyles, key, {}))
+    endfor
+  endif
+  for baseGlyph in reuseRows ? [] : renderBase
     if visual ==# "\<C-V>" && strpart(getline(baseGlyph.line), baseGlyph.byte_start, baseGlyph.byte_end - baseGlyph.byte_start) ==# "\t"
       frame.supported = false
       frame.fallback_reason = 'Block selections through Vim tabs use the compatibility view'
@@ -2548,22 +2615,7 @@ def RenderWindowFrame(margin: number = 0): dict<any>
       var style = glyph.paint_style
       var selectedCell = !empty(visual) && RenderSelected(glyph, visual, anchor, current, block)
       if !empty(visual) || has_key(rowStyles, string(glyph.line))
-        style = MergeRenderStyle(windowNormal, glyph.style)
-        if has_key(rowStyles, string(glyph.line))
-          style = MergeRenderStyle(style, rowStyles[string(glyph.line)])
-        endif
-        if &list && !empty(glyph.list_style) && empty(glyph.match_style) && !selectedCell
-          style = MergeRenderStyle(style, glyph.list_style)
-        endif
-        if !empty(glyph.match_style)
-          style = MergeRenderStyle(style, glyph.match_style)
-        endif
-        if selectedCell
-          style = MergeRenderStyle(style, visualStyle)
-        endif
-        if !empty(glyph.override_style)
-          style = MergeRenderStyle(style, glyph.override_style)
-        endif
+        style = SourceStyle(glyph, windowNormal, get(rowStyles, string(glyph.line), {}), selectedCell, visualStyle)
       endif
       if paintGuide
         var guide = get(guideStyles, string(max([glyph.virtual_column, savedView.leftcol])), {})
@@ -2956,8 +3008,7 @@ def CompletionText(runs: list<dict<any>>, text: string, row: number, column: num
     return
   endif
   var col = column
-  for index in range(strchars(text, true))
-    var cluster = strcharpart(text, index, 1, true)
+  for cluster in text
     var cells = strdisplaywidth(cluster)
     if cells <= 0 || cells > 2
       throw 'Complex Vim completion text uses the compatibility view'
@@ -3499,8 +3550,7 @@ def SampleRenderPopup()
     endif
     var byteColumn = 0
     var column = 0
-    for index in range(strchars(text, true))
-      var glyph = strcharpart(text, index, 1, true)
+    for glyph in text
       var width = strdisplaywidth(glyph, column)
       if width <= 0 || (width > 2 && glyph !=# "\t")
         throw 'Complex Vim popup glyphs use the compatibility view'
@@ -3721,10 +3771,10 @@ def RenderLayoutKey(frame: dict<any>): string
     frame.view, frame.default_style, windows])
 enddef
 
-# The frame's JSON with its runs grouped by screen row (paint order is kept
-# within a row; runs on different rows never overlap). Fills rowJson with
-# each row's encoded run list for the delta.
-def EncodeRenderRows(frame: dict<any>, rowJson: dict<string>): string
+# Encode each nonempty screen row once, retaining within-row paint order.
+# Return the exact byte count of the flattened array body. The body itself
+# only needs to be assembled for a full keyframe, never for a cursor delta.
+def EncodeRenderRows(frame: dict<any>, rowJson: dict<string>): number
   var rowRuns: dict<list<dict<any>>> = {}
   for run in frame.runs
     var key = string(run.row)
@@ -3733,18 +3783,36 @@ def EncodeRenderRows(frame: dict<any>, rowJson: dict<string>): string
     endif
     add(rowRuns[key], run)
   endfor
-  # Rows in screen order, so equal frames always encode to equal strings.
-  var parts: list<string> = []
-  for row in sort(map(keys(rowRuns), (_, key) => str2nr(key)), 'n')
-    var key = string(row)
-    var data = json_encode(rowRuns[key])
+  var bytes = max([0, len(rowRuns) - 1])
+  for [key, runs] in items(rowRuns)
+    var data = json_encode(runs)
     rowJson[key] = data
-    add(parts, strpart(data, 1, strlen(data) - 2))
+    bytes += strlen(data) - 2
   endfor
+  return bytes
+enddef
+
+# Return the common encoded object prefix. The event, runs and revision
+# fields differ between a keyframe and a delta. Only those fields are added
+# after comparing wire sizes; metadata and overscan are encoded once.
+def RenderMetadata(frame: dict<any>): string
   var runs = remove(frame, 'runs')
+  var event = remove(frame, 'event')
   var meta = json_encode(frame)
   frame.runs = runs
-  return strpart(meta, 0, strlen(meta) - 1) .. ',"runs":[' .. join(parts, ',') .. ']}'
+  frame.event = event
+  return strpart(meta, 0, strlen(meta) - 1)
+enddef
+
+const KEYFRAME_RUNS = ',"event":"render","runs":['
+
+def RenderKeyframe(meta: string, rows: dict<string>): string
+  var parts: list<string> = []
+  for row in sort(map(keys(rows), (_, key) => str2nr(key)), 'n')
+    var data = rows[string(row)]
+    add(parts, strpart(data, 1, strlen(data) - 2))
+  endfor
+  return meta .. KEYFRAME_RUNS .. join(parts, ',') .. ']}'
 enddef
 
 def EmitRender(force: bool = false)
@@ -3766,76 +3834,66 @@ def EmitRender(force: bool = false)
       RefreshRenderTheme()
     endif
     var frame = RenderFrame()
-    # Delta hosts receive runs grouped by row; each row is encoded once and
-    # reused for the keyframe, the change test and the delta.
-    var rowJson: dict<string> = {}
+    var rows: dict<string> = {}
     var byRow = renderProtocol >= 2 && frame.supported
-    var encoded = byRow ? EncodeRenderRows(frame, rowJson) : json_encode(frame)
-    if strlen(encoded) > 900000
+    var bodyBytes = byRow ? EncodeRenderRows(frame, rows) + strlen(KEYFRAME_RUNS .. ']}') : 0
+    var encoded = byRow ? RenderMetadata(frame) : json_encode(frame)
+    if strlen(encoded) + bodyBytes > MAX_PAYLOAD_BYTES
+      var removed = false
       for window in get(frame, 'windows', [])
         if has_key(window, 'indent_guides')
           remove(window, 'indent_guides')
+          removed = true
         endif
       endfor
-      encoded = byRow ? EncodeRenderRows(frame, rowJson) : json_encode(frame)
+      if removed
+        encoded = byRow ? RenderMetadata(frame) : json_encode(frame)
+      endif
     endif
-    if strlen(encoded) > 900000
+    if strlen(encoded) + bodyBytes > MAX_PAYLOAD_BYTES
       for window in get(frame, 'windows', [])
         window.overscan = []
       endfor
-      encoded = byRow ? EncodeRenderRows(frame, rowJson) : json_encode(frame)
+      encoded = byRow ? RenderMetadata(frame) : json_encode(frame)
     endif
-    if strlen(encoded) > 900000
+    if strlen(encoded) + bodyBytes > MAX_PAYLOAD_BYTES
       frame.supported = false
       frame.fallback_reason = 'Native paint data exceeds the bounded frame budget'
       frame.runs = []
       frame.completion = v:null
       frame.popups = []
       encoded = json_encode(frame)
-      rowJson = {}
+      byRow = false
+      rows = {}
     endif
-    if force || encoded !=# previousRender
+    if force || encoded !=# previousRender || rows !=# previousRenderRows
       previousRender = encoded
       var baseRevision = renderRevision
       renderRevision += 1
-      frame.revision = renderRevision
-      var layout = renderProtocol >= 2 && frame.supported ? RenderLayoutKey(frame) : ''
-      var rows: dict<string> = {}
-      var updates: list<string> = []
-      # Legacy full-frame hosts never consume row deltas. Supported keyframes
-      # still seed a delta baseline; unsupported frames retire it entirely.
-      if renderProtocol >= 2 && frame.supported
+      var layout = byRow ? RenderLayoutKey(frame) : ''
+      var sentDelta = false
+      if byRow && !force && layout ==# previousRenderLayout && renderRevision - renderKeyframeRevision < 120
         # Replace complete screen rows, preserving within-row paint order.
         # This includes siblings in a vertical split and explicit empty clears.
+        var updates: list<string> = []
         for row in range(frame.rows)
           var key = string(row)
-          var rowData = get(rowJson, key, '[]')
-          if rowData !=# '[]'
-            rows[key] = rowData
-          endif
+          var rowData = get(rows, key, '[]')
           if rowData !=# get(previousRenderRows, key, '[]')
             add(updates, '{"row":' .. row .. ',"runs":' .. rowData .. '}')
           endif
         endfor
-      endif
-      var sentDelta = false
-      if renderProtocol >= 2 && !force && frame.supported && layout ==# previousRenderLayout
-          && renderRevision - renderKeyframeRevision < 120
-        var delta = copy(frame)
-        remove(delta, 'runs')
-        delta.event = 'render_delta'
-        delta.base_revision = baseRevision
-        # Scrolling a whole viewport can be cheaper as a complete keyframe.
-        var deltaMeta = json_encode(delta)
-        var deltaJson = strpart(deltaMeta, 0, strlen(deltaMeta) - 1)
+        # Both candidates have the same encoded prefix. Compare only the
+        # suffixes before building the selected wire object.
+        var delta = ',"event":"render_delta","revision":' .. renderRevision .. ',"base_revision":' .. baseRevision
           .. ',"row_updates":[' .. join(updates, ',') .. ']}'
-        if strlen(deltaJson) < strlen(encoded)
-          SendRenderJson(deltaJson)
+        if strlen(delta) < bodyBytes
+          SendObjectJson(encoded .. delta)
           sentDelta = true
         endif
       endif
       if !sentDelta
-        SendRenderJson(encoded, renderRevision)
+        SendObjectJson(byRow ? RenderKeyframe(encoded, rows) : encoded, renderRevision)
         renderKeyframeRevision = renderRevision
       endif
       previousRenderLayout = layout
@@ -3900,11 +3958,29 @@ def Kind(value: string): string
   return 'error'
 enddef
 
+# Older Vim 9 builds only implement the two-argument byteidxcomp(). Use a
+# dynamic call so defcompile can still load the bridge on those releases.
+def HasUtf16ByteIndex(): bool
+  try
+    return call('byteidxcomp', ["😀é", 1, 1]) == 0
+      && call('byteidxcomp', ["😀é", 3, 1]) == 5
+  catch
+    return false
+  endtry
+enddef
+const HAS_UTF16_BYTE_INDEX = HasUtf16ByteIndex()
+
 # LSP's default character unit is UTF-16; Vim cursor columns are UTF-8 bytes.
-# This avoids depending on the newer three-argument byteidx() API.
 def Utf16ByteColumn(text: string, units: number): number
   if units <= 0
     return 1
+  endif
+  if units >= strlen(text)
+    return strlen(text) + 1
+  endif
+  if HAS_UTF16_BYTE_INDEX && &encoding ==# 'utf-8'
+    var byte: number = call('byteidxcomp', [text, units, 1])
+    return (byte < 0 ? strlen(text) : byte) + 1
   endif
   var consumed = 0
   var bytes = 0
@@ -4229,6 +4305,12 @@ def QuickfixSnapshot(root: string, current: dict<any>, refresh: bool): dict<any>
   return quickfixCache
 enddef
 
+# The bracketed location has a quoted filename and fixed arity. Appending
+# the message verbatim avoids escaping long previews just to deduplicate.
+def DiagnosticKey(file: string, line: number, column: number, message: string): string
+  return string([file, line, column]) .. message
+enddef
+
 def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
   var workbench = WorkbenchDiagnostics()
   var scoped = exists('*g:VimrcWorkbenchResultsV2')
@@ -4244,6 +4326,11 @@ def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
   var entries: list<dict<any>> = getqflist()
   var remaining = scoped ? len(entries) : 0
   var projectBuffers: dict<bool> = {}
+  # Consecutive quickfix entries often describe the same file. Resolve its
+  # name and visual-column context only within this pass over the list.
+  var currentBuffer = -1
+  var currentFile = ''
+  var visualWindow = -1
   # A Vim LSP or other plugin may use the current window's location list.
   extend(entries, getloclist(0))
   for entry in entries
@@ -4252,8 +4339,13 @@ def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
       continue
     endif
     var number: number = get(entry, 'bufnr', 0)
-    var bufferInfo = number > 0 ? getbufinfo(number) : []
-    var filename: string = empty(bufferInfo) ? '' : bufferInfo[0].name
+    if number != currentBuffer
+      currentBuffer = number
+      var bufferInfo = number > 0 ? getbufinfo(number) : []
+      currentFile = empty(bufferInfo) ? '' : bufferInfo[0].name
+      visualWindow = -1
+    endif
+    var filename = currentFile
     # The legacy diagnostics feed also consumes quickfix. Keep out-of-project
     # quickfix messages out of both channels when the new hook is installed.
     if remaining >= 0 && len(result) < 256
@@ -4268,14 +4360,19 @@ def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
     var lineNumber: number = max([1, get(entry, 'lnum', 1)])
     var column: number = max([1, get(entry, 'col', 1)])
     if get(entry, 'vcol', 0)
-      var windows = number > 0 ? win_findbuf(number) : []
+      if visualWindow < 0
+        visualWindow = number > 0 ? get(win_findbuf(number), 0, 0) : 0
+      endif
       # Convert using Vim's own rendering rules, including tabs and wide text.
       # An undisplayed buffer has no rendering context; navigate to its line
       # beginning until the user opens it, rather than sending a wrong byte.
-      column = empty(windows) ? 1 : max([1, virtcol2col(windows[0], lineNumber, column)])
+      column = visualWindow == 0 ? 1 : max([1, virtcol2col(visualWindow, lineNumber, column)])
     endif
-    var message: string = strcharpart(get(entry, 'text', ''), 0, 2048)
-    var key = string([filename, lineNumber, column, message])
+    var message: string = get(entry, 'text', '')
+    if strlen(message) > 2048
+      message = strcharpart(message, 0, 2048)
+    endif
+    var key = DiagnosticKey(filename, lineNumber, column, message)
     if has_key(seen, key)
       continue
     endif
@@ -4298,7 +4395,7 @@ def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
         var lines = getbufline(bufnr(), lineNumber)
         var column = Utf16ByteColumn(empty(lines) ? '' : lines[0], get(position, 'character', 0))
         var message: string = strcharpart(get(entry, 'message', ''), 0, 2048)
-        var key = string([filename, lineNumber, column, message])
+        var key = DiagnosticKey(filename, lineNumber, column, message)
         if has_key(seen, key)
           continue
         endif
@@ -4318,7 +4415,7 @@ def Diagnostics(refresh: bool = false, root: string = ''): dict<any>
   # list. All five hosts consume the same native problem-row schema.
   var filename = expand('%:p')
   for entry in workbench.items
-    var key = string([filename, entry.line, entry.column, entry.text])
+    var key = DiagnosticKey(filename, entry.line, entry.column, entry.text)
     if has_key(seen, key)
       continue
     endif
@@ -4354,7 +4451,32 @@ def Navigation(): dict<bool>
   return {can_go_back: back, can_go_forward: forward}
 enddef
 
-def State(refresh: bool): dict<any>
+# json_encode() uses compact arrays. Charge each dropped object's exact wire
+# length and its comma, accounting for the changing omission count and flag.
+# Re-encode the full state only once per list, even for 256 long UTF-8 rows.
+def TrimStateRows(state: dict<any>, name: string, size: number)
+  var rows: list<any> = state[name]
+  var omitted = name .. '_omitted'
+  var truncated = name .. '_truncated'
+  var bytes = size
+  while bytes > MAX_PAYLOAD_BYTES && !empty(rows)
+    var discard = len(rows) - 1
+    # Prefer retaining the current tab while the wire budget permits it.
+    if name ==# 'buffers' && discard > 0 && rows[discard].current
+      discard -= 1
+    endif
+    bytes -= strlen(json_encode(remove(rows, discard))) + (empty(rows) ? 0 : 1)
+    if !state[truncated]
+      state[truncated] = true
+      bytes -= 1  # false -> true
+    endif
+    var digits = strlen(string(state[omitted]))
+    state[omitted] += 1
+    bytes += strlen(string(state[omitted])) - digits
+  endwhile
+enddef
+
+def EncodeState(refresh: bool): string
   var infos = getbufinfo({buflisted: 1})
   # Keep the selected tab discoverable even when the list reaches its cap.
   # Preserve Vim's buffer ordering, replacing only the final retained entry.
@@ -4441,30 +4563,22 @@ def State(refresh: bool): dict<any>
   endif
   # Leave headroom inside the host's 1 MiB framing limit even for pathological
   # path names or error messages that require substantial JSON escaping.
-  while strlen(json_encode(state)) > 900000
+  var encoded = json_encode(state)
+  while strlen(encoded) > MAX_PAYLOAD_BYTES
     if has_key(state, 'file_items')
       remove(state, 'file_items')
     elseif !empty(state.diagnostics)
-      remove(state.diagnostics, -1)
-      state.diagnostics_truncated = true
-      state.diagnostics_omitted += 1
+      TrimStateRows(state, 'diagnostics', strlen(encoded))
     elseif !empty(state.buffers)
-      var discard = len(state.buffers) - 1
-      # Prefer retaining the current tab, but the wire budget remains a hard
-      # bound. A synthetic buffer name can itself occupy most of the frame.
-      if discard > 0 && state.buffers[discard].current
-        discard -= 1
-      endif
-      remove(state.buffers, discard)
-      state.buffers_truncated = true
-      state.buffers_omitted += 1
+      TrimStateRows(state, 'buffers', strlen(encoded))
     else
       state.build.truncated += len(state.build.output)
       state.build.output = []
-      break
+      return json_encode(state)
     endif
+    encoded = json_encode(state)
   endwhile
-  return state
+  return encoded
 enddef
 
 def EmitState(force: bool = false)
@@ -4473,11 +4587,10 @@ def EmitState(force: bool = false)
   endif
   sending = true
   try
-    var snapshot = State(force)
-    var encoded = json_encode(snapshot)
+    var encoded = EncodeState(force)
     if force || encoded !=# previousState
       previousState = encoded
-      Send(snapshot)
+      SendObjectJson(encoded)
     endif
   finally
     sending = false

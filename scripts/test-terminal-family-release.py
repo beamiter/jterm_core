@@ -610,6 +610,34 @@ class CandidateGateTests(unittest.TestCase):
         report["provider_after"]["local_credential_checked"] = False
         self.assertEqual(proof(case, report), (None, {}))
 
+    def test_candidate_receipt_checks_media_and_nested_gtk_helper_paths(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            directory = Path(scratch)
+            output = CANDIDATE["build_directory"](directory, "forge", "development")
+            output.mkdir(parents=True)
+            identity = {"candidate_sha256": "a" * 64, "sources": {"jterm_core": {"sha256": "b" * 64}}}
+            log = output / "build.log"
+            log.write_text("test build\n")
+            core = {name: {"manifest": RUNNER["CORE_MANIFESTS"][name]}
+                    for name in CANDIDATE["EXPECTED_CORE"]["forge"] | {"jterm_media", "jterm_pcre_subject"}}
+            cargo = {"result": "passed", "effective_lock_sha256": "c" * 64,
+                     "resolved_features": ["eva-handoff-recovery"], "effective_core_packages": core}
+            receipt = {"schema": "eva-candidate-build/v1", "project": "forge", "action": "check",
+                       "candidate_sha256": identity["candidate_sha256"], "exit_code": 0, "cargo": cargo,
+                       "log": CANDIDATE["artifact"](directory, log)}
+
+            def verify():
+                (output / "cargo-receipt.json").write_text(json.dumps(cargo))
+                (output / "receipt.json").write_text(json.dumps(receipt))
+                return CANDIDATE["verify_build"](directory, "forge", identity, "development")["result"]
+
+            self.assertEqual(verify(), "passed")
+            for name, manifest in (("jterm_media", "other/Cargo.toml"),
+                                   ("jterm_pcre_subject", "crates/jterm_pcre_subject/Cargo.toml"),
+                                   ("unknown", None)):
+                with self.subTest(name=name), patch.dict(core, {name: {"manifest": manifest}}):
+                    self.assertEqual(verify(), "failed")
+
     def test_fixture_receipt_cannot_satisfy_production_build(self):
         with tempfile.TemporaryDirectory() as scratch:
             directory = Path(scratch)
@@ -1107,6 +1135,27 @@ class ReleaseGateTests(unittest.TestCase):
 
     def test_manifest_and_lock_agree_with_or_without_git_url_suffix(self):
         self.assertEqual(self.pins(), {"jterm_engine": REVISION})
+
+    def test_candidate_and_release_include_every_shared_crate(self):
+        root = SCRIPT.resolve().parents[1]
+        manifests = [root / "Cargo.toml", *root.glob("crates/*/Cargo.toml"),
+                     *root.glob("crates/*/*/Cargo.toml")]
+        expected = {
+            GATE["tomllib"].loads(path.read_text())["package"]["name"]: str(path.relative_to(root))
+            for path in manifests
+        }
+        self.assertEqual(RUNNER["CORE_MANIFESTS"], expected)
+        self.assertEqual(GATE["CORE_PACKAGES"], set(expected))
+
+    def test_transitive_media_and_gtk_helper_share_the_engine_revision(self):
+        for name in ("jterm_media", "jterm_pcre_subject"):
+            with self.subTest(name=name):
+                self.lock["package"] = [self.package, dict(self.package, name="jterm_gtk_view"),
+                                        dict(self.package, name=name)]
+                self.assertEqual(self.pins()[name], REVISION)
+                self.lock["package"][-1]["source"] = self.package["source"].replace(REVISION, "b" * 40)
+                with self.assertRaisesRegex(ValueError, "different commits"):
+                    self.pins()
 
     def test_path_dependency_is_refused_even_with_a_matching_git_lock(self):
         self.manifest["dependencies"]["jterm_engine"]["path"] = "../local"

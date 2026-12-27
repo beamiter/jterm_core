@@ -302,12 +302,16 @@ def check_history_search(app, pid, root, window, send, key, screen, wait_text):
     fixture = root / "history-search.py"
     append = root / "append-search-output"
     query = "AcrossWrapXYZ"
+    # A hit starting on the last row of a search page only has query-length
+    # lookahead. Put its identifying text before the soft wrap so a correct
+    # boundary match never depends on extra context from the next page.
     fixture.write_text(f'''import os
 from pathlib import Path
 import time
 columns = os.get_terminal_size().columns
 for age in ("older", "newer"):
-    print("x" * (columns - 3) + {query!r} + " " + age + " 中")
+    prefix = age + " 中 "
+    print("x" * (columns - len(prefix) - 1 - 3) + prefix + {query!r})
     for i in range(112):
         print(f"history filler {{age}} {{i}}")
 print("history-search-ready", flush=True)
@@ -342,13 +346,16 @@ print("history-search-appended", flush=True)
 
     def match(age):
         result = first_named(pid, "Terminal history match")
-        if result is None or f"{query} {age} 中" not in accessible_text(result):
+        if result is None:
             return False
         text = result.get_text_iface()
         if Atspi.Text.get_n_selections(text) != 1:
             return False
         selected = Atspi.Text.get_selection(text, 0)
-        return Atspi.Text.get_text(text, selected.start_offset, selected.end_offset) == query
+        prefix = f"{age} 中 "
+        return (selected.start_offset >= len(prefix)
+                and Atspi.Text.get_text(text, selected.start_offset - len(prefix), selected.start_offset) == prefix
+                and Atspi.Text.get_text(text, selected.start_offset, selected.end_offset) == query)
 
     def close_find():
         key("Escape")
@@ -375,12 +382,19 @@ print("history-search-appended", flush=True)
     except RuntimeError:
         labels = [node.get_name() for node in application_nodes(pid) if node.get_role() == Atspi.Role.LABEL]
         result = first_named(pid, "Terminal history match")
-        snippets = re.findall(re.escape(query) + r"[^\n]{0,24}", accessible_text(result))
+        snippets = re.findall(r"[^\n]{0,12}" + re.escape(query) + r"[^\n]{0,12}", accessible_text(result))
         text = result.get_text_iface() if result else None
         selected = Atspi.Text.get_selection(text, 0) if text and Atspi.Text.get_n_selections(text) else None
         selection = Atspi.Text.get_text(text, selected.start_offset, selected.end_offset) if selected else ""
         print("History search details:", labels[-3:], snippets, selection)
         raise
+    key("shift+F3")
+    wait_for("return to the newer result without searching appended output", lambda: match("newer"))
+    key("F3")
+    wait_for("revisit the earlier result with the keyboard", lambda: match("older"))
+    key("ctrl+c")
+    wait_for("exact text after retracing search results", lambda: subprocess.check_output(
+        ["xclip", "-selection", "clipboard", "-o"], stderr=subprocess.DEVNULL, timeout=5) == query.encode())
     close_find()
     key("ctrl+shift+t")
     wait_for("independent tab for history search", lambda: screen() and "history-search-appended" not in accessible_text(screen()))
@@ -389,7 +403,7 @@ print("history-search-appended", flush=True)
     close_find()
     send("exit")
     wait_text("history-search-appended")
-    print(f"{app} X11 history search passed: soft wrap, archive append during search, older page, exact clipboard and tab scope")
+    print(f"{app} X11 history search passed for soft wraps, appends, bidirectional navigation, clipboard and tab scope")
 
 
 def check_keyboard_disambiguation(app, root, send, key, wait_text):
@@ -524,23 +538,29 @@ def check_resize_history(app, window, send, key, screen, wait_text):
                        check=True, timeout=5)
 
     def display():
-        return accessible_text(screen())
+        return accessible_text(screen()).splitlines()
 
-    send(r"printf '\033[3J\033[2J\033[Hresize-history-top\033[999;1Hresize-history-live'")
+    def live_rows():
+        rows = display()
+        return rows if rows and rows[-1].rstrip(" ") == "resize-history-live" else []
+
+    # Bash Readline erases the prompt line on SIGWINCH. Keep the shell in
+    # read until both resizes finish so it cannot overwrite our bottom row.
+    send(r"printf '\033[3J\033[2J\033[Hresize-history-top\033[999;1Hresize-history-live'; "
+         r"read -r resize_reply && printf 'resize-history-resumed\n'")
     initial = wait_for("actual top and bottom rows before resize", lambda: (
-        text if (text := display()).startswith("resize-history-top") and "resize-history-live" in text
-        else None))
-    old_rows = len(initial.splitlines())
+        rows if (rows := live_rows()) and rows[0].rstrip(" ") == "resize-history-top" else None))
+    old_rows = len(initial)
     resize(max(320, height - 240))
-    wait_for("physical height shrink preserved the live row", lambda: (
-        len(text.splitlines()) < old_rows and "resize-history-live" in text
-        if (text := display()) else False))
+    wait_for("physical height shrink preserved the live row", lambda: 0 < len(live_rows()) < old_rows)
     key("shift+Home")
     wait_text("resize-history-top")
     key("shift+End")
-    wait_for("returning to the resized live viewport", lambda: "resize-history-live" in display())
+    wait_for("returning to the resized live viewport", live_rows)
     resize(height)
-    wait_for("original viewport height restored", lambda: len(display().splitlines()) >= old_rows)
+    wait_for("original viewport height restored", lambda: len(display()) >= old_rows)
+    key("Return")
+    wait_text("resize-history-resumed")
     print(f"{app} X11 resize passed: top rows retained in history and current shell output stayed visible")
 
 

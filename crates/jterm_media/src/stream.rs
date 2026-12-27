@@ -52,7 +52,7 @@ pub struct StreamIngressStats {
     /// Bytes pending for the main and audio readers at overflow, before the
     /// rejected packet. Inactive readers have zero pending bytes.
     pub overflow_unread: Option<[usize; 2]>,
-    /// A packet failed sequence, size or capacity checks. Clean EOF is false.
+    /// A packet was invalid or could not be buffered. Clean EOF is false.
     pub rejected: bool,
 }
 
@@ -214,7 +214,6 @@ fn poll_stream(
             .name("jterm-stream".into())
             .spawn(move || {
                 let _ = run(&owner, input, size, sound);
-                owner.cancel();
             })
             .is_err()
         {
@@ -444,7 +443,9 @@ impl Player {
 
     fn cancel(&self) {
         self.stop.store(true, Ordering::Release);
-        self.state.lock().unwrap().ended = true;
+        if let Ok(mut state) = self.state.lock() {
+            state.ended = true;
+        }
         self.supervisor.notify_one();
         self.space.notify_all();
     }
@@ -716,67 +717,70 @@ impl Drop for Slot {
 fn feed_pipe(owner: &Player, mut input: StreamInput, mut sink: impl Write) {
     let mut buffer = [0; 32768];
     while !owner.stopped() {
-        match input.read(&mut buffer) {
-            Err(e) if e.kind() == io::ErrorKind::TimedOut => continue,
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                if sink.write_all(&buffer[..n]).is_err() {
-                    break;
-                }
-            }
+        let Ok(n) = input.read_packet(&mut buffer, None) else {
+            break;
+        };
+        if n == 0 || owner.stopped() || sink.write_all(&buffer[..n]).is_err() {
+            break;
         }
+    }
+}
+
+// Drop inside the scope, before joining any workers. Startup can fail after
+// only some pipe readers have started. Those readers must also wake on exit.
+struct Shutdown<'a> {
+    player: &'a Player,
+    ingress: Arc<Ingress>,
+}
+
+impl Drop for Shutdown<'_> {
+    fn drop(&mut self) {
+        self.player.cancel();
+        self.ingress.close();
     }
 }
 
 fn run(player: &Arc<Player>, input: StreamInput, size: (u32, u32), audio: bool) -> io::Result<()> {
     let previous = ACTIVE.fetch_add(1, Ordering::Relaxed);
+    // Keep the slot until every worker has stopped, even on a spawn error.
     let _slot = Slot;
-    if previous >= 4 || player.stopped() {
-        return Ok(());
-    }
-    player.state.lock().unwrap().progress = Instant::now();
-    let mut video = video(size)?;
-    let mut audio = if audio { audio::decoder().ok() } else { None };
-    let video_in = video.0.stdin.take().unwrap();
-    let audio_in = audio.as_mut().and_then(|child| child.0.stdin.take());
-    let stdout = video.0.stdout.take().unwrap();
-    let bytes = (size.0 * size.1 * 4) as usize;
-    // Give sound its own cursor over the bounded encoded data. Neither
-    // FFmpeg reader can throttle the other on a full OS pipe.
-    let mut sound_writer = None;
-    let mut pcm = None;
-    if let (Some(sink), Some(pipe)) = (
-        audio_in,
-        audio.as_mut().and_then(|child| child.0.stdout.take()),
-    ) {
-        {
-            let mut state = player.state.lock().unwrap();
-            state.awaiting_audio = matches!(state.owner, AudioLease::Active(_))
-                && !state.lease_remaining(Instant::now()).is_zero();
+    thread::scope(|scope| {
+        let _shutdown = Shutdown {
+            player,
+            ingress: input.ingress(),
+        };
+        if previous >= 4 || player.stopped() {
+            return Ok(());
         }
-        let owner = player.clone();
-        pcm = Some(thread::Builder::new().spawn(move || owner.play_pcm(pipe))?);
-        let owner = player.clone();
-        let track = input.audio_reader();
-        sound_writer = Some(thread::Builder::new().spawn(move || {
+        player.state.lock().unwrap().progress = Instant::now();
+        let mut video = video(size)?;
+        let mut audio = if audio { audio::decoder().ok() } else { None };
+        let video_in = video.0.stdin.take().unwrap();
+        let audio_in = audio.as_mut().and_then(|child| child.0.stdin.take());
+        let stdout = video.0.stdout.take().unwrap();
+        let bytes = (size.0 * size.1 * 4) as usize;
+        // Give sound its own cursor over the bounded encoded data. Neither
+        // FFmpeg reader can throttle the other on a full OS pipe.
+        if let (Some(sink), Some(pipe)) = (
+            audio_in,
+            audio.as_mut().and_then(|child| child.0.stdout.take()),
+        ) {
+            {
+                let mut state = player.state.lock().unwrap();
+                state.awaiting_audio = matches!(state.owner, AudioLease::Active(_))
+                    && !state.lease_remaining(Instant::now()).is_zero();
+            }
             // Decode Opus concurrently with the first picture. The PCM
             // worker gates device creation on that picture's presentation.
-            feed_pipe(&owner, track, sink);
-        })?);
-    }
-    let owner = player.clone();
-    let frames = thread::Builder::new().spawn(move || owner.frames(stdout, bytes))?;
-    let owner = player.clone();
-    let writer = thread::Builder::new().spawn(move || feed_pipe(&owner, input, video_in))?;
-    player.supervise(audio);
-    player.cancel();
-    drop(video);
-    let _ = writer.join();
-    let _ = frames.join();
-    for worker in [sound_writer, pcm].into_iter().flatten() {
-        let _ = worker.join();
-    }
-    Ok(())
+            thread::Builder::new().spawn_scoped(scope, move || player.play_pcm(pipe))?;
+            let track = input.audio_reader();
+            thread::Builder::new().spawn_scoped(scope, move || feed_pipe(player, track, sink))?;
+        }
+        thread::Builder::new().spawn_scoped(scope, move || player.frames(stdout, bytes))?;
+        thread::Builder::new().spawn_scoped(scope, move || feed_pipe(player, input, video_in))?;
+        player.supervise(audio);
+        Ok(())
+    })
 }
 
 #[cfg(test)]

@@ -120,6 +120,43 @@ fn primary_physical_growth_does_not_acquire_alternate_padding_proof() {
 }
 
 #[test]
+fn erasing_after_a_shrink_only_recertifies_padding_still_on_screen() {
+    for screen in ["", "\x1b[?47h", "\x1b[?1047h", "\x1b[?1049h"] {
+        for erase in ["\x1b[K", "\x1b[?K", "\x1b[J", "\x1b[?J", "\x1b[2X"] {
+            for fragmented in [false, true] {
+                let mut terminal = Terminal::new(4, 8).unwrap();
+                terminal.track_printed_spaces();
+                terminal
+                    .feed(format!("{screen}ABCDEFGH").as_bytes())
+                    .unwrap();
+                terminal.resize(4, 10).unwrap();
+                let wider = terminal.frame().unwrap();
+                terminal.resize(4, 4).unwrap();
+                feed(
+                    &mut terminal,
+                    format!("\x1b[3G{erase}").as_bytes(),
+                    fragmented,
+                );
+                let erased = terminal.frame().unwrap();
+                assert_eq!(erased.synthetic_copy_suffix_start(0), None);
+                assert_eq!(retained_text(&terminal), "AB");
+
+                // Reaching the new edge and growing again certifies only
+                // the new columns, even when a real space precedes them.
+                terminal.feed(b"C ").unwrap();
+                terminal.resize(4, 6).unwrap();
+                terminal.feed(b"X").unwrap();
+                let frame = terminal.frame().unwrap();
+                assert_eq!(frame.synthetic_copy_suffix_start(0), Some(4));
+                assert_eq!(retained_text(&terminal), "ABC X");
+                assert_eq!(wider.rows()[0].cells[7].character, 'H');
+                assert_eq!(erased.rows()[0].cells[2].character, ' ');
+            }
+        }
+    }
+}
+
+#[test]
 fn metadata_only_edit_publishes_an_immutable_delta() {
     let mut terminal = Terminal::new(4, 8).unwrap();
     terminal.track_printed_spaces();

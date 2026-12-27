@@ -39,10 +39,10 @@ pub struct Vim9ProjectSnapshot {
 }
 
 // Skim's ignore_case accepts an ordered subsequence with ASCII case folding.
-// The filename bonus only needs that predicate, so avoid a second score matrix.
-fn filename_matches(filename: &str, query: &str) -> bool {
-    let mut chars = filename.chars();
-    query.len() <= filename.len()
+// Check it without materializing either string as a character array.
+fn subsequence_matches(text: &str, query: &str) -> bool {
+    let mut chars = text.chars();
+    query.len() <= text.len()
         && query
             .chars()
             .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
@@ -64,15 +64,8 @@ impl Vim9ProjectSnapshot {
             return self.files.iter().take(limit).cloned().collect();
         }
         let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
-        let hits = self.files.iter().filter_map(|file| {
-            let score = matcher.fuzzy_match(&file.relative, query)?;
-            let filename = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            let exact = filename.eq_ignore_ascii_case(query);
-            let in_filename = exact || filename_matches(filename, query);
-            Some((file, exact, in_filename, score))
-        });
-        let compare = |a: &(&Vim9ProjectFile, bool, bool, i64),
-                       b: &(&Vim9ProjectFile, bool, bool, i64)| {
+        type Hit<'a> = (&'a Vim9ProjectFile, bool, bool, i64);
+        let compare = |a: &Hit<'_>, b: &Hit<'_>| {
             b.1.cmp(&a.1)
                 .then_with(|| b.2.cmp(&a.2))
                 .then_with(|| b.3.cmp(&a.3))
@@ -82,8 +75,27 @@ impl Vim9ProjectSnapshot {
         // Grow only on hits. Each full batch keeps the best `limit` entries,
         // so later hits must beat the last retained entry to reach the picker.
         let mut ranked = Vec::new();
-        let mut cutoff = None;
-        for hit in hits {
+        let mut cutoff: Option<Hit<'_>> = None;
+        for file in self.files.iter() {
+            if !subsequence_matches(&file.relative, query) {
+                continue;
+            }
+            // Both filename bonuses sort before the numeric score. Once
+            // every retained hit has a bonus, a lower category cannot win
+            // even with a perfect path score. Equal categories still compete.
+            let filename = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+            let exact = filename.eq_ignore_ascii_case(query);
+            if !exact && cutoff.is_some_and(|worst| worst.1) {
+                continue;
+            }
+            let in_filename = exact || subsequence_matches(filename, query);
+            if !in_filename && cutoff.is_some_and(|worst| worst.2) {
+                continue;
+            }
+            let Some(score) = matcher.fuzzy_match(&file.relative, query) else {
+                continue;
+            };
+            let hit = (file, exact, in_filename, score);
             if cutoff
                 .as_ref()
                 .is_some_and(|worst| compare(&hit, worst).is_ge())
@@ -477,7 +489,7 @@ mod tests {
                 "", "Ab", "aaa", "aaaa", "Rs", "数组", "é", "É", "\u{301}", "💻", "界b",
             ] {
                 assert_eq!(
-                    filename_matches(filename, query),
+                    subsequence_matches(filename, query),
                     matcher.fuzzy_match(filename, query).is_some(),
                     "{filename:?} / {query:?}"
                 );
@@ -521,31 +533,40 @@ mod tests {
             files: Arc::new(files.clone()),
             ..Default::default()
         };
-        // Compare with a full sort independent of the picker's cutoff.
-        let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
-        let mut expected = files.clone();
-        expected.sort_by_cached_key(|file| {
-            let name = file.path.file_name().unwrap().to_str().unwrap();
-            (
-                !name.eq_ignore_ascii_case("target.rs"),
-                matcher.fuzzy_match(name, "target.rs").is_none(),
-                Reverse(matcher.fuzzy_match(&file.relative, "target.rs").unwrap()),
-                file.relative.len(),
-                file.relative.clone(),
-            )
-        });
-        assert_eq!(expected[0].relative, "target.rs");
-
         files.reverse();
         let reversed = Vim9ProjectSnapshot {
             files: Arc::new(files),
             ..Default::default()
         };
-        for limit in [1, 2, 7, 64, 255, 256, 1024, usize::MAX] {
-            let end = limit.min(256);
-            assert_eq!(snapshot.matches("target.rs", limit), expected[..end]);
-            assert_eq!(reversed.matches("target.rs", limit), expected[..end]);
+        // Score every path and basename with Skim independently of the
+        // subsequence filter and the picker's current filename cutoff.
+        let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
+        for query in ["target.rs", "TgRs", "src/rs", "文档", "not-found"] {
+            let mut scored = snapshot
+                .files
+                .iter()
+                .filter_map(|file| {
+                    let score = matcher.fuzzy_match(&file.relative, query)?;
+                    let name = file.path.file_name().unwrap().to_str().unwrap();
+                    let order = (
+                        !name.eq_ignore_ascii_case(query),
+                        matcher.fuzzy_match(name, query).is_none(),
+                        Reverse(score),
+                        file.relative.len(),
+                        file.relative.as_str(),
+                    );
+                    Some((order, file))
+                })
+                .collect::<Vec<_>>();
+            scored.sort_unstable_by_key(|(order, _)| *order);
+            let expected: Vec<_> = scored.into_iter().map(|(_, file)| file.clone()).collect();
+            for limit in [1, 2, 7, 64, 255, 256, 1024, usize::MAX] {
+                let end = limit.min(256).min(expected.len());
+                assert_eq!(snapshot.matches(query, limit), expected[..end], "{query}");
+                assert_eq!(reversed.matches(query, limit), expected[..end], "{query}");
+            }
         }
+        assert_eq!(snapshot.matches("target.rs", 1)[0].relative, "target.rs");
         assert_eq!(snapshot.matches("文档", 1)[0].relative, "文档/target.rs");
     }
 

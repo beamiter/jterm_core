@@ -389,9 +389,10 @@ fn pty_to_presentation() {
     drop((pane, page, window, renderer, owner));
     settle(Duration::from_millis(50));
     drop((globals, queue, conn));
-    // In the test process Vulkan needs to drain its device before exit.
-    // EGL owns a live display during its normal thread teardown.
-    if vulkan {
+    // GTK 4.20 Vulkan needs an explicit drain before the test thread exits.
+    // On GTK 4.14 closing the Vulkan display here crashes during thread
+    // teardown. Let GTK own its lifetime there, as it does for EGL.
+    if vulkan && !(gtk4::major_version() == 4 && gtk4::minor_version() == 14) {
         display.close();
     }
 }

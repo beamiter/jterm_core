@@ -498,7 +498,7 @@ fn unlock(_file: &File) {}
 struct HistoryFileLock {
     #[cfg(unix)]
     directory: File,
-    file: File,
+    sidecar: Option<File>,
 }
 
 impl HistoryFileLock {
@@ -551,8 +551,18 @@ impl HistoryFileLock {
         Ok(Self {
             #[cfg(unix)]
             directory,
-            file,
+            sidecar: Some(file),
         })
+    }
+
+    // Keep the original directory descriptor available for the durability
+    // barrier even when another process has started its next append.
+    fn release(&mut self) {
+        if let Some(sidecar) = self.sidecar.take() {
+            unlock(&sidecar);
+            #[cfg(unix)]
+            unlock(&self.directory);
+        }
     }
 
     fn sync_directory(&self) -> io::Result<()> {
@@ -569,9 +579,7 @@ impl HistoryFileLock {
 
 impl Drop for HistoryFileLock {
     fn drop(&mut self) {
-        unlock(&self.file);
-        #[cfg(unix)]
-        unlock(&self.directory);
+        self.release();
     }
 }
 
@@ -656,7 +664,7 @@ fn validate_record_fields(command: &str, cwd: Option<&str>) -> io::Result<()> {
                 format!("command-history cwd exceeds {MAX_CWD_BYTES} bytes"),
             ));
         }
-        if cwd.chars().any(char::is_control) || crate::review_input::contains_visual_spoofing(cwd) {
+        if crate::review_input::validate_characters(cwd).is_err() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "command-history cwd contains a control or invisible formatting character",
@@ -880,7 +888,7 @@ fn append_prepared(
         fs::create_dir_all(parent)?;
     }
 
-    let lock = HistoryFileLock::acquire(path, LOCK_TIMEOUT)?;
+    let mut lock = HistoryFileLock::acquire(path, LOCK_TIMEOUT)?;
     let mut file = open_history_for_append(path)?;
     // A crash or failed write can leave the last JSONL record unterminated.
     // Do not concatenate the new record onto that fragment: even a successful
@@ -895,16 +903,24 @@ fn append_prepared(
         }
     }
     file.write_all(&encoded)?;
+    let append_number = APPEND_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
+    let compact = append_number.is_multiple_of(COMPACT_EVERY)
+        || file.metadata()?.len() > MAX_FILE_BYTES as u64;
+    if !compact {
+        // All bytes are in the file and no writes remain on this descriptor.
+        // Let other writers proceed during slow syncs. A concurrent compactor
+        // sees this whole record and syncs its replacement before renaming.
+        // If we compact, keep both locks through the scan and replacement.
+        lock.release();
+    }
     // The writer runs off the UI thread, so make an acknowledged append mean
     // that both the record and a newly created directory entry reached stable
     // storage rather than only stdio buffers.
     file.sync_data()?;
     lock.sync_directory()?;
 
-    let append_number = APPEND_COUNT.fetch_add(1, Ordering::Relaxed) + 1;
-    let oversized = file.metadata()?.len() > MAX_FILE_BYTES as u64;
     drop(file);
-    if oversized || append_number.is_multiple_of(COMPACT_EVERY) {
+    if compact {
         compact_locked(path, max_entries.max(1))?;
     }
     Ok(())
@@ -1006,6 +1022,15 @@ fn scan_history_backwards(
     Ok(())
 }
 
+/// The writer emits the command first. During a run of duplicates, reading
+/// just this field can save decoding the rest of each line. Keep speculative
+/// parsing bounded even for damaged strings. A miss always uses decode_record.
+fn leading_command(line: &[u8]) -> Option<HistoryText<'_>> {
+    let tail = line.strip_prefix(br#"{"command":"#)?;
+    let mut decoder = serde_json::Deserializer::from_slice(&tail[..tail.len().min(4096)]);
+    HistoryText::deserialize(&mut decoder).ok()
+}
+
 fn read_recent_from<R: Read + Seek>(
     input: &mut R,
     file_len: u64,
@@ -1015,19 +1040,41 @@ fn read_recent_from<R: Read + Seek>(
         return Ok(Vec::new());
     }
 
-    // Let the index own each decoded command until the scan ends. A boxed
-    // str plus its output slot takes the same space as a String, without a
-    // second copy of every command or a clone for every duplicate.
+    // For short menus, compare directly against the output slots. For larger
+    // requests let the index own each command until the scan ends, avoiding
+    // a second copy of every command or a clone for every duplicate.
+    let small = max_entries <= 16;
     let mut seen = HashMap::<Box<str>, usize>::new();
-    let mut records = Vec::with_capacity(max_entries.min(256));
+    let mut records = Vec::<CommandHistoryRecord>::with_capacity(max_entries.min(256));
+    let mut repeated = false;
 
     scan_history_backwards(input, file_len, READ_RECENT_TAIL_BYTES, |line| {
-        let Some(record) = decode_record(line, |command| seen.contains_key(command)) else {
+        let known = |command: &str| {
+            if small {
+                records.iter().any(|entry| entry.command == command)
+            } else {
+                seen.contains_key(command)
+            }
+        };
+        // A prefix can only discard an older duplicate. Every command added
+        // to the result still needs a complete, validated record.
+        if repeated && leading_command(line).is_some_and(|command| known(&command.0)) {
+            return true;
+        }
+        let Some(record) = decode_record(line, |command| {
+            repeated = known(command);
+            repeated
+        }) else {
             return true;
         };
-        seen.insert(record.command.into(), records.len());
+        let command = if small {
+            record.command.into_owned()
+        } else {
+            seen.insert(record.command.into(), records.len());
+            String::new()
+        };
         records.push(CommandHistoryRecord {
-            command: String::new(),
+            command,
             cwd: record.cwd.map(|cwd| cwd.0.into_owned()),
             exit_code: record.exit_code,
             end_time_ms: record.end_time_ms,
@@ -1444,6 +1491,65 @@ mod tests {
     }
 
     #[test]
+    fn recent_reads_keep_the_newest_valid_record_across_json_spellings() {
+        // The newest two records switch the scan into duplicate-heavy input.
+        // A command prefix alone is never sufficient to admit an older line.
+        let contents = br#"{"command":"same","cwd":"/old","exit_code":1}
+{"command":"quoted \"arg\"","cwd":"/old","exit_code":2}
+{"cwd":"/valid","command":"other","exit_code":3}
+{"command":"other","cwd":"/broken","exit_code":"bad"}
+{"command":"bad","command":"another","exit_code":4}
+{"command":"quoted \u0022arg\u0022","cwd":"","exit_code":5}
+{"command":"same","cwd":"/new","exit_code":6}
+{"command":"same","cwd":"broken\npath","exit_code":7}
+{"command":"recent","exit_code":8}
+{"command":"recent","exit_code":9}
+"#;
+        for limit in [1, 2, 4, 5, 16, 17, 2000, usize::MAX] {
+            let records =
+                read_recent_from(&mut Cursor::new(contents), contents.len() as u64, limit).unwrap();
+            let actual: Vec<_> = records
+                .iter()
+                .map(|r| (r.command.as_str(), r.cwd.as_deref(), r.exit_code))
+                .collect();
+            let expected = [
+                ("recent", None, 9),
+                ("same", Some("/new"), 6),
+                ("quoted \"arg\"", Some(""), 5),
+                ("other", Some("/valid"), 3),
+            ];
+            assert_eq!(actual, expected[..limit.min(expected.len())]);
+        }
+    }
+
+    #[test]
+    fn duplicate_scan_falls_back_to_full_record_for_long_escaped_commands() {
+        let long = format!("{}\"中文", "x".repeat(4094));
+        let mut contents = Vec::new();
+        for (command, code) in [(&long[..], 1), (&long, 2), ("next", 3), ("next", 4)] {
+            serde_json::to_writer(
+                &mut contents,
+                &CommandHistoryRecord {
+                    command: command.to_owned(),
+                    cwd: None,
+                    exit_code: code,
+                    end_time_ms: None,
+                },
+            )
+            .unwrap();
+            contents.push(b'\n');
+        }
+        for limit in [16, 17] {
+            let records =
+                read_recent_from(&mut Cursor::new(&contents), contents.len() as u64, limit)
+                    .unwrap();
+            assert_eq!(records.len(), 2);
+            assert_eq!(records[1].command, long);
+            assert_eq!(records[1].exit_code, 2);
+        }
+    }
+
+    #[test]
     fn short_recent_queries_stop_after_one_small_read() {
         let mut contents = vec![b'x'; READ_RECENT_TAIL_BYTES as usize];
         contents.extend_from_slice(
@@ -1816,6 +1922,33 @@ mod tests {
         drop(held);
         append(&path, 100, "after unlock", None, 0, None).unwrap();
         assert_eq!(read_recent(&path, 10).unwrap()[0].command, "after unlock");
+        cleanup(&path);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_completed_append_can_sync_after_another_writer_compacts() {
+        let path = temp_path("compact-before-sync");
+        write_test_history(&path, b"bad\xff\n");
+        let mut first = HistoryFileLock::acquire(&path, LOCK_TIMEOUT).unwrap();
+        let mut file = open_history_for_append(&path).unwrap();
+        file.write_all(b"{\"command\":\"first\",\"exit_code\":0}\n")
+            .unwrap();
+        first.release();
+
+        // The replacement reads the complete append even though its writer
+        // has not yet synced the old inode. Later writes use the new inode.
+        compact(&path, 10).unwrap();
+        append(&path, 10, "second", None, 0, None).unwrap();
+        file.sync_data().unwrap();
+        first.sync_directory().unwrap();
+        drop(first);
+        drop(file);
+        let records = read_recent(&path, 10).unwrap();
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].command, "second");
+        assert_eq!(records[1].command, "first");
+        assert!(!fs::read(&path).unwrap().contains(&0xff));
         cleanup(&path);
     }
 

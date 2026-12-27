@@ -1859,19 +1859,10 @@ impl<P: Pty> TerminalPane<P> {
 
     pub(crate) async fn history_search_budget_step(
         &self,
-        mut search: jterm_engine::history_search::BudgetedHistorySearch,
-    ) -> Result<
-        (
-            jterm_engine::history_search::BudgetedHistorySearch,
-            jterm_engine::history_search::BudgetedHistorySearchProgress,
-        ),
-        String,
-    > {
+        search: crate::history_search::SearchCursor,
+    ) -> crate::history_search::StepResult {
         match &self.backend {
-            Backend::Host { terminal, .. } => {
-                let progress = terminal.inspect(|terminal| search.step(terminal))?;
-                Ok((search, progress))
-            }
+            Backend::Host { terminal, .. } => terminal.inspect(|terminal| search.step(terminal)),
             #[cfg(target_os = "linux")]
             Backend::Runtime(owner) => owner.history_search_budget_step(search).await,
         }
@@ -3435,7 +3426,7 @@ impl<P: Pty> TerminalPane<P> {
                 }
                 terminal.encode_keypad_override(&name, wire_modifiers, position, num_locked)
             };
-            if !matches!(session.inspect(&encode), Ok(Some(_))) {
+            if !matches!(session.inspect(encode), Ok(Some(_))) {
                 return glib::Propagation::Proceed;
             }
             if !session.scroll_key(key, modifiers) {

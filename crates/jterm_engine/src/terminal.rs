@@ -972,7 +972,9 @@ fn extract_selection_from<
             }
         }
     }
-    Ok((!text_limit.is_some_and(|limit| text.len() > limit)).then_some(text))
+    Ok(text_limit
+        .is_none_or(|limit| text.len() <= limit)
+        .then_some(text))
 }
 
 #[derive(Clone, Copy)]
@@ -1042,6 +1044,9 @@ impl BracketedPasteFraming {
 pub struct Terminal {
     mouse_report_generation: u64,
     epoch: NonZeroU64,
+    // Independent of caller-selected epochs, revisions and row coordinates.
+    // Frames and history cursors use the same per-instance identity.
+    lineage: Option<NonZeroU64>,
     max_cols: usize,
     vt: crate::vt_state::VtState,
     underline_pen: Option<UnderlinePen>,
@@ -1085,7 +1090,6 @@ pub struct Terminal {
 
 #[derive(Default)]
 struct FrameCache {
-    lineage: Option<NonZeroU64>,
     frame: Option<CellFrame>,
     observed_revision: u64,
     color_revision: u64,
@@ -1727,6 +1731,7 @@ impl Terminal {
         Ok(Self {
             mouse_report_generation: 1,
             epoch,
+            lineage: capture_lineage(),
             max_cols,
             vt: crate::vt_state::VtState::adopt_hosted(
                 screen,
@@ -1774,10 +1779,7 @@ impl Terminal {
             command_blocks: None,
             capture_sync_end: false,
             completed_sync_frame: None,
-            last_frame: Mutex::new(FrameCache {
-                lineage: capture_lineage(),
-                ..FrameCache::default()
-            }),
+            last_frame: Mutex::default(),
         })
     }
 
@@ -3213,6 +3215,11 @@ impl Terminal {
     pub(crate) fn history_hints(&self) -> &crate::history_search::WindowHints {
         &self.history_hints
     }
+
+    pub(crate) fn lineage(&self) -> Option<NonZeroU64> {
+        self.lineage
+    }
+
     fn clear_history(&mut self) {
         self.history_hints.clear();
         self.discard_history_viewport();
@@ -3720,11 +3727,11 @@ impl Terminal {
     #[cold]
     #[inline(never)]
     fn attach_codepoint_suffix(&mut self, ch: char) -> bool {
-        if !self
+        if self
             .vt
             .protocol
             .grapheme_cluster_mode
-            .is_some_and(|mode| !mode.enabled)
+            .is_none_or(|mode| mode.enabled)
         {
             return false;
         }
@@ -7469,7 +7476,6 @@ impl Terminal {
     pub fn frame(&self) -> Result<CellFrame, String> {
         let mut cache = self.last_frame.lock().map_err(|_| "frame cache poisoned")?;
         let FrameCache {
-            lineage,
             frame: last,
             observed_revision,
             color_revision,
@@ -7548,7 +7554,7 @@ impl Terminal {
                 .map_err(|e| format!("{e:?}"))?
                 .with_cursor_blink(cursor_blink)
                 .with_reverse_video(reverse_video)
-                .with_captured_rows(*lineage, Some(previous), 0);
+                .with_captured_rows(self.lineage, Some(previous), 0);
             *last = Some(frame.clone());
             *observed_revision = self.revision;
             *color_revision = self.color_revision;
@@ -7725,7 +7731,7 @@ impl Terminal {
             .with_paint_colors(self.colors.clone())
             .with_cursor_blink(cursor_blink)
             .with_reverse_video(reverse_video)
-            .with_captured_rows(*lineage, previous, touched);
+            .with_captured_rows(self.lineage, previous, touched);
         bounds.record(grid);
         *last = Some(frame.clone());
         *observed_revision = self.revision;

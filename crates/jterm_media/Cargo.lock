@@ -146,10 +146,12 @@ dependencies = [
  "base64",
  "gif",
  "image",
+ "image-webp",
  "jterm_engine",
  "png",
  "rustix",
  "vp8-decoder",
+ "zune-jpeg",
 ]
 
 [[package]]

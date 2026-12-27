@@ -218,15 +218,14 @@ impl WorkspaceViewport {
             let printable = key
                 .to_unicode()
                 .is_some_and(|character| !character.is_control());
-            if view.composing.get()
-                || ((printable || name.is_none()) && !modifiers.ctrl && !modifiers.alt)
-            {
-                if controller
+            let use_ime = view.composing.get()
+                || ((printable || name.is_none()) && !modifiers.ctrl && !modifiers.alt);
+            if use_ime
+                && controller
                     .current_event()
                     .is_some_and(|event| view.input_method.filter_keypress(&event))
-                {
-                    return glib::Propagation::Stop;
-                }
+            {
+                return glib::Propagation::Stop;
             }
             let Some(name) = name else {
                 return glib::Propagation::Proceed;

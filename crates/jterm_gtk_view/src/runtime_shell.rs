@@ -87,6 +87,10 @@ struct CapturedViewport {
 
 type ViewportDelivery = (ViewportFrame, bool, RetainedBytes);
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "The frame clock consumes this return value immediately. Keep delivery allocation-free."
+)]
 pub(crate) enum ViewportPoll {
     Busy,
     Pending,
@@ -701,14 +705,8 @@ impl RuntimeShell {
 
     pub(crate) async fn history_search_budget_step(
         &self,
-        mut search: jterm_engine::history_search::BudgetedHistorySearch,
-    ) -> Result<
-        (
-            jterm_engine::history_search::BudgetedHistorySearch,
-            jterm_engine::history_search::BudgetedHistorySearchProgress,
-        ),
-        String,
-    > {
+        search: crate::history_search::SearchCursor,
+    ) -> crate::history_search::StepResult {
         let owner = Arc::downgrade(&self.state);
         gtk4::gio::spawn_blocking(move || {
             let owner = owner.upgrade().ok_or("terminal pane is closed")?;
@@ -718,8 +716,7 @@ impl RuntimeShell {
             if state.shutdown {
                 return Err("terminal pane is closed".into());
             }
-            let progress = search.step(state.session.terminal())?;
-            Ok((search, progress))
+            search.step(state.session.terminal())
         })
         .await
         .map_err(|_| "terminal history search failed".to_owned())?

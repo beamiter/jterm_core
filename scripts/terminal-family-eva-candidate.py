@@ -390,10 +390,12 @@ def verify_build(directory, project, candidate, variant):
             return {**row, "reason": "the stored Cargo receipt is missing or changed"}
         row["cargo_receipt"] = artifact(directory, raw_cargo)
         core = cargo.get("effective_core_packages", {})
-        expected_paths = {name: "Cargo.toml" if name == "jterm_core" else f"crates/{name}/Cargo.toml"
-                          for name in RUNNER["CORE_NAMES"]}
-        if (cargo.get("result") != "passed" or not EXPECTED_CORE[project] <= core.keys()
-                or any(pkg["manifest"] != expected_paths.get(name) for name, pkg in core.items())
+        expected_paths = RUNNER["CORE_MANIFESTS"]
+        if (cargo.get("result") != "passed" or not isinstance(core, dict)
+                or not EXPECTED_CORE[project] <= core.keys() <= expected_paths.keys()
+                or ("jterm_pcre_subject" in core and "jterm_gtk_view" not in core)
+                or any(not isinstance(pkg, dict) or pkg.get("manifest") != expected_paths[name]
+                       for name, pkg in core.items())
                 or (project in FRONTENDS and "eva-handoff-recovery" not in cargo["resolved_features"])):
             return {**row, "reason": "effective graph is incomplete or does not match the candidate core"}
         row["core_sha256"] = candidate["sources"]["jterm_core"]["sha256"]

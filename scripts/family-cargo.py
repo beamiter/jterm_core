@@ -29,8 +29,12 @@ PROJECTS = (
     "jterm_engine", "jterm_runtime", "jagent", "jterm_core", "jsh",
     "anvil", "ember", "forge", "frost", *AETHER_CRATES,
 )
-CORE_NAMES = {"jterm_core", "jterm_engine", "jterm_protocol", "jterm_runtime",
+CORE_NAMES = {"jterm_core", "jterm_engine", "jterm_media", "jterm_protocol", "jterm_runtime",
               "jterm_gtk_view", "jterm_remote_client", "organism_contracts"}
+# The PCRE helper is resolved through its GTK parent, never patched separately.
+CORE_MANIFESTS = {name: "Cargo.toml" if name == "jterm_core" else f"crates/{name}/Cargo.toml"
+                  for name in CORE_NAMES}
+CORE_MANIFESTS["jterm_pcre_subject"] = "crates/jterm_gtk_view/pcre_subject/Cargo.toml"
 CORE_GIT = "https://github.com/beamiter/jterm_core.git"
 JAGENT_GIT_SOURCE = re.compile(r"git\+https://github\.com/beamiter/jagent(?:\.git)?\?rev=([0-9a-f]{40})#\1")
 
@@ -53,16 +57,13 @@ def effective_core_graph(metadata: dict, core_paths: dict[str, Path]) -> dict:
             continue
         if is_core_git(package["source"]):
             raise ValueError(f"{name}: effective graph retained an upstream core package")
-        if name in CORE_NAMES:
-            expected = core_paths[name] / "Cargo.toml"
-        elif name == "jterm_pcre_subject":
-            expected = core_paths["jterm_gtk_view"] / "pcre_subject" / "Cargo.toml"
-        else:
+        if name not in CORE_MANIFESTS:
             continue
+        expected = core_paths["jterm_core"] / CORE_MANIFESTS[name]
         if package["source"] is not None or Path(package["manifest_path"]) != expected or name in result:
             raise ValueError(f"{name}: effective graph escapes the candidate core: {package['manifest_path']}")
         result[name] = {
-            "manifest": str(expected.relative_to(core_paths["jterm_core"])),
+            "manifest": CORE_MANIFESTS[name],
             "version": package["version"],
             "features": sorted(resolved[package["id"]]["features"]),
         }
@@ -295,11 +296,8 @@ def main() -> int:
     nested_engine = sources["jterm_core"] / "crates" / "jterm_engine"
     if (nested_engine / "Cargo.toml").is_file():
         sources["jterm_engine"] = nested_engine
-    sources["jterm_runtime"] = sources["jterm_core"] / "crates" / "jterm_runtime"
-    sources["jterm_protocol"] = sources["jterm_core"] / "crates" / "jterm_protocol"
-    sources["jterm_remote_client"] = sources["jterm_core"] / "crates" / "jterm_remote_client"
-    sources["jterm_gtk_view"] = sources["jterm_core"] / "crates" / "jterm_gtk_view"
-    sources["organism_contracts"] = sources["jterm_core"] / "crates" / "organism_contracts"
+    for package in CORE_NAMES - {"jterm_core", "jterm_engine"}:
+        sources[package] = sources["jterm_core"] / "crates" / package
     selected = PROJECTS if args.project == "all" else (args.project,)
     required = {"aether" if project in AETHER_CRATES else project for project in selected}
     if candidate_receipt:

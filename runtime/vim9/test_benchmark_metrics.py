@@ -5,7 +5,7 @@ import copy
 import math
 import unittest
 
-from benchmark_metrics import distribution, scroll_frame_matches, validate_workload
+from benchmark_metrics import check_horizontal_frame, distribution, scroll_frame_matches, validate_workload
 
 
 def frame():
@@ -70,6 +70,47 @@ class WorkloadTests(unittest.TestCase):
                        (1000.0, 1, 1), (1000, 1, True)):
             with self.subTest(values=values), self.assertRaises(ValueError):
                 validate_workload(*values)
+
+
+class HorizontalSampleTests(unittest.TestCase):
+    def setUp(self):
+        self.pattern = "a界e\u0301"
+        self.before = frame()
+        self.before["view"]["columns"] = 120
+        self.before.update(leftcol=0, topline=1, line_count=2, textoff=0)
+        self.before["windows"] = self.before["windows"][:1]
+        self.before["windows"][0].update(topline=1, line_count=2, textoff=0)
+        self.before["runs"] = [
+            {"window": 1001, "row": i, "line": i + 1, "column": 0, "cells": 120,
+             "text": self.pattern * 30, "byte_start": 0, "byte_end": 210}
+            for i in range(2)]
+        self.after = copy.deepcopy(self.before)
+        self.after.update(event="render_delta", leftcol=4, revision=5, base_revision=4)
+        self.after["windows"][0]["leftcol"] = 4
+        self.after["row_updates"] = [
+            {"row": run["row"], "runs": [dict(run, byte_start=7, byte_end=217)]}
+            for run in self.after.pop("runs")]
+
+    def test_exact_source_ranges_in_keyframes_and_deltas(self):
+        check_horizontal_frame(self.before, self.pattern, 0, 2)
+        check_horizontal_frame(self.after, self.pattern, 4, 2, self.before)
+
+    def test_repeated_text_cannot_mask_stale_bytes_or_missing_rows(self):
+        for field, value in (("byte_start", 0), ("byte_end", 216), ("column", 1),
+                             ("cells", 119), ("window", 1002), ("text", "abcd" * 30)):
+            after = copy.deepcopy(self.after)
+            after["row_updates"][1]["runs"][0][field] = value
+            with self.subTest(field=field), self.assertRaises(AssertionError):
+                check_horizontal_frame(after, self.pattern, 4, 2, self.before)
+        self.after["row_updates"].pop()
+        with self.assertRaises(AssertionError):
+            check_horizontal_frame(self.after, self.pattern, 4, 2, self.before)
+
+    def test_wrong_base_or_viewport_is_rejected(self):
+        for field, value in (("base_revision", 3), ("base_revision", None), ("revision", 4),
+                             ("leftcol", 0), ("changedtick", 3), ("supported", False)):
+            with self.subTest(field=field), self.assertRaises(AssertionError):
+                check_horizontal_frame(dict(self.after, **{field: value}), self.pattern, 4, 2, self.before)
 
 
 class ScrollSampleTests(unittest.TestCase):

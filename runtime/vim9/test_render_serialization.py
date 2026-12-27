@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Real-Vim wire checks for reuse of already serialized native paint objects."""
 
+import fcntl
 import json
+import os
 from pathlib import Path
+import signal
+import struct
 import tempfile
+import termios
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +18,76 @@ from test_bridge import Editor, VIM
 
 @unittest.skipUnless(VIM, "Install Vim 9 for native paint wire tests")
 class RenderSerializationTests(unittest.TestCase):
+    def test_large_paint_drops_margins_then_falls_back_and_recovers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            editor = Editor(Path(directory), authenticate=False)
+            try:
+                editor.send({"action": "auth", "token": editor.token,
+                             "protocol": 1, "render_protocol": 9})
+                editor.wait(lambda m: m.get("event") == "state")
+                editor.ex("set nowrap nonumber norelativenumber cursorline cursorlineopt=line")
+                editor.ex("highlight CursorLine guibg=#124578")
+                # Each accent has a dedicated paint run. The visible rows
+                # fit the byte budget, while the extra 16 rows do not.
+                editor.ex("call setline(1,map(range(1,180), {_, n -> "
+                          "printf('%03d ', n) .. repeat('é', 89)}))")
+                editor.ex("normal! 40Gzt")
+                frame = editor.gui_frame()
+                self.assertTrue(frame["supported"])
+                self.assertEqual(frame["windows"][0]["overscan"], [])
+                accents = [run for run in frame["runs"] if run["text"] == "é"]
+                self.assertEqual(len(accents), 89 * frame["view"]["rows"])
+                initial = frame
+                for key, changed in (("l", []), ("j", [0, 1])):
+                    previous = frame
+                    editor.keys(key)
+                    frame = editor.wait(lambda m: m.get("event") in ("render", "render_delta")
+                                        and m["revision"] > previous["revision"])
+                    self.assertEqual(frame["event"], "render_delta")
+                    self.assertEqual(frame["base_revision"], previous["revision"])
+                    self.assertEqual([row["row"] for row in frame["row_updates"]], changed)
+                    self.assertEqual(frame["windows"][0]["overscan"], [])
+
+                # Resize the actual PTY through the same three byte budgets.
+                # A read-only channel request also wakes Vim builds that defer
+                # SIGWINCH handling while waiting for input.
+                for rows, supported, margins in ((46, False, 0), (16, True, 16), (30, True, 0)):
+                    previous = frame
+                    fcntl.ioctl(editor.master, termios.TIOCSWINSZ,
+                                struct.pack("HHHH", rows, 120, 0, 0))
+                    os.kill(editor.process.pid, signal.SIGWINCH)
+                    editor.request("snapshot")
+                    frame = editor.wait(lambda m: m.get("event") == "render"
+                                        and m["revision"] > previous["revision"]
+                                        and m["rows"] == rows)
+                    for field in ("buffer", "window", "mode", "changedtick", "columns"):
+                        self.assertEqual(frame[field], initial[field])
+                    self.assertEqual(frame["supported"], supported)
+                    self.assertEqual(len(frame["windows"][0]["overscan"]), margins)
+                    if supported:
+                        self.assertEqual(sum(run["text"] == "é" for run in frame["runs"]),
+                                         89 * frame["view"]["rows"])
+                    else:
+                        self.assertIn("frame budget", frame["fallback_reason"])
+                        self.assertEqual(frame["runs"], [])
+
+                editor.ex("call setline(1, repeat([repeat('é', 119)], 180))")
+                fallback = editor.gui_frame()
+                self.assertFalse(fallback["supported"])
+                self.assertIn("frame budget", fallback["fallback_reason"])
+                self.assertEqual(fallback["runs"], [])
+                editor.ex("call setline(1, repeat([repeat('é', 20)], 180))")
+                restored = editor.gui_frame()
+                self.assertTrue(restored["supported"])
+                self.assertGreater(restored["revision"], fallback["revision"])
+                self.assertEqual(len(restored["windows"][0]["overscan"]), 16)
+                self.assertEqual([(r["row"], r["byte_start"]) for r in restored["runs"]
+                                  if r["text"] == "é"],
+                                 [(row, column * 2) for row in range(restored["view"]["rows"])
+                                  for column in range(20)])
+            finally:
+                editor.close()
+
     def test_full_delta_fallback_and_batched_scroll_have_one_ordered_envelope(self):
         decode = json.loads
         text = 'quotes " \\ closing } 中文é😀 "protocol":9,"seq":99,"revision":88'

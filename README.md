@@ -20,6 +20,11 @@ advertises truecolor while retaining its indexed palette.
 See the [engine guide](crates/jterm_engine/README.md) and
 [profile details](docs/terminal-plan/profiles.md).
 
+The shared GTK pane supports [retained history search](crates/jterm_gtk_view/README.md#find-terminal-history).
+Press F3 to find older matches and Shift+F3 to revisit newer ones. The
+dialog keeps the search on its original history while the PTY continues
+to produce output.
+
 The optional [inline media guide and runnable example](crates/jterm_media/README.md)
 cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, APNG,
 WebP and short VP8 WebM/IVF clips. Use the `inline-media` Cargo feature
@@ -32,7 +37,7 @@ For [continuous H.264 or AV1 playback](crates/jterm_media/STREAMING.md),
 use `python3 scripts/stream_media.py --width 48 movie.mp4` inside a
 stream-enabled terminal. The sender reads the local file and emits
 paced binary chunks. The renderer shares a fixed placement and a bounded
-frame queue for the entire stream.
+frame queue for the entire stream. See the [decoder and playback measurements](docs/benchmarks/media-evolution-20261227/README.md).
 
 ## Agent integration
 
@@ -96,7 +101,8 @@ v2 is selected only for a peer that has already advertised v2 support.
   an authenticated loopback channel, and publishes buffers, mode, cursor,
   quickfix diagnostics and asynchronous build state. A bundled `vim9script`
   runtime preserves the user's vimrc and plugins; PTY input and editing remain
-  owned by Vim. See [the Vim9 IDE guide](docs/vim9-ide.md).
+  owned by Vim. See [the Vim9 IDE guide](docs/vim9-ide.md) and
+  [cursor movement and frame decoding measurements](docs/vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
 - Split-pane navigation uses actual pane rectangles across the family: nearest
   adjacent edge, perpendicular overlap, then center alignment and stable
   identity. Unallocated panes are skipped and directions do not wrap at an
@@ -147,7 +153,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   one quarter full and can reclaim at least 16 KiB. Invalid read lengths
   stop the session reader and close the input queue. If workers disconnect
   after an error without reporting an exit code, ordered consumers receive
-  a final wake to collect the unknown-status exit.
+  a final wake to collect the unknown-status exit. The
+  [runtime tests and measurements](docs/benchmarks/runtime-evolution-20261227/README.md)
+  cover input buffering, helper events and long-running sessions.
 - Finished output normalizes CRLF directly into the archived text buffer.
   Line filtering merges overlapping context ranges and keeps UTF-8 offsets
   in the original text until it remaps styles, hyperlinks and file reference
@@ -174,9 +182,12 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Private atomic snapshots, command history, jsh execution journals, pane
   layouts, Git metadata, notifications, and host/Flatpak command routing.
   Command-history appends leave already-private file modes untouched while
-  retaining their file-data and parent-directory durability barriers. Queued
-  writes validate borrowed fields before admission and encode JSON once on
-  the worker. Recent lookups start at the last 16 KiB and expand backwards
+  retaining their file-data and parent-directory durability barriers. Once
+  a complete record is written, another writer can append while the first
+  writer waits for storage. Compaction holds both locks through replacement.
+  Queued writes validate borrowed fields before admission and encode JSON once
+  on the worker. [Recent lookups](docs/benchmarks/history-navigation-20261227/README.md#recent-command-menus)
+  start at the last 16 KiB and expand backwards
   through the 4 MiB window until enough distinct commands are found. Locked
   compaction scans backwards until the entry or byte limit is full, looking
   past the interactive window when necessary. It preserves valid duplicates

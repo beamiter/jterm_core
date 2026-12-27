@@ -183,6 +183,7 @@ mod native {
         batch: Option<Option<ReplyOwner>>,
     }
     impl ReplyAuthority {
+        #[cfg(any(test, feature = "session-actor"))]
         pub(crate) fn new(source: Option<u64>) -> Self {
             Self {
                 source,
@@ -278,9 +279,11 @@ mod native {
                 _ => self.invalidate(),
             }
         }
+        #[cfg(any(test, feature = "session-actor"))]
         pub(crate) fn take_batch(&mut self) -> Option<ReplyOwner> {
             self.batch.take().flatten()
         }
+        #[cfg(feature = "session-actor")]
         pub(crate) fn admits(&mut self, owner: ReplyOwner, fd: BorrowedFd<'_>) -> bool {
             if self.token() != Some(owner) {
                 return false;
@@ -316,6 +319,7 @@ mod native {
         }
         result
     }
+    #[cfg(feature = "session-actor")]
     pub(crate) fn batch_owner(authority: Option<&SharedReplyAuthority>) -> Option<ReplyOwner> {
         authority?.lock().ok()?.take_batch()
     }

@@ -8,7 +8,7 @@ fn every_interior_and_straddling_utf8_match_remains_possible() {
     text.push_str(&"AÉ界🚇z".repeat(9));
     for split in text.char_indices().map(|(n, _)| n).chain([text.len()]) {
         let (left, right) = text.split_at(split);
-        let entry = Entry::build(99, true, left, RowWidths::default(), false).unwrap();
+        let entry = Entry::build(99, true, left, RowWidths::default(), IndexFor::Longer).unwrap();
         for (start, _) in left.char_indices() {
             for end in (start + MIN_QUERY)..=text.len().min(start + 128) {
                 if !text.is_char_boundary(end) {
@@ -143,7 +143,7 @@ fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
     let hints = WindowHints::default();
     let end = SEARCH_ROWS as u64;
     let text = "abcdefghijklmnop".repeat(128);
-    let index = || hints.remember(end, false, &text, RowWidths::default(), false);
+    let index = || hints.remember(end, false, &text, RowWidths::default(), MIN_QUERY + 1);
     let exclude = |q: &str| hints.excluded_bytes(end, false, text.len(), q, "");
     // Only the second pass covers all three-byte alignments.
     for expected in [None, Some(text.len())] {
@@ -163,7 +163,8 @@ fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
 fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
     for len in [FILTER_BITS, FILTER_BITS * 8] {
         let text = "x".repeat(len);
-        let mut entry = Entry::build(64, true, &text, RowWidths::default(), false).unwrap();
+        let mut entry =
+            Entry::build(64, true, &text, RowWidths::default(), IndexFor::Longer).unwrap();
         // Even a saturated bitmap can rule out a non-ASCII interior match.
         entry.bits.fill(u64::MAX);
         assert!(!entry.missing(b"xxx"));
@@ -174,7 +175,14 @@ fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
         assert!(!entry.excludes(across, "界".as_bytes(), None));
 
         // A multibyte tail is outside the disjoint four-byte samples.
-        let mixed = Entry::build(128, true, &(text + "界"), RowWidths::default(), false).unwrap();
+        let mixed = Entry::build(
+            128,
+            true,
+            &(text + "界"),
+            RowWidths::default(),
+            IndexFor::Longer,
+        )
+        .unwrap();
         assert!(!mixed.missing("界".as_bytes()));
         assert!(!entry.excludes("界".as_bytes(), b"", Some(&mixed)));
     }
@@ -203,20 +211,20 @@ fn shifted_ascii_samples_keep_byte_charges_after_a_unicode_append() {
 }
 
 #[test]
-fn ascii_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
+fn byte_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
     let text = "中早 éØ []_Z foo 言字🔵 !";
-    let mut entry = Entry::build(64, true, text, RowWidths::default(), false).unwrap();
+    let mut entry = Entry::build(64, true, text, RowWidths::default(), IndexFor::Longer).unwrap();
     assert!(entry.coverage == Coverage::Full);
     let original = entry.bits;
     entry.index_short_bytes(text.as_bytes());
     assert!(entry.coverage == Coverage::FullWithShortBytes);
-    // Exercise both source words and their destinations.
-    for i in 0..2 {
+    // Exercise every source word and its destination.
+    for i in 0..BYTE_WORDS {
         assert_ne!(original[i], 0);
-        let target = WORDS - 2 + i;
+        let target = WORDS - BYTE_WORDS + i;
         assert_eq!(entry.bits[target], original[target] | original[i]);
     }
-    for byte in b' '..=b'~' {
+    for byte in 0..=u8::MAX {
         assert_eq!(entry.missing(&[byte]), !text.as_bytes().contains(&byte));
     }
     for start in 0..text.len() {
@@ -227,19 +235,77 @@ fn ascii_filter_keeps_every_trigram_after_folding_and_does_not_alias_utf8() {
 }
 
 #[test]
+fn packed_byte_filter_matches_every_bit_pattern_at_every_position() {
+    // Each group of eight flags traverses all 256 masks. Offset the masks
+    // independently so that a swapped group cannot pass by coincidence.
+    for seed in 0..=u8::MAX {
+        let mut flags = [0; 256];
+        let mut expected = [0; BYTE_WORDS];
+        for (byte, flag) in flags.iter_mut().enumerate() {
+            let mask = seed.wrapping_add((byte / 8) as u8);
+            *flag = (mask >> (byte % 8)) & 1;
+            expected[byte / 64] |= u64::from(*flag) << (byte % 64);
+        }
+        let mut entry = Entry::default();
+        entry.pack_bytes(&flags);
+        assert_eq!(entry.bits[..BYTE_WORDS], expected, "seed {seed}");
+    }
+}
+
+#[test]
 fn short_filter_covers_all_two_byte_leads_without_aliasing_ascii() {
     for code in 0xa0..=0x7ff {
         let ch = char::from_u32(code).unwrap();
         let text = format!("X{ch}界\n");
         let mut buf = [0; 4];
         let bytes = ch.encode_utf8(&mut buf).as_bytes();
-        let entry = Entry::build(64, true, &text, RowWidths::default(), true).unwrap();
+        let entry = Entry::build(64, true, &text, RowWidths::default(), IndexFor::Short).unwrap();
         for lead in 0xc2..=0xdf {
             assert_eq!(entry.missing(&[lead, bytes[1]]), lead != bytes[0]);
         }
         for ascii in b' '..=b'~' {
             assert_eq!(entry.missing(&[ascii]), ascii != b'X');
         }
+    }
+}
+
+#[test]
+fn short_filter_distinguishes_second_bytes_and_preserves_them_on_upgrade() {
+    let mut t = Terminal::new(1, 16).unwrap();
+    t.set_history_row_limit(3 * SEARCH_ROWS);
+    t.feed("cafè z\r\n".repeat(3 * SEARCH_ROWS).as_bytes())
+        .unwrap();
+    // Both scalars start with 0xc3. The second byte of é is absent.
+    assert_eq!(compare(&t, "é", 8192), 0);
+    let end = t.history_extent().end;
+    let hints = t.history_hints();
+    assert!(hints.excluded_bytes(end, false, 8192, "é", "").is_some());
+    assert!(hints.excluded_bytes(end, false, 8192, "è", "").is_none());
+    // A longer miss can add trigrams without discarding the byte evidence.
+    assert_eq!(compare(&t, "zaf", 8192), 0);
+    assert!(hints.excluded_bytes(end, false, 8192, "é", "").is_some());
+    assert_eq!(compare(&t, "cafè", 8192), 3 * SEARCH_ROWS);
+}
+
+#[test]
+fn three_byte_misses_also_cover_later_short_queries() {
+    for row in ["small", "repeated row with a shared long suffix 界 🟢"] {
+        let mut t = Terminal::new(1, 64).unwrap();
+        t.set_history_row_limit(3 * SEARCH_ROWS);
+        t.feed(format!("{row}\r\n").repeat(3 * SEARCH_ROWS).as_bytes())
+            .unwrap();
+        assert_eq!(compare(&t, "字", 8192), 0);
+        let end = t.history_extent().end;
+        for needle in ["!", "ø", "Ω", "GET"] {
+            assert!(
+                t.history_hints()
+                    .excluded_bytes(end, false, 8192, needle, "")
+                    .is_some(),
+                "{row:?} {needle:?}"
+            );
+            assert_eq!(compare(&t, needle, 8192), 0);
+        }
+        assert_eq!(compare(&t, row, 8192), 3 * SEARCH_ROWS);
     }
 }
 
@@ -316,7 +382,7 @@ fn search_hints_bound_allocation_and_check_slot_aliases() {
         false,
         "public information",
         RowWidths::default(),
-        false,
+        absent.len(),
     );
     assert_eq!(hints.0.lock().unwrap().iter().flatten().count(), 1);
     assert!(hints.excluded_bytes(end, false, 200, absent, "").is_some());
@@ -326,7 +392,7 @@ fn search_hints_bound_allocation_and_check_slot_aliases() {
             false,
             "new folder directory",
             RowWidths::default(),
-            false,
+            absent.len(),
         );
     }
     assert!(hints.excluded_bytes(end, false, 200, absent, "").is_none());
@@ -550,7 +616,8 @@ fn soft_join_preserves_hits_with_mixed_sampling() {
     // avoids automatic full indexing even when both sides contain Unicode.
     let padding = "x".repeat(FILTER_BITS * 8);
     let variants = |end, text: &str| {
-        let sampled = Entry::build(end, true, text, RowWidths::default(), false).unwrap();
+        let sampled =
+            Entry::build(end, true, text, RowWidths::default(), IndexFor::Longer).unwrap();
         assert!(sampled.coverage != Coverage::Full);
         let mut refined = sampled;
         refined.refine(text);
@@ -636,8 +703,15 @@ fn suffix_reuse_preserves_every_three_byte_word() {
             widths,
             ..Entry::default()
         };
-        fast.index_rows(text.as_bytes());
+        fast.index_rows::<false>(text.as_bytes());
         assert_eq!(fast.bits, scalar_trigrams(text.as_bytes()), "sample {n}");
+        fast.index_short_bytes(text.as_bytes());
+        let mut both = Entry {
+            widths,
+            ..Entry::default()
+        };
+        both.index_rows::<true>(text.as_bytes());
+        assert_eq!(both.bits, fast.bits, "combined sample {n}");
     }
 }
 
@@ -647,19 +721,19 @@ fn uncertain_widths_cannot_shift_the_search_window() {
     let miss = "not present here";
     let first = "message\n".repeat(SEARCH_ROWS);
     let widths = RowWidths([8; SEARCH_ROWS]);
-    hints.remember(64, true, &first, widths, false);
+    hints.remember(64, true, &first, widths, miss.len());
     let mut end = 128;
     for (size, pending) in [(0, 0), (256, 0), (7, 1)] {
         let mut partial = widths;
         partial.record(17, size, pending);
-        hints.remember(end, true, &first, partial, false);
+        hints.remember(end, true, &first, partial, miss.len());
         assert_eq!(hints.excluded_bytes(end - 1, true, 1024, miss, ""), None);
         assert_eq!(
             hints.excluded_bytes(end, true, 1024, miss, ""),
             Some(first.len())
         );
         end += 64;
-        hints.remember(end, true, &first, widths, false);
+        hints.remember(end, true, &first, widths, miss.len());
         assert_eq!(hints.excluded_bytes(end - 1, true, 1024, miss, ""), None);
         end += 64;
     }

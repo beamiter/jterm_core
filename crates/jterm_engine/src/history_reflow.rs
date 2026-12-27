@@ -1081,11 +1081,73 @@ pub(crate) fn process_history_viewport_budget() -> &'static Arc<RetainedBytesBud
 #[derive(Default)]
 pub(crate) struct HistoryViewportCache(Option<CachedViewport>);
 
+#[cfg(test)]
+mod viewport_tests;
+
 struct CachedViewport {
     first: usize,
     rows: Arc<[HistoryCopyRow]>,
     links_cached: bool,
     lease: RetainedBytes,
+}
+
+impl CachedViewport {
+    // When the last consumer has dropped its page, the cache is the sole
+    // owner of the row list. Keep the overlap in place during short scrolls.
+    fn slide(
+        &mut self,
+        first: usize,
+        materialize: &mut impl FnMut(usize) -> HistoryCopyRow,
+        collect_links: bool,
+    ) -> Option<Arc<[HistoryCopyRow]>> {
+        let shift = first.abs_diff(self.first);
+        let mut incoming = smallvec::SmallVec::<[HistoryCopyRow; 8]>::new();
+        if shift > incoming.inline_size() {
+            return None;
+        }
+        let rows = Arc::get_mut(&mut self.rows)?;
+        let len = rows.len();
+        debug_assert!(shift > 0 && shift < len);
+        let forward = self.first < first;
+        let (old, new) = if forward {
+            (0, len - shift)
+        } else {
+            (len - shift, 0)
+        };
+        let mut ids = Vec::new();
+        for index in first + new..first + new + shift {
+            let mut row = materialize(index);
+            if collect_links {
+                row.cache_hyperlinks(&mut ids);
+            }
+            incoming.push(row);
+        }
+        // Both slices contain the same number of rows. The allocation
+        // headers and fixed row costs cancel in the replacement charge.
+        let bytes = self.lease.bytes() - history_rows_retained_bytes(&rows[old..old + shift])
+            + history_rows_retained_bytes(&incoming);
+        if !self.lease.try_resize(bytes) {
+            // The old viewport still fits. Deliver the larger page without
+            // retaining it or decoding its incoming rows a second time.
+            return Some(if forward {
+                rows[shift..].iter().cloned().chain(incoming).collect()
+            } else {
+                incoming
+                    .into_iter()
+                    .chain(rows[..len - shift].iter().cloned())
+                    .collect()
+            });
+        }
+        if forward {
+            rows.rotate_left(shift);
+        } else {
+            rows.rotate_right(shift);
+        }
+        rows[new..new + shift].swap_with_slice(&mut incoming);
+        self.first = first;
+        self.links_cached = collect_links;
+        Some(Arc::clone(&self.rows))
+    }
 }
 
 impl HistoryViewportCache {
@@ -1099,20 +1161,21 @@ impl HistoryViewportCache {
         let first = range.start;
         let cached = self
             .0
-            .as_ref()
+            .as_mut()
             .filter(|window| window.first < range.end && first < window.first + window.rows.len());
         // A page jump needs its link table once. Build row summaries when a
         // later overlapping request can reuse them during scrolling.
         let cache_links = collect_links && cached.is_some();
-        let links_ready = cached.is_some_and(|window| window.links_cached);
-        if let Some(window) = cached.filter(|window| {
-            window.first == first
-                && window.rows.len() == range.len()
-                && (!cache_links || links_ready)
-        }) {
-            return (Arc::clone(&window.rows), links_ready);
-        }
         let rows: Arc<[HistoryCopyRow]> = if let Some(window) = cached {
+            let links_ready = window.links_cached;
+            if window.rows.len() == range.len() && (!cache_links || links_ready) {
+                if window.first == first {
+                    return (Arc::clone(&window.rows), links_ready);
+                }
+                if let Some(rows) = window.slide(first, &mut materialize, cache_links) {
+                    return (rows, cache_links);
+                }
+            }
             let mut ids = Vec::new();
             range
                 .map(|index| {

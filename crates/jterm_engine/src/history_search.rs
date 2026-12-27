@@ -1,5 +1,6 @@
 //! Bounded literal search over the retained primary-screen archive.
 use std::{
+    num::NonZeroU64,
     ops::{Deref, Range},
     sync::Arc,
 };
@@ -10,6 +11,7 @@ pub(crate) use window_hints::{RowWidths, WindowHints};
 
 pub(crate) const SEARCH_ROWS: usize = 64;
 const MAX_QUERY_BYTES: usize = 128;
+const WINDOW_TOO_LARGE: &str = "history search snapshot exceeds its byte limit";
 
 pub fn validate_query(query: &str) -> Result<(), String> {
     if query.is_empty() || query.len() > MAX_QUERY_BYTES || query.chars().any(char::is_control) {
@@ -102,32 +104,35 @@ impl BudgetedHistorySearch {
     pub fn saved_extent(&self) -> Option<Range<u64>> {
         self.search.source.as_ref().map(|s| s.extent.clone())
     }
+    /// Validate a previously returned match against the same terminal
+    /// without advancing the cursor or renewing its work allowance. Appends
+    /// preserve matches. Switching terminals or losing an original row
+    /// revokes them, even if the new row coordinates happen to match.
+    /// Before the first step there is no bound source to revoke.
+    pub fn check_source(&self, terminal: &Terminal) -> Result<(), String> {
+        self.search.source_position(terminal).map(|_| ())
+    }
     /// Renew work only: the original query, source and older position stay bound.
     pub fn continue_older(&mut self) {
         self.remaining = self.limits;
     }
     pub fn step(&mut self, terminal: &Terminal) -> Result<BudgetedHistorySearchProgress, String> {
-        match self
-            .search
-            .work_step(terminal, self.remaining.rows, self.remaining.scan_bytes)?
-        {
-            WorkStep::Limited(work) => {
-                self.remaining.rows = self.remaining.rows.saturating_sub(work.rows);
-                self.remaining.scan_bytes =
-                    self.remaining.scan_bytes.saturating_sub(work.scan_bytes);
-                self.work.rows = self.work.rows.saturating_add(work.rows);
-                self.work.scan_bytes = self.work.scan_bytes.saturating_add(work.scan_bytes);
-                Ok(BudgetedHistorySearchProgress::Limited)
-            }
-            WorkStep::Progress(progress, work) => {
+        let step =
+            self.search
+                .work_step(terminal, self.remaining.rows, self.remaining.scan_bytes)?;
+        let work = match &step {
+            WorkStep::Limited(work) | WorkStep::Progress(_, work) => *work,
+        };
+        self.remaining.rows = self.remaining.rows.saturating_sub(work.rows);
+        self.remaining.scan_bytes = self.remaining.scan_bytes.saturating_sub(work.scan_bytes);
+        self.work.rows = self.work.rows.saturating_add(work.rows);
+        self.work.scan_bytes = self.work.scan_bytes.saturating_add(work.scan_bytes);
+        match step {
+            WorkStep::Limited(_) => Ok(BudgetedHistorySearchProgress::Limited),
+            WorkStep::Progress(progress, _) => {
                 if matches!(progress, HistorySearchProgress::Match(_)) {
                     self.matched = true;
                 }
-                self.remaining.rows = self.remaining.rows.saturating_sub(work.rows);
-                self.remaining.scan_bytes =
-                    self.remaining.scan_bytes.saturating_sub(work.scan_bytes);
-                self.work.rows = self.work.rows.saturating_add(work.rows);
-                self.work.scan_bytes = self.work.scan_bytes.saturating_add(work.scan_bytes);
                 if matches!(progress, HistorySearchProgress::More)
                     && (self.remaining.rows == 0 || self.remaining.scan_bytes == 0)
                 {
@@ -179,6 +184,7 @@ impl WindowText {
 }
 
 struct SearchSource {
+    lineage: Option<NonZeroU64>,
     extent: Range<u64>,
     revision: u64,
 }
@@ -306,6 +312,31 @@ impl HistorySearch {
         }
     }
 
+    // At the minimum window size, a complete row can fit even when all
+    // query.len() - 1 bytes of lookahead would not. Only discard context
+    // after proving that no crossing match needs it. The retained prefix
+    // still covers the first query.len() - 1 bytes for the next older row
+    // because max_window_bytes is at least the query length.
+    fn fit_single_row_context(&mut self) -> Result<(), String> {
+        let room = self.max_window_bytes - self.spare_text.len();
+        let keep = char_boundary_before(&self.newer_prefix, room);
+        if !self.spare_text.ends_with('\n')
+            && self
+                .query
+                .char_indices()
+                .skip(1)
+                .take_while(|(at, _)| self.query.len() - at > keep)
+                .any(|(at, _)| {
+                    let (left, right) = self.query.split_at(at);
+                    self.spare_text.ends_with(left) && self.newer_prefix.starts_with(right)
+                })
+        {
+            return Err(WINDOW_TOO_LARGE.into());
+        }
+        self.newer_prefix.truncate(keep);
+        Ok(())
+    }
+
     // Only an entire 64-row window with the same boundary and byte
     // budget can use the index. Preserve the newer prefix and charge
     // exactly the same work as a full scan, including on a soft wrap.
@@ -347,6 +378,22 @@ impl HistorySearch {
         Some((revision, work))
     }
 
+    fn source_position(&self, terminal: &Terminal) -> Result<(Range<u64>, usize), String> {
+        let extent = terminal.history_extent();
+        let Some(source) = &self.source else {
+            return Ok((extent, 0));
+        };
+        if source.lineage.is_none()
+            || source.lineage != terminal.lineage()
+            || extent.start != source.extent.start
+            || extent.end < source.extent.end
+        {
+            return Err("History changed. Start a new search.".into());
+        }
+        let appended = (extent.end - source.extent.end) as usize;
+        Ok((extent, appended))
+    }
+
     fn work_step(
         &mut self,
         terminal: &Terminal,
@@ -354,17 +401,13 @@ impl HistorySearch {
         byte_limit: usize,
     ) -> Result<WorkStep, String> {
         let mut work = HistorySearchWork::default();
-        let extent = terminal.history_extent();
-        let newer_rows = match &self.source {
-            None => 0,
-            Some(source)
-                if extent.start == source.extent.start && extent.end >= source.extent.end =>
-            {
-                (extent.end - source.extent.end) as usize
-            }
-            Some(_) => return Err("History changed. Start a new search.".into()),
-        };
+        let (extent, newer_rows) = self.source_position(terminal)?;
         if self.window.is_none() {
+            let bind = |revision| SearchSource {
+                lineage: terminal.lineage(),
+                extent: extent.clone(),
+                revision,
+            };
             let total_rows = (extent.end - extent.start) as usize - newer_rows;
             let end = total_rows.saturating_sub(self.offset);
             if end == 0 {
@@ -378,7 +421,7 @@ impl HistorySearch {
                         &mut self.row_text,
                     )
                     .expect("empty history range is bounded");
-                self.source.get_or_insert(SearchSource { extent, revision });
+                self.source.get_or_insert_with(|| bind(revision));
                 return Ok(WorkStep::Progress(HistorySearchProgress::End, work));
             }
             if row_limit == 0 {
@@ -398,7 +441,7 @@ impl HistorySearch {
                 if let Some((revision, work)) =
                     self.skip_absent(terminal, extent.start, end, max_bytes)
                 {
-                    self.source.get_or_insert(SearchSource { extent, revision });
+                    self.source.get_or_insert_with(|| bind(revision));
                     let progress = if self.offset < total_rows {
                         HistorySearchProgress::More
                     } else {
@@ -417,25 +460,35 @@ impl HistorySearch {
                 limit = limit.min(remaining_rows);
                 let start = end.saturating_sub(limit);
                 work.rows = work.rows.saturating_add(end - start);
+                // A short remaining action allowance must pause, not change
+                // the context that a fresh action would have produced.
+                let row_cap = if limit == 1 && cap == self.max_window_bytes {
+                    cap
+                } else {
+                    max_bytes
+                };
                 if let Some(revision) = terminal.format_search_window::<false>(
                     start..end,
                     self.offset > 0,
-                    max_bytes,
+                    row_cap,
                     &mut self.spare_text,
                     &mut self.row_text,
                     &mut self.widths,
                 ) {
+                    if self.spare_text.len() > max_bytes {
+                        self.fit_single_row_context()?;
+                    }
                     break (revision, end - start);
                 }
                 if limit == 1 {
                     if cap < self.max_window_bytes {
                         return Ok(WorkStep::Limited(work));
                     }
-                    return Err("history search snapshot exceeds its byte limit".into());
+                    return Err(WINDOW_TOO_LARGE.into());
                 }
                 limit /= 2;
             };
-            self.source.get_or_insert(SearchSource { extent, revision });
+            self.source.get_or_insert_with(|| bind(revision));
             if row_count == 0 {
                 return Ok(WorkStep::Progress(HistorySearchProgress::End, work));
             }
@@ -496,7 +549,7 @@ impl HistorySearch {
                 window.offset != 0,
                 &window.text[..window.owned_bytes],
                 self.widths,
-                self.query.len() < window_hints::MIN_QUERY,
+                self.query.len(),
             );
         }
         let remaining = self.offset < window.total_rows;
@@ -605,6 +658,143 @@ mod tests {
     }
 
     #[test]
+    fn a_tight_single_row_can_drop_only_unneeded_following_context() {
+        for (input, needle, cap, expected, range) in [
+            ("ABCD\r\nXY12", "ABC", 5, "ABCD\n", 0..3),
+            ("ABCDXY12", "CDXY", 6, "ABCDXY", 2..6),
+            ("ABCD界字", "D界", 7, "ABCD界", 3..7),
+            ("ABCD界字", "ABCD", 6, "ABCD", 0..4),
+        ] {
+            let mut terminal = Terminal::new(2, 4).unwrap();
+            terminal.feed(input.as_bytes()).unwrap();
+            terminal.feed(b"\x1b[2S").unwrap();
+            let mut search = HistorySearch::new(needle.into(), cap).unwrap();
+            assert!(matches!(
+                search.step(&terminal).unwrap(),
+                HistorySearchProgress::More
+            ));
+            let HistorySearchProgress::Match(hit) = search.step(&terminal).unwrap() else {
+                panic!("missing {needle:?} in {input:?}");
+            };
+            assert_eq!(hit.row_count, 1);
+            assert_eq!(&*hit.text, expected);
+            assert_eq!(hit.range, range);
+            assert_eq!(&hit.text[hit.range], needle);
+            assert!(matches!(
+                search.step(&terminal).unwrap(),
+                HistorySearchProgress::End
+            ));
+        }
+    }
+
+    #[test]
+    fn tight_windows_match_a_flat_utf8_reference_across_multiple_wraps() {
+        let rows = ["ab", "cd", "ef", "ab", "cd", "ef", "éa", "βe", "aa", "aa"];
+        let mut t = Terminal::new(1, 2).unwrap();
+        let text = rows.concat();
+        t.feed(text.as_bytes()).unwrap();
+        t.feed(b"\r\n").unwrap();
+        assert_eq!(t.history_extent().count(), rows.len());
+        let mut starts = Vec::new();
+        let mut pos = 0;
+        for row in rows {
+            starts.push(pos);
+            pos += row.len();
+        }
+        for needle in [
+            "a", "aa", "aaa", "bcde", "abcdef", "bcdefabc", "féaβ", "éaβeaa", "aβ", "aβX",
+        ] {
+            let expected: Vec<_> = text
+                .char_indices()
+                .rev()
+                .map(|(i, _)| i)
+                .filter(|&i| text[i..].starts_with(needle))
+                .collect();
+            for cap in needle.len().max(3)..=needle.len() + 8 {
+                let too_long = expected.iter().any(|&i| {
+                    let row = starts.partition_point(|&at| at <= i) - 1;
+                    i + needle.len() - starts[row] > cap
+                });
+                let mut cursor = HistorySearch::new(needle.into(), cap).unwrap();
+                let mut found = Vec::new();
+                let result = loop {
+                    match cursor.step(&t) {
+                        Ok(HistorySearchProgress::More) => {}
+                        Ok(HistorySearchProgress::Match(hit)) => {
+                            assert!(hit.text.len() <= cap);
+                            assert_eq!(&hit.text[hit.range.clone()], needle);
+                            let row = rows.len() - hit.offset - hit.row_count;
+                            found.push(starts[row] + hit.range.start);
+                            assert!(found.len() <= expected.len());
+                        }
+                        Ok(HistorySearchProgress::End) => break Ok(()),
+                        Err(error) => break Err(error),
+                    }
+                };
+                if too_long {
+                    assert_eq!(
+                        result.unwrap_err(),
+                        WINDOW_TOO_LARGE,
+                        "{needle:?} cap {cap}"
+                    );
+                } else {
+                    result.unwrap();
+                    assert_eq!(found, expected, "{needle:?} cap {cap}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_partial_allowance_keeps_context_until_renewal() {
+        let mut t = Terminal::new(2, 4).unwrap();
+        t.feed(b"ABCDXY12\x1b[2S").unwrap();
+        let mut s = BudgetedHistorySearch::new(
+            "CDXY".into(),
+            7,
+            HistorySearchLimits {
+                rows: 128,
+                scan_bytes: 10,
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            s.step(&t).unwrap(),
+            BudgetedHistorySearchProgress::Progress(HistorySearchProgress::More)
+        ));
+        assert!(matches!(
+            s.step(&t).unwrap(),
+            BudgetedHistorySearchProgress::Limited
+        ));
+        let work = s.work();
+        s.check_source(&t).unwrap();
+        assert_eq!(s.work(), work);
+        assert_eq!(work.scan_bytes, 4);
+        s.continue_older();
+        let BudgetedHistorySearchProgress::Progress(HistorySearchProgress::Match(hit)) =
+            s.step(&t).unwrap()
+        else {
+            panic!("missing match after renewal");
+        };
+        assert_eq!(&*hit.text, "ABCDXY1");
+    }
+
+    #[test]
+    fn a_crossing_match_outside_the_snapshot_is_never_reported_as_absent() {
+        let mut terminal = Terminal::new(2, 4).unwrap();
+        terminal.feed(b"ABCDXY12\x1b[2S").unwrap();
+        let mut search = HistorySearch::new("CDXY".into(), 5).unwrap();
+        assert!(matches!(
+            search.step(&terminal).unwrap(),
+            HistorySearchProgress::More
+        ));
+        assert_eq!(
+            search.step(&terminal).unwrap_err(),
+            "history search snapshot exceeds its byte limit"
+        );
+    }
+
+    #[test]
     fn small_windows_never_drop_a_hard_break_or_truncate_a_row() {
         let mut terminal = Terminal::new(2, 4).unwrap();
         terminal.feed(b"ABCD\r\nXY12\x1b[2S").unwrap();
@@ -668,6 +858,46 @@ mod tests {
 #[cfg(test)]
 mod allowance_tests {
     use super::*;
+    #[test]
+    fn replacing_a_terminal_with_identical_coordinates_revokes_cached_matches() {
+        let terminal = |data: &[u8]| {
+            let mut t = Terminal::new(1, 16).unwrap();
+            t.feed(data).unwrap();
+            t
+        };
+        let source = terminal(b"a hit\r\nb hit\r\n");
+        let other = terminal(b"empty\r\nempty\r\n");
+        assert_eq!(source.history_extent(), other.history_extent());
+        assert_eq!(
+            source.history_page(0, 2).unwrap().revision,
+            other.history_page(0, 2).unwrap().revision
+        );
+        let limits = HistorySearchLimits {
+            rows: 128,
+            scan_bytes: 512,
+        };
+        let mut cursor = BudgetedHistorySearch::new("hit".into(), 128, limits).unwrap();
+        cursor.check_source(&other).unwrap();
+        let next = |cursor: &mut BudgetedHistorySearch, t: &Terminal| {
+            let BudgetedHistorySearchProgress::Progress(HistorySearchProgress::Match(hit)) =
+                cursor.step(t).unwrap()
+            else {
+                panic!("expected retained hit")
+            };
+            hit.range
+        };
+        assert_eq!(next(&mut cursor, &source), 8..11);
+        let before = cursor.work();
+        assert!(cursor.check_source(&other).is_err());
+        assert!(cursor.step(&other).is_err());
+        assert_eq!(cursor.work(), before);
+        // Moving the original terminal does not replace it.
+        let mut original = Box::new(source);
+        original.feed(b"newer hit\r\n").unwrap();
+        cursor.check_source(&original).unwrap();
+        assert_eq!(next(&mut cursor, &original), 2..5);
+    }
+
     fn archive(count: usize) -> Terminal {
         let mut t = Terminal::new(2, 40).unwrap();
         t.feed(b"OLD_TARGET original\r\n").unwrap();

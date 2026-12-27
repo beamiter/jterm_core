@@ -70,6 +70,40 @@ class RenderWindowTests(unittest.TestCase):
         self.assertTrue(blank["visible"])
         self.assertEqual((blank["line"], blank["byte_column"]), (2, 0))
 
+    def test_horizontal_scroll_keeps_source_bytes_and_clipped_tab_width(self):
+        e = self.editor
+        e.ex("set nowrap nolist nonumber norelativenumber sidescrolloff=0 tabstop=8 synmaxcol=0")
+        # 601 four-cell groups put the viewport inside the last Tab in
+        # line three and exactly at a composing cluster in line two.
+        groups = 601
+        left = groups * 4
+        prefix = "a界e\u0301" * groups
+        rows = ["a" * (left + 200), prefix + "o\u0308\u0301界TAIL",
+                "\t" * (left // 8 + 1) + "after", "short", ""]
+        e.file.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        e.ex("edit! | syntax match GuiTail /TAIL/")
+        e.ex("highlight GuiTail guifg=#1256ab gui=bold")
+        e.ex(f"normal! {left + 1}|zs")
+        frame = self.assert_native()
+        self.assertEqual(frame["windows"][0]["leftcol"], left)
+        runs = [r for r in frame["runs"] if r["line"] == 2]
+        byte = len(prefix.encode())
+        self.assertEqual(
+            [(r["text"], r["column"], r["cells"], r["byte_start"], r["byte_end"]) for r in runs],
+            [("o\u0308\u0301", 0, 1, byte, byte + 5), ("界", 1, 2, byte + 5, byte + 8),
+             ("TAIL", 3, 4, byte + 8, byte + 12)])
+        self.assertEqual(runs[-1]["style"]["foreground"], 0x1256ab)
+        tab, tail = [r for r in frame["runs"] if r["line"] == 3]
+        self.assertEqual((tab["column"], tab["cells"], tab["byte_start"], tab["byte_end"]),
+                         (0, 4, left // 8, left // 8 + 1))
+        self.assertEqual((tail["column"], tail["text"]), (4, "after"))
+        self.assertFalse(any(r["line"] in (4, 5) for r in frame["runs"]))
+        # Clipping the second cell of a wide glyph still delegates to Vim.
+        e.ex(f"normal! {left + 3}|zs")
+        frame = e.gui_frame()
+        self.assertFalse(frame["supported"])
+        self.assertIn("clipped or zero-width", frame["fallback_reason"])
+
     def test_split_buffers_edit_save_and_gui_syntax_are_vim_authoritative(self):
         e = self.editor
         e.ex("syntax match GuiWord /original/")

@@ -131,6 +131,38 @@ fn supervisor_wakes_on_cancel_or_eof() {
 }
 
 #[test]
+fn partial_startup_closes_both_idle_inputs_before_joining_workers() {
+    let player = Player::new(4, 24);
+    let (source, video) = Ingress::open(8);
+    let audio = video.audio_reader();
+    let (send, receive) = std::sync::mpsc::channel();
+    thread::scope(|scope| {
+        let shutdown = Shutdown {
+            player: &player,
+            ingress: video.ingress(),
+        };
+        for input in [video, audio] {
+            let send = send.clone();
+            let player = &player;
+            scope.spawn(move || {
+                feed_pipe(player, input, io::sink());
+                send.send(()).unwrap();
+            });
+        }
+        let early = receive.recv_timeout(POLL);
+        drop(shutdown);
+        let first = receive.recv_timeout(Duration::from_secs(2));
+        let second = receive.recv_timeout(Duration::from_secs(2));
+        // Avoid stranding the test scope if the shutdown wakeup regresses.
+        source.close();
+        assert!(early.is_err() && first.is_ok() && second.is_ok());
+    });
+    assert!(player.stopped());
+    assert!(player.state.lock().unwrap().ended);
+    assert_eq!(Arc::strong_count(&source), 1);
+}
+
+#[test]
 fn split_panes_and_retained_frames_keep_a_single_audio_owner_until_hidden() {
     let raster = claimed_raster();
     let player = &stream(&raster).unwrap().player;

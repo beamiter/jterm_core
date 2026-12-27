@@ -12,8 +12,8 @@ use crate::{
     },
     pty_io::PtyWriteAttempt,
     pty_reader::{
-        drain_exit_tail, poll_reader, run_observed, shutdown_pipe, ObservedChild, PtyReadEvent,
-        ReadScratch, ReaderPoll,
+        drain_exit_tail, poll_reader, poll_writable, run_observed, shutdown_pipe, Hangup,
+        ObservedChild, PtyReadEvent, ReadScratch, ReaderPoll,
     },
     runtime_wake::WakeSink,
 };
@@ -291,6 +291,83 @@ pub enum SessionEvent {
     Error(String),
 }
 
+/// Batching for transports that own their reads. The legacy threshold lets
+/// the last read cross it intact. An explicit host limit is a hard ceiling,
+/// including when the first bytes are from a hangup recovery probe.
+struct PendingOutput {
+    bytes: Vec<u8>,
+    first_read_at: Option<Instant>,
+    last_dispatch: Instant,
+    limit: usize,
+    hard_limit: bool,
+}
+
+impl PendingOutput {
+    const THRESHOLD: usize = 128 * 1024;
+    const LATENCY: Duration = Duration::from_millis(2);
+
+    fn new(requested: Option<usize>) -> Self {
+        Self {
+            bytes: Vec::new(),
+            first_read_at: None,
+            last_dispatch: Instant::now(),
+            limit: requested
+                .unwrap_or(Self::THRESHOLD)
+                .clamp(1, Self::THRESHOLD),
+            hard_limit: requested.is_some(),
+        }
+    }
+
+    fn read_size(&self, available: usize) -> usize {
+        if self.hard_limit {
+            available.min(self.limit - self.bytes.len())
+        } else {
+            available
+        }
+    }
+
+    fn push(&mut self, data: &[u8]) -> bool {
+        if self.bytes.is_empty() {
+            self.first_read_at = Some(Instant::now());
+        }
+        let next = self.bytes.len() + data.len();
+        let full = next >= self.limit;
+        if full {
+            // Don't double storage for the final read before dispatch.
+            self.bytes.reserve_exact(data.len());
+        } else if next > self.bytes.capacity() && self.bytes.capacity() > self.limit / 2 {
+            // A short read can trigger that growth even before the last read.
+            self.bytes.reserve_exact(self.limit - self.bytes.len());
+        }
+        self.bytes.extend_from_slice(data);
+        full
+    }
+
+    fn ready(&self) -> bool {
+        self.bytes.len() >= self.limit
+            || (!self.bytes.is_empty() && self.last_dispatch.elapsed() >= Self::LATENCY)
+    }
+
+    fn publish(
+        &mut self,
+        events: &WorkerEvents,
+        source: &mut OutputSource,
+        authority: Option<&SharedReplyAuthority>,
+    ) -> bool {
+        if self.bytes.is_empty() {
+            return true;
+        }
+        let output = source.coalesced_owned(
+            std::mem::take(&mut self.bytes),
+            self.first_read_at.take(),
+            batch_owner(authority),
+        );
+        let sent = events.send(SessionEvent::Output(output));
+        self.last_dispatch = Instant::now();
+        sent
+    }
+}
+
 fn drain_exited_pty_output(
     source: &mut OutputSource,
     buffer: &mut [u8],
@@ -478,7 +555,13 @@ enum WriteBytes {
 impl WriteBytes {
     fn new(data: Cow<'_, [u8]>) -> Self {
         if data.len() > INLINE_WRITE_BYTES {
-            return Self::Heap(data.into_owned());
+            let mut bytes = data.into_owned();
+            // The input budget charges the payload. A truncated producer
+            // buffer should not pin a large allocation on a blocked writer.
+            if bytes.len() <= bytes.capacity() / 4 && bytes.capacity() - bytes.len() >= 16 * 1024 {
+                bytes.shrink_to_fit();
+            }
+            return Self::Heap(bytes);
         }
         // Borrowed input needs no allocation. A small owned input releases
         // its backing storage here instead of retaining it until PTY write.
@@ -812,8 +895,16 @@ impl WriteQueue {
         if message.origin == WriteOrigin::Reply {
             state.reply_bytes -= message.bytes.len();
         }
-        if state.retiring && state.accounted_messages == 0 {
-            self.ready.notify_all();
+        if state.accounted_messages == 0 {
+            debug_assert!(state.pending.is_empty());
+            // A stalled writer can briefly queue thousands of messages.
+            // Retain small interactive queues only once all writes finish.
+            if state.pending.capacity() > WRITE_INTERACTIVE_RESERVE_MESSAGES {
+                state.pending = VecDeque::new();
+            }
+            if state.retiring {
+                self.ready.notify_all();
+            }
         }
     }
 
@@ -867,7 +958,7 @@ impl WriteQueue {
             .store(recover_paste, Ordering::Relaxed);
         self.closed.store(true, Ordering::Release);
         self.output_progress.retired.store(true, Ordering::Release);
-        while let Some(message) = state.pending.pop_front() {
+        for message in std::mem::take(&mut state.pending) {
             if let Some(timing) = &self.timing {
                 timing.discarded(message.bytes.len());
             }
@@ -1267,6 +1358,56 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         queue.close();
     }
 
+    /// Publish only a status confirmed by the owning transport. Its cleanup
+    /// may still be in progress when a fatal reader notice is delivered.
+    fn publish_exit(
+        transport: &Mutex<T>,
+        events: &WorkerEvents,
+        shutdown: &AtomicBool,
+        shutdown_read: &OwnedFd,
+        tail: ExitTail,
+    ) -> bool {
+        while !shutdown.load(Ordering::Acquire) {
+            let reaped = transport.lock().exit_after_tail();
+            match reaped {
+                Ok(Some(code)) => {
+                    if tail != ExitTail::Complete && !events.send(SessionEvent::ExitTail(tail)) {
+                        return false;
+                    }
+                    return events.send(SessionEvent::Exit(code));
+                }
+                Ok(None) => {}
+                Err(error) => return events.send(SessionEvent::Error(error)),
+            }
+            if !matches!(
+                poll_reader(-1, shutdown_read.as_raw_fd(), 25),
+                Ok(ReaderPoll::Timeout)
+            ) {
+                break;
+            }
+        }
+        false
+    }
+
+    fn report_read_failure(
+        transport: &Mutex<T>,
+        events: &WorkerEvents,
+        shutdown: &AtomicBool,
+        shutdown_read: &OwnedFd,
+        error: String,
+    ) -> bool {
+        let wait_for_exit = transport.lock().terminate_on_read_error();
+        events.send(SessionEvent::Error(error))
+            && (!wait_for_exit
+                || Self::publish_exit(
+                    transport,
+                    events,
+                    shutdown,
+                    shutdown_read,
+                    ExitTail::ReadFailed,
+                ))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn run_anchored_reader(
         transport: Arc<Mutex<T>>,
@@ -1291,29 +1432,6 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
             if exiting {
                 transport.prepare_exit_tail();
             }
-        };
-        let publish_exit = |tail| {
-            while !shutdown.load(Ordering::Acquire) {
-                let reaped = transport.lock().exit_after_tail();
-                match reaped {
-                    Ok(Some(code)) => {
-                        if tail != ExitTail::Complete && !events.send(SessionEvent::ExitTail(tail))
-                        {
-                            return false;
-                        }
-                        return events.send(SessionEvent::Exit(code));
-                    }
-                    Ok(None) => {}
-                    Err(error) => return events.send(SessionEvent::Error(error)),
-                }
-                if !matches!(
-                    poll_reader(-1, shutdown_read.as_raw_fd(), 25),
-                    Ok(ReaderPoll::Timeout)
-                ) {
-                    break;
-                }
-            }
-            false
         };
         let (limits, exit_notification) = {
             let transport = transport.lock();
@@ -1353,13 +1471,17 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 }
                 PtyReadEvent::Error(error) => {
                     retire_input(false);
-                    let cleanup_started = transport.lock().terminate_on_read_error();
-                    if !events.send(SessionEvent::Error(format!("PTY reader stopped: {error}"))) {
-                        return false;
-                    }
-                    !cleanup_started || publish_exit(ExitTail::ReadFailed)
+                    Self::report_read_failure(
+                        &transport,
+                        &events,
+                        &shutdown,
+                        &shutdown_read,
+                        format!("PTY reader stopped: {error}"),
+                    )
                 }
-                PtyReadEvent::Exit { tail, .. } => publish_exit(tail),
+                PtyReadEvent::Exit { tail, .. } => {
+                    Self::publish_exit(&transport, &events, &shutdown, &shutdown_read, tail)
+                }
             },
         );
     }
@@ -1439,23 +1561,27 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         write_queue: Arc<WriteQueue>,
         mut source: OutputSource,
     ) {
-        const BATCH_SIZE_THRESHOLD: usize = 131072;
-        const BATCH_TIMEOUT_MS: u64 = 2;
-        const ALIVE_CHECK_MS: u64 = 250;
-
+        const ALIVE_CHECK: Duration = Duration::from_millis(250);
         let _close_writer = CloseWriterOnReaderExit(&write_queue);
-        let mut scratch = ReadScratch::new(BATCH_SIZE_THRESHOLD);
-        // The threshold controls dispatch. Let the first batch grow on
-        // demand just like every batch after mem::take.
-        let mut accumulated = Vec::new();
-        let mut first_read_at = None;
-        let mut last_alive_check = std::time::Instant::now();
-        let mut last_batch_time = std::time::Instant::now();
+        let (mut batch, hangup_timeout) = {
+            let transport = pty.lock();
+            (
+                PendingOutput::new(transport.read_batch_bytes()),
+                transport.hangup_timeout(),
+            )
+        };
+        let mut scratch = ReadScratch::new(batch.limit);
+        let mut last_alive_check = Instant::now();
+        let authority = write_queue.reply_authority.as_ref();
         // EOF/EIO means the slave stream is closed, not necessarily that the
         // child has exited. Once set, stop polling the permanently-ready master
         // fd and reap at a bounded cadence instead of emitting a fabricated exit.
-        let mut read_closed = false;
-        let mut hangup_probe_delay = Duration::from_millis(50);
+        let mut recovering = false;
+        let mut backoff: Option<(bool, Hangup)> = None;
+        let fail = |error| {
+            write_queue.close();
+            Self::report_read_failure(&pty, &events, &shutdown, &shutdown_read, error);
+        };
         // 非 hangup 的重复读取错误只报告一次，直到再次读到数据。
         let mut read_error_reported = false;
 
@@ -1469,7 +1595,7 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
         let read = |transport: &mut T, buf: &mut [u8]| {
             observed_read(
                 descriptor.as_fd(),
-                write_queue.reply_authority.as_ref(),
+                authority,
                 || {
                     let outcome = transport.read(buf).map_err(ReadFailure::Transport)?;
                     if let ReadOutcome::Data(n) = outcome {
@@ -1493,40 +1619,33 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 return;
             }
 
-            if read_closed {
-                if !accumulated.is_empty() {
-                    let data = std::mem::take(&mut accumulated);
-                    if !events.send(SessionEvent::Output(source.coalesced_owned(
-                        data,
-                        first_read_at.take(),
-                        batch_owner(write_queue.reply_authority.as_ref()),
-                    ))) {
-                        return;
-                    }
-                }
+            if recovering {
+                debug_assert!(batch.bytes.is_empty());
                 // Hangup can be transient: a live child may later reopen
                 // /dev/tty. Probe non-blockingly before reaping so that Data or
                 // WouldBlock returns the loop to normal poll-based reading.
                 let buf = scratch.get();
                 let recovery_probe = read(&mut pty.lock(), buf);
+                let hung_up = matches!(recovery_probe, Ok(ReadOutcome::Eof | ReadOutcome::Hangup));
                 match recovery_probe {
                     Ok(ReadOutcome::Data(n)) => {
-                        first_read_at = Some(std::time::Instant::now());
-                        accumulated.extend_from_slice(&buf[..n]);
+                        if batch.push(&buf[..n]) && !batch.publish(&events, &mut source, authority)
+                        {
+                            return;
+                        }
                         read_error_reported = false;
-                        read_closed = false;
-                        hangup_probe_delay = Duration::from_millis(50);
+                        recovering = false;
+                        backoff = None;
                         continue;
                     }
                     Ok(ReadOutcome::WouldBlock) => {
-                        read_error_reported = false;
-                        read_closed = false;
-                        hangup_probe_delay = Duration::from_millis(50);
+                        recovering = false;
+                        backoff = None;
                         continue;
                     }
                     Ok(ReadOutcome::Eof | ReadOutcome::Hangup) => {}
                     Err(ReadFailure::InvalidCount(error)) => {
-                        events.send(SessionEvent::Error(error));
+                        fail(error);
                         return;
                     }
                     Err(ReadFailure::Transport(error)) if !read_error_reported => {
@@ -1558,45 +1677,42 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     );
                     return;
                 }
-                // POLLHUP/EIO remains immediately ready forever. Back off to
-                // four probes/second for a child that intentionally keeps the
-                // slave closed, while retaining fast transient recovery.
-                match poll_reader(
-                    -1,
-                    shutdown_read.as_raw_fd(),
-                    hangup_probe_delay.as_millis() as i32,
-                ) {
+                // A failed read and an absent slave can both leave the
+                // master permanently ready. Only an absent slave counts
+                // towards the transport's hangup deadline.
+                let previous = backoff
+                    .take()
+                    .and_then(|(prior, retry)| (hung_up == prior).then_some(retry));
+                let retry = Hangup::next(previous, false);
+                let limit = if hung_up { hangup_timeout } else { None };
+                let Some(wait) = retry.wait_ms(Instant::now(), limit) else {
+                    fail(
+                        "PTY reader stopped: PTY hung up while its child was still running".into(),
+                    );
+                    return;
+                };
+                backoff = Some((hung_up, retry));
+                match poll_reader(-1, shutdown_read.as_raw_fd(), wait) {
                     Ok(ReaderPoll::Shutdown) => return,
                     Ok(_) => {}
                     Err(error) => {
-                        // Error publication may block on a full output queue.
-                        write_queue.close();
-                        events.send(SessionEvent::Error(format!(
-                            "PTY shutdown poll error: {error}"
-                        )));
+                        fail(format!("PTY shutdown poll error: {error}"));
                         return;
                     }
                 }
-                hangup_probe_delay = std::cmp::min(
-                    hangup_probe_delay.saturating_mul(2),
-                    Duration::from_millis(250),
-                );
                 continue;
             }
 
-            // 动态计算超时：累积数据时快速超时，空闲时正常超时
-            let timeout_ms = if !accumulated.is_empty() {
-                // 已有累积数据，快速超时以便发送
-                let elapsed_ms = last_batch_time.elapsed().as_millis() as i32;
-                let remaining_ms = BATCH_TIMEOUT_MS as i32 - elapsed_ms;
-                remaining_ms.clamp(1, 100)
+            // Saturate before narrowing, even after weeks without output.
+            let (budget, elapsed) = if batch.bytes.is_empty() {
+                (ALIVE_CHECK, last_alive_check.elapsed())
             } else {
-                // 无累积数据，使用标准超时（减去 alive_check 耗时）
-                (ALIVE_CHECK_MS as i32)
-                    .saturating_sub(last_alive_check.elapsed().as_millis() as i32)
-                    .max(1)
+                (PendingOutput::LATENCY, batch.last_dispatch.elapsed())
             };
-
+            let timeout_ms = budget
+                .as_millis()
+                .saturating_sub(elapsed.as_millis())
+                .max(1) as i32;
             match poll_reader(
                 descriptor.as_raw_fd(),
                 shutdown_read.as_raw_fd(),
@@ -1609,45 +1725,32 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     // 避免有界 channel 满时持锁阻塞,与 UI 线程 write() 形成死锁。
                     enum After {
                         Continue,
-                        ContinueWith(SessionEvent),
                         Stop(SessionEvent),
+                        Failed(String),
                         // 流关闭与进程退出是两件事；锁外进入低频 try_reap 状态。
-                        ReadClosed,
+                        Recover(Option<SessionEvent>),
                     }
                     let after = {
                         let mut pty_guard = pty.lock();
                         let mut after = After::Continue;
                         loop {
-                            match read(&mut pty_guard, buf) {
+                            let available = batch.read_size(buf.len());
+                            match read(&mut pty_guard, &mut buf[..available]) {
                                 Ok(ReadOutcome::Data(n)) => {
                                     read_error_reported = false;
-                                    if accumulated.is_empty() {
-                                        first_read_at = Some(std::time::Instant::now());
-                                    }
-                                    let dispatch = accumulated.len() + n >= BATCH_SIZE_THRESHOLD;
-                                    if dispatch {
-                                        // This read can cross the threshold. Keep it intact
-                                        // without doubling storage just before dispatch.
-                                        accumulated.reserve_exact(n);
-                                    }
-                                    accumulated.extend_from_slice(&buf[..n]);
-                                    if dispatch {
+                                    if batch.push(&buf[..n]) {
                                         break;
                                     }
                                 }
                                 Ok(ReadOutcome::WouldBlock) => break,
-                                Ok(ReadOutcome::Eof) => {
-                                    after = After::ReadClosed;
-                                    break;
-                                }
-                                Ok(ReadOutcome::Hangup) => {
+                                Ok(ReadOutcome::Eof | ReadOutcome::Hangup) => {
                                     // Linux PTY master 的 EIO 表示当前没有 slave fd。
                                     // 子进程仍可能活着，绝不能在这里伪造 Exit(-1)。
-                                    after = After::ReadClosed;
+                                    after = After::Recover(None);
                                     break;
                                 }
                                 Err(ReadFailure::InvalidCount(error)) => {
-                                    after = After::Stop(SessionEvent::Error(error));
+                                    after = After::Failed(error);
                                     break;
                                 }
                                 Err(ReadFailure::Transport(e)) => {
@@ -1660,13 +1763,14 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                                                 e
                                             )),
                                         });
-                                    } else if !read_error_reported {
-                                        // 仅首次报告，避免异常 fd 向 UI 持续刷屏。
+                                    } else {
+                                        // An error need not consume any data. Polling a
+                                        // still-ready descriptor again would busy-loop.
+                                        let notice = (!read_error_reported).then(|| {
+                                            SessionEvent::Error(format!("Read error: {e}"))
+                                        });
                                         read_error_reported = true;
-                                        after = After::ContinueWith(SessionEvent::Error(format!(
-                                            "Read error: {}",
-                                            e
-                                        )));
+                                        after = After::Recover(notice);
                                     }
                                     break;
                                 }
@@ -1675,27 +1779,24 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                         after
                     };
                     // 锁已释放,以下 send 可安全阻塞(背压生效点)
-                    if !accumulated.is_empty()
-                        && (accumulated.len() >= BATCH_SIZE_THRESHOLD
-                            || last_batch_time.elapsed().as_millis() >= BATCH_TIMEOUT_MS as u128
-                            || !matches!(after, After::Continue))
+                    if (batch.ready() || !matches!(after, After::Continue))
+                        && !batch.publish(&events, &mut source, authority)
                     {
-                        let data = std::mem::take(&mut accumulated);
-                        if !events.send(SessionEvent::Output(source.coalesced_owned(
-                            data,
-                            first_read_at.take(),
-                            batch_owner(write_queue.reply_authority.as_ref()),
-                        ))) {
-                            return;
-                        }
-                        last_batch_time = std::time::Instant::now();
+                        return;
                     }
                     match after {
                         After::Continue => {}
-                        After::ContinueWith(ev) => {
-                            if !events.send(ev) {
-                                return;
+                        After::Recover(notice) => {
+                            if let Some(event) = notice {
+                                if !events.send(event) {
+                                    return;
+                                }
                             }
+                            recovering = true;
+                        }
+                        After::Failed(error) => {
+                            fail(error);
+                            return;
                         }
                         After::Stop(ev) => {
                             Self::send_final_io_event(
@@ -1708,36 +1809,26 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                             );
                             return;
                         }
-                        After::ReadClosed => {
-                            read_closed = true;
-                        }
                     }
                 }
                 Ok(ReaderPoll::Timeout) => {
-                    // 超时，检查是否需要发送累积的数据
-                    if !accumulated.is_empty()
-                        && last_batch_time.elapsed().as_millis() >= BATCH_TIMEOUT_MS as u128
-                    {
-                        let data = std::mem::take(&mut accumulated);
-                        if !events.send(SessionEvent::Output(source.coalesced_owned(
-                            data,
-                            first_read_at.take(),
-                            batch_owner(write_queue.reply_authority.as_ref()),
-                        ))) {
-                            return;
-                        }
-                        last_batch_time = std::time::Instant::now();
-                    }
-                }
-                Err(e) => {
-                    if !events.send(SessionEvent::Error(format!("Poll error: {}", e))) {
+                    if batch.ready() && !batch.publish(&events, &mut source, authority) {
                         return;
                     }
+                }
+                Err(error) => {
+                    // Interrupted polls are retried by poll_reader. A persistent
+                    // poll failure must not spin or strand buffered output.
+                    write_queue.close();
+                    if batch.publish(&events, &mut source, authority) {
+                        fail(format!("Poll error: {error}"));
+                    }
+                    return;
                 }
             }
 
             // 检查进程是否存活（250ms 检查一次，空闲时降低唤醒频率）
-            if last_alive_check.elapsed() >= Duration::from_millis(ALIVE_CHECK_MS) {
+            if last_alive_check.elapsed() >= ALIVE_CHECK {
                 // 在锁内判定退出并取退出码,锁外再发送事件(同样为避免持锁阻塞)
                 let exit_event = {
                     let mut pty_guard = pty.lock();
@@ -1754,13 +1845,8 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     }
                 };
                 if let Some(exit_event) = exit_event {
-                    if !accumulated.is_empty() {
-                        let data = std::mem::take(&mut accumulated);
-                        let _ = events.send(SessionEvent::Output(source.coalesced_owned(
-                            data,
-                            first_read_at.take(),
-                            batch_owner(write_queue.reply_authority.as_ref()),
-                        )));
+                    if !batch.publish(&events, &mut source, authority) {
+                        return;
                     }
                     Self::send_final_io_event(
                         &pty,
@@ -1772,11 +1858,10 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                     );
                     return;
                 }
-                last_alive_check = std::time::Instant::now();
+                last_alive_check = Instant::now();
             }
         }
     }
-
     /// 处理大数据写入：循环写入并在 poll 等待时释放锁，避免与 io_loop 死锁。
     /// Normal FIFO writes run only on the writer thread. The optional immediate
     /// one-byte control path excludes queued/in-flight work under the same
@@ -1866,30 +1951,14 @@ impl<T: SessionTransport, Output> SessionActor<T, Output> {
                 }
             }
             // 锁已释放！io_loop 可以读取 PTY 输出，vim 可以排空缓冲区
-            // poll 等待 PTY 可写
-            let mut pfd = libc::pollfd {
-                fd: descriptor.as_raw_fd(),
-                events: libc::POLLOUT,
-                revents: 0,
-            };
-            loop {
-                // SAFETY: pfd 是有效的栈变量，fd 在 Pty Arc 存活期间保持打开。
-                let result = unsafe { libc::poll(&mut pfd, 1, 50) };
-                if result >= 0 || queue.is_closed() {
-                    break;
-                }
-                let error = std::io::Error::last_os_error();
-                if error.kind() != std::io::ErrorKind::Interrupted {
-                    return Err(format!("poll(POLLOUT) failed: {error}"));
-                }
-            }
-            if pfd.revents & libc::POLLOUT == 0
-                && pfd.revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0
+            let revents = poll_writable(descriptor.as_fd(), 50)
+                .map_err(|error| format!("poll(POLLOUT) failed: {error}"))?;
+            if revents & libc::POLLOUT == 0
+                && revents & (libc::POLLERR | libc::POLLHUP | libc::POLLNVAL) != 0
             {
                 return Err(format!(
-                    "PTY became unavailable during write after {offset}/{} bytes (revents={:#x})",
-                    data.len(),
-                    pfd.revents
+                    "PTY became unavailable during write after {offset}/{} bytes (revents={revents:#x})",
+                    data.len()
                 ));
             }
         }
