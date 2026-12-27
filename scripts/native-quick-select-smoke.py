@@ -39,6 +39,11 @@ GREP = "lib/读取.rs:25:4"
 GREP_ADDRESS = "192.0.2.7:8080"
 WINDOWS = r"C:\My Project\Main.cpp(42,9)"
 RANGE_URL = "https://example.test/lib/init.rs?view=42#L39-L41"
+PYTHON = "/work/项目 甲/code.py:14"
+STACK = "/work/a b.ts:14:2"
+RUST = "lib/错误 日志.rs:61:9"
+JVM = "Main.java:91"
+QUOTED = "./parser/my test.cc:23:2"
 OLD, NEW, LIVE = "./frozen/first.txt", "./frozen/next.txt", "./frozen/latest.txt"
 ROWS = (
     f'{GREP}:let path = "./assets/theme.toml";',
@@ -53,7 +58,14 @@ ROWS = (
     f"{LOCATION} 127.0.0.1:42",
     f"{WINDOWS}: error",
     RANGE_URL,
+    '  File "/work/项目 甲/code.py", line 14, in run',
+    f"    at parse ({STACK})",
+    f"  --> {RUST}",
+    f"    at com.example.Program.start({JVM})",
+    '"./parser/my test.cc":23:2: error: expected an identifier',
+    '  File "/work/hidden/\033[8mmasked\033[0m.py", line 97, in run',
 )
+REFRESH_ROW = 2 + len(ROWS)
 CASES = (
     ("filtered", ".rs src type:path", "ctrl+Return", FIRST + "\n" + SECOND),
     ("slot", "type:path src .rs", "alt+2", SECOND),
@@ -75,6 +87,12 @@ CASES = (
     ("grid-only", "source:grid type:path line:42", "alt+2", LOCATION),
     ("no-history", "source:history", "Return", None),
     ("invalid-source", "type:path -source:grid,typo", "Return", None),
+    ("trace-lines", "line:14", "ctrl+Return", STACK + "\n" + PYTHON),
+    ("rust-location", "ext:rs line:61 col:9", "Return", RUST),
+    ("jvm-location", "ext:java line:91", "Return", JVM),
+    ("quoted-location", "ext:cc line:23 col:2", "Return", QUOTED),
+    ("invalid-column", "type:path -col:9-", "Return", None),
+    ("concealed-frame", "type:path line:97", "Return", None),
     ("empty", "real", "Return", None),
 )
 SENTINEL = "private-quick-select-sentinel"
@@ -97,9 +115,13 @@ def fixture(out):
             raise TimeoutError("The window never became ready")
         time.sleep(.05)
     tty.setraw(0)
+    # Keep the redraw probe outside even a tall, centered picker. Use the
+    # actual PTY width after resize so sidebar widths and font sizes can vary.
+    marker_col = max(1, os.get_terminal_size(1).columns - 7)
+    marker = f"\033[{REFRESH_ROW + 1};{marker_col}H"
     # Keep the two filtered paths on one line. The grid is scanned bottom-up.
     screen = "\033[?1049h\033[2J\033[?25l\033[2;4H" + "\r\n".join(ROWS)
-    screen += f"\033[14;4H{OLD}\033[15;3H\033[48;2;67;233;143m     \033[0m"
+    screen += f"\033[{REFRESH_ROW};4H{OLD}{marker}\033[48;2;67;233;143m     \033[0m"
     with (out / "received").open("xb", buffering=0) as stream:
         os.write(1, screen.encode())
         updates = iter((("refresh", NEW, "232;113;28"), ("manual-refresh", LIVE, "67;233;143")))
@@ -107,7 +129,7 @@ def fixture(out):
         while True:
             if pending and (out / pending[0]).exists():
                 _, value, color = pending
-                os.write(1, f"\033[14;4H\033[K{value}\033[15;3H\033[48;2;{color}m     \033[0m".encode())
+                os.write(1, f"\033[{REFRESH_ROW};4H\033[K{value}{marker}\033[48;2;{color}m     \033[0m".encode())
                 pending = next(updates, None)
             if select.select([0], [], [], .05)[0]:
                 data = os.read(0, 4096)

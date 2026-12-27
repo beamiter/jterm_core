@@ -128,6 +128,15 @@ class QuickSelectTests(unittest.TestCase):
         self.assertEqual(cases["excluded"], ("line:40,42 -line:42", "Return", quick.RANGE_URL))
         self.assertEqual(cases["invalid-line"], ("type:path -line:42-", "Return", None))
 
+    def test_frames_exercise_copy_and_reject_incomplete_positions(self):
+        cases = {name: (query, key, expected) for name, query, key, expected in quick.CASES}
+        self.assertEqual(cases["trace-lines"], ("line:14", "ctrl+Return", quick.STACK + "\n" + quick.PYTHON))
+        self.assertEqual(cases["rust-location"], ("ext:rs line:61 col:9", "Return", quick.RUST))
+        self.assertEqual(cases["jvm-location"], ("ext:java line:91", "Return", quick.JVM))
+        self.assertEqual(cases["quoted-location"], ("ext:cc line:23 col:2", "Return", quick.QUOTED))
+        self.assertEqual(cases["invalid-column"], ("type:path -col:9-", "Return", None))
+        self.assertEqual(cases["concealed-frame"], ("type:path line:97", "Return", None))
+
     def test_source_filter_restricts_results_to_the_alternate_screen(self):
         cases = {name: (query, key, expected) for name, query, key, expected in quick.CASES}
         self.assertEqual(cases["grid-only"], ("source:grid type:path line:42", "alt+2", quick.LOCATION))
