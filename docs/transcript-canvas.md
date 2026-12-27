@@ -249,6 +249,17 @@ empty screen-only result, and that neither the concealed text nor fragments
 of its line can be copied. A final shell command verifies that focus returned.
 This exercise uses the same private display options as the grid test.
 
+Run `scripts/native-quick-select-hold-smoke.py` with the same frontend
+arguments to check keyboard repeat when Quick Select closes. On X11,
+install `xset` as well. On Wayland, build `native-keyboard` beside
+`native-pointer` so the compositor sees one stable physical key throughout
+each gesture. The test verifies that bare keys repeat, then holds each
+shortcut while releasing its modifiers first. It checks the exact clipboard
+contents, zero PTY input during dismissal and a fresh press of the same key
+after release. Use `--case slot` for Alt+1, `--case names` for Alt+N or
+`--case paths` for Ctrl+Shift+Enter. The default also covers Enter,
+Shift+Enter and Ctrl+Enter. The private seat records only synthetic keys.
+
 ## Active Codex and Claude sessions
 
 ### Inspect a completed Codex turn
