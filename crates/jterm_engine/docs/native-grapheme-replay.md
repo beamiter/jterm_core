@@ -27,6 +27,14 @@ guaranteed break and fixed width. This uses the existing version checks
 for the Unicode width and segmentation tables. Combining marks, emoji
 sequences and presentation selectors retain their full context.
 
+A fixed-width scalar still runs the native graphic transaction and anchors
+the actual written cell after the host callback. Earlier checkpoints are
+retired by that write. When no selector can change its width, the scanner
+can omit preparation for growth, contraction and no-wrap replay. Frost
+still queries the host at the right edge, including a pending wrap. Keycap
+bases and emoji with reversible text presentation keep their original
+checkpoints.
+
 ## Reproduce
 
 Run from `crates/jterm_engine` on Linux. The example uses the same thread CPU
@@ -37,10 +45,11 @@ clock as `unicode_operation_baseline`. Choose an available CPU in the
 cargo test --locked --lib rich_ascii
 cargo test --locked --lib ascii_prefix
 cargo test --locked --lib scalar_boundaries
+cargo test --locked --lib fixed_scalar_anchors
+cargo test --locked --lib frost_still_checks_edge
 work=$(mktemp -d)
-git -C "$(git rev-parse --show-toplevel)" archive 592a714a crates/jterm_engine | tar -xf - -C "$work"
+git -C "$(git rev-parse --show-toplevel)" archive 7e4c70a8 crates/jterm_engine | tar -xf - -C "$work"
 prior="$work/crates/jterm_engine"
-cp examples/native_grapheme_replay.rs "$prior/examples/"
 for build in prior current
 do
     manifest=Cargo.toml
@@ -89,21 +98,22 @@ including scheduling delays. These values describe this run and set no
 machine-independent timing threshold.
 
 The scalar column opts out of grouping adjacent ASCII cells in the current
-engine. The prior column runs the same example against `592a714a`, which
-already batches plain ASCII. Both prior and current columns opt in.
+engine. The prior column runs the same example against `7e4c70a8`, which
+already batches ASCII after Unicode text. Both prior and current columns
+opt in. The example compares final screen state in every run.
 
 | Fixture | Bytes | Ember scalar | Ember prior | Ember current | Frost scalar | Frost prior | Frost current |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| plain | 253,952 | 19.687 | 1.226 | 1.257 | 49.993 | 1.442 | 1.456 |
-| color | 1,089,536 | 24.462 | 9.092 | 9.219 | 59.379 | 15.018 | 15.153 |
-| split | 1,089,536 | 30.110 | 17.666 | 17.867 | 66.485 | 28.352 | 28.637 |
-| wrapped | 1,400,832 | 122.190 | 3.910 | 3.947 | 656.293 | 12.905 | 12.942 |
-| wide | 159,744 | 5.396 | 5.914 | 5.397 | 7.738 | 8.281 | 7.746 |
-| han | 303,104 | 10.247 | 12.682 | 10.250 | 14.934 | 17.494 | 14.923 |
-| wide-log | 532,480 | 26.439 | 26.594 | 19.072 | 54.982 | 48.691 | 28.237 |
-| path | 380,928 | 27.539 | 27.580 | 2.924 | 61.786 | 61.798 | 3.901 |
-| mixed | 192,512 | 13.217 | 13.288 | 5.869 | 20.959 | 20.984 | 9.208 |
-| edge | 688,128 | 50.424 | 3.046 | 3.038 | 79.434 | 5.605 | 5.641 |
+| plain | 253,952 | 15.928 | 1.276 | 1.177 | 41.506 | 1.488 | 1.248 |
+| color | 1,089,536 | 20.766 | 9.436 | 8.207 | 49.631 | 15.913 | 12.808 |
+| split | 1,089,536 | 26.221 | 18.165 | 16.493 | 57.893 | 29.526 | 24.946 |
+| wrapped | 1,400,832 | 127.589 | 4.077 | 4.064 | 657.487 | 13.315 | 12.869 |
+| wide | 159,744 | 4.450 | 5.662 | 4.442 | 5.433 | 8.460 | 5.426 |
+| han | 303,104 | 8.270 | 10.740 | 8.277 | 10.325 | 16.362 | 10.342 |
+| wide-log | 532,480 | 22.820 | 19.677 | 16.363 | 46.394 | 30.155 | 21.777 |
+| path | 380,928 | 22.308 | 3.022 | 2.536 | 49.584 | 4.143 | 2.924 |
+| mixed | 192,512 | 10.900 | 5.995 | 5.680 | 15.451 | 9.544 | 8.459 |
+| edge | 688,128 | 36.342 | 3.056 | 3.070 | 50.295 | 5.790 | 5.710 |
 
 `color` repeats the ten truecolor bars and path suffix from
 `scripts/native-pty-burst-smoke.py`. `split` sends the same bytes in

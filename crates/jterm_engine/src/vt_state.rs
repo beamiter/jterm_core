@@ -1185,6 +1185,21 @@ impl VtState {
         {
             return Err(AdmissionError::InvalidWrite);
         }
+        let op = GraphicWrite::new_translated(
+            GraphicProfile::Ember,
+            ch,
+            translated,
+            terminal.protocol.modes().contains(&7),
+            false,
+            |_| width,
+        );
+        // These heads can still take combining marks, but none of the
+        // width-change checkpoints below can be populated for them.
+        if crate::graphemes::is_fixed_wide_ideograph(translated)
+            || !input.presentation_can_change(translated, width)
+        {
+            return Self::write_scalar_graphic(h, input, scope, op);
+        }
         let contraction = input.checkpoint_contraction(scope, &terminal.screen, translated, width);
         let nowrap = input.checkpoint_nowrap(
             scope,
@@ -1194,14 +1209,25 @@ impl VtState {
             terminal.protocol.modes().contains(&7),
         );
         let provisional = input.checkpoint_growth(scope, &terminal.screen, translated, width);
-        let mut op = GraphicWrite::new_translated(
-            GraphicProfile::Ember,
-            ch,
-            translated,
-            terminal.protocol.modes().contains(&7),
-            false,
-            |_| width,
-        );
+
+        let result = Self::write_scalar_graphic(h, input, scope, op);
+        input.retain_growth(provisional, &h.native_terminal().screen);
+        input.retain_nowrap(nowrap, &h.native_terminal().screen);
+        input.retain_contraction(contraction);
+        result
+    }
+
+    // Keep host wrap/idle/write effects in the original order. Observe the
+    // mutation after host callbacks, which can move the row or invalidate it.
+    // The resulting anchor also retires checkpoints from earlier scalars.
+    fn write_scalar_graphic<H: NativeTerminalHost>(
+        h: &mut H,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        mut op: GraphicWrite,
+    ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
+    {
+        use crate::native_graphemes::{AdmissionError, WriteOutcome};
         let mut anchored = false;
         let mut error = None;
         while let Some(effect) = op.step(&mut h.native_terminal().screen) {
@@ -1217,9 +1243,6 @@ impl VtState {
                 }
             }
         }
-        input.retain_growth(provisional, &h.native_terminal().screen);
-        input.retain_nowrap(nowrap, &h.native_terminal().screen);
-        input.retain_contraction(contraction);
         if let Some(error) = error {
             return Err(error);
         }
@@ -1447,6 +1470,27 @@ impl VtState {
         {
             return Err(AdmissionError::InvalidWrite);
         }
+        let autowrap = terminal.protocol.modes().contains(&7);
+        let mut op = GraphicWrite::new_translated(
+            GraphicProfile::FrostLegacy,
+            ch,
+            translated,
+            autowrap,
+            track,
+            |_| width,
+        );
+        // A fixed-width scalar needs no reversible row snapshot. Preserve
+        // the host's edge-permission queries even for one-cell heads which
+        // cannot grow, including a possible second query after a wrap.
+        if (width == 2
+            || !edge
+            || (!terminal.screen.pending_wrap
+                && terminal.screen.cursor_col + 1 < terminal.screen.grid.cols()))
+            && (crate::graphemes::is_fixed_wide_ideograph(translated)
+                || !input.presentation_can_change(translated, width))
+        {
+            return Self::write_scalar_graphic(h, input, scope, op);
+        }
         let capture_reversible = |input: &mut crate::native_graphemes::NativeGraphemeInput,
                                   terminal: &Self| {
             if reversible {
@@ -1465,20 +1509,11 @@ impl VtState {
             }
         };
         let (mut contraction, mut nowrap) = capture_reversible(input, terminal);
-        let autowrap = terminal.protocol.modes().contains(&7);
         let mut provisional = if in_row_growth {
             Self::capture_frost_growth(h, input, scope, translated, width, edge)
         } else {
             None
         };
-        let mut op = GraphicWrite::new_translated(
-            GraphicProfile::FrostLegacy,
-            ch,
-            translated,
-            autowrap,
-            track,
-            |_| width,
-        );
         let mut anchored = false;
         let mut error = None;
         while let Some(effect) = op.step(&mut h.native_terminal().screen) {
@@ -1688,6 +1723,7 @@ mod tests {
         erased_rows: Vec<(usize, char)>,
         dirty_rows: Vec<usize>,
         apply_wrap: bool,
+        edge_queries: std::cell::Cell<usize>,
         ascii_batch: bool,
         alternate_scroll_tracking: bool,
         wheel_retires: usize,
@@ -1718,6 +1754,7 @@ mod tests {
                 erased_rows: vec![],
                 dirty_rows: vec![],
                 apply_wrap: false,
+                edge_queries: std::cell::Cell::new(0),
                 ascii_batch: false,
                 alternate_scroll_tracking: false,
                 wheel_retires: 0,
@@ -1767,6 +1804,7 @@ mod tests {
             self.ascii_batch
         }
         fn permits_frost_edge_growth(&self, _: RawRowId) -> bool {
+            self.edge_queries.set(self.edge_queries.get() + 1);
             self.apply_wrap
         }
         fn commit_frost_edge_growth(
@@ -3684,6 +3722,74 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn fixed_scalar_anchors_and_reversible_neighbors_survive_bytewise_feeds() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember_graphemes::<Host>,
+                NativeProfile::FrostLegacy => {
+                    VtState::feed_frost_graphemes_reversible_with_wrap::<Host>
+                }
+            };
+            let mut host = Host::rich(profile, 9, false);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            let clusters = [
+                (0, "e\u{301}"),
+                (1, "界\u{fe0f}"),
+                (3, "1\u{fe0f}\u{20e3}"),
+                (5, "⌚\u{fe0e}"),
+                (6, "H\u{308}"),
+            ];
+            for (_, cluster) in clusters {
+                for byte in cluster.as_bytes().chunks(1) {
+                    assert_eq!(
+                        feed(&mut host, byte, None, &mut input, &mut scope),
+                        FeedReport::default(),
+                        "{profile:?} {cluster:?}",
+                    );
+                }
+            }
+            let screen = &host.vt.screen;
+            for (column, expected) in clusters {
+                assert_eq!(
+                    screen.grid.cluster_text(0, column),
+                    Some(expected),
+                    "{profile:?} {column}"
+                );
+            }
+            assert_eq!(screen.cursor_col, 7);
+            assert_eq!(screen.last_printed_char, Some('H'));
+        }
+    }
+
+    #[test]
+    fn frost_still_checks_edge_permission_for_fixed_one_cell_heads() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        let mut host = Host::rich(NativeProfile::FrostLegacy, 4, false);
+        let mut input = NativeGraphemeInput::default();
+        let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+        for (text, queries) in [("界e", 0), ("f", 1), ("g", 2), ("界界", 2)] {
+            assert_eq!(
+                VtState::feed_frost_graphemes_reversible_with_wrap(
+                    &mut host,
+                    text.as_bytes(),
+                    None,
+                    &mut input,
+                    &mut scope,
+                ),
+                FeedReport::default()
+            );
+            assert_eq!(host.edge_queries.get(), queries, "after {text:?}");
+        }
+        let screen = &host.vt.screen;
+        assert_eq!(screen.grid[0][3].character, 'f');
+        assert_eq!(screen.grid[1][0].character, 'g');
+        assert_eq!(screen.grid[2][0].character, '界');
+        assert_eq!((screen.cursor_row, screen.cursor_col), (2, 2));
     }
 
     #[test]
