@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise active CLI reading in real frontends on a private Xvfb display.
 
-No provider or network is involved: a raw-TTY codex fixture renders uniquely
+A local raw-TTY Codex or Claude fixture renders uniquely
 numbered, machine-readable color bars and records input. Evidence comes from
 displayed pixels, not the frontend's own claims about its scroll position.
 """
@@ -33,6 +33,9 @@ old = termios.tcgetattr(fd)
 fifo = os.open(root / 'control', os.O_RDWR | os.O_NONBLOCK)
 next_row = 0
 mark_edge = os.environ.get('CLI_READING_EDGE') == '1'
+workload = os.environ.get('CLI_READING_WORKLOAD', 'plain')
+heading = os.environ.get('CLI_READING_HEADING', '')
+mixed = ('编译 ./源/a.rs:42:11', '日志 👩🏽‍💻 é终端', 'read ./logs/session.log:24')
 bars = {}
 def bar(number):
     code = number % 1024
@@ -53,10 +56,13 @@ def rows(count):
     end = next_row + count
     for start in range(next_row, end, 1024):
         for number in range(start, min(start + 1024, end)):
+            if heading and next_row == 0 and number == end - 128:
+                out.append(heading)
             out.append(bar(number))
             if mark_edge and next_row == 0 and number == end - 1:
                 out.append('\033[38;2;67;233;143m▀▀')
-            out.append('\033[0m ROW %04d continuous session history\r\n' % number)
+            label = mixed[number % len(mixed)] if workload == 'mixed' else 'continuous session history'
+            out.append('\033[0m ROW %04d %s\r\n' % (number, label))
         if start + 1024 < end:
             sys.stdout.write(''.join(out))
             out.clear()
@@ -66,7 +72,7 @@ def rows(count):
     sys.stdout.flush()
     flushed = time.monotonic()
     state = root / 'state.tmp'
-    state.write_text(json.dumps({'rows': next_row, 'argv': sys.argv,
+    state.write_text(json.dumps({'rows': next_row, 'argv': sys.argv, 'workload': workload,
         'write_seconds': flushed - started, 'flushed': flushed,
         'claude_classic': os.environ.get('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN')}))
     state.replace(root / 'state.json')
@@ -242,11 +248,63 @@ def painted_edge(frame, rows, expected):
     return True
 
 
+def scrollbar_thumb(frame, document, app):
+    """Locate the active session thumb in the fixed-size fixture's right margin."""
+    pixels = np.asarray(frame)[:, :, :3].astype(np.int16)
+    low = document[0]['y']
+    row_height = document[1]['y'] - low
+    if app in ['anvil', 'forge'] and document[0]['id'] == 0:
+        # At the start of an inset CLI the echoed launch command sits
+        # above row zero. The active thumb begins beside that command.
+        low = max(0, low - 2 * row_height)
+    # The last marker is followed by the live prompt and up to one blank
+    # allocation row. Include the full thumb when it reaches the rail end.
+    high = min(730, document[-1]['y'] + 4 * row_height)
+    strip = pixels[low:high, 1020:1095]
+    minimum, maximum, spread = strip.min(2), strip.max(2), np.ptp(strip, axis=2)
+    neutral = (((minimum > 65) & (maximum < 210) & (spread < 65))
+               | ((minimum < 180) & (maximum > 100) & (spread > 35)))
+
+    def bands(mask):
+        candidates = []
+        for x in range(mask.shape[1]):
+            ys = np.flatnonzero(mask[:, x])
+            for group in np.split(ys, np.flatnonzero(np.diff(ys) > 1) + 1):
+                if 20 < len(group) < (high - low) * 0.6:
+                    candidates.append((len(group), x + 1020, int(group[0]) + low,
+                                       int(group[-1]) + low))
+        return candidates
+
+    candidates = bands(neutral)
+    if not candidates and app in ['anvil', 'forge']:
+        # A directly launched child can leave a low-contrast rail over
+        # an opaque canvas. Do not mix faint bands with ordinary ones:
+        # the gradient beneath an inset session can mimic a dark thumb.
+        base = np.percentile(minimum, 20, axis=0)
+        faint = (minimum > 42) & (maximum < 130) & (spread < 50) & (minimum > base + 15)
+        candidates = bands(faint)
+    assert candidates, 'visible draggable native session scrollbar'
+    # GTK can expose both the outer transcript scrollbar and a much
+    # thinner inner active-session thumb. The latter is the leftmost
+    # vertical band in this fixture's otherwise empty right margin.
+    # Taking the tallest band can drag the outer document instead.
+    if app in ['anvil', 'forge']:
+        first = min(candidates, key=lambda item: item[1])
+        band = [item for item in candidates if abs(item[2] - first[2]) <= 2
+                and abs(item[3] - first[3]) <= 2]
+        length, x, top, bottom = max(band)
+    else:
+        band = candidates
+        length, x, top, bottom = max(band)
+    columns = [c[1] for c in band if c[0] >= length - 2 and abs(c[2] - top) <= 2]
+    return int(np.median(columns)), (top + bottom) // 2
+
+
 def adopt_fixture_helpers(result):
     """Only a standalone probe may take ownership of all newly adopted children."""
     scripts = Path(__file__).resolve().parent
     drivers = ('native-cli-reading-smoke.py', 'native-long-history-smoke.py',
-               'native-transcript-canvas-smoke.py')
+               'native-transcript-canvas-smoke.py', 'native-reader-transition-smoke.py')
     if Path(sys.argv[0]).resolve() not in {scripts / name for name in drivers}:
         raise RuntimeError('run the native probe in a dedicated process')
     helper = runpy.run_path(str(scripts / 'terminal-performance/native-resource-processes.py'))
@@ -290,6 +348,8 @@ def main(argv=None, *, long_history=False):
     parser.add_argument('app', choices=frontends)
     parser.add_argument('mode', choices=['block', 'chat'])
     parser.add_argument('--provider', choices=['codex', 'claude'], default='codex')
+    parser.add_argument('--workload', choices=['plain', 'mixed'], default='plain',
+                        help='mix CJK, joined emoji, combining marks and file locations into the rows')
     parser.add_argument('--direct', action='store_true',
                         help='launch exact CLI argv without an OSC-integrated shell')
     parser.add_argument('--session-scope', action='store_true',
@@ -326,7 +386,7 @@ def fixture_environment(out):
     return env
 
 
-def run_probe(args, *, long_history=False):
+def run_probe(args, *, long_history=False, reader_test=None):
     """Run native input/pixel checks, with an explicit limited long-history scope."""
     initial_lines = args.lines if long_history else 220
     scope = 'through-wheel-up' if long_history else 'full-cli-reading'
@@ -339,17 +399,14 @@ def run_probe(args, *, long_history=False):
     runtime.mkdir(mode=0o700)
     (out / 'bin').mkdir()
     fixture = out / ('bin/' + args.provider)
-    if args.provider == 'codex':
-        # The terminal recognizes Codex by the foreground /proc executable on
-        # Linux. A Python shebang alone would identify the child as Python.
-        interpreter = runtime / 'codex'
-        shutil.copyfile(Path(sys.executable).resolve(), interpreter)
-        interpreter.chmod(0o700)
-        source = out / 'codex-fixture.py'
-        source.write_text(FIXTURE)
-        fixture.write_text(f'#!/bin/sh\nexec {shlex.join([str(interpreter), str(source)])} "$@"\n')
-    else:
-        fixture.write_text(FIXTURE.replace('#!PYTHON', '#!' + sys.executable, 1))
+    # Give the fixture the same process identity as the requested CLI on
+    # Linux. A shebang alone would identify the foreground process as Python.
+    interpreter = runtime / args.provider
+    shutil.copyfile(Path(sys.executable).resolve(), interpreter)
+    interpreter.chmod(0o700)
+    source = out / f'{args.provider}-fixture.py'
+    source.write_text(FIXTURE)
+    fixture.write_text(f'#!/bin/sh\nexec {shlex.join([str(interpreter), str(source)])} "$@"\n')
     fixture.chmod(0o700)
     prelude = out / 'bin/session-prelude'
     prelude.write_text(PRELUDE.replace('#!PYTHON', '#!' + sys.executable, 1))
@@ -365,6 +422,9 @@ def run_probe(args, *, long_history=False):
     if args.provider == 'codex':
         env['JTERM_AGENT_SCROLLBACK'] = '1'
     env['CLI_READING_INITIAL_LINES'] = str(initial_lines)
+    env['CLI_READING_WORKLOAD'] = args.workload
+    if reader_test is not None:
+        env['CLI_READING_HEADING'] = reader_test.heading
     env['CLI_READING_EDGE'] = '1' if long_history else '0'
     if args.session_scope:
         env['CLI_READING_SESSION_SCOPE'] = '1'
@@ -399,7 +459,7 @@ def run_probe(args, *, long_history=False):
     (config_dir / 'config.toml').write_text(config)
     (config_dir / 'config.toml').chmod(0o600)
     result = {'app': args.app, 'mode': args.mode, 'provider': args.provider, 'direct': args.direct,
-              'session_scope': args.session_scope,
+              'session_scope': args.session_scope, 'workload': args.workload,
               'renderer': 'Xvfb/software',
               'scope': scope, 'generated_lines': initial_lines,
               'full_cli_reading_suite': not long_history,
@@ -501,43 +561,10 @@ def run_probe(args, *, long_history=False):
                 f'wheel moved backwards across a row boundary: {trajectory}')
         return before, after
 
-    def thumb(frame, document):
-        pixels = np.asarray(frame)[:, :, :3].astype(np.int16)
-        low = document[0]['y']
-        row_height = document[1]['y'] - low
-        # The last marker is followed by the live prompt and up to one blank
-        # allocation row. Include the full thumb when it reaches the rail end.
-        high = min(730, document[-1]['y'] + 4 * row_height)
-        strip = pixels[low:high, 1020:1095]
-        minimum, maximum, spread = strip.min(2), strip.max(2), np.ptp(strip, axis=2)
-        neutral = (((minimum > 65) & (maximum < 210) & (spread < 65))
-                   | ((minimum < 180) & (maximum > 100) & (spread > 35)))
-        candidates = []
-        for x in range(neutral.shape[1]):
-            ys = np.flatnonzero(neutral[:, x])
-            for group in np.split(ys, np.flatnonzero(np.diff(ys) > 1) + 1):
-                if 20 < len(group) < (high - low) * 0.6:
-                    candidates.append((len(group), x + 1020, int(group[0]) + low,
-                                       int(group[-1]) + low))
-        assert candidates, 'visible draggable native session scrollbar'
-        # GTK can expose both the outer transcript scrollbar and a much
-        # thinner inner active-session thumb. The latter is the leftmost
-        # vertical band in this fixture's otherwise empty right margin.
-        # Taking the tallest band can drag the outer document instead.
-        if args.app in ['anvil', 'forge']:
-            first = min(candidates, key=lambda item: item[1])
-            band = [item for item in candidates if abs(item[2] - first[2]) <= 2
-                    and abs(item[3] - first[3]) <= 2]
-            length, x, top, bottom = max(band)
-        else:
-            band = candidates
-            length, x, top, bottom = max(band)
-        columns = [c[1] for c in band if c[0] >= length - 2 and abs(c[2] - top) <= 2]
-        return int(np.median(columns)), (top + bottom) // 2
-
     def drag_scrollbar(name, target_y):
-        before = rows(name + '-before')
-        x, y = thumb(capture(), before)
+        frame = capture()
+        before = rows(name + '-before', frame)
+        x, y = scrollbar_thumb(frame, before, args.app)
         xdo('mousemove', x, y)
         time.sleep(0.15)
         # Give the host one real frame between press, movement and release.
@@ -639,6 +666,7 @@ def run_probe(args, *, long_history=False):
                 xdo('key', '--clearmodifiers', 'Return')
         wait_for(lambda: (out / 'state.json').exists(), 'active raw-TTY CLI', 90 if long_history else 15)
         launch = json.loads((out / 'state.json').read_text())
+        assert launch['workload'] == args.workload, 'CLI received the requested workload'
         if args.provider == 'codex':
             assert '--no-alt-screen' in launch['argv'], 'Codex launch retains main-screen history'
         else:
@@ -659,6 +687,8 @@ def run_probe(args, *, long_history=False):
             time.sleep(1)
             initial = rows('initial')
         assert initial[-1]['id'] == (initial_lines - 1) % 1024, 'starts at live edge'
+        if reader_test is not None:
+            reader_test.check(result, capture, decode, rows, xdo)
         before, after = sample_motion('page-up', lambda: xdo('key', '--clearmodifiers', 'Prior'))
         result['page_overlap_ids'] = page_overlap(before, after)
         assert result['page_overlap_ids'], 'page-up needs a complete marker in both views'
@@ -686,14 +716,14 @@ def run_probe(args, *, long_history=False):
             result['status'] = 'pass'
             return result
         sample_motion('page-down', lambda: xdo('key', '--clearmodifiers', 'Next'))
-        current = rows('before-drag')
-        _, thumb_y = thumb(capture(), current)
+        frame = capture()
+        current = rows('before-drag', frame)
+        _, thumb_y = scrollbar_thumb(frame, current, args.app)
         before, after = drag_scrollbar('drag-history', max(current[0]['y'] + 40, thumb_y - 100))
         assert after[0]['id'] < before[0]['id'], 'dragging scrollbar upward moved history'
-        # The fixed-size fixture's transcript rail ends above the dock at
-        # about y=704. A directly launched child can leave unused blank rows
-        # after an initial resize; its last glyph is not the rail's bottom.
-        _, latest = drag_scrollbar('drag-latest', 700)
+        # Drag through the end of the fixed 760px window. The dock can be
+        # absent on a direct launch, leaving a taller rail than the last glyph.
+        _, latest = drag_scrollbar('drag-latest', 758)
         assert latest[-1]['id'] == (initial_lines + 23) % 1024, 'dragging scrollbar to bottom reveals latest output'
         if args.session_scope:
             _, first = drag_scrollbar('drag-session-start', 70)
@@ -707,7 +737,8 @@ def run_probe(args, *, long_history=False):
             time.sleep(.5)
             at_top = rows('session-start-after-page-wheel')
             assert at_top[0]['id'] == 0, 'page/wheel and scrollbar disagree on session boundary'
-            drag_scrollbar('return-session-latest', 700)
+            _, bottom = drag_scrollbar('return-session-latest', 758)
+            assert bottom[-1]['id'] == (initial_lines + 23) % 1024, 'drag from session start must restore latest row'
         received = (out / 'received.bin').read_bytes() if (out / 'received.bin').exists() else b''
         result['received_hex'] = received.hex()
         assert b'\x1b[5' not in received and b'\x1b[6' not in received, 'local paging leaked into CLI input'

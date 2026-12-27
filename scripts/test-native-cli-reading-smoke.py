@@ -55,6 +55,29 @@ class ReadingTests(unittest.TestCase):
         image.paste((0, 0, 0), (150, 100, 158, 103))
         self.assertEqual(signature(image)['marker_rows'], [10, 11, 12])
 
+    def test_active_thumb_beats_a_card_gradient_and_outer_rail(self):
+        image = Image.new("RGB", (1100, 760), (15, 23, 31))
+        document = [dict(id=i + 150, y=150 + 22 * i) for i in range(23)]
+        image.paste((50, 57, 68), (1020, 610, 1094, 670))
+        image.paste((110, 117, 129), (1055, 544, 1061, 600))
+        image.paste((95, 98, 102), (1086, 370, 1090, 645))
+        self.assertEqual(probe['scrollbar_thumb'](image, document, 'anvil'), (1057, 571))
+
+    def test_first_row_may_start_below_the_top_of_the_active_scrollbar(self):
+        image = Image.new("RGB", (1100, 760), (15, 23, 31))
+        document = [dict(id=i, y=186 + 22 * i) for i in range(22)]
+        image.paste((110, 117, 129), (1048, 158, 1052, 202))
+        image.paste((95, 98, 102), (1060, 342, 1070, 654))
+        self.assertEqual(probe['scrollbar_thumb'](image, document, 'forge'), (1049, 179))
+
+    def test_direct_launch_can_have_a_faint_thumb_on_an_opaque_canvas(self):
+        image = Image.new("RGB", (1100, 760), (15, 23, 31))
+        document = [dict(id=i + 170, y=135 + 22 * i) for i in range(28)]
+        image.paste((55, 60, 67), (1068, 596, 1074, 679))
+        self.assertEqual(probe['scrollbar_thumb'](image, document, 'anvil'), (1070, 637))
+        with self.assertRaisesRegex(AssertionError, 'scrollbar'):
+            probe['scrollbar_thumb'](image, document, 'frost')
+
     def test_page_overlap_rejects_partly_clipped_edge_bars(self):
         overlap = probe['page_overlap']
         before = [dict(id=648, height=9), dict(id=649, height=9)]
