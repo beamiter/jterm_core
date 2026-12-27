@@ -94,7 +94,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   Excerpts center on matching phrases in the redacted text.
   [Catalog pages](docs/benchmarks/search-media-20261227/round-5.md#workspace-catalog)
   load conversation details and hosted API state together, avoiding extra
-  database calls for each row.
+  database calls for each row. A [pin index](docs/benchmarks/search-media-20261227/round-6.md#workspace-catalog)
+  lets refresh stop after 4,096 conversations. Provider scans preserve local
+  edits and skip writes for unchanged sessions.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -198,8 +200,9 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.
-  [Workflow search](docs/benchmarks/search-media-20261227/round-5.md#workflow-picker)
-  gives the same ranking for typing and pasting. Returning to the previous
+  [Workflow search](docs/benchmarks/search-media-20261227/round-6.md#workflow-picker)
+  gives the same ranking for typing and pasting. Equal scores keep library
+  order even when the query repeats a letter. Returning to the previous
   query restores its results immediately, including hidden matches that
   can enter the top results on the next edit. Other extensions rescore
   previous matches. Unrelated queries consider the full library. The picker
