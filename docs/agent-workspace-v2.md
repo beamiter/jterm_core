@@ -372,6 +372,30 @@ The same flags work locally with `jterm-sessiond` or a frontend that embeds
 the Workspace dispatcher. An explicit Workspace state directory needs to be
 the same on both terminals.
 
+### Choose a detached terminal by number
+
+After detaching with **Ctrl+]**, run either command in a terminal on the
+same machine and under the same account. The first is a read-only list.
+The second displays the detached sessions and waits for a choice.
+
+```sh
+jterm-sessiond --jterm-live-sessions --table
+jterm-sessiond --jterm-reattach --pick
+```
+
+Anvil, Forge, Ember, Frost and Aether accept the same flags in place of
+`jterm-sessiond`. Enter a row number and press **Enter** to continue.
+An empty **Enter**, **Esc**, **Ctrl+C** or **q** cancels. The short epoch
+identifies the row on screen. Only the complete epoch works with the
+direct command. Scripts can continue reading JSON with the original
+`--jterm-live-sessions` flag.
+
+The picker remembers the conversation and exact runtime shown in each row.
+If another view attaches or the process restarts while the menu is open,
+the choice fails. It never falls back to another terminal, starts a host
+or launches a new provider. To choose again, reopen the picker. It requires
+an interactive input and output terminal, including when used over SSH.
+
 ### Verify five-client project continuity
 
 Run the clients in order from Anvil through Forge, Ember, Frost and

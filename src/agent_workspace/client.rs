@@ -1,3 +1,5 @@
+mod live;
+
 use super::host::{peer_is_same_user, run};
 use super::model::*;
 use super::ownership::*;
@@ -376,11 +378,15 @@ pub fn run_embedded_if_requested() -> Option<i32> {
         return Some(0);
     }
     if flag == LIVE_SESSIONS_FLAG {
-        if args.next().is_some() {
-            eprintln!("Usage: {LIVE_SESSIONS_FLAG}");
-            return Some(2);
-        }
-        return Some(match print_live_sessions() {
+        let table = match args.next() {
+            None => false,
+            Some(flag) if flag == "--table" && args.next().is_none() => true,
+            _ => {
+                eprintln!("Usage: {LIVE_SESSIONS_FLAG} [--table]");
+                return Some(2);
+            }
+        };
+        return Some(match live::print(table) {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("Could not list live Workspace terminals: {error}");
@@ -389,15 +395,14 @@ pub fn run_embedded_if_requested() -> Option<i32> {
         });
     }
     if flag == REATTACH_FLAG {
-        let epoch = args
+        let target = args
             .next()
-            .and_then(|value| value.into_string().ok())
-            .and_then(|value| uuid::Uuid::parse_str(&value).ok());
-        let Some(epoch) = epoch.filter(|_| args.next().is_none()) else {
-            eprintln!("Usage: {REATTACH_FLAG} RUNTIME_EPOCH");
+            .and_then(|value| live::Target::parse(value.to_str()?));
+        let Some(target) = target.filter(|_| args.next().is_none()) else {
+            eprintln!("Usage: {REATTACH_FLAG} RUNTIME_EPOCH | --pick");
             return Some(2);
         };
-        return Some(match reattach_terminal(epoch) {
+        return Some(match reattach_terminal(target) {
             Ok(code) => code,
             Err(error) => {
                 eprintln!("\r\nWorkspace terminal could not be reattached: {error}\r");
@@ -575,9 +580,17 @@ pub(super) fn connect(
 
 struct RawTerminal {
     original: libc::termios,
+    action: libc::c_int,
 }
 impl RawTerminal {
-    fn enter() -> Result<Self, String> {
+    fn enter(discard_queued_input: bool) -> Result<Self, String> {
+        // Menu keystrokes, including the rest of a paste, must not cross
+        // the transition into the provider. Direct attachments keep typeahead.
+        let action = if discard_queued_input {
+            libc::TCSAFLUSH
+        } else {
+            libc::TCSANOW
+        };
         unsafe {
             let mut original: libc::termios = std::mem::zeroed();
             if libc::tcgetattr(0, &mut original) != 0 {
@@ -585,17 +598,17 @@ impl RawTerminal {
             }
             let mut raw = original;
             libc::cfmakeraw(&mut raw);
-            if libc::tcsetattr(0, libc::TCSANOW, &raw) != 0 {
+            if libc::tcsetattr(0, action, &raw) != 0 {
                 return Err(std::io::Error::last_os_error().to_string());
             }
-            Ok(Self { original })
+            Ok(Self { original, action })
         }
     }
 }
 impl Drop for RawTerminal {
     fn drop(&mut self) {
         unsafe {
-            libc::tcsetattr(0, libc::TCSANOW, &self.original);
+            libc::tcsetattr(0, self.action, &self.original);
         }
     }
 }
@@ -636,30 +649,27 @@ fn attach_owned_terminal(terminal: super::native::OwnedTerminalDescriptor) -> Re
     attach_request(request, client, cols, rows, false, true)
 }
 
-fn print_live_sessions() -> Result<(), String> {
-    let stream = connect(&Paths::locate()?, false, None)?;
-    let WorkspaceReply::LiveTerminals { sessions } =
-        command_request(stream, WorkspaceCommand::ListLiveTerminals)?
-    else {
-        return Err("Session host did not return live terminals".into());
-    };
-    let mut output = std::io::stdout().lock();
-    serde_json::to_writer_pretty(&mut output, &sessions).map_err(|error| error.to_string())?;
-    writeln!(output).map_err(|error| error.to_string())
-}
-
-fn reattach_terminal(epoch: uuid::Uuid) -> Result<i32, String> {
+fn reattach_terminal(target: live::Target) -> Result<i32, String> {
     if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
         return Err(
             "An interactive terminal is required. Use ssh -t for an SSH connection.".into(),
         );
     }
+    let (epoch, conversation) = match target {
+        live::Target::Exact(epoch) => (epoch, None),
+        live::Target::Pick => {
+            let Some((epoch, id)) = live::pick()? else {
+                return Ok(0);
+            };
+            (epoch, Some(id))
+        }
+    };
     let (cols, rows) = terminal_size();
     let client = uuid::Uuid::new_v4().to_string();
     let request = Request::Reattach {
         version: PROTOCOL_VERSION,
         epoch,
-        conversation: None,
+        conversation,
         client: client.clone(),
         cols,
         rows,
@@ -698,15 +708,23 @@ fn attach_request(
             Response::Error(error) => return Err(error),
             _ => return Err("Unexpected attachment response".into()),
         };
-    if let Request::Reattach { epoch, .. } = request {
+    let mut from_picker = false;
+    if let Request::Reattach {
+        epoch,
+        conversation,
+        ..
+    } = request
+    {
+        from_picker = conversation.is_some();
         if snapshot.epoch != epoch.to_string()
+            || conversation.as_ref().is_some_and(|id| id != &snapshot.id)
             || !snapshot.is_running_cli()
             || snapshot.state != RuntimeState::Attached
         {
             return Err("Session host did not attach the requested live runtime".into());
         }
     }
-    let raw = RawTerminal::enter()?;
+    let raw = RawTerminal::enter(from_picker)?;
     let mut stdout = std::io::stdout();
     stdout
         .write_all(&screen)

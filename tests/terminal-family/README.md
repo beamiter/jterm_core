@@ -280,7 +280,8 @@ Provide distinct binaries or symlinks named `anvil`, `forge`, `ember`,
 frontend binary (`tauri-terminal-lab`), not the separate PTY helper.
 Each executable takes a turn as the session host. All five clients write
 to the same live PTY in each run. The 25 handoffs cover all 20 ordered
-pairs. The original `four_frontends_transfer_one_live_terminal_without_restarting_it`
+pairs. Each final return to the host also checks the human-readable list
+and chooses the session by number. The original `four_frontends_transfer_one_live_terminal_without_restarting_it`
 test still works with a four-binary native build.
 The test checks exclusive input, output replay, session identity, runtime
 epoch, process continuity and shutdown. It launches a local provider fixture

@@ -570,7 +570,25 @@ fn transfer_between_frontends<const N: usize>(frontends: [&str; N], routes: [[us
             assert_eq!(live[0].epoch, original.epoch);
             assert_eq!(live[0].id, original.id);
             assert_eq!(live[0].state, RuntimeState::Running);
-            writer = resume(next);
+            // The final handoff returns to the host. Exercise each frontend's
+            // interactive picker once, in addition to exact-epoch attachment.
+            writer = if N == 5 && index + 1 == N {
+                let table = command(next)
+                    .args(["--jterm-live-sessions", "--table"])
+                    .output()
+                    .unwrap();
+                assert!(table.status.success(), "{next}: {:?}", table.stderr);
+                let text = String::from_utf8(table.stdout).unwrap();
+                assert!(text.contains(&original.epoch) && text.contains("detached"));
+                let mut cmd = command(next);
+                cmd.args(["--jterm-reattach", "--pick"]);
+                let mut menu = Terminal::spawn(cmd);
+                menu.wait_for("Choose a terminal");
+                menu.input(b"1\r");
+                menu
+            } else {
+                resume(next)
+            };
             writer.wait_for(&marker);
             assert_eq!(h.runtime().pid, original.pid);
             handoffs.insert((*app, next));
@@ -590,6 +608,131 @@ fn transfer_between_frontends<const N: usize>(frontends: [&str; N], routes: [[us
         assert!(!process_live(original.pid));
     }
     assert_eq!(handoffs.len(), frontends.len() * (frontends.len() - 1));
+}
+
+#[test]
+fn live_picker_transfers_the_reviewed_runtime_and_discards_menu_typeahead() {
+    let h = Harness::new();
+    let command = |args: &[&str]| {
+        let mut cmd = Command::new(host_executable());
+        cmd.args(args).env("JTERM_WORKSPACE_STATE_DIR", &h.state);
+        cmd
+    };
+    let table = || {
+        let listed = command(&["--jterm-live-sessions", "--table"])
+            .output()
+            .unwrap();
+        assert!(listed.status.success(), "{:?}", listed.stderr);
+        String::from_utf8(listed.stdout).unwrap()
+    };
+    let pick = || Terminal::spawn(command(&["--jterm-reattach", "--pick"]));
+    assert!(table().contains("No live Workspace terminals"));
+    let mut first = h.attach();
+    first.wait_for("READY");
+    let original = h.runtime();
+    let listed = table();
+    assert!(listed.contains(&original.epoch));
+    assert!(listed.contains(&h.session.title));
+    assert!(listed.contains("attached"));
+    let mut busy = pick();
+    busy.wait_for("No detached Workspace terminals");
+    assert_ne!(busy.wait_exit(), 0);
+    first.input(b"visible before handoff\n");
+    first.wait_for("REPLY:visible before handoff");
+    first.input(&[0x1d]);
+    assert_eq!(first.wait_exit(), 0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while h.runtime().state == RuntimeState::Attached {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(table().contains("detached"));
+
+    for cancel in [b"q".as_slice(), b"\x03", b"\x1b", b"\r"] {
+        let mut menu = pick();
+        menu.wait_for("Choose a terminal");
+        menu.input(cancel);
+        assert_eq!(menu.wait_exit(), 0);
+        assert_eq!(h.runtime().state, RuntimeState::Running);
+    }
+    let mut stale = pick();
+    stale.wait_for("Choose a terminal");
+    let mut concurrent = pick();
+    concurrent.wait_for("Choose a terminal");
+    let mut menu = pick();
+    menu.wait_for("Choose a terminal");
+    menu.wait_for(&h.session.title);
+    menu.wait_for(&original.epoch[..8]);
+    menu.input(b"9\r");
+    menu.wait_for("Invalid selection");
+    assert_eq!(h.runtime().state, RuntimeState::Running);
+    menu.input(b"2\x7f1\rmenu-input-must-not-arrive\r");
+    menu.wait_for("REPLY:visible before handoff");
+    concurrent.input(b"1\r");
+    concurrent.wait_for("attached to another terminal");
+    assert_ne!(concurrent.wait_exit(), 0);
+    menu.input(b"continued\n");
+    menu.wait_for("REPLY:continued");
+    assert!(!String::from_utf8_lossy(&menu.output).contains("menu-input-must-not-arrive"));
+    assert_eq!(h.runtime().pid, original.pid);
+    assert_eq!(h.runtime().epoch, original.epoch);
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        1
+    );
+    request(
+        &h.client(),
+        WorkspaceCommand::Stop {
+            id: original.id.clone(),
+        },
+    )
+    .unwrap();
+    menu.wait_exit();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while h.runtime().state.is_live() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // A replacement session with the same title and conversation cannot
+    // inherit an open menu's choice. Its runtime has a different epoch.
+    let mut replacement = h.attach();
+    replacement.wait_for("READY");
+    let next = h.runtime();
+    assert_eq!(next.id, original.id);
+    assert_ne!(next.epoch, original.epoch);
+    replacement.input(&[0x1d]);
+    assert_eq!(replacement.wait_exit(), 0);
+    stale.input(b"1\r");
+    stale.wait_for("No live provider terminal matches this runtime epoch");
+    assert_ne!(stale.wait_exit(), 0);
+    assert_eq!(h.runtime().epoch, next.epoch);
+    request(&h.client(), WorkspaceCommand::Stop { id: next.id }).unwrap();
+}
+
+#[test]
+fn live_picker_and_table_do_not_create_state_or_accept_ambiguous_arguments() {
+    let h = Harness::new();
+    let absent = h.root.join("missing");
+    for (args, code) in [
+        (vec!["--jterm-live-sessions", "--table"], 1),
+        (vec!["--jterm-live-sessions", "--table", "extra"], 2),
+        (vec!["--jterm-live-sessions", "--pick"], 2),
+        (vec!["--jterm-reattach", "--pick", "extra"], 2),
+        (vec!["--jterm-reattach", "--table"], 2),
+        (vec!["--jterm-reattach", "12345678"], 2),
+        (vec!["--jterm-reattach", "--pick"], 1),
+    ] {
+        let output = Command::new(host_executable())
+            .args(&args)
+            .env("JTERM_WORKSPACE_STATE_DIR", &absent)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        if args == ["--jterm-reattach", "--pick"] {
+            assert!(String::from_utf8_lossy(&output.stderr).contains("interactive terminal"));
+        }
+        assert!(!absent.exists());
+    }
 }
 
 #[test]
