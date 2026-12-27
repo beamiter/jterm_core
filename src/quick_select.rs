@@ -7,10 +7,12 @@
 //! the result, regardless of what later sources contain.
 use std::{collections::HashSet, ops::Range, sync::Arc};
 
+mod copy;
 mod location;
 mod pattern;
 mod tokens;
 mod trace;
+pub use copy::{copy_path, path_components, unique_lines, PathComponents};
 pub use location::{
     local_root, matches_endpoints, matches_location, FileReference, PositionGroup, PositionRange,
     SourceSpan,

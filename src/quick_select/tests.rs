@@ -405,3 +405,79 @@ fn an_ignored_grid_overflow_cannot_turn_a_prefix_into_a_candidate() {
     );
     assert!(scanner.exhausted() && scanner.limited());
 }
+
+#[test]
+fn copy_path_requires_a_path_and_a_complete_source_position_to_shorten_it() {
+    for (input, expected) in [
+        ("src/İtem.RS:9:4", "src/İtem.RS"),
+        (r"C:\My Files\主程序.cs(10,12)", r"C:\My Files\主程序.cs"),
+        ("src/one.rs#L2C3-L8C1", "src/one.rs"),
+        ("README.md#L7", "README.md"),
+        (
+            "sandbox:/mnt/data/图%20表.txt#L1",
+            "sandbox:/mnt/data/图%20表.txt",
+        ),
+        ("./lib.rs:0", "./lib.rs:0"),
+        ("./lib.rs:2:0", "./lib.rs:2:0"),
+        ("./lib.rs:7:1:2", "./lib.rs:7:1:2"),
+        ("./lib.rs#L7-L2", "./lib.rs#L7-L2"),
+        ("./lib.rs:4#L5", "./lib.rs:4#L5"),
+        ("./dir/", "./dir/"),
+    ] {
+        assert_eq!(copy_path("Path", input), Some(expected), "{input}");
+    }
+    assert_eq!(copy_path("Path", ""), None);
+    assert_eq!(copy_path("URL", "file:///src/main.rs#L2"), None);
+    assert_eq!(copy_path("Address", "127.0.0.1:42"), None);
+}
+
+#[test]
+fn copied_components_preserve_spelling_without_exporting_roots_or_fragment_paths() {
+    for (path, parent, name) in [
+        ("README.md", None, "README.md"),
+        ("/.env", Some("/"), ".env"),
+        ("C:/x.txt", Some("C:/"), "x.txt"),
+        (r"C:\目录/mixed.txt", Some(r"C:\目录"), "mixed.txt"),
+        (
+            r"\\server\share\src\one.cs",
+            Some(r"\\server\share\src"),
+            "one.cs",
+        ),
+        (
+            r"src/release\ notes\ v1.md",
+            Some("src"),
+            r"release\ notes\ v1.md",
+        ),
+        (r"C:\ hello.txt", Some("C:\\"), " hello.txt"),
+        (
+            "sandbox:/mnt/data/One%20Two.md#chapter/other.rs",
+            Some("sandbox:/mnt/data"),
+            "One%20Two.md",
+        ),
+    ] {
+        assert_eq!(
+            path_components(path),
+            Some(PathComponents { parent, name }),
+            "{path}"
+        );
+    }
+    for path in [
+        "",
+        "/",
+        "./",
+        "./.",
+        "../..",
+        "C:\\",
+        r"\\host\share",
+        "//host/share",
+        "//host//file",
+        "//host/../file",
+    ] {
+        assert_eq!(path_components(path), None, "{path}");
+    }
+    assert_eq!(
+        unique_lines(["İ.rs", "b.c", "İ.rs", "B.c", ""]),
+        Some("İ.rs\nb.c\nB.c".into())
+    );
+    assert_eq!(unique_lines(["", ""]), None);
+}
