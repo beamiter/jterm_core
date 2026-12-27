@@ -71,6 +71,40 @@ fn webp_still_matches_image_on_odd_sized_canvases() {
 }
 
 #[test]
+fn simple_lossless_preserves_alpha_even_when_the_hint_is_clear() {
+    // A tall image puts nonzero height bits in the same byte as the hint
+    // and the mandatory version. The seed makes the first alpha zero.
+    let mut bytes = still(3, 2049, true, 97);
+    assert_eq!(&bytes[12..16], b"VP8L");
+    assert_eq!(bytes[24], 0x12);
+    let expected = image::load_from_memory(&bytes).unwrap().to_rgba8();
+    assert_eq!(expected.as_raw()[3], 0);
+    let budget = expected.as_raw().len();
+    bytes[24] &= !0x10;
+    assert_eq!(decode(&bytes, budget).unwrap().rgba(), expected.as_raw());
+    assert!(decode(&bytes, budget - 1).is_none());
+    for end in 0..bytes.len() {
+        assert!(decode(&bytes[..end], budget).is_none(), "cut at {end}");
+    }
+
+    bytes[24] |= 0x20; // An unsupported VP8L version remains invalid.
+    assert!(decode(&bytes, budget).is_none());
+}
+
+#[test]
+fn extended_lossless_keeps_its_original_canvas_header() {
+    // At byte 24 a VP8X header stores canvas width, not an alpha hint.
+    let mut data = b"WEBP".to_vec();
+    chunk(&mut data, b"VP8X", &[0, 0, 0, 0, 4, 0, 0, 2, 0, 0]);
+    let simple = still(5, 3, false, 13);
+    data.extend_from_slice(&simple[12..]);
+    let mut extended = Vec::new();
+    chunk(&mut extended, b"RIFF", &data);
+    let expected = image::load_from_memory(&simple).unwrap().to_rgba8();
+    assert_eq!(decode(&extended, 60).unwrap().rgba(), expected.as_raw());
+}
+
+#[test]
 fn webp_preserves_compositing_loop_count_and_minimum_delay() {
     for alpha in [false, true] {
         for plays in [0, 1, 2, u16::MAX] {

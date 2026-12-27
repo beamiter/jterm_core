@@ -148,6 +148,17 @@ after any earlier `Background` clear, even across overlapping patches.
 The JPEG decoder borrows the compressed file and writes YCbCr and grayscale
 images directly into the final RGBA buffer.
 
+Simple lossless WebP (VP8L) stills decode directly into the retained RGBA
+buffer. The decoder preserves transparency even when the `alpha_is_used`
+hint is clear, as specified by [RFC 9649 §3.4](https://www.rfc-editor.org/rfc/rfc9649#section-3.4).
+For an opaque 4096 × 2048 still this avoids a 24 MiB packed RGB buffer.
+Run the encoder and decoder separately to measure peak RSS on Linux.
+
+```sh
+cargo run --locked --release --example webp_still -- encode opaque.webp
+cargo run --locked --release --example webp_still -- measure opaque.webp
+```
+
 In-process video uses a single
 fixed-size VP8 track, BT.601 studio-range YUV and increasing presentation
 timestamps. WebM requires finite elements and unlaced SimpleBlocks.

@@ -6,7 +6,7 @@ pub use jterm_engine::terminal::{
     InlineRaster, RasterSample, Terminal, MAX_MEDIA_BYTES, MAX_MEDIA_DIMENSION, MAX_MEDIA_FRAMES,
     MAX_MEDIA_PIXELS_BYTES,
 };
-use std::{io::Cursor, time::Duration};
+use std::time::Duration;
 use zune_jpeg::{
     zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
     JpegDecoder,
@@ -16,6 +16,7 @@ mod apng;
 mod gif_animation;
 mod video;
 mod webm;
+mod webp_input;
 
 /// Enable direct Kitty graphics, SIXEL and inline OSC 1337 File on a new terminal.
 /// The caller can instead enable any one of these protocols independently.
@@ -113,7 +114,7 @@ fn webp(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // for a shorter, complete one. Require all bytes promised by RIFF.
     let size = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
     let bytes = bytes.get(..size.checked_add(8)?)?;
-    let mut decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
+    let mut decoder = WebPDecoder::new(webp_input::rgba_reader(bytes)).ok()?;
     decoder.set_memory_limit(image_limits().max_alloc?.try_into().ok()?);
     let (w, h) = decoder.dimensions();
     let limit = frame_limit((w, h), budget)?;
@@ -140,7 +141,7 @@ fn webp(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         let delay = if animated {
             decoder.read_frame(rgba.get_mut(..len)?).ok()?
         } else {
-            // A lossless RGB still needs a temporary RGBA canvas. Wait
+            // An extended lossless RGB still may use an RGBA canvas. Wait
             // until the decoder releases it before expanding the result.
             decoder.read_image(&mut rgba).ok()?;
             rgba.reserve_exact(rgba_len.checked_sub(len)?);
