@@ -3,6 +3,10 @@
 
 From crates/jterm_gtk_view, run
     /usr/bin/python3 tests/search_results_native.py /path/to/anvil /path/to/forge
+    /usr/bin/python3 tests/search_results_native.py --mode unified /path/to/anvil /path/to/forge
+
+The default Block scenario covers list recycling and input. Unified also
+checks that the clicked matching line itself reached the visible viewport.
 
 Supply one or both built GUI binaries. On Linux this needs Xvfb, xvfb-run,
 xauth, dbus-run-session, xdotool, xclip, python3-gi, gir1.2-atspi-2.0 and
@@ -68,9 +72,9 @@ def private_host(binary, wait_for):
                     host.kill()
 
 
-def exercise(binary):
+def exercise(binary, mode):
     from native import Atspi, GLib, accessible_text, application_nodes, start_accessibility, wait_for
-    from native_jsh import application, send, shared_screen, window_for, xdotool
+    from native_jsh import application, send, shared_screen, wait_text, window_for, xdotool
 
     binary = Path(binary)
     root = Path.home()
@@ -82,7 +86,7 @@ def exercise(binary):
     shell.write_text(SHELL)
     shell.chmod(0o700)
     config = root / f'{binary.name}.toml'
-    config.write_text(f'shell = {json.dumps(str(shell))}\nterminal_mode = "block"\n'
+    config.write_text(f'shell = {json.dumps(str(shell))}\nterminal_mode = "{mode}"\n'
                       'sidebar_visible = false\nagent_workspace_enabled = false\n'
                       'eva_companion_enabled = false\njsh_update_check = "never"\n')
     config.chmod(0o600)
@@ -146,17 +150,18 @@ def exercise(binary):
         wait_for('completed fixture', (root / 'done').exists)
         key('ctrl+shift+g')
         entry = wait_for('search query focus', focused_entry)
-        status = wait_for('result count', lambda: next((n for n in shown()
-                          if n.get_role() == Atspi.Role.STATUS_BAR and n.get_text_iface()), None))
+        # Unified also exposes a live/reading-history status bar.
+        statuses = [n for n in shown() if n.get_role() == Atspi.Role.STATUS_BAR
+                    and n.get_text_iface()]
 
         def search(query, count):
             key('ctrl+a')
             xdotool('type', '--clearmodifiers', '--delay', '2', '--', query)
             start = time.monotonic()
             wait_for(f'{count} results for {query!r}', lambda:
-                     f'1 of {count} ' in (accessible_text(status) or status.get_name()))
+                     any(f'1 of {count} ' in (accessible_text(n) or n.get_name()) for n in statuses))
             unit = 'result' if count == 1 else 'results'
-            print(f'{binary.name}: {count} {unit} after {(time.monotonic() - start) * 1000:.0f} ms')
+            print(f'{binary.name} {mode}: {count} {unit} after {(time.monotonic() - start) * 1000:.0f} ms')
 
         search('needle', 500)
         key('ctrl+End')
@@ -167,6 +172,14 @@ def exercise(binary):
         search('needle-0009', 1)
         copy(9)
         search('needle', 500)
+        # Continuous review jumps to the current row and advances exactly
+        # once, leaving the keyboard in the query and the PTY untouched.
+        key('ctrl+Home', 'shift+Return')
+        wait_for('query focus after review', focused_entry)
+        copy(1)
+        if mode == 'unified':
+            wait_for('first reviewed line in the background', lambda: ROW.format(index=0) in
+                     accessible_text(shared_screen(pid, Atspi.StateType.SHOWING)))
         key('ctrl+End')
         point(wait_for('penultimate bookmark', lambda: bookmark(498, False)), click=True)
         wait_for('bookmark updated its sibling', lambda: bookmark(499, True))
@@ -182,12 +195,16 @@ def exercise(binary):
             raise AssertionError(f'Query changed to {accessible_text(entry)!r}')
         point(wait_for('jump to another row', lambda: open_button(498)), click=True)
         wait_for('focus restored to terminal', lambda: shared_screen(pid))
+        if mode == 'unified':
+            # 499 was selected by keyboard. A click on 498 must show that
+            # exact row, hundreds of lines away from both heading and tail.
+            wait_text(pid, ROW.format(index=498))
         send('deliberate')
         receipt = root / 'receipt'
         wait_for('deliberate input', lambda: receipt.exists() and receipt.stat().st_size)
         if receipt.read_bytes() != b'deliberate':
             raise AssertionError(f'Unexpected PTY input {receipt.read_bytes()!r}')
-        print(f'{binary.name}: 500 results, repeated jumps, exact copy, bookmark sync and PTY passed')
+        print(f'{binary.name} {mode}: 500 results, review, exact copy, bookmark sync and PTY passed')
 
 
 @contextmanager
@@ -209,6 +226,7 @@ def private_home():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=('block', 'unified'), default='block')
     parser.add_argument('binaries', nargs='+', type=Path)
     args = parser.parse_args()
     binaries = [path.absolute() for path in args.binaries]
@@ -240,7 +258,7 @@ def main():
             result = subprocess.run([
                 'xvfb-run', '-a', '-s', '-screen 0 1600x900x24 -nolisten tcp -noreset',
                 'dbus-run-session', '--', sys.executable, '-B', '-s', '-u', '-c',
-                'import sys, search_results_native as test; test.exercise(sys.argv[1])', binary,
+                'import sys, search_results_native as test; test.exercise(*sys.argv[1:])', binary, args.mode,
             ], cwd=Path(__file__).resolve().parent, env=env)
             if result.returncode:
                 raise SystemExit(result.returncode)
