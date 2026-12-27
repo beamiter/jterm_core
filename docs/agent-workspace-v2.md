@@ -81,6 +81,13 @@ with an active API submission. The host checks those requests against the
 owner process and kernel lease before reclaiming abandoned work. Idle
 conversations require no entries in this index.
 
+Loading a saved API chat restores up to 100 messages in complete pairs
+within a 1 MiB text budget. The host checks for one more indexed message
+than the restored window contains, so it need not count a long transcript
+on each restore or draft edit. An imported truncation marker still reports
+older history. Saving checks the original pairs for overlap before appending
+new messages, even if the visible snapshot omitted an invalid pair.
+
 `Search` returns at most 100 hits, scans at most 4096 candidate records per
 page, and reports coverage and pending work. Background backfill processes up
 to 64 conversation records and 64 messages in one transaction. Search and

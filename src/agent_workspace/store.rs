@@ -701,6 +701,12 @@ impl Store {
     }
 
     pub fn load(&self, id: &ConversationId) -> Result<StoredChat, String> {
+        self.load_with_history(id).map(|(chat, _)| chat)
+    }
+
+    // SaveChat checks overlap against the original pairs. Snapshot validation
+    // can omit malformed or oversized turns, so keep that window separately.
+    fn load_with_history(&self, id: &ConversationId) -> Result<(StoredChat, Vec<Turn>), String> {
         let (numeric,row_json,revision,draft_revision,epoch,draft,template,truncated):(i64,String,i64,i64,i64,String,String,bool)=self.db.query_row("SELECT numeric_id,row_json,revision,draft_revision,epoch,draft,template,history_truncated FROM conversations WHERE id=?1",[&id.0],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(err)?;
         let row: WorkspaceRow = serde_json::from_str(&row_json).map_err(err)?;
         if row.kind != ConversationKind::Api {
@@ -708,26 +714,18 @@ impl Store {
                 "CLI history remains in its provider; open the terminal to continue".into(),
             );
         }
-        let messages = self.history(id, None, 100)?;
-        let turns: Vec<_> = messages
-            .iter()
+        let turns: Vec<_> = self
+            .history(id, None, 100)?
+            .into_iter()
             .map(|m| Turn {
                 role: if m.role == "user" {
                     Role::User
                 } else {
                     Role::Assistant
                 },
-                text: m.text.clone(),
+                text: m.text,
             })
             .collect();
-        let count: i64 = self
-            .db
-            .query_row(
-                "SELECT COUNT(*) FROM messages WHERE conversation_id=?1",
-                [&id.0],
-                |r| r.get(0),
-            )
-            .map_err(err)?;
         let previous = if template.is_empty() {
             None
         } else {
@@ -765,13 +763,25 @@ impl Store {
             view_draft,
         )
         .with_history_truncated(truncated);
-        let has_older = count as usize > chat.turns().len() || chat.history_truncated();
+        // Count only far enough to detect one more message than the final
+        // window represents. The conversation/sequence index covers this
+        // probe even when byte limits or incomplete pairs shorten the page.
+        let has_older = chat.history_truncated()
+            || self
+                .db
+                .prepare_cached(
+                    "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?1
+                                   LIMIT 1 OFFSET ?2)",
+                )
+                .map_err(err)?
+                .query_row(params![id.0, chat.turns().len()], |r| r.get::<_, bool>(0))
+                .map_err(err)?;
         let snapshot_json = ConversationSnapshot::from_chats(numeric, vec![chat])
             .ok_or("Invalid stored conversation")?
             .to_json()
             .map_err(err)?;
         let read_position=self.db.query_row("SELECT view,position,updated_at_ms FROM read_positions WHERE conversation_id=?1 ORDER BY updated_at_ms DESC LIMIT 1",[&id.0],|r|Ok(ReadPosition{view:r.get(0)?,position:r.get(1)?,updated_at_ms:r.get::<_,i64>(2)? as u64})).optional().map_err(err)?;
-        Ok(StoredChat {
+        let stored = StoredChat {
             background_api_supported: true,
             api_job: api_job.map(Box::new),
             row,
@@ -781,7 +791,8 @@ impl Store {
             snapshot_json,
             has_older,
             read_position,
-        })
+        };
+        Ok((stored, turns))
     }
 
     fn history(
@@ -790,7 +801,13 @@ impl Store {
         before: Option<u64>,
         limit: usize,
     ) -> Result<Vec<StoredMessage>, String> {
-        let mut stmt=self.db.prepare("SELECT sequence,role,body FROM messages WHERE conversation_id=?1 AND sequence<?2 ORDER BY sequence DESC LIMIT ?3").map_err(err)?;
+        let mut stmt = self
+            .db
+            .prepare_cached(
+                "SELECT sequence,role,body FROM messages
+                 WHERE conversation_id=?1 AND sequence<?2 ORDER BY sequence DESC LIMIT ?3",
+            )
+            .map_err(err)?;
         let result = stmt
             .query_map(
                 params![
@@ -842,7 +859,12 @@ impl Store {
             return Err("SaveChat requires exactly one conversation".into());
         }
         let chat = &incoming.chats()[0];
-        let current = self.load(id)?;
+        let (
+            StoredChat {
+                mut row, revision, ..
+            },
+            old_turns,
+        ) = self.load_with_history(id)?;
         let expected_numeric = self
             .db
             .query_row(
@@ -855,24 +877,12 @@ impl Store {
         if chat.id() != expected_numeric {
             return Err("SaveChat snapshot belongs to a different conversation".into());
         }
-        if current.revision != expected {
+        if revision != expected {
             return Err("Conversation revision conflict: reload before saving; local changes were not overwritten".into());
         }
         self.ensure_idle(id)?;
-        let old = self.history(id, None, 100)?;
-        let old_turns: Vec<_> = old
-            .iter()
-            .map(|m| Turn {
-                role: if m.role == "user" {
-                    Role::User
-                } else {
-                    Role::Assistant
-                },
-                text: m.text.clone(),
-            })
-            .collect();
         let overlap = overlap_pairs(&old_turns, chat.turns())?;
-        let mut row = current.row;
+        drop(old_turns);
         row.title = chat.title().into();
         row.archived = chat.archived();
         row.preview = last_preview(chat.turns());
@@ -1378,6 +1388,7 @@ mod tests {
             })
             .unwrap();
             c = s.load(&c.row.id).unwrap();
+            assert_eq!(c.has_older, i >= 50);
         }
         assert!(c.has_older);
         assert_eq!(
@@ -1397,6 +1408,127 @@ mod tests {
         drop(s);
         std::fs::remove_dir_all(p.state).unwrap();
     }
+    #[test]
+    #[ignore = "SQLite chat window load and save benchmark with up to 100,000 messages"]
+    fn chat_window_benchmark() {
+        use std::time::Instant;
+        let (mut s, paths) = store();
+        for count in [2, 100, 2048, 10_000, 100_000] {
+            let id = create(&mut s).row.id;
+            // Include the real indexes and triggers, but time only the
+            // steady-state window reads and saves after one warm-up.
+            s.db.execute(
+                "WITH RECURSIVE n(i) AS (
+                     VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?2
+                 )
+                 INSERT INTO messages(conversation_id,role,body)
+                 SELECT ?1,CASE i%2 WHEN 1 THEN 'user' ELSE 'assistant' END,
+                        printf('%032d',i) FROM n ORDER BY i",
+                params![id.0, count],
+            )
+            .unwrap();
+            let initial = s.load(&id).unwrap();
+            assert_eq!(initial.has_older, count > 100);
+            let snapshot = ConversationSnapshot::from_json(&initial.snapshot_json).unwrap();
+            assert_eq!(snapshot.turns().len(), count.min(100) as usize);
+            assert_eq!(
+                snapshot.turns().last().unwrap().text,
+                format!("{count:032}")
+            );
+            let mut loads = Vec::new();
+            let mut saves = Vec::new();
+            for round in 0..=15 {
+                let start = Instant::now();
+                let current = s.load(&id).unwrap();
+                let load = start.elapsed();
+                let start = Instant::now();
+                let reply = s
+                    .save(&id, current.revision, &current.snapshot_json)
+                    .unwrap();
+                let save = start.elapsed();
+                let WorkspaceReply::Chat { chat } = reply else {
+                    panic!("expected the saved chat");
+                };
+                assert_eq!(chat.snapshot_json, initial.snapshot_json);
+                assert_eq!(chat.has_older, initial.has_older);
+                assert_eq!(chat.revision, current.revision + 1);
+                if round != 0 {
+                    loads.push(load);
+                    saves.push(save);
+                }
+            }
+            loads.sort_unstable();
+            saves.sort_unstable();
+            println!("messages={count} load={:?} save={:?}", loads[7], saves[7]);
+        }
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn older_messages_follow_the_byte_limited_window_and_import_marker() {
+        let (mut s, paths) = store();
+        let id = create(&mut s).row.id;
+        let other = create(&mut s).row.id;
+        // Two pairs fill exactly one MiB. The next pair moves the oldest
+        // exchange to history even though the window has fewer than 100 rows.
+        let body = "x".repeat(256 * 1024);
+        for pair in 0..3 {
+            s.db.execute(
+                "INSERT INTO messages(conversation_id,role,body)
+                 VALUES(?1,'user',?2),(?1,'assistant',?2)",
+                params![id.0, body],
+            )
+            .unwrap();
+            let loaded = s.load(&id).unwrap();
+            assert_eq!(loaded.has_older, pair == 2);
+            let snapshot = ConversationSnapshot::from_json(&loaded.snapshot_json).unwrap();
+            assert_eq!(snapshot.turns().len(), (pair + 1).min(2) * 2);
+            assert!(!snapshot.active_chat().unwrap().history_truncated());
+        }
+        assert!(!s.load(&other).unwrap().has_older);
+        s.db.execute(
+            "UPDATE conversations SET history_truncated=1 WHERE id=?1",
+            [&other.0],
+        )
+        .unwrap();
+        assert!(s.load(&other).unwrap().has_older);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn save_checks_the_original_window_when_snapshot_validation_omits_a_pair() {
+        let (mut s, paths) = store();
+        let id = create(&mut s).row.id;
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body)
+             VALUES(?1,'user','first'),(?1,'assistant','answer'),(?1,'user','pending')",
+            [&id.0],
+        )
+        .unwrap();
+        // The unmatched user row is outside the visible pair count.
+        let partial = s.load(&id).unwrap();
+        assert!(partial.has_older);
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body) VALUES(?1,'assistant','   ')",
+            [&id.0],
+        )
+        .unwrap();
+        let loaded = s.load(&id).unwrap();
+        let snapshot = ConversationSnapshot::from_json(&loaded.snapshot_json).unwrap();
+        assert_eq!(snapshot.turns().len(), 2);
+        assert!(snapshot.active_chat().unwrap().history_truncated());
+        let error = s
+            .save(&id, loaded.revision, &loaded.snapshot_json)
+            .unwrap_err();
+        assert!(error.contains("History conflict"), "{error}");
+        assert_eq!(s.load(&id).unwrap().revision, loaded.revision);
+        assert_eq!(s.history(&id, None, 100).unwrap().len(), 4);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
     #[test]
     fn wrong_receipt_draft_and_wrong_conversation_snapshot_are_rejected() {
         let (mut s, p) = store();
