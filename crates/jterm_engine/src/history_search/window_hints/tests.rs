@@ -307,6 +307,45 @@ fn packed_byte_filter_matches_every_bit_pattern_at_every_position() {
 }
 
 #[test]
+fn long_byte_filter_preserves_each_lane_and_partial_tail() {
+    let check = |bytes: &[u8]| {
+        let mut expected = [0u64; BYTE_WORDS];
+        for &byte in bytes {
+            expected[usize::from(byte / 64)] |= 1 << (byte % 64);
+        }
+        let mut entry = Entry::default();
+        entry.index_short_bytes(bytes);
+        assert_eq!(entry.bits[..BYTE_WORDS], expected);
+    };
+
+    // Populate both halves of the lookup table with all the byte's
+    // one-bit neighbors. None of them can stand in for the byte itself.
+    let mut bytes = vec![0; 4096 + 32];
+    for byte in 0..=u8::MAX {
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = byte ^ (1 << (i % 8));
+        }
+        check(&bytes);
+        let lane = usize::from(byte % 32);
+        bytes[4096 + lane] = byte;
+        check(&bytes[..4096 + lane + 1]);
+        check(&bytes);
+    }
+
+    // Vary the input address, table density and all 32 tail lengths.
+    let mut state = 7u32;
+    for mask in [0x07, 0x3f, 0x7f, 0xff] {
+        for byte in &mut bytes {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            *byte = (state >> 24) as u8 & mask;
+        }
+        for start in 0..=33 {
+            check(&bytes[start..]);
+        }
+    }
+}
+
+#[test]
 fn short_filter_covers_all_two_byte_leads_without_aliasing_ascii() {
     for code in 0xa0..=0x7ff {
         let ch = char::from_u32(code).unwrap();

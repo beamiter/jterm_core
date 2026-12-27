@@ -4,6 +4,9 @@
 use super::SEARCH_ROWS;
 use std::sync::Mutex;
 
+#[cfg(target_arch = "x86_64")]
+mod byte_set_avx2;
+
 const SLOTS: usize = 512;
 const PAGE: usize = 16;
 type Page = Box<[Entry; PAGE]>;
@@ -289,6 +292,14 @@ impl Entry {
     }
 
     fn index_short_bytes(&mut self, text: &[u8]) {
+        // A small window can spend more time building the lookup tables
+        // than it saves on duplicate bytes.
+        #[cfg(target_arch = "x86_64")]
+        if text.len() >= 4096 && is_x86_feature_detected!("avx2") {
+            // SAFETY: The CPU check above covers all vector instructions.
+            self.install_bytes(unsafe { byte_set_avx2::collect(text) });
+            return;
+        }
         let mut flags = [0u8; 256];
         Self::mark_bytes(&mut flags, text);
         self.pack_bytes(&flags);

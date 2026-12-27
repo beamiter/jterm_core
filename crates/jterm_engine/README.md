@@ -106,7 +106,10 @@ because 0xA9 is absent, even though both characters start with 0xC3.
 When all bytes are present, their order still needs to be checked.
 Repeated rows can share the work of indexing their common suffixes.
 The first short miss on a densely sampled window spends extra time
-collecting the byte set. Later searches can reuse it even after a
+collecting the byte set. On x86-64 with AVX2, the collector checks 32
+bytes at once for windows of at least 4096 bytes and skips stores for
+bytes seen in previous blocks. Shorter windows and other CPUs use the
+scalar collector. Later searches can reuse the same byte set even after a
 switch to longer queries or a change from samples to trigrams. Four
 words of the sample or trigram filter fold into the remaining words
 to keep the 512 entries within 104 KiB. The index stores no queries
