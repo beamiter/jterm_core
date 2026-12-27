@@ -825,6 +825,34 @@ can miss intermediate wheel frames. This probe uses the long-history
 scope and leaves scrollbar dragging, session boundaries and the
 post-append Page Down and input checks to the full CLI suite.
 
+### Terminal Find and active highlights
+
+On Ember and Frost, verify that a Find jump shows the selected text and
+that the query field keeps navigation keys out of a running program.
+
+```sh
+python3 scripts/native-terminal-find-smoke.py ember block \
+  --binary ../ember/target/release/ember --output /tmp/ember-find
+python3 scripts/native-terminal-find-smoke.py frost chat \
+  --binary ../frost/target/release/frost --output /tmp/frost-find
+```
+
+The private Xvfb check also accepts `unified`, `shell` (alias `vte`),
+`--workload plain` and `--lines 100000`. Its default fixture prints
+4,096 mixed rows. Four include the query and one includes it twice.
+The test decodes each target row and samples the orange background on the requested occurrence. A row
+number alone cannot show whether a search bar covers the hit or which
+occurrence is active. The color checks use the default theme and the
+probe's fixed window size.
+
+The test covers first and last, forward and reverse row jumps, repeated
+matches, wraparound, an append of 24 rows and three rapid F3 presses.
+After Escape it requires the child to receive exactly one plain `k`.
+Each settled step saves a PNG and records the row position and observed
+highlight under `find.steps` in `result.json`. The settling time includes
+a second confirming frame. The dedicated `terminal-find` scope leaves
+paging, wheel, scrollbar and session-boundary tests to the CLI suite.
+
 ### After an idle interval
 
 A new discrete wheel gesture begins with up to 8.333 ms of the analytic

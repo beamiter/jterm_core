@@ -35,6 +35,7 @@ next_row = 0
 mark_edge = os.environ.get('CLI_READING_EDGE') == '1'
 workload = os.environ.get('CLI_READING_WORKLOAD', 'plain')
 heading = os.environ.get('CLI_READING_HEADING', '')
+labels = json.loads(os.environ.get('CLI_READING_LABELS', '{}'))
 mixed = ('编译 ./源/a.rs:42:11', '日志 👩🏽‍💻 é终端', 'read ./logs/session.log:24')
 bars = {}
 def bar(number):
@@ -62,6 +63,8 @@ def rows(count):
             if mark_edge and next_row == 0 and number == end - 1:
                 out.append('\033[38;2;67;233;143m▀▀')
             label = mixed[number % len(mixed)] if workload == 'mixed' else 'continuous session history'
+            if labels and next_row == 0:
+                label = labels.get(str(end - number), label)
             out.append('\033[0m ROW %04d %s\r\n' % (number, label))
         if start + 1024 < end:
             sys.stdout.write(''.join(out))
@@ -304,7 +307,8 @@ def adopt_fixture_helpers(result):
     """Only a standalone probe may take ownership of all newly adopted children."""
     scripts = Path(__file__).resolve().parent
     drivers = ('native-cli-reading-smoke.py', 'native-long-history-smoke.py',
-               'native-transcript-canvas-smoke.py', 'native-reader-transition-smoke.py')
+               'native-transcript-canvas-smoke.py', 'native-reader-transition-smoke.py',
+               'native-terminal-find-smoke.py')
     if Path(sys.argv[0]).resolve() not in {scripts / name for name in drivers}:
         raise RuntimeError('run the native probe in a dedicated process')
     helper = runpy.run_path(str(scripts / 'terminal-performance/native-resource-processes.py'))
@@ -425,6 +429,8 @@ def run_probe(args, *, long_history=False, reader_test=None):
     env['CLI_READING_WORKLOAD'] = args.workload
     if reader_test is not None:
         env['CLI_READING_HEADING'] = reader_test.heading
+        if getattr(reader_test, 'labels', None):
+            env['CLI_READING_LABELS'] = json.dumps(reader_test.labels)
     env['CLI_READING_EDGE'] = '1' if long_history else '0'
     if args.session_scope:
         env['CLI_READING_SESSION_SCOPE'] = '1'
@@ -688,7 +694,11 @@ def run_probe(args, *, long_history=False, reader_test=None):
             initial = rows('initial')
         assert initial[-1]['id'] == (initial_lines - 1) % 1024, 'starts at live edge'
         if reader_test is not None:
-            reader_test.check(result, capture, decode, rows, xdo)
+            # A dedicated Find driver consumes its own append and input
+            # checks. Ordinary reader hooks continue with the same suite.
+            if reader_test.check(result, capture, decode, rows, xdo) is True:
+                result['status'] = 'pass'
+                return result
         before, after = sample_motion('page-up', lambda: xdo('key', '--clearmodifiers', 'Prior'))
         result['page_overlap_ids'] = page_overlap(before, after)
         assert result['page_overlap_ids'], 'page-up needs a complete marker in both views'

@@ -208,6 +208,7 @@ jobs:
           /usr/bin/python3 -B scripts/test-native-quick-select-smoke.py
           /usr/bin/python3 -B scripts/test-native-quick-select-hold-smoke.py
           /usr/bin/python3 -B scripts/test-native-reader-transition-smoke.py
+          /usr/bin/python3 -B scripts/test-native-terminal-find-smoke.py
           /usr/bin/python3 -B scripts/test-native-codex-sidebar-cold-edit.py
           /usr/bin/python3 -B scripts/test-native-codex-burst-smoke.py
       - name: Test independent engine with its own lockfile
