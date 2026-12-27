@@ -308,6 +308,24 @@ def main(argv=None, *, long_history=False):
     return run_probe(args, long_history=long_history)
 
 
+def fixture_environment(out):
+    """Use a fixed shell and private workbench for the color and row probes."""
+    # A caller's NO_COLOR or custom prompt can erase the jsh readiness
+    # marker. Keep only the executable and graphics paths, as in Quick Select.
+    env = {key: os.environ[key] for key in ('LD_LIBRARY_PATH', 'VK_DRIVER_FILES')
+           if key in os.environ}
+    home = out / 'home'
+    env.update(PATH=os.environ.get('PATH', os.defpath), HOME=str(home), USER='Test',
+               XDG_CONFIG_HOME=str(home / '.config'), XDG_DATA_HOME=str(home / '.local/share'),
+               XDG_STATE_HOME=str(home / '.local/state'), XDG_CACHE_HOME=str(home / '.cache'),
+               XDG_RUNTIME_DIR=str(out / 'runtime'), XDG_SESSION_TYPE='x11',
+               JTERM_WORKSPACE_STATE_DIR=str(out / 'workspace'), CLI_READING_PROBE=str(out),
+               SHELL='/bin/bash', LANG='C.UTF-8', TERM='xterm-256color',
+               LIBGL_ALWAYS_SOFTWARE='1', GDK_BACKEND='x11', GSK_RENDERER='cairo',
+               ICED_BACKEND='tiny-skia', RUST_LOG='warn')
+    return env
+
+
 def run_probe(args, *, long_history=False):
     """Run native input/pixel checks, with an explicit limited long-history scope."""
     initial_lines = args.lines if long_history else 220
@@ -339,22 +357,13 @@ def run_probe(args, *, long_history=False):
     os.mkfifo(out / 'control')
     for name in ['.bashrc', '.bash_profile']:
         (task_home / name).write_text(PROFILE)
-    env = os.environ.copy()
+    env = fixture_environment(out)
     if args.app == 'aether':
-        env.update(AETHER_STARTUP=args.mode, USER='Test', WEBKIT_DISABLE_DMABUF_RENDERER='1')
-        if not shutil.which('jsh', path=env.get('PATH')):
+        env.update(AETHER_STARTUP=args.mode, WEBKIT_DISABLE_DMABUF_RENDERER='1')
+        if not shutil.which('jsh', path=env['PATH']):
             raise RuntimeError('Aether Block and Chat checks require jsh on PATH')
     if args.provider == 'codex':
         env['JTERM_AGENT_SCROLLBACK'] = '1'
-    for key in ['DISPLAY', 'WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS']:
-        env.pop(key, None)
-    env.update(HOME=str(task_home), XDG_CONFIG_HOME=str(task_home / '.config'),
-               XDG_DATA_HOME=str(task_home / '.local/share'),
-               XDG_STATE_HOME=str(task_home / '.local/state'),
-               XDG_CACHE_HOME=str(task_home / '.cache'), XDG_RUNTIME_DIR=str(runtime),
-               CLI_READING_PROBE=str(out), SHELL='/bin/bash', LANG='C.UTF-8',
-               LIBGL_ALWAYS_SOFTWARE='1', GDK_BACKEND='x11', GSK_RENDERER='cairo',
-               ICED_BACKEND='tiny-skia', RUST_LOG='warn')
     env['CLI_READING_INITIAL_LINES'] = str(initial_lines)
     env['CLI_READING_EDGE'] = '1' if long_history else '0'
     if args.session_scope:
@@ -362,7 +371,7 @@ def run_probe(args, *, long_history=False):
     # Make discovery possible before the frontend prepares the child's PATH
     # shim. A shell profile must not accidentally prepend the fixture again
     # above that shim and bypass the integration being tested.
-    env['PATH'] = str(out / 'bin') + os.pathsep + env.get('PATH', '')
+    env['PATH'] = str(out / 'bin') + os.pathsep + env['PATH']
     config_dir = Path(env['XDG_CONFIG_HOME']) / args.app
     config_dir.mkdir(parents=True)
     if args.app == 'aether':
@@ -551,7 +560,7 @@ def run_probe(args, *, long_history=False):
         # The readiness probe briefly becomes the only X client. Keep its
         # disconnect from resetting the display while the frontend starts.
         server = subprocess.Popen(['Xvfb', '-noreset', '-displayfd', '1', '-screen', '0', '1280x900x24',
-                                   '-nolisten', 'tcp'], stdout=subprocess.PIPE, stderr=log, text=True)
+                                   '-nolisten', 'tcp'], env=env, stdout=subprocess.PIPE, stderr=log, text=True)
         processes.append(server)
         assert select.select([server.stdout], [], [], 10)[0], 'Xvfb readiness'
         number = server.stdout.readline().strip()

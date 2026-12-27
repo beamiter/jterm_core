@@ -19,6 +19,22 @@ probe = runpy.run_path(str(Path(__file__).with_name('native-cli-reading-smoke.py
 
 
 class ReadingTests(unittest.TestCase):
+    def test_prompt_and_fixture_state_are_independent_of_the_calling_shell(self):
+        inherited = dict(PATH='/bin:/fixture', LD_LIBRARY_PATH='/libs', VK_DRIVER_FILES='/vk.json',
+                         NO_COLOR='1', CONDA_DEFAULT_ENV='base', PS1='custom', TERM='dumb',
+                         XAUTHORITY='external', DISPLAY=':51', WAYLAND_DISPLAY='wayland-7',
+                         CLI_READING_SESSION_SCOPE='1', JTERM_WORKSPACE_STATE_DIR='/external')
+        with patch.dict(os.environ, inherited, clear=True):
+            env = probe['fixture_environment'](Path('/test run'))
+        for key in ('PATH', 'LD_LIBRARY_PATH', 'VK_DRIVER_FILES'):
+            self.assertEqual(env[key], inherited[key])
+        self.assertEqual(env['TERM'], 'xterm-256color')
+        self.assertEqual(env['HOME'], '/test run/home')
+        self.assertEqual(env['JTERM_WORKSPACE_STATE_DIR'], '/test run/workspace')
+        for key in ('NO_COLOR', 'CONDA_DEFAULT_ENV', 'PS1', 'XAUTHORITY', 'DISPLAY',
+                    'WAYLAND_DISPLAY', 'CLI_READING_SESSION_SCOPE'):
+            self.assertNotIn(key, env)
+
     def test_canvas_ignores_blended_edges_but_detects_a_one_pixel_shift(self):
         canvas = runpy.run_path(str(Path(__file__).with_name('native-transcript-canvas-smoke.py')))
         mask = canvas['marker_pixels_rgb']
