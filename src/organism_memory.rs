@@ -5920,19 +5920,38 @@ mod tests {
             .unwrap()
             .parse()
             .unwrap();
+        let path = PathBuf::from(path);
         for index in 0..count {
-            transact(
-                Path::new(&path),
-                &event(
-                    1_000 + u64::from(index),
-                    70_000,
-                    &repo,
-                    CommandKind::BuildOrTest,
-                    Some(1),
-                ),
-            )
-            .unwrap();
+            let delta = event(
+                1_000 + u64::from(index),
+                70_000,
+                &repo,
+                CommandKind::BuildOrTest,
+                Some(1),
+            );
+            // Exercise the real retention and acknowledgement path. A busy
+            // lock can delay a flush. Retrying the queue must neither lose a
+            // delta nor re-enqueue one whose publication already succeeded.
+            match enqueue_event_with_scheduler(path.clone(), &delta, |_| Ok(())) {
+                EventEnqueue::Retained(result) => result.unwrap(),
+                EventEnqueue::Rejected(error) => panic!("event admission failed: {error}"),
+            }
+            let deadline = Instant::now() + LOCK_TIMEOUT * 3;
+            loop {
+                match run_queued_events(&path) {
+                    Ok(()) => break,
+                    Err(error)
+                        if error.kind() == io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        continue
+                    }
+                    Err(error) => panic!("could not publish delta {index}: {error}"),
+                }
+            }
         }
+        assert!(!event_queues().lock().unwrap().contains_key(&path));
+        assert!(!pending_durability().lock().unwrap().contains_key(&path));
     }
 
     #[test]
@@ -5951,14 +5970,18 @@ mod tests {
                 .arg("--nocapture")
                 .env("JTERM_CORE_ORGANISM_TEST_PATH", &path)
                 .env("JTERM_CORE_ORGANISM_TEST_REPO", &repo)
-                .env("JTERM_CORE_ORGANISM_TEST_COUNT", "20")
+                .env("JTERM_CORE_ORGANISM_TEST_COUNT", "8")
                 .spawn()
                 .unwrap()
         };
-        let mut first = spawn();
-        let mut second = spawn();
-        assert!(first.wait().unwrap().success());
-        assert!(second.wait().unwrap().success());
+        // One independent writer for each terminal, still 40 transactions.
+        // Reap all children before asserting so a failing helper cannot make
+        // the parent remove the test directory under another live writer.
+        let mut writers = std::array::from_fn::<_, 5, _>(|_| spawn());
+        let statuses = writers.each_mut().map(|writer| writer.wait());
+        for status in statuses {
+            assert!(status.unwrap().success());
+        }
 
         let memory = read_memory(&path).unwrap();
         let stats = memory.stats(70_000, repo.to_str().unwrap()).unwrap();
