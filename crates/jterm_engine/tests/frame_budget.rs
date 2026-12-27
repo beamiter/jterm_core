@@ -167,20 +167,18 @@ fn decorated_deltas_allocate_only_the_published_row_tables() {
         .unwrap();
     let revised = terminal.frame().unwrap();
 
-    for (before, after, changed_rows, expected_allocations) in
-        [(&plain, &decorated, 3, 3), (&decorated, &revised, 1, 2)]
-    {
+    for (before, after, changed_rows) in [(&plain, &decorated, 3), (&decorated, &revised, 1)] {
         let mut delta = before.delta_to(after).unwrap();
         assert_eq!(delta.rows.len(), changed_rows);
         delta.rows.reverse();
 
         let (applied, allocations) = measured(|| before.apply(&delta, LIMITS));
         assert_eq!(applied.as_ref(), Ok(after));
-        assert_eq!(allocations, expected_allocations);
-        assert_eq!(
-            Arc::ptr_eq(&before.shared_rows(), &applied.unwrap().shared_rows()),
-            expected_allocations == 2,
-        );
+        assert_eq!(allocations, 2, "underline colors and annotations");
+        assert!(Arc::ptr_eq(
+            &decorated.shared_rows(),
+            &applied.unwrap().shared_rows()
+        ));
     }
 }
 
@@ -275,4 +273,59 @@ fn receiver_reuses_private_rows_only_after_complete_validation() {
         .unwrap();
     assert_eq!(retained[1].cells[0].character, 'x');
     assert_eq!(receiver.frame(), Some(&next));
+}
+
+#[test]
+fn scroll_reuses_only_the_validated_complete_row_table() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.feed(b"a\r\nb\r\nc").unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\r\nd").unwrap();
+    let after = terminal.frame().unwrap();
+    let mut delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows.len(), 3);
+    delta.rows.reverse();
+
+    let mut receiver = Receiver::new(before.stamp().epoch);
+    receiver.full(before.clone()).unwrap();
+    let mut invalid = delta.clone();
+    invalid.rows[2] = invalid.rows[0].clone();
+    assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Duplicate));
+    assert_eq!(receiver.frame(), Some(&before));
+    let (result, allocations) = measured(|| receiver.delta(&delta, LIMITS));
+    result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(receiver.frame(), Some(&after));
+    assert!(Arc::ptr_eq(
+        &receiver.frame().unwrap().shared_rows(),
+        &after.shared_rows()
+    ));
+
+    // A public edit can invalidate the hint without making the patch invalid.
+    let mut edited = delta.clone();
+    edited.rows[2].1.wrapped = true;
+    assert!(before.apply(&edited, LIMITS).unwrap().rows()[0].wrapped);
+    let mut detached = delta.clone();
+    let row = &mut detached.rows[2].1;
+    row.cells = Arc::from(row.cells.as_ref());
+    let applied = before.apply(&detached, LIMITS).unwrap();
+    assert!(Arc::ptr_eq(
+        &applied.rows()[0].cells,
+        &detached.rows[2].1.cells
+    ));
+    let mut partial = delta.clone();
+    partial.rows.pop();
+    assert_eq!(
+        before.apply(&partial, LIMITS).unwrap().rows()[0],
+        before.rows()[0]
+    );
+
+    // Even a complete delta must stand alone after the publisher goes away.
+    let weak = Arc::downgrade(&after.shared_rows());
+    drop((receiver, after, terminal));
+    assert!(weak.upgrade().is_none());
+    let fallback = before.apply(&delta, LIMITS).unwrap();
+    for (index, row) in &delta.rows {
+        assert_eq!(&fallback.rows()[*index], row);
+    }
 }

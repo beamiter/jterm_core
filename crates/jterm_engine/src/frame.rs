@@ -7,7 +7,11 @@ use crate::{
     HyperlinkId, RowClusters,
 };
 use smallvec::SmallVec;
-use std::{fmt, num::NonZeroU64, sync::Arc};
+use std::{
+    fmt,
+    num::NonZeroU64,
+    sync::{Arc, Weak},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Screen {
@@ -516,6 +520,8 @@ pub struct Delta {
     pub next: Stamp,
     pub cursor: Cursor,
     pub rows: Vec<(usize, Row)>,
+    // Only full-height updates can share a producer's entire row table.
+    complete_rows: Option<Weak<[Row]>>,
     cursor_blink: Option<bool>,
     reverse_video: Option<bool>,
     wrap_provenance: Option<WrapProvenance>,
@@ -540,6 +546,7 @@ impl Delta {
             next,
             cursor,
             rows,
+            complete_rows: None,
             cursor_blink: None,
             reverse_video: None,
             wrap_provenance: None,
@@ -549,6 +556,19 @@ impl Delta {
             paint_colors: None,
             annotations: Vec::new(),
         }
+    }
+
+    // Public patches can be removed, reordered, or rewritten. Check their
+    // actual cell allocations and wrap bits after validating every index.
+    fn matching_rows(&self, height: usize) -> Option<Arc<[Row]>> {
+        let rows = self.complete_rows.as_ref()?.upgrade()?;
+        (rows.len() == height
+            && self.rows.len() == height
+            && self.rows.iter().all(|(index, patch)| {
+                let row = &rows[*index];
+                row.wrapped == patch.wrapped && Arc::ptr_eq(&row.cells, &patch.cells)
+            }))
+        .then_some(rows)
     }
 
     fn reserve_changed_rows(&mut self, frame: &CellFrame, indices: &[u8]) {
@@ -1025,9 +1045,7 @@ impl CellFrame {
                 .changed_rows(next)
                 .map(|(index, _)| index)
                 .eq(delta.rows.iter().map(|(index, _)| *index)));
-            return Ok(delta);
-        }
-        if let Some(indices) = self.scan_into(next, &mut [0; 128]) {
+        } else if let Some(indices) = self.scan_into(next, &mut [0; 128]) {
             // A full-height scroll often changes every plain row. Fill
             // the delta directly without looking up two empty metadata
             // tables or indexing the new frame through the scratch list.
@@ -1036,17 +1054,23 @@ impl CellFrame {
                 && next.annotations.is_none()
             {
                 delta.rows = next.rows.iter().cloned().enumerate().collect();
-                return Ok(delta);
-            }
-            delta.reserve_changed_rows(next, indices);
-            for &index in indices {
-                let index = usize::from(index);
-                delta.push_row(next, index, &next.rows[index]);
+            } else {
+                delta.reserve_changed_rows(next, indices);
+                for &index in indices {
+                    let index = usize::from(index);
+                    delta.push_row(next, index, &next.rows[index]);
+                }
             }
         } else {
             for (index, after) in self.changed_rows(next) {
                 delta.push_row(next, index, after);
             }
+        }
+        // In-flight publications keep the destination frame alive. A weak
+        // reference lets receivers use its table without pinning the cells.
+        // Bound the backing storage held by an expired weak reference.
+        if delta.rows.len() == next.rows.len() && delta.rows.len() <= 128 {
+            delta.complete_rows = Some(Arc::downgrade(&next.rows));
         }
         Ok(delta)
     }
@@ -1352,7 +1376,9 @@ impl CellFrame {
         // reference to its row table between snapshots. In that case replace
         // just the edited rows without cloning every untouched cell Arc.
         if replace_rows {
-            if let Some(rows) = Arc::get_mut(&mut self.rows) {
+            if let Some(rows) = delta.matching_rows(self.rows.len()) {
+                self.rows = rows;
+            } else if let Some(rows) = Arc::get_mut(&mut self.rows) {
                 for (index, row) in &delta.rows {
                     rows[*index] = row.clone();
                 }

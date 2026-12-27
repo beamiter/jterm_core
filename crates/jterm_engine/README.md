@@ -451,12 +451,22 @@ can keep even a shared cell row table. Every edited row must carry the
 same cell allocation and wrap bit as before. Raw edits still clear any
 omitted decorations.
 
+A delta from `CellFrame::delta_to` that changes all rows of a frame up to
+128 rows high can share the destination row table while it is still live.
+For example, `Subscriber` retains the destination until acknowledgment.
+Each public patch must still match the destination cell allocation and
+wrap bit at its validated index. A weak reference keeps no cells alive
+on its own, although it can retain the row table's backing allocation
+until the delta is dropped. Expired hints and edited patches fall back
+to the normal application path.
+
 Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --receiver`
 from this crate to compare allocation counts with and without a retained
 snapshot. The measured loop starts after one warmup delta and excludes frame
 capture and delta construction. Omit `-- --receiver` to compare applying
 a single delta to the same immutable base, including whole-screen
-decoration changes, redraws and one-line scrolls.
+decoration changes, redraws and one-line scrolls. Use `-- --round-trip`
+to include constructing and dropping the delta in that comparison.
 
 `publication` provides a pure per-subscriber acknowledged baseline, one in-flight frame and one coalesced latest frame, with exact acknowledgment/rejection and checked revision allocation. It contains no clock, executor or IPC. Hosts still must bound dimensions, byte allocation and subscriber count; cardinality alone is not a global memory budget. Rejecting a flight requires a newer desired publication before a full resync, never a blind resend of an old revision.
 

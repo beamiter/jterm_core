@@ -1,4 +1,5 @@
 //! Isolate the receiver cost of applying an already constructed frame delta.
+//! Use `--round-trip` to include delta construction and disposal.
 //! Use `--receiver` for sequential updates with and without a retained snapshot.
 //! Measure latency with a normal allocator, then rebuild with
 //! `JTERM_COUNT_ALLOCS=1` to count allocation calls and requested bytes.
@@ -36,7 +37,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
+fn measure(rows: usize, cols: usize, scenario: &str, reps: usize, round_trip: bool) {
     let mut terminal = Terminal::new(rows, cols).unwrap();
     let decorated = !matches!(scenario, "plain_row" | "scroll");
     if decorated {
@@ -95,8 +96,15 @@ fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
         max_cells: rows * cols,
     };
     let apply = || {
+        let built;
+        let update = if round_trip {
+            built = black_box(&before).delta_to(black_box(&after)).unwrap();
+            &built
+        } else {
+            &delta
+        };
         drop(black_box(
-            black_box(&before).apply(black_box(&delta), limits).unwrap(),
+            black_box(&before).apply(black_box(update), limits).unwrap(),
         ));
     };
     assert_eq!(before.apply(&delta, limits).unwrap(), after);
@@ -198,6 +206,7 @@ fn measure_receiver(rows: usize, cols: usize, scenario: &str, retained: bool, re
 }
 
 fn main() {
+    let round_trip = std::env::args().any(|arg| arg == "--round-trip");
     let reps = if std::env::args().any(|arg| arg == "--smoke") {
         64
     } else {
@@ -224,7 +233,7 @@ fn main() {
             "dense_decorations",
             "scroll",
         ] {
-            measure(rows, cols, scenario, reps);
+            measure(rows, cols, scenario, reps, round_trip);
         }
     }
 }
