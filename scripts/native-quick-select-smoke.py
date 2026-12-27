@@ -66,6 +66,7 @@ ROWS = (
     '  File "/work/hidden/\033[8mmasked\033[0m.py", line 97, in run',
 )
 REFRESH_ROW = 2 + len(ROWS)
+PROBES = "abcdefghijklmnopqrstuvwxyz0123456789"
 CASES = (
     ("filtered", ".rs src type:path", "ctrl+Return", FIRST + "\n" + SECOND),
     ("slot", "type:path src .rs", "alt+2", SECOND),
@@ -78,6 +79,12 @@ CASES = (
     ("manual-refresh", "type:path frozen", "ctrl+Return", LIVE),
     ("mixed", "type:url,path src .rs", "ctrl+Return", URL + "\n" + FIRST + "\n" + SECOND),
     ("locations", "line:42", "ctrl+Return", WINDOWS + "\n" + LOCATION),
+    ("bare-paths", "line:42", "ctrl+shift+Return", "C:\\My Project\\Main.cpp\n./lib/parse.rs"),
+    ("file-names", "line:42", "alt+n", "Main.cpp\nparse.rs"),
+    ("unicode-name", "ext:rs line:61", "alt+n", "错误 日志.rs"),
+    ("mixed-paths", "ext:rs line:41-42", "ctrl+shift+Return", "./lib/parse.rs"),
+    ("anchor-name", "type:path pkg name", "alt+n", "file name.rs"),
+    ("no-paths", "type:url src", "ctrl+shift+Return", None),
     ("grep", "type:path ext:rs line:25", "ctrl+Return", GREP),
     ("grep-address", "type:address 192.0", "Return", GREP_ADDRESS),
     ("span-json", "ext:rs line:41-42", "shift+Return",
@@ -99,6 +106,8 @@ SENTINEL = "private-quick-select-sentinel"
 HISTORY_PATH = "./reported/源文件.rs:17:7"
 HISTORY_CASES = (
     ("history", "source:history type:path line:17 reported", "ctrl+Return", HISTORY_PATH),
+    ("history-name", "source:history type:path line:17 reported", "alt+n", "源文件.rs"),
+    ("history-path", "source:history type:path line:17 reported", "ctrl+shift+Return", "./reported/源文件.rs"),
     ("not-grid", "source:grid reported", "Return", None),
     ("concealed", "source:history notshown", "Return", None),
     ("partial-line", "source:history clipped", "Return", None),
@@ -235,7 +244,11 @@ def trial(desktop, name, query, key, expected, *, marker=None):
     if expected is None:
         # Empty and malformed filters must leave the clipboard untouched
         # and must not forward any confirmation shortcut to the PTY.
-        for action in ("ctrl+Return", "shift+Return", "Escape"):
+        # A URL-only result is valid for regular copying. Neither of the
+        # path actions may fall back to that URL if the path set is empty.
+        actions = ("alt+n", "Escape") if name == "no-paths" else (
+            "ctrl+Return", "shift+Return", "ctrl+shift+Return", "alt+n", "Escape")
+        for action in actions:
             time.sleep(.3)
             if sidebar.read_clipboard(desktop) != SENTINEL:
                 raise RuntimeError("Empty selection changed the clipboard")
@@ -319,9 +332,9 @@ def run(name, binary, out, args):
             if args.hold_test is not None:
                 return args.hold_test(desktop, name, args, sent)
             passed = []
-            for index, case in enumerate(CASES):
+            for probe_key, case in zip(PROBES[:len(CASES)], CASES, strict=True):
                 trial(desktop, *case, marker=marker)
-                sent = probe(desktop, sent, chr(ord("a") + index))
+                sent = probe(desktop, sent, probe_key)
                 if case[3] is None and sidebar.read_clipboard(desktop) != SENTINEL:
                     raise RuntimeError("Late clipboard write after empty confirmation")
                 passed.append(case[0])

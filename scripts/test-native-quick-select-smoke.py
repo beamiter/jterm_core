@@ -142,8 +142,20 @@ class QuickSelectTests(unittest.TestCase):
         self.assertEqual(cases["grid-only"], ("source:grid type:path line:42", "alt+2", quick.LOCATION))
         self.assertEqual(cases["no-history"], ("source:history", "Return", None))
         self.assertEqual(cases["invalid-source"], ("type:path -source:grid,typo", "Return", None))
-        self.assertLessEqual(len(cases), 26)  # One ASCII probe per dismissal.
+        self.assertLessEqual(len(cases), len(quick.PROBES))
+        self.assertEqual(len(set(quick.PROBES)), len(quick.PROBES))
+        self.assertTrue(quick.PROBES.isascii() and quick.PROBES.isalnum())
         self.assertEqual(len(quick.CASES), len(cases))
+
+    def test_explicit_file_actions_do_not_export_url_targets_or_lose_unicode(self):
+        cases = {name: (key, expected) for name, _, key, expected in quick.CASES + quick.HISTORY_CASES}
+        self.assertEqual(cases["bare-paths"], ("ctrl+shift+Return", "C:\\My Project\\Main.cpp\n./lib/parse.rs"))
+        self.assertEqual(cases["file-names"], ("alt+n", "Main.cpp\nparse.rs"))
+        self.assertEqual(cases["mixed-paths"], ("ctrl+shift+Return", "./lib/parse.rs"))
+        self.assertEqual(cases["unicode-name"], ("alt+n", "错误 日志.rs"))
+        self.assertEqual(cases["history-name"], ("alt+n", "源文件.rs"))
+        self.assertEqual(cases["history-path"], ("ctrl+shift+Return", "./reported/源文件.rs"))
+        self.assertEqual(cases["no-paths"], ("ctrl+shift+Return", None))
 
     def test_empty_filter_rejects_a_stale_bulk_copy(self):
         desktop = mock.Mock(output=self.out, app=None)
