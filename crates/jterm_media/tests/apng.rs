@@ -32,6 +32,9 @@ fn animation(color: ColorType, depth: BitDepth, poster: bool, plays: u32) -> Vec
         ((0, 0, 9, 5), None, Over),
         ((0, 0, 9, 5), Previous, Over),
         ((5, 2, 3, 2), None, Over),
+        // Both offset patches span all seven passes in the Adam7 fixtures.
+        ((1, 0, 8, 5), None, Source),
+        ((2, 0, 7, 5), None, Over),
     ];
     let mut bytes = Vec::new();
     let mut encoder = Encoder::new(&mut bytes, 9, 5);
@@ -92,7 +95,7 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
                 .collect();
             let expected =
                 InlineRaster::from_frames(9, 5, reference, NonZeroU32::new(plays)).unwrap();
-            assert_eq!(expected.frame_count(), 9);
+            assert_eq!(expected.frame_count(), 11);
             let budget = expected.retained_bytes();
             for bytes in [bytes, animation(color, BitDepth::Sixteen, poster, plays)] {
                 assert_eq!(decode(&bytes, budget).unwrap(), expected);
@@ -100,6 +103,29 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
                 assert!(decode(&bytes[..bytes.len() / 2], budget).is_none());
             }
         }
+    }
+}
+
+#[test]
+fn adam7_alpha_patches_match_the_same_animation_in_scanline_order() {
+    // Same samples and controls as animation(), packed in Adam7 order
+    // with no row filters. GA16 rounds at the same boundaries as write_pixels.
+    for (color, bytes) in [
+        (
+            ColorType::Rgba,
+            include_bytes!("data/adam7-rgba8-patches.png").as_slice(),
+        ),
+        (
+            ColorType::GrayscaleAlpha,
+            include_bytes!("data/adam7-ga16-patches.png").as_slice(),
+        ),
+    ] {
+        let plain = animation(color, BitDepth::Eight, false, 0);
+        let expected = decode(&plain, usize::MAX).unwrap();
+        let budget = expected.retained_bytes();
+        assert_eq!(decode(bytes, budget).unwrap(), expected);
+        assert!(decode(bytes, budget - 1).is_none());
+        assert!(decode(&bytes[..bytes.len() - 24], budget).is_none());
     }
 }
 
