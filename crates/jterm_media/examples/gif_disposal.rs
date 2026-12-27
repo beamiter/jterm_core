@@ -11,19 +11,33 @@ const HEIGHT: u16 = 512;
 const FRAMES: u16 = 16;
 const BUDGET: usize = WIDTH as usize * HEIGHT as usize * FRAMES as usize * 4;
 
-fn encode(dispose: DisposalMethod, path: &str) {
+fn encode(mode: &str, path: &str) {
+    use DisposalMethod::{Background, Keep, Previous};
     let file = fs::File::create(path).unwrap();
     let mut encoder = Encoder::new(file, WIDTH, HEIGHT, &[15, 40, 250, 15, 255, 100]).unwrap();
     for n in 0..FRAMES {
-        let indices: Vec<_> = (0..32 * 24)
-            .map(|i| ((i / 17 + i / 32 + n) & 1) as u8)
+        let (left, top, width, height, dispose) = match (mode, n) {
+            ("restore" | "half", 0) => (0, 0, WIDTH, HEIGHT, Keep),
+            ("restore", 1) => (0, 4, WIDTH, HEIGHT - 8, Background),
+            ("half", 1) => (0, HEIGHT / 4, WIDTH, HEIGHT / 2, Background),
+            _ => {
+                let dispose = match mode {
+                    "keep" => Keep,
+                    "background" => Background,
+                    _ => Previous,
+                };
+                (n * 89 % WIDTH, n * 91 % HEIGHT, 32, 24, dispose)
+            }
+        };
+        let indices: Vec<_> = (0..usize::from(width) * usize::from(height))
+            .map(|i| ((i / 17 + i / 32 + usize::from(n)) & 1) as u8)
             .collect();
         encoder
             .write_frame(&Frame {
-                left: n * 89 % WIDTH,
-                top: n * 91 % HEIGHT,
-                width: 32,
-                height: 24,
+                left,
+                top,
+                width,
+                height,
                 interlaced: true,
                 transparent: (n % 2 == 1).then_some(1),
                 dispose,
@@ -56,16 +70,16 @@ fn measure(path: &str) {
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, mode, path] if cmd == "encode" && mode == "background" => {
-            encode(DisposalMethod::Background, path)
-        }
-        [cmd, mode, path] if cmd == "encode" && mode == "keep" => {
-            encode(DisposalMethod::Keep, path)
+        [cmd, mode, path]
+            if cmd == "encode"
+                && matches!(mode.as_str(), "background" | "keep" | "restore" | "half") =>
+        {
+            encode(mode, path)
         }
         [cmd, path] if cmd == "measure" => measure(path),
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep FILE\n       gif_disposal measure FILE"
+                "Usage: gif_disposal encode background|keep|restore|half FILE\n       gif_disposal measure FILE"
             );
             std::process::exit(2);
         }

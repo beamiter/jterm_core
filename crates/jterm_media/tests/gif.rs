@@ -101,6 +101,45 @@ fn background_returns_to_blank_only_when_no_pixels_survive_the_clear() {
 }
 
 #[test]
+fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    // Exact half-height, clipped right/bottom, below the screen, and
+    // controls that leave either a column or more than half the rows.
+    for clear in [
+        (0, 2, 7, 4),
+        (0, 3, 9, 8),
+        (0, 0, 8, 7),
+        (0, 9, 7, 8),
+        (1, 1, 7, 7),
+        (0, 5, 7, 8),
+    ] {
+        let frames = [
+            ((0, 0, 7, 8), Keep),
+            (clear, Background),
+            ((1, 2, 4, 3), Previous),
+            ((3, 0, 2, 8), Previous),
+            ((0, 7, 1, 1), Keep),
+        ]
+        .map(|((left, top, width, height), dispose)| Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            interlaced: true,
+            transparent: (dispose != Keep).then_some(1),
+            buffer: (0..width * height)
+                .map(|i| (i % 2) as u8)
+                .collect::<Vec<_>>()
+                .into(),
+            ..Frame::default()
+        });
+        assert_pixels_match_image(7, 8, &frames);
+    }
+}
+
+#[test]
 fn excess_frames_and_oversized_patches_reject_the_whole_gif() {
     let pixel = Frame {
         width: 1,

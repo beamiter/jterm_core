@@ -23,6 +23,26 @@ impl Rect {
             && self.height >= height as usize
     }
 
+    // Background disposal clears the clipped rectangle. When it spans
+    // every column, the surviving pixels form two contiguous slices.
+    fn cleared_canvas(self, previous: &[u8], width: usize, height: usize) -> Vec<u8> {
+        // For small clears, keep the single contiguous canvas copy.
+        let rows = self.height.min(height.saturating_sub(self.top));
+        if self.left == 0 && self.width >= width && rows * 2 >= height {
+            let start = self.top * width * 4;
+            let end = start + rows * width * 4;
+            let mut pixels = vec![0; previous.len()];
+            pixels[..start].copy_from_slice(&previous[..start]);
+            pixels[end..].copy_from_slice(&previous[end..]);
+            return pixels;
+        }
+        let mut pixels = previous.to_vec();
+        for row in self.scanlines(width, height, false).flatten() {
+            pixels[row].fill(0);
+        }
+        pixels
+    }
+
     // fill_buffer yields indices in file order. GIF interlace consists of
     // four passes whose row offsets are relative to the encoded patch.
     // Keep one output slot for every encoded row, including clipped rows.
@@ -175,16 +195,12 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             })?;
             pixels.into_flattened()
         } else {
-            let mut rgba = if let Some((index, clear)) = base {
-                let mut pixels = frames[index].0.clone();
-                if let Some(clear) = clear {
-                    for row in clear.scanlines(w as usize, h as usize, false).flatten() {
-                        pixels[row].fill(0);
-                    }
+            let mut rgba = match base {
+                Some((index, Some(clear))) => {
+                    clear.cleared_canvas(&frames[index].0, w as usize, h as usize)
                 }
-                pixels
-            } else {
-                vec![0; w as usize * h as usize * 4]
+                Some((index, None)) => frames[index].0.clone(),
+                None => vec![0; w as usize * h as usize * 4],
             };
             let mut lines = rect.scanlines(w as usize, h as usize, interlaced);
             rect.read_blocks(&mut decoder, &mut indices, |block| {

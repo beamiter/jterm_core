@@ -129,6 +129,14 @@ copying the preceding canvas. For the 16 moving patches below, this avoids
 the budget. The example reports peak RSS on Linux. Use `keep` in place
 of `background` to measure a clip that needs its earlier pixels.
 
+If a GIF `Background` clear spans every column and at least half the
+rows after clipping, the decoder copies only the surviving rows above
+and below it. Use `restore` to clear 504 of 512 rows, or `half` to clear
+the middle 256. Both fixtures start with a full frame, display the
+patch to be cleared, then show 14 temporary `Previous` overlays. Each
+overlay restores the same cleared region. All 16 canvases count toward
+the 32 MiB budget even when the OS can share untouched zero pages.
+
 ```sh
 cargo run --locked --release --example gif_disposal -- encode background patches.gif
 cargo run --locked --release --example gif_disposal -- measure patches.gif
