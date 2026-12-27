@@ -87,6 +87,11 @@ than the restored window contains, so it need not count a long transcript
 on each restore or draft edit. An imported truncation marker still reports
 older history. Saving checks the original pairs for overlap before appending
 new messages, even if the visible snapshot omitted an invalid pair.
+The host reads the acknowledged draft and its API job together. Both
+`SetDraft` and `SaveChat` rebuild the reply before committing the write.
+If the resulting chat cannot be loaded, the revision, draft, history and
+search updates roll back together. A rejected draft for a CLI session
+does not advance its revision.
 
 `Search` returns at most 100 hits, scans at most 4096 candidate records per
 page, and reports coverage and pending work. Background backfill processes up

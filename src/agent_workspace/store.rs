@@ -379,16 +379,7 @@ impl Store {
                 id,
                 expected_revision,
                 text,
-            } => {
-                check_text(&text, MAX_DRAFT, "draft")?;
-                let changed=self.db.execute("UPDATE conversations SET draft=?1,draft_revision=draft_revision+1,revision=revision+1 WHERE id=?2 AND draft_revision=?3",params![text,id.0,to_i64(expected_revision)?]).map_err(err)?;
-                if changed != 1 {
-                    return Err("Draft revision conflict: reload before saving; your local draft is unchanged".into());
-                }
-                Ok(WorkspaceReply::Chat {
-                    chat: self.load(&id)?,
-                })
-            }
+            } => self.set_draft(&id, expected_revision, &text),
             WorkspaceCommand::Rename { id, title } => {
                 check_text(&title, 256, "title")?;
                 if title.trim().is_empty() {
@@ -609,11 +600,9 @@ impl Store {
     fn ensure_idle(&self, id: &ConversationId) -> Result<(), String> {
         let active: Option<String> = self
             .db
-            .query_row(
-                "SELECT active_nonce FROM conversations WHERE id=?1",
-                [&id.0],
-                |r| r.get(0),
-            )
+            .prepare_cached("SELECT active_nonce FROM conversations WHERE id=?1")
+            .map_err(err)?
+            .query_row([&id.0], |r| r.get(0))
             .map_err(err)?;
         if active.is_some() {
             Err("Conversation has a request in flight".into())
@@ -701,14 +690,37 @@ impl Store {
     }
 
     pub fn load(&self, id: &ConversationId) -> Result<StoredChat, String> {
-        self.load_with_history(id).map(|(chat, _)| chat)
+        self.load_with_history(id).map(|(chat, _, _)| chat)
     }
 
     // SaveChat checks overlap against the original pairs. Snapshot validation
     // can omit malformed or oversized turns, so keep that window separately.
-    fn load_with_history(&self, id: &ConversationId) -> Result<(StoredChat, Vec<Turn>), String> {
-        let (numeric,row_json,revision,draft_revision,epoch,draft,template,truncated):(i64,String,i64,i64,i64,String,String,bool)=self.db.query_row("SELECT numeric_id,row_json,revision,draft_revision,epoch,draft,template,history_truncated FROM conversations WHERE id=?1",[&id.0],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?))).map_err(err)?;
-        let row: WorkspaceRow = serde_json::from_str(&row_json).map_err(err)?;
+    fn load_with_history(
+        &self,
+        id: &ConversationId,
+    ) -> Result<(StoredChat, Vec<Turn>, u64), String> {
+        // Read the draft, submission identity and live job together. Decode
+        // JSON directly from SQLite while the statement owns the row.
+        let mut stmt = self
+            .db
+            .prepare_cached(
+                "SELECT c.numeric_id, c.row_json, c.revision, c.draft_revision, c.epoch,
+                        c.draft, c.template, c.history_truncated, c.submitted_text,
+                        c.submitted_draft_revision,
+                        (SELECT snapshot FROM api_jobs j WHERE j.id = c.id)
+                 FROM conversations c WHERE c.id = ?1",
+            )
+            .map_err(err)?;
+        let mut records = stmt.query([&id.0]).map_err(err)?;
+        let record = records
+            .next()
+            .map_err(err)?
+            .ok_or_else(|| err(rusqlite::Error::QueryReturnedNoRows))?;
+        let text = |index: usize| record.get_ref(index).map_err(err)?.as_str().map_err(err);
+        let row: WorkspaceRow = serde_json::from_str(text(1)?).map_err(err)?;
+        if row.id != *id {
+            return Err("Catalog row belongs to another workspace conversation".into());
+        }
         if row.kind != ConversationKind::Api {
             return Err(
                 "CLI history remains in its provider; open the terminal to continue".into(),
@@ -726,34 +738,44 @@ impl Store {
                 text: m.text,
             })
             .collect();
+        let template = text(6)?;
         let previous = if template.is_empty() {
             None
         } else {
-            Some(ConversationSnapshot::from_json(&template).map_err(err)?)
+            Some(ConversationSnapshot::from_json(template).map_err(err)?)
         };
         let context = previous
             .as_ref()
             .and_then(|s| s.active_chat())
             .and_then(|c| c.block_context());
-        let numeric = SHARED_CHAT_ID_BASE + numeric as u64;
-        let api_job = self.api_snapshot(id)?;
-        let (submitted, submitted_revision): (Option<String>, Option<i64>) = self
-            .db
-            .query_row(
-                "SELECT submitted_text,submitted_draft_revision FROM conversations WHERE id=?1",
-                [&id.0],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+        let numeric = SHARED_CHAT_ID_BASE + record.get::<_, u64>(0).map_err(err)?;
+        let epoch: u64 = record.get(4).map_err(err)?;
+        let draft_revision: u64 = record.get(3).map_err(err)?;
+        let draft = text(5)?;
+        let truncated: bool = record.get(7).map_err(err)?;
+        let submitted = record
+            .get_ref(8)
+            .map_err(err)?
+            .as_str_or_null()
+            .map_err(err)?;
+        let submitted_revision: Option<u64> = record.get(9).map_err(err)?;
+        let api_job = record
+            .get_ref(10)
+            .map_err(err)?
+            .as_str_or_null()
+            .map_err(err)?
+            .map(serde_json::from_str::<super::api::ApiSnapshot>)
+            .transpose()
             .map_err(err)?;
         let pending_draft = api_job
             .as_ref()
-            .is_some_and(|job| job.state.is_live() && job.epoch == epoch as u64)
+            .is_some_and(|job| job.state.is_live() && job.epoch == epoch)
             && submitted_revision == Some(draft_revision)
-            && submitted.as_deref() == Some(&draft);
+            && submitted == Some(draft);
         // Hide only the acknowledged, unchanged submitted draft in the view.
         // The database retains it until completion/cleanup; later edits have
         // their own revision and remain visible even if their text is equal.
-        let view_draft = if pending_draft { "" } else { &draft };
+        let view_draft = if pending_draft { "" } else { draft };
         let chat = ChatSnapshot::from_completed_history(
             numeric,
             &row.title,
@@ -780,19 +802,34 @@ impl Store {
             .ok_or("Invalid stored conversation")?
             .to_json()
             .map_err(err)?;
-        let read_position=self.db.query_row("SELECT view,position,updated_at_ms FROM read_positions WHERE conversation_id=?1 ORDER BY updated_at_ms DESC LIMIT 1",[&id.0],|r|Ok(ReadPosition{view:r.get(0)?,position:r.get(1)?,updated_at_ms:r.get::<_,i64>(2)? as u64})).optional().map_err(err)?;
+        let read_position = self
+            .db
+            .prepare_cached(
+                "SELECT view,position,updated_at_ms FROM read_positions
+                 WHERE conversation_id=?1 ORDER BY updated_at_ms DESC LIMIT 1",
+            )
+            .map_err(err)?
+            .query_row([&id.0], |r| {
+                Ok(ReadPosition {
+                    view: r.get(0)?,
+                    position: r.get(1)?,
+                    updated_at_ms: r.get::<_, i64>(2)? as u64,
+                })
+            })
+            .optional()
+            .map_err(err)?;
         let stored = StoredChat {
             background_api_supported: true,
             api_job: api_job.map(Box::new),
             row,
-            revision: revision as u64,
-            draft_revision: draft_revision as u64,
-            epoch: epoch as u64,
+            revision: record.get(2).map_err(err)?,
+            draft_revision,
+            epoch,
             snapshot_json,
             has_older,
             read_position,
         };
-        Ok((stored, turns))
+        Ok((stored, turns, numeric))
     }
 
     fn history(
@@ -848,6 +885,43 @@ impl Store {
         Ok(messages)
     }
 
+    fn set_draft(
+        &self,
+        id: &ConversationId,
+        expected: u64,
+        text: &str,
+    ) -> Result<WorkspaceReply, String> {
+        check_text(text, MAX_DRAFT, "draft")?;
+        let tx = self.db.unchecked_transaction().map_err(err)?;
+        let changed = tx
+            .prepare_cached(
+                "UPDATE conversations SET draft=?1, draft_revision=draft_revision+1,
+                        revision=revision+1 WHERE id=?2 AND draft_revision=?3",
+            )
+            .map_err(err)?
+            .execute(params![text, id.0, to_i64(expected)?])
+            .map_err(err)?;
+        if changed != 1 {
+            return Err(
+                "Draft revision conflict: reload before saving; your local draft is unchanged"
+                    .into(),
+            );
+        }
+        self.commit_chat(tx, id)
+    }
+
+    // The reply must be restorable before publishing a new revision.
+    // Dropping the transaction on failure also rolls back search triggers.
+    fn commit_chat(
+        &self,
+        tx: rusqlite::Transaction<'_>,
+        id: &ConversationId,
+    ) -> Result<WorkspaceReply, String> {
+        let chat = self.load(id)?;
+        tx.commit().map_err(err)?;
+        Ok(WorkspaceReply::Chat { chat })
+    }
+
     fn save(
         &mut self,
         id: &ConversationId,
@@ -864,16 +938,8 @@ impl Store {
                 mut row, revision, ..
             },
             old_turns,
+            expected_numeric,
         ) = self.load_with_history(id)?;
-        let expected_numeric = self
-            .db
-            .query_row(
-                "SELECT numeric_id FROM conversations WHERE id=?1",
-                [&id.0],
-                |r| r.get::<_, u64>(0),
-            )
-            .map_err(err)?
-            + SHARED_CHAT_ID_BASE;
         if chat.id() != expected_numeric {
             return Err("SaveChat snapshot belongs to a different conversation".into());
         }
@@ -891,16 +957,29 @@ impl Store {
             .block_context()
             .and_then(|c| c.cwd.clone())
             .unwrap_or_default();
-        let tx = self.db.transaction().map_err(err)?;
-        let updated=tx.execute("UPDATE conversations SET row_json=?1,revision=revision+1,draft_revision=draft_revision+CASE WHEN draft<>?2 THEN 1 ELSE 0 END,draft=?2,template=?3,history_truncated=history_truncated OR ?4 WHERE id=?5 AND revision=?6 AND active_nonce IS NULL",params![serde_json::to_string(&row).map_err(err)?,chat.draft(),json,chat.history_truncated(),id.0,to_i64(expected)?]).map_err(err)?;
+        let tx = self.db.unchecked_transaction().map_err(err)?;
+        let updated = tx
+            .prepare_cached(
+                "UPDATE conversations SET row_json=?1, revision=revision+1,
+                        draft_revision=draft_revision+CASE WHEN draft<>?2 THEN 1 ELSE 0 END,
+                        draft=?2, template=?3, history_truncated=history_truncated OR ?4
+                 WHERE id=?5 AND revision=?6 AND active_nonce IS NULL",
+            )
+            .map_err(err)?
+            .execute(params![
+                serde_json::to_string(&row).map_err(err)?,
+                chat.draft(),
+                json,
+                chat.history_truncated(),
+                id.0,
+                to_i64(expected)?
+            ])
+            .map_err(err)?;
         if updated != 1 {
             return Err("Conversation revision changed during save".into());
         }
         append_turns(&tx, id, &chat.turns()[overlap..])?;
-        tx.commit().map_err(err)?;
-        Ok(WorkspaceReply::Chat {
-            chat: self.load(id)?,
-        })
+        self.commit_chat(tx, id)
     }
 
     fn begin(
@@ -1409,7 +1488,7 @@ mod tests {
         std::fs::remove_dir_all(p.state).unwrap();
     }
     #[test]
-    #[ignore = "SQLite chat window load and save benchmark with up to 100,000 messages"]
+    #[ignore = "SQLite chat window load, save and draft benchmark with up to 100,000 messages"]
     fn chat_window_benchmark() {
         use std::time::Instant;
         let (mut s, paths) = store();
@@ -1459,7 +1538,32 @@ mod tests {
             }
             loads.sort_unstable();
             saves.sort_unstable();
-            println!("messages={count} load={:?} save={:?}", loads[7], saves[7]);
+            let mut drafts = Vec::new();
+            for round in 0..=15 {
+                let text = if round % 2 == 0 {
+                    "新草稿"
+                } else {
+                    "new draft"
+                };
+                let start = Instant::now();
+                let reply = s.set_draft(&id, round, text).unwrap();
+                let draft = start.elapsed();
+                let WorkspaceReply::Chat { chat } = reply else {
+                    panic!("expected the updated draft");
+                };
+                let edited = ConversationSnapshot::from_json(&chat.snapshot_json).unwrap();
+                assert_eq!(edited.active_chat().unwrap().draft(), text);
+                assert_eq!(edited.turns(), snapshot.turns());
+                assert_eq!(chat.draft_revision, round + 1);
+                if round != 0 {
+                    drafts.push(draft);
+                }
+            }
+            drafts.sort_unstable();
+            println!(
+                "messages={count} load={:?} save={:?} draft={:?}",
+                loads[7], saves[7], drafts[7]
+            );
         }
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
@@ -1493,6 +1597,120 @@ mod tests {
         )
         .unwrap();
         assert!(s.load(&other).unwrap().has_older);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn a_failed_chat_reply_rolls_back_drafts_history_and_search_for_retry() {
+        let (mut s, paths) = store();
+        let initial = create(&mut s);
+        let id = &initial.row.id;
+        s.advance_search_index().unwrap();
+        // Neither write itself fails. The new template is unreadable only
+        // when the host reloads the result to send back to the client.
+        s.db.execute_batch(
+            "CREATE TEMP TRIGGER invalidate_reply AFTER UPDATE OF draft ON conversations BEGIN
+                 UPDATE conversations SET template='{' WHERE id=new.id;
+             END;",
+        )
+        .unwrap();
+        let edit = || WorkspaceCommand::SetDraft {
+            id: id.clone(),
+            expected_revision: initial.draft_revision,
+            text: "unsent".into(),
+        };
+        assert!(s.command(edit()).is_err());
+        assert!(s.db.is_autocommit());
+        let current = s.load(id).unwrap();
+        assert_eq!(current.revision, initial.revision);
+        assert_eq!(current.draft_revision, initial.draft_revision);
+        assert_eq!(current.snapshot_json, initial.snapshot_json);
+
+        let numeric = ConversationSnapshot::from_json(&initial.snapshot_json)
+            .unwrap()
+            .active_chat_id();
+        let chat = ChatSnapshot::from_completed_history(
+            numeric,
+            "Saved",
+            false,
+            &[
+                Turn {
+                    role: Role::User,
+                    text: "question".into(),
+                },
+                Turn {
+                    role: Role::Assistant,
+                    text: "answer".into(),
+                },
+            ],
+            None,
+            "",
+        );
+        let json = ConversationSnapshot::from_chats(numeric, vec![chat])
+            .unwrap()
+            .to_json()
+            .unwrap();
+        let counts = |s: &Store| -> (usize, usize, usize) {
+            s.db.query_row(
+                "SELECT (SELECT count(*) FROM messages),
+                        (SELECT count(*) FROM workspace_text WHERE message_sequence IS NOT NULL),
+                        (SELECT count(*) FROM workspace_index_pending)",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+        };
+        assert!(s.save(id, initial.revision, &json).is_err());
+        assert!(s.db.is_autocommit());
+        assert_eq!(counts(&s), (0, 0, 0));
+        assert_eq!(s.load(id).unwrap().snapshot_json, initial.snapshot_json);
+
+        s.db.execute_batch("DROP TRIGGER invalidate_reply").unwrap();
+        s.save(id, initial.revision, &json).unwrap();
+        assert_eq!(counts(&s), (2, 2, 1));
+        s.command(edit()).unwrap();
+        assert!(s.command(edit()).is_err());
+        let current = s.load(id).unwrap();
+        assert_eq!(current.revision, initial.revision + 2);
+        assert_eq!(current.draft_revision, initial.draft_revision + 1);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn rejected_draft_for_a_cli_or_mismatched_row_never_advances_its_revision() {
+        let (mut s, paths) = store();
+        let initial = create(&mut s);
+        let id = &initial.row.id;
+        let mut cli = initial.row.clone();
+        cli.kind = ConversationKind::Cli;
+        let other = create(&mut s).row;
+        for row in [cli, other] {
+            s.db.execute(
+                "UPDATE conversations SET row_json=?1 WHERE id=?2",
+                params![serde_json::to_string(&row).unwrap(), id.0],
+            )
+            .unwrap();
+            assert!(s
+                .command(WorkspaceCommand::SetDraft {
+                    id: id.clone(),
+                    expected_revision: initial.draft_revision,
+                    text: "wrong chat".into(),
+                })
+                .is_err());
+            let saved: (String, u64, u64) =
+                s.db.query_row(
+                    "SELECT draft, revision, draft_revision FROM conversations WHERE id=?1",
+                    [&id.0],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .unwrap();
+            assert_eq!(
+                saved,
+                (String::new(), initial.revision, initial.draft_revision)
+            );
+        }
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
     }
