@@ -3,8 +3,10 @@ r"""Run five native raw-PTY tests behind one synchronization point per case.
 
 Use --runner APP=SCRIPT to supply a frontend's graphical runtime, if necessary.
 The script must exec its arguments unchanged and share the output directory.
-All applications run in separate Xvfb sessions. Choose a new output path and
-five unused X display numbers. See native-pty-burst-smoke.py for dependencies.
+By default each application runs in a separate Xvfb session. Choose a new
+output path and five unused X display numbers. Tests can also use
+--backend wayland --pointer-client /path/to/native-pointer to start five
+private Sway compositors. See native-pty-burst-smoke.py for dependencies.
 
 Add --stream-lines 65536 --rounds 3 to synchronize primary-screen output
 instead. Each round measures the actual writer overlap and verifies keyboard
@@ -18,7 +20,7 @@ python3 scripts/native-pty-parallel-smoke.py --output /tmp/new-pty-stress \
   aether=/path/tauri-terminal-lab
 """
 import argparse
-from functools import partial
+from functools import cache, partial
 import importlib.util
 import json
 import os
@@ -75,7 +77,8 @@ def stream_options(lines, workload, cadence_ms):
     return options
 
 
-def worker(app, binary, script, root, stream_lines=0, rounds=1, workload=None, cadence_ms=None):
+def worker(app, binary, script, root, stream_lines=0, rounds=1, workload=None, cadence_ms=None,
+           pointer_client=None):
     raw = load_raw(script)
     trial = raw.trial
 
@@ -95,22 +98,34 @@ def worker(app, binary, script, root, stream_lines=0, rounds=1, workload=None, c
                              hold_dispatch=self.hold_dispatch)
             return stamps, codes, observed
 
-    def record(board, *args, **kwargs):
-        row, offset = trial(board, *args, **kwargs)
-        row.update(board.sync)
+    def record(board, path, name, *args, **kwargs):
+        # Wayland holds are single physical presses followed by client
+        # repeats and a separate release probe. Rendezvous once per case.
+        if pointer_client:
+            ready, target = wait_for_all(root, CASES.index(name), app)
+        row, offset = trial(board, path, name, *args, **kwargs)
+        if pointer_client:
+            row.update(ready_ns=ready, target_ns=target, display=os.environ["WAYLAND_DISPLAY"])
+        else:
+            row.update(board.sync)
         return row, offset
 
     def stream_gate(number):
         ready, target = wait_for_all(root, number, app)
-        return dict(ready_ns=ready, target_ns=target, display=os.environ["DISPLAY"])
+        display = os.environ["WAYLAND_DISPLAY" if pointer_client else "DISPLAY"]
+        return dict(ready_ns=ready, target_ns=target, display=display)
 
-    os.environ["JTERM_PRIVATE_PTY_TEST"] = "1"
     sys.argv = [str(script), "--rounds", str(rounds), "--output", str(root / app), f"{app}={binary}"]
+    if pointer_client:
+        sys.argv.extend(["--backend", "wayland", "--pointer-client", pointer_client])
+    else:
+        os.environ["JTERM_PRIVATE_PTY_TEST"] = "1"
     if stream_lines:
         raw.stream_trial = partial(raw.stream_trial, gate=stream_gate)
         sys.argv.extend(stream_options(stream_lines, workload, cadence_ms))
     else:
-        raw.NativeKeys = SynchronizedKeys
+        if not pointer_client:
+            raw.NativeKeys = SynchronizedKeys
         raw.trial = record
     # Unwind the raw test's native_app context before the display is stopped.
     # This also releases the child PTY host, which has its own process group.
@@ -191,9 +206,15 @@ def assess_stream(group, *, require_live_input=False, samples=None):
     workload, cadence_ms = settings.pop()
     if max(r["ready_ns"] for r in group) + LEAD_NS != target:
         raise RuntimeError("Unexpected writer start target")
+    backends = {row.get("backend", "x11") for row in group}
+    if len(backends) != 1 or not backends.issubset({"x11", "wayland"}):
+        raise RuntimeError("Inconsistent stream backends")
+    backend = backends.pop()
+    seat = "Wayland" if backend == "wayland" else "X11"
     report = dict(case="stream", round=group[0]["round"], stream_lines=group[0]["stream_lines"],
                   workload=workload, cadence_ms=cadence_ms,
-                  scope="local writes, X11 dispatch and PTY reads on five isolated displays",
+                  backend=backend,
+                  scope=f"local writes, {seat} dispatch and PTY reads on five isolated displays",
                   require_live_input=require_live_input,
                   max_allowed_start_lag_ns=MAX_START_LAG_NS, timing_proven=False)
     if any(r.get(key) is None for r in group for key in ("write_started_ns", "write_finished_ns", "visible_ns")):
@@ -277,7 +298,61 @@ def check_stream_settings(info, trials, work, lines, rounds, workload, cadence_m
             raise RuntimeError(f"Invalid stream phases for {work.name}")
 
 
-def collect(root, stream_lines=0, rounds=1, *, require_live_input=False, workload=None, cadence_ms=None):
+@cache
+def wayland_cases():
+    # Rebuild the fixture's fixed key sequences locally. The case name and
+    # a mutually consistent pair of truncated receipts cannot prove delivery.
+    raw = load_raw(Path(__file__).with_name("native-pty-burst-smoke.py"))
+    fixed = {name: (len(keys), b"".join(raw.SPECIAL.get(k, k.encode()) for k in keys))
+             for name, keys in raw.cases() if name != "hold"}
+    return fixed, raw.RELEASE_GRACE_NS
+
+
+def check_display(data, app, backend, info, trials):
+    if info.get("backend", "x11") != backend:
+        raise RuntimeError(f"Unexpected display backend for {app}")
+    if backend != "wayland":
+        return
+    from native_wayland_desktop import check_surface
+    session = check_surface(data, app, info)
+    if "xwayland disable" not in (data / "sway.conf").read_text().splitlines():
+        raise RuntimeError(f"Expected a native Wayland seat for {app}")
+    sockets = {row["display"] for row in trials}
+    display = session.get("display")
+    if not display or sockets != {display} or not Path(display).is_absolute():
+        raise RuntimeError(f"Expected one private Wayland display path for {app}")
+    fixed, release_grace = wayland_cases()
+    for row in trials:
+        if not row.get("ok"):
+            continue
+        presses = row.get("physical_presses")
+        if ("x11_presses" in row or type(presses) is not int or presses <= 0
+                or type(row.get("wayland_acks")) is not int or row["wayland_acks"] != presses):
+            raise RuntimeError(f"Invalid Wayland key dispatch evidence for {app}")
+        if row["case"] == "stream":
+            if row.get("native_ok") is not True or presses != len(row["sent_ns"]):
+                raise RuntimeError(f"Incomplete Wayland stream for {app}")
+        elif row["case"] == "hold":
+            before = bytes.fromhex(row["before_release_hex"])
+            held = bytes.fromhex(row["actual_hex"])
+            if (presses != 1 or len(before) < 3 or not held.startswith(before)
+                    or held != b"h" * len(held) or row["after_release_hex"] != "7a"
+                    or row["hold_repeats"] != len(before) - 1 or row["hold_released"] is not True
+                    or info.get("hold_repeats") != row["hold_repeats"]
+                    or info.get("hold_released") is not True
+                    or not 0 <= row["last_input_after_release_ns"] <= release_grace
+                    or row["release_ack_ns"] != row["hold_dispatch"]["up_flushed_ns"]):
+                raise RuntimeError(f"Incomplete Wayland hold or key release for {app}")
+        else:
+            count, payload = fixed[row["case"]]
+            if (presses != count or row["expected_hex"] != payload.hex()
+                    or row["actual_hex"] != payload.hex() or row["expected_bytes"] != len(payload)
+                    or row["received_bytes"] != len(payload)):
+                raise RuntimeError(f"Wayland input bytes disagree for {app}")
+
+
+def collect(root, stream_lines=0, rounds=1, *, require_live_input=False, workload=None,
+            cadence_ms=None, backend="x11"):
     summary, rows = {}, []
     for app in APPS:
         data = root / app
@@ -286,12 +361,21 @@ def collect(root, stream_lines=0, rounds=1, *, require_live_input=False, workloa
         trials = [json.loads(line) for line in (work / "trials.jsonl").read_text().splitlines()]
         chunks = [json.loads(line) for line in (work / "rx.jsonl").read_text().splitlines()]
         raw = b"".join(bytes.fromhex(data) for _, data in chunks)
-        if raw != b"q" + b"".join(bytes.fromhex(r["actual_hex"]) for r in trials):
+        # A Wayland hold ends with an independently verified fresh 'z'.
+        expected_raw = bytearray(b"q")
+        for r in trials:
+            expected_raw.extend(bytes.fromhex(r["actual_hex"]))
+            if backend == "wayland" and r["case"] == "hold":
+                expected_raw.extend(bytes.fromhex(r["after_release_hex"]))
+        if raw != expected_raw:
             raise RuntimeError(f"Unaccounted input bytes for {app}")
         cases = ("stream",) * rounds if stream_lines else CASES
         if (tuple(r["case"] for r in trials) != cases or info["total"] != len(cases)
                 or info["passed"] != sum(r["ok"] for r in trials)):
             raise RuntimeError(f"Incomplete trial set for {app}")
+        check_display(data, app, backend, info, trials)
+        for row in trials:
+            row["backend"] = backend
         if stream_lines:
             check_stream_settings(info, trials, work, stream_lines, rounds, workload, cadence_ms)
             if any(row["ok"] and row["actual_hex"] != row["expected_hex"] for row in trials):
@@ -324,6 +408,7 @@ def collect(root, stream_lines=0, rounds=1, *, require_live_input=False, workloa
         for name in dict.fromkeys(r["case"] for r in rows):
             group = [r for r in rows if r["case"] == name]
             receipt = assess_timing(group, name)
+            receipt["backend"] = backend
             timing.append(receipt)
             print(f'{name}: first-key spread {receipt["first_key_spread_ns"]/1e6:.3f} ms; '
                   f'timing {"proven" if receipt["timing_proven"] else "inconclusive"}')
@@ -398,6 +483,8 @@ def main():
     parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
     parser.add_argument("--require-live-input", action="store_true",
                         help="require one complete key delivery per PTY during the shared write interval")
+    parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--pointer-client", type=Path, help="Wayland native-pointer beside native-keyboard")
     parser.add_argument("--display-start", type=int, default=203)
     parser.add_argument("--runner", action="append", default=[], metavar="NAME=SCRIPT")
     parser.add_argument("binaries", nargs=5, metavar="NAME=PATH")
@@ -409,22 +496,35 @@ def main():
     if args.display_start <= 0 or not args.script.is_file():
         parser.error("provide a positive private display number and the test script path")
     stream_plan(args, parser)
+    if args.backend == "wayland":
+        if not args.pointer_client or args.pointer_client.name != "native-pointer":
+            parser.error("provide --pointer-client /path/to/native-pointer")
+        args.pointer_client = args.pointer_client.absolute()
+        for client in (args.pointer_client, args.pointer_client.with_name("native-keyboard")):
+            if not client.is_file() or not os.access(client, os.X_OK):
+                parser.error(f"missing executable fixture {client}")
+    elif args.pointer_client:
+        parser.error("--pointer-client requires --backend wayland")
     os.umask(0o077)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     env = os.environ.copy()
-    for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS"):
+    for key in ("WAYLAND_DISPLAY", "WAYLAND_SOCKET", "SWAYSOCK", "DISPLAY", "XAUTHORITY",
+                "DBUS_SESSION_BUS_ADDRESS", "JTERM_PRIVATE_PTY_TEST", "PYTHONOPTIMIZE"):
         env.pop(key, None)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     children = {}
     try:
         for index, name in enumerate(APPS):
-            cmd = ["xvfb-run", "-n", str(args.display_start + index), "-s",
-                   "-screen 0 1700x1100x24 -nolisten tcp", "dbus-run-session", "--",
-                   sys.executable, str(Path(__file__).resolve()), "--worker", name,
+            cmd = [sys.executable, str(Path(__file__).resolve()), "--worker", name,
                    str(bins[name]), str(args.script.resolve()), str(root),
                    json.dumps(args.stream_lines or 0), str(args.rounds),
                    json.dumps(args.workload), json.dumps(args.cadence_ms)]
+            if args.backend == "wayland":
+                cmd.append(json.dumps(str(args.pointer_client)))
+            else:
+                cmd[:0] = ["xvfb-run", "-n", str(args.display_start + index), "-s",
+                           "-screen 0 1700x1100x24 -nolisten tcp", "dbus-run-session", "--"]
             if name in runners:
                 cmd.insert(0, str(runners[name]))
             with (root / f"{name}.log").open("w") as log:
@@ -441,7 +541,7 @@ def main():
         if (root / "abort").exists() or not all((root / app / "summary.json").is_file() for app in APPS):
             raise RuntimeError("Calibration or barrier failed. See the individual frontend logs.")
         passed = collect(root, args.stream_lines, args.rounds, require_live_input=args.require_live_input,
-                         workload=args.workload, cadence_ms=args.cadence_ms)
+                         workload=args.workload, cadence_ms=args.cadence_ms, backend=args.backend)
         return int(not passed or any(child.returncode for child in children.values()))
     finally:
         stop_workers(root, children)

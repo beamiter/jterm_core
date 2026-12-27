@@ -16,6 +16,20 @@ import time
 SIZE = (1700, 1100)
 
 
+def check_surface(directory, host, row):
+    session = json.loads((directory / "wayland-session.json").read_text())
+    if not (session["backend"] == "wayland" and session["compositor"] == "sway"
+            and session["xwayland"] is False and str(session["output"]).startswith("HEADLESS-")
+            and session["scale"] == 1):
+        raise ValueError("missing private headless Wayland session")
+    node = json.loads((directory / host / "wayland-surface.json").read_text())
+    if not (node["shell"] == "xdg_shell" and node.get("window") is None
+            and type(node["pid"]) is int and node["pid"] == row["pid"] > 0
+            and type(node["id"]) is int and node["id"] == row["window"] > 0):
+        raise ValueError("the native Wayland surface does not match the frontend")
+    return session
+
+
 @contextmanager
 def _service(command, env, log):
     with log.open("x") as stream:
@@ -95,6 +109,7 @@ def session(output: Path, pointer_client: Path, *, repeat_probe=False):
                 data = subprocess.check_output(["swaymsg", "-r", "-t", "get_outputs"],
                                                env=env, text=True, timeout=6)
                 report = _check_display(json.loads(data))
+                report["display"] = env["WAYLAND_DISPLAY"]
                 (output / "wayland-session.json").write_text(json.dumps(report, indent=2) + "\n")
                 previous = os.environ.copy()
                 try:

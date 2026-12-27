@@ -553,6 +553,17 @@ the actual spread of the first key times. It verifies the raw bytes,
 including any trailing input, before exporting the data. This exercise
 measures concurrent PTY delivery. Run the latency benchmark separately.
 
+To run either parallel test on native Wayland, build the private seat
+clients as above and add `--backend wayland --pointer-client /path/to/native-pointer`.
+Keep `native-keyboard` next to `native-pointer`. Each worker starts a separate
+headless Sway compositor and session bus with Xwayland disabled. The collector
+checks each socket against the session record and the xdg-shell surface against
+the running frontend. Four fixed input cases require exact key counts and PTY
+bytes. For the hold case, each seat sends one press, waits at least 650 ms,
+then releases it. Client repeats can vary. A separate `z` after release must
+arrive on its own and is included in the independent byte log. The hold
+intervals must overlap by at least 100 ms across all five seats.
+
 For simultaneous colored output and keyboard input, add
 `--stream-lines 131072 --rounds 3 --require-live-input` to that command.
 Put `jsh` on PATH for Aether. The driver keeps the same five terminals

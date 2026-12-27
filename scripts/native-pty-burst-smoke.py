@@ -420,11 +420,14 @@ def wayland_hold(board, path, number, offset, timeout):
     # The compositor sends one press and one release. The toolkit owns the
     # repeat timer, so there is no independent exact repeat count as on X11.
     board.focused()
+    first = clock()
     board.transition(board.codes["h"], True)
+    down_acked = clock()
     try:
         time.sleep(.65)
         before_release = b"".join(data for _, data in receive(path)[offset:])
     finally:
+        up_started = clock()
         board.transition(board.codes["h"], False)
     # The last PTY read can precede the compositor's release acknowledgement
     # by several frames. Only a quiet interval *after* release counts.
@@ -438,6 +441,9 @@ def wayland_hold(board, path, number, offset, timeout):
     chunks, probe, settled = read_until_quiet(path, offset, 1, timeout)
     valid = len(before_release) >= 3 and held == b"h" * len(held)
     row = dict(case="hold", round=number, physical_presses=1, wayland_acks=1,
+               first_ns=first, last_ns=first, injected_ns=released,
+               hold_dispatch=dict(down_flushed_ns=down_acked, up_started_ns=up_started,
+                                  up_flushed_ns=released),
                before_release_hex=before_release.hex(), actual_hex=held.hex(),
                hold_repeats=max(0, len(before_release) - 1), after_release_hex=probe.hex(),
                release_ack_ns=released, last_input_after_release_ns=last_delay,
@@ -457,6 +463,7 @@ def trial(board, path, name, keys, number, offset, timeout):
         stamps, codes, observed = board.inject(keys, hold, path=path, offset=offset, timeout=timeout)
     else:
         stamps, codes, observed = board.inject(keys, hold)
+    injected = clock()
     physical = len(codes)
     if hold:
         codes *= len(observed)
@@ -470,7 +477,8 @@ def trial(board, path, name, keys, number, offset, timeout):
                first_to_last_ms=round((chunks[-1][0] - stamps[0]) / 1e6, 3) if chunks else None,
                ok=valid and quiet and got == expected)
     if board.backend == "wayland":
-        row["wayland_acks"] = len(observed)
+        row.update(wayland_acks=len(observed), first_ns=stamps[0], last_ns=stamps[-1],
+                   injected_ns=injected)
     else:
         row.update(x11_ok=valid, x11_presses=len(observed))
     return row, offset + len(chunks)

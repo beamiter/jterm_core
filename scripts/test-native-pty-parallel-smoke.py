@@ -322,6 +322,106 @@ class CollectorTests(unittest.TestCase):
                 parallel.collect(root)
 
 
+class WaylandReceiptTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def receipts(self, index=0, stream=False):
+        app = parallel.APPS[index]
+        data = self.root / app
+        work = data / app
+        work.mkdir(parents=True)
+        display = f"/private/seat-{index}/wayland-1"
+        surface = dict(pid=200 + index, id=5, window=None, shell="xdg_shell")
+        session = dict(backend="wayland", compositor="sway", xwayland=False, display=display,
+                       output="HEADLESS-1", scale=1)
+        (data / "wayland-session.json").write_text(json.dumps(session))
+        (work / "wayland-surface.json").write_text(json.dumps(surface))
+        (data / "sway.conf").write_text("xwayland disable\n")
+        info = dict(backend="wayland", pid=surface["pid"], window=surface["id"])
+        trials = []
+        if stream:
+            row = streams()[index]
+            row.update(physical_presses=2, wayland_acks=2, native_ok=True)
+            trials.append(row)
+        else:
+            fixed, _ = parallel.wayland_cases()
+            for name, (presses, payload) in fixed.items():
+                row = rows(name)[index]
+                row.update(physical_presses=presses, wayland_acks=presses, expected_hex=payload.hex(),
+                           actual_hex=payload.hex(), expected_bytes=len(payload), received_bytes=len(payload))
+                trials.append(row)
+            hold = rows()[index]
+            hold.update(physical_presses=1, wayland_acks=1, before_release_hex="686868",
+                        actual_hex="68686868", after_release_hex="7a", hold_repeats=2,
+                        hold_released=True, release_ack_ns=hold["hold_dispatch"]["up_flushed_ns"],
+                        last_input_after_release_ns=MS)
+            trials.append(hold)
+            info.update(hold_repeats=2, hold_released=True)
+        for row in trials:
+            row.pop("app")
+            row["display"] = display
+        info.update(total=len(trials), passed=len(trials))
+        (data / "summary.json").write_text(json.dumps({app: info}))
+        (work / "trials.jsonl").write_text("".join(json.dumps(r) + "\n" for r in trials))
+        raw = "71" + "".join(r["actual_hex"] + r.get("after_release_hex", "") for r in trials)
+        (work / "rx.jsonl").write_text(json.dumps([1, raw]) + "\n")
+        return data, app, "wayland", info, trials
+
+    def test_native_five_seat_receipts_include_the_independent_release_probe(self):
+        for i in range(5):
+            self.receipts(i)
+        self.assertTrue(parallel.collect(self.root, backend="wayland"))
+        report = json.loads((self.root / "pty-parallel-timing.json").read_text())
+        self.assertEqual([r["backend"] for r in report], ["wayland"] * 5)
+        raw = self.root / "anvil/anvil/rx.jsonl"
+        stamp, data = json.loads(raw.read_text())
+        self.assertTrue(data.endswith("7a"))
+        raw.write_text(json.dumps([stamp, data[:-2]]) + "\n")
+        with self.assertRaisesRegex(RuntimeError, "Unaccounted input"):
+            parallel.collect(self.root, backend="wayland")
+
+    def test_backend_surface_and_socket_are_bound_to_the_same_worker(self):
+        data, app, backend, info, trials = receipt = self.receipts()
+        with self.assertRaisesRegex(RuntimeError, "backend"):
+            parallel.check_display(data, app, "x11", info, trials)
+        with self.assertRaisesRegex(ValueError, "surface"):
+            parallel.check_display(data, app, backend, dict(info, pid=9999), trials)
+        with self.assertRaisesRegex(RuntimeError, "private Wayland display"):
+            parallel.check_display(data, app, backend, info,
+                                   [dict(row, display="/other/wayland-1") for row in trials])
+        (data / "sway.conf").write_text("xwayland enable\n")
+        with self.assertRaisesRegex(RuntimeError, "native Wayland seat"):
+            parallel.check_display(*receipt)
+
+    def test_shortened_fixed_payloads_and_wrong_key_counts_are_rejected(self):
+        data, app, backend, info, trials = self.receipts()
+        first = trials[0]
+        for change in (dict(physical_presses=1, wayland_acks=1),
+                       dict(wayland_acks=128), dict(x11_presses=129),
+                       dict(actual_hex="61", expected_hex="61", expected_bytes=1, received_bytes=1)):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                parallel.check_display(data, app, backend, info, [dict(first, **change)])
+
+    def test_incomplete_repeats_and_late_release_are_rejected(self):
+        data, app, backend, info, trials = self.receipts()
+        for change in (dict(hold_repeats=1), dict(actual_hex="68687868"),
+                       dict(before_release_hex="6868"), dict(last_input_after_release_ns=600 * MS),
+                       dict(hold_released=False), dict(after_release_hex="687a"),
+                       dict(release_ack_ns=0), dict(physical_presses=True)):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                parallel.check_display(data, app, backend, info, [dict(trials[-1], **change)])
+
+    def test_stream_requires_native_acknowledgements_for_every_probe(self):
+        data, app, backend, info, trials = self.receipts(stream=True)
+        parallel.check_display(data, app, backend, info, trials)
+        for change in (dict(native_ok=False), dict(physical_presses=1, wayland_acks=1)):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "Wayland stream"):
+                parallel.check_display(data, app, backend, info, [dict(trials[0], **change)])
+
+
 class InjectionBoundaryTests(unittest.TestCase):
     def test_inject_records_dispatch_boundaries_and_resets_between_cases(self):
         # Exercise the exact method with a fake X client and monotonic clock;

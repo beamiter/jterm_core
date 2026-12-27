@@ -65,19 +65,6 @@ def cases(args, name, executable):
         yield "jvide", command
 
 
-def check_surface(directory, host, row):
-    session = json.loads((directory / "wayland-session.json").read_text())
-    if not (session["backend"] == "wayland" and session["compositor"] == "sway"
-            and session["xwayland"] is False and str(session["output"]).startswith("HEADLESS-")
-            and session["scale"] == 1):
-        raise ValueError("missing private headless Wayland session")
-    node = json.loads((directory / host / "wayland-surface.json").read_text())
-    if not (node["shell"] == "xdg_shell" and node.get("window") is None
-            and type(node["pid"]) is int and node["pid"] == row["pid"] > 0
-            and type(node["id"]) is int and node["id"] == row["window"] > 0):
-        raise ValueError("the native Wayland surface does not match the frontend")
-
-
 def check_report(directory, case, host, digest, backend="x11", terminal_ime=False):
     filename = "result.json" if case == "jvide" else "summary.json"
     report = json.loads((directory / filename).read_text())
@@ -164,6 +151,7 @@ def check_report(directory, case, host, digest, backend="x11", terminal_ime=Fals
         if row.get("backend", report.get("backend", "x11")) != backend:
             raise ValueError("incorrect frontend backend")
         if backend == "wayland":
+            from native_wayland_desktop import check_surface
             check_surface(directory, host, row)
 
 
