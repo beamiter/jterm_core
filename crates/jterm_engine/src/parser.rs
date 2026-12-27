@@ -831,6 +831,34 @@ impl Parser {
         Some(token)
     }
 
+    /// Frost's native CSI dispatcher can borrow a complete short SGR.
+    /// No carry, private marker, subparameters or interrupted control can
+    /// take this path. Advancing here must also advance capture coordinates.
+    #[inline]
+    pub(crate) fn take_frost_sgr<'a>(
+        &mut self,
+        input: &'a [u8],
+        offset: usize,
+        params: &mut [u16; 12],
+    ) -> Option<(&'a [u8], usize)> {
+        let body = input.strip_prefix(b"\x1b[")?;
+        if !matches!(body.first(), Some(b'm' | b'0'..=b'9'))
+            || !self.bounded
+            || !self.frost()
+            || !matches!(self.state, State::Ground)
+            || !self.utf8.is_empty()
+            || self.replacement_pending
+            || self.capture.is_some()
+            || self.feed_offset != offset
+        {
+            return None;
+        }
+        let (end, count) = parse_short_sgr(body, params)?;
+        self.feed_start = false;
+        self.feed_offset += end + 3;
+        Some((&body[..end], count))
+    }
+
     /// Take ordinary Hosted output without materializing parser events.
     /// Return the printable length and the length of an adjacent LF or CRLF.
     #[inline]
@@ -1062,7 +1090,7 @@ impl Parser {
                 return None;
             }
         }
-        let (end, count) = parse_hosted_short_sgr(body, params)?;
+        let (end, count) = parse_short_sgr(body, params)?;
         self.feed_start = false;
         self.feed_offset += end + 3;
         Some((&body[..end], count))
@@ -2288,7 +2316,7 @@ fn parse_hosted_rgb_foreground(body: &[u8], params: &mut [u16]) -> Option<(usize
 }
 
 #[inline(never)]
-fn parse_hosted_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
+fn parse_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
     if body.first() == Some(&b'm') {
         return Some((0, 0));
     }
@@ -2363,7 +2391,7 @@ pub(crate) fn hosted_text_line(input: &[u8]) -> Option<usize> {
         match rest {
             [b'\r', b'\n', ..] => return Some(input.len() - rest.len()),
             [0x1b, b'[', body @ ..] => {
-                let (end, _) = parse_hosted_short_sgr(body, &mut params)?;
+                let (end, _) = parse_short_sgr(body, &mut params)?;
                 rest = &body[end + 1..];
             }
             _ => {
@@ -2666,6 +2694,100 @@ mod string_tests;
 #[cfg(test)]
 mod hot_path_parity {
     use super::*;
+
+    #[test]
+    fn frost_sgr_borrow_matches_the_complete_token_and_capture_offset() {
+        let limits = ParserLimits {
+            pending_bytes: 8,
+            kitty_recovery_bytes: 4,
+        };
+        let fresh = || Parser::with_bounded_profile(limits, ParserProfile::FrostLegacyV1).unwrap();
+        let mut direct = fresh();
+        let mut ordinary = fresh();
+        let mut fields = [0; 12];
+        let mut offset = 0;
+        for code in [
+            "m",
+            "0m",
+            "001m",
+            "1;31m",
+            "48;5;002m",
+            "1;38;2;7;09;999m",
+            "38;2;245;10;20;48;2;1;22;255m",
+            "1;2;3;4;5;6;7;8;9;10;11;12m",
+        ] {
+            let input = format!("\x1b[{code}tail");
+            let input = input.as_bytes();
+            let (raw, count) = direct.take_frost_sgr(input, offset, &mut fields).unwrap();
+            let step = ordinary.next(input);
+            assert_eq!(step.consumed, raw.len() + 3);
+            assert_eq!(
+                step.event,
+                Some(Event::Csi {
+                    raw_params: raw.to_vec(),
+                    params: fields[..count].to_vec(),
+                    colon_flags: vec![false; count],
+                    private_prefix: None,
+                    intermediates: vec![],
+                    final_byte: b'm',
+                })
+            );
+            assert_eq!(
+                step.capture,
+                Some(CaptureStep {
+                    started: true,
+                    end: Some(CaptureEnd::Complete {
+                        token: Some(CaptureToken {
+                            prefix: vec![],
+                            input_range: offset..offset + step.consumed,
+                        }),
+                        escape: true,
+                    }),
+                })
+            );
+            offset += step.consumed;
+        }
+        let tail = b"\x1b[6n";
+        assert_eq!(direct.next(tail).capture, ordinary.next(tail).capture);
+    }
+
+    #[test]
+    fn frost_sgr_borrow_does_not_consume_carried_or_ambiguous_commands() {
+        let mut parser = Parser::with_bounded_profile(
+            ParserLimits {
+                pending_bytes: 32,
+                kitty_recovery_bytes: 8,
+            },
+            ParserProfile::FrostLegacyV1,
+        )
+        .unwrap();
+        let mut fields = [0; 12];
+        for code in [
+            "31",
+            "1:31m",
+            "?4m",
+            ">4;2m",
+            "1;;2m",
+            "1;m",
+            "1234m",
+            "1\x07m",
+            "1\x1b[0m",
+            "1 m",
+            "1;2;3;4;5;6;7;8;9;10;11;12;13m",
+        ] {
+            let input = format!("\x1b[{code}");
+            assert!(parser
+                .take_frost_sgr(input.as_bytes(), 0, &mut fields)
+                .is_none());
+        }
+        let complete = b"\x1b[31m";
+        assert!(parser.take_frost_sgr(complete, 1, &mut fields).is_none());
+        assert_eq!(parser.feed_offset, 0);
+        assert!(parser.next(b"\x1b[38;").event.is_none());
+        parser.begin_feed();
+        assert!(parser.take_frost_sgr(complete, 0, &mut fields).is_none());
+        assert_eq!(parser.pending_kind(), PendingKind::Csi);
+    }
 
     #[test]
     fn line_lookahead_matches_the_first_carriage_return() {

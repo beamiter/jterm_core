@@ -632,13 +632,25 @@ impl VtState {
             FeedTail::DrainPending,
             |h| Self::parser_for_step(h.native_terminal()),
             |h, bytes, offset| {
-                let vt = h.native_terminal();
-                let Some(token) = Self::parser_for_step(vt).take_native_print(
-                    bytes,
-                    offset,
-                    ParserProfile::FrostLegacyV1,
-                ) else {
-                    return 0;
+                let parser = Self::parser_for_step(h.native_terminal());
+                let Some(token) =
+                    parser.take_native_print(bytes, offset, ParserProfile::FrostLegacyV1)
+                else {
+                    let mut params = [0; 12];
+                    let Some((raw, count)) = parser.take_frost_sgr(bytes, offset, &mut params)
+                    else {
+                        return 0;
+                    };
+                    // A borrowed SGR is one complete, non-private ESC token.
+                    // Preserve the scanner's capture and takeover order.
+                    let capturing = h.idle_capture_active();
+                    let len = raw.len() + 3;
+                    crate::frost_csi::execute(h, &params[..count], raw, 'm', None, b"");
+                    h.native_effect(NativeEffect::ObserveTakeover);
+                    if capturing && h.idle_capture_active() {
+                        h.native_effect(NativeEffect::CaptureBytes(Cow::Borrowed(&bytes[..len])));
+                    }
+                    return len;
                 };
                 let capturing = h.idle_capture_active();
                 let len = match token {
@@ -3466,12 +3478,15 @@ mod tests {
         assert!(host.vt.parser.snapshot().pending_escape.is_empty());
     }
     #[test]
-    fn direct_print_preserves_native_effects_and_capture_at_every_cut() {
+    fn direct_print_and_sgr_preserve_native_effects_and_capture_at_every_cut() {
         // For these valid commands the legacy scanner emits the same
         // tokens and always goes through the general event dispatcher.
         let stream = concat!(
             "ABC界éA\u{301}𠀀\x1b[1;2H\x1b[4hxy\x1b[4l",
-            "\x1b(0qx\x1b(B\x1b[6n\x1b[2;3Hend\x1b[31mOK"
+            "\x1b(0qx\x1b(B\x1b[6n\x1b[2;3Hend\x1b[31mOK",
+            "\x1b[1;38;2;009;12;255;48;2;3;000;64mB\x1b[0mC",
+            "\x1b[38;5;201mD\x1b[48;2;111;222;333mE\x1b[mF",
+            "\x1b[58:2::1:2:3mG\x1b[1;;31mH\x1b[>4;2mI\x1b[6n"
         )
         .as_bytes();
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
@@ -3499,6 +3514,11 @@ mod tests {
                     assert_eq!(fast.raw, ordinary.raw, "{profile:?} cut {cut}");
                     assert_eq!(fast.replies, ordinary.replies);
                     let (a, b) = (&fast.vt.screen, &ordinary.vt.screen);
+                    assert_eq!(
+                        (a.current_fg, a.current_bg, a.current_flags),
+                        (b.current_fg, b.current_bg, b.current_flags),
+                        "{profile:?} cut {cut}"
+                    );
                     assert_eq!(a.grid.to_vec(), b.grid.to_vec());
                     assert_eq!(
                         (
