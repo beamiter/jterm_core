@@ -671,10 +671,8 @@ impl Store {
                     .block_context()
                     .and_then(|c| c.cwd.clone())
                     .unwrap_or_default();
-                let one = ConversationSnapshot::from_chats(chat.id(), vec![chat.clone()])
-                    .ok_or("Invalid legacy chat")?
-                    .to_json()
-                    .map_err(err)?;
+                let one =
+                    ConversationSnapshot::chat_json(chat.clone()).ok_or("Invalid legacy chat")?;
                 tx.execute("INSERT INTO conversations(id,row_json,draft,template,history_truncated) VALUES(?1,?2,?3,?4,?5)",params![id.0,serde_json::to_string(&row).map_err(err)?,chat.draft(),one,chat.history_truncated()]).map_err(err)?;
                 append_turns(&tx, &id, chat.turns())?;
                 tx.execute("INSERT INTO legacy_imports(namespace,legacy_id,conversation_id) VALUES(?1,?2,?3)",params![namespace,to_i64(chat.id())?,id.0]).map_err(err)?;
@@ -801,10 +799,8 @@ impl Store {
                 .map_err(err)?
                 .query_row(params![id.0, chat.turns().len()], |r| r.get::<_, bool>(0))
                 .map_err(err)?;
-        let snapshot_json = ConversationSnapshot::from_chats(numeric, vec![chat])
-            .ok_or("Invalid stored conversation")?
-            .to_json()
-            .map_err(err)?;
+        let snapshot_json =
+            ConversationSnapshot::chat_json(chat).ok_or("Invalid stored conversation")?;
         let read_position = self
             .db
             .prepare_cached(

@@ -301,6 +301,30 @@ impl ConversationSnapshot {
     /// budget is exceeded, inactive older context and message pairs are
     /// trimmed before the active chat; metadata is never silently removed.
     pub fn from_chats(active_chat_id: u64, chats: Vec<ChatSnapshot>) -> Option<Self> {
+        let mut snapshot = Self::bounded_chats(active_chat_id, chats)?;
+        snapshot
+            .compact_to_measured_limit(MAX_CONVERSATION_SNAPSHOT_JSON_BYTES, Self::encoded_len)?;
+        snapshot.validate().ok()?;
+        Some(snapshot)
+    }
+
+    /// Restore a single chat directly to its wire format. A fitting encoding
+    /// is already the reply, so avoid measuring it with another serialization.
+    pub(crate) fn chat_json(chat: ChatSnapshot) -> Option<String> {
+        let mut snapshot = Self::bounded_chats(chat.id(), vec![chat])?;
+        match snapshot.to_json() {
+            Err(ConversationSnapshotError::EncodedTooLarge) => {
+                snapshot.compact_after_overflow(
+                    MAX_CONVERSATION_SNAPSHOT_JSON_BYTES,
+                    Self::encoded_len,
+                )?;
+                snapshot.to_json().ok()
+            }
+            encoded => encoded.ok(),
+        }
+    }
+
+    fn bounded_chats(active_chat_id: u64, chats: Vec<ChatSnapshot>) -> Option<Self> {
         let mut snapshot = Self {
             version: CONVERSATION_SNAPSHOT_VERSION,
             active_chat_id,
@@ -308,8 +332,6 @@ impl ConversationSnapshot {
         };
         snapshot.validate_structure().ok()?;
         snapshot.compact_raw_budgets();
-        snapshot.compact_encoded_budget()?;
-        snapshot.validate().ok()?;
         Some(snapshot)
     }
 
@@ -467,12 +489,8 @@ impl ConversationSnapshot {
         }
     }
 
-    fn compact_encoded_budget(&mut self) -> Option<()> {
-        self.compact_to_measured_limit(MAX_CONVERSATION_SNAPSHOT_JSON_BYTES, |snapshot| {
-            serde_json::to_vec(snapshot)
-                .ok()
-                .map(|encoded| encoded.len())
-        })
+    fn encoded_len(&self) -> Option<usize> {
+        serde_json::to_vec(self).ok().map(|encoded| encoded.len())
     }
 
     /// Compact payload to an enclosing format's exact measured limit.
@@ -489,6 +507,14 @@ impl ConversationSnapshot {
             return Some(());
         }
 
+        self.compact_after_overflow(max_bytes, measure)
+    }
+
+    fn compact_after_overflow(
+        &mut self,
+        max_bytes: usize,
+        measure: impl Fn(&Self) -> Option<usize>,
+    ) -> Option<()> {
         let original = self.clone();
         let mut emptied = original.clone();
         let mut drop_count = 0usize;
@@ -1911,6 +1937,36 @@ mod tests {
     }
 
     #[test]
+    fn single_chat_json_preserves_validated_fields_and_rejects_an_invalid_pair() {
+        let context = BlockContext {
+            cmd: "pwd".into(),
+            output: "/tmp\n".into(),
+            cwd: Some("/tmp".into()),
+            exit_code: 0,
+            truncated: false,
+        };
+        let mut chat = ChatSnapshot::from_completed_history(
+            42,
+            "Archived",
+            true,
+            &pair(1),
+            Some(&context),
+            "草稿\n\"quoted\"",
+        )
+        .with_history_truncated(true);
+        let expected = ConversationSnapshot::from_chats(42, vec![chat.clone()])
+            .unwrap()
+            .to_json()
+            .unwrap();
+        assert_eq!(
+            ConversationSnapshot::chat_json(chat.clone()).unwrap(),
+            expected
+        );
+        chat.turns.pop();
+        assert!(ConversationSnapshot::chat_json(chat).is_none());
+    }
+
+    #[test]
     fn json_escape_expansion_trims_pairs_until_snapshot_is_encodable() {
         let escaped = "\\".repeat(MAX_TURN_BYTES);
         let history: Vec<_> = (0..(MAX_CHAT_TURN_TEXT_BYTES / MAX_TURN_BYTES))
@@ -1926,17 +1982,15 @@ mod tests {
             })
             .collect();
         let original_len = history.len();
-        let snapshot = ConversationSnapshot::from_chats(
-            1,
-            vec![ChatSnapshot::from_completed_history(
-                1, "escaped", false, &history, None, "",
-            )],
-        )
-        .unwrap();
+        let chat = ChatSnapshot::from_completed_history(1, "escaped", false, &history, None, "");
+        let snapshot = ConversationSnapshot::from_chats(1, vec![chat.clone()]).unwrap();
 
         assert!(snapshot.chats()[0].turns().len() < original_len);
         assert!(snapshot.chats()[0].history_truncated());
-        assert!(snapshot.to_json().is_ok());
+        assert_eq!(
+            ConversationSnapshot::chat_json(chat).unwrap(),
+            snapshot.to_json().unwrap()
+        );
     }
 
     #[test]

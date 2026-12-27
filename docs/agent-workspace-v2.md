@@ -90,6 +90,9 @@ new messages, even if the visible snapshot omitted an invalid pair.
 During a save, the host reuses the validated input to restore block context
 only when the stored template matches it byte for byte. It validates any
 different template separately and still reads the message window from SQLite.
+For single-chat replies and imports, the host keeps the first validated JSON
+encoding if it fits the 8 MiB limit. If escaping pushes it over the limit,
+the host applies the usual snapshot compaction order before encoding again.
 The host reads the acknowledged draft and its API job together. Both
 `SetDraft` and `SaveChat` rebuild the reply before committing the write.
 If the resulting chat cannot be loaded, the revision, draft, history and
