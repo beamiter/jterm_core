@@ -123,6 +123,8 @@ fn large_project_picker() {
     for query in [
         "a",
         "rs",
+        "md",
+        "ww",
         "main.rs",
         "commands",
         "src/cmd",

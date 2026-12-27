@@ -168,23 +168,12 @@ impl AsciiPattern {
     // Outside the linear fallback, the length cap bounds even a gap
     // spanning the entire candidate well within i32.
     fn score(&self, text: &str, pattern: &[u8]) -> Option<i64> {
-        #[derive(Clone, Copy)]
-        struct Row {
-            end: i32,
-            matched: i32,
-            gap_bias: i32,
-        }
         let config = SkimScoreConfig::default();
-        let empty = Row {
-            end: -1,
-            matched: i32::MIN / 2,
-            gap_bias: i32::MIN / 2,
-        };
-        let mut rows = [empty; u16::BITS as usize];
+        let mut rows = [PrefixScore::EMPTY; u16::BITS as usize];
         let mut reached = 0;
         // Only the next prefix and those already reached are eligible.
         let mut available = 1u16;
-        let mut best = empty.matched;
+        let mut best = PrefixScore::EMPTY.matched;
         let mut previous = None;
         for (index, ch) in text.chars().enumerate() {
             let mut hits = self.0.get(ch as usize).copied().unwrap_or(0) & available;
@@ -215,13 +204,7 @@ impl AsciiPattern {
                     let base = if i == 0 {
                         config.gap_extension + bonus
                     } else {
-                        let prior = rows[i - 1];
-                        let across = prior.gap_bias + here * config.gap_extension + bonus;
-                        if prior.end == here {
-                            across.max(prior.matched + bonus.max(config.bonus_consecutive))
-                        } else {
-                            across
-                        }
+                        rows[i - 1].extend(here, bonus, &config)
                     };
                     let score = base
                         + config.score_match
@@ -233,18 +216,7 @@ impl AsciiPattern {
                     if i + 1 == pattern.len() {
                         best = best.max(score);
                     }
-                    // A gap from end to x adds (x - end) * extension.
-                    // Fold the -end term into the best score here, so
-                    // the next hit can charge x without scanning misses.
-                    let next = here + 1;
-                    let gap_bias = rows[i]
-                        .gap_bias
-                        .max(score + config.gap_start - next * config.gap_extension);
-                    rows[i] = Row {
-                        end: next,
-                        matched: score,
-                        gap_bias,
-                    };
+                    rows[i].record(here, score, &config);
                 }
             }
             previous = Some(ch);
@@ -253,47 +225,102 @@ impl AsciiPattern {
     }
 }
 
-// With at most two pattern characters, Skim's matrix reduces to the
-// score of a first hit at the previous column and the best earlier hit
-// followed by a nonempty gap. Every eligible second hit finishes a path.
-// Track both in scalar columns, including on UTF-8 and repeated letters.
+// Keep the last match for the consecutive bonus, and the best
+// gap-adjusted score over *all* matches for the next nonadjacent hit.
+#[derive(Clone, Copy)]
+struct PrefixScore {
+    end: i32,
+    matched: i32,
+    gap_bias: i32,
+}
+
+impl PrefixScore {
+    const EMPTY: Self = Self {
+        end: -1,
+        matched: i32::MIN / 2,
+        gap_bias: i32::MIN / 2,
+    };
+
+    fn record(&mut self, here: i32, score: i32, config: &SkimScoreConfig) {
+        self.end = here + 1;
+        self.matched = score;
+        // A gap from end to x adds (x - end) * extension.
+        // Fold the -end term into the best score here so misses
+        // need no per-character updates.
+        self.gap_bias = self
+            .gap_bias
+            .max(score + config.gap_start - self.end * config.gap_extension);
+    }
+
+    fn extend(self, here: i32, bonus: i32, config: &SkimScoreConfig) -> i32 {
+        let across = self.gap_bias + here * config.gap_extension + bonus;
+        if self.end == here {
+            across.max(self.matched + bonus.max(config.bonus_consecutive))
+        } else {
+            across
+        }
+    }
+}
+
+// One- and two-character patterns need at most one prefix score,
+// including when a character occupies multiple UTF-8 bytes.
 fn short_score(text: &str, first: char, second: Option<char>, case_sensitive: bool) -> Option<i64> {
     let config = SkimScoreConfig::default();
-    let reward = |ch: char, pattern: char| {
-        if ch == pattern {
-            Some(config.score_match)
-        } else if !case_sensitive && ch.eq_ignore_ascii_case(&pattern) {
-            Some(config.score_match + config.penalty_case_mismatch)
+    let key = |ch: char| {
+        if case_sensitive {
+            ch
         } else {
-            None
+            ch.to_ascii_lowercase()
         }
     };
+    let first_key = key(first);
+    let reward = |ch: char, pattern: char| {
+        config.score_match
+            + if ch == pattern {
+                0
+            } else {
+                config.penalty_case_mismatch
+            }
+    };
     let mut best = None;
-    let mut adjacent = None;
-    let mut gapped = None;
     let mut previous = None;
-    for ch in text.chars() {
-        let bonus = || boundary_bonus(&config, previous, ch);
-        let first_here = reward(ch, first).map(|points| points + config.gap_extension + bonus());
-        if let Some(second) = second {
-            if let Some(points) = reward(ch, second) {
-                let consecutive =
-                    adjacent.map(|score| score + bonus().max(config.bonus_consecutive));
-                let separated = gapped.map(|score| score + bonus());
-                best = best.max(consecutive.max(separated).map(|score| score + points));
+    if let Some(second) = second {
+        let second_key = key(second);
+        let mut prefix = PrefixScore::EMPTY;
+        for (pos, ch) in text.chars().enumerate() {
+            let folded = key(ch);
+            let here = pos as i32;
+            let bonus = || boundary_bonus(&config, previous, ch);
+            // Read before updating so a repeated letter cannot match itself.
+            if folded == second_key && prefix.end >= 0 {
+                best = best.max(Some(
+                    prefix.extend(here, bonus(), &config) + reward(ch, second),
+                ));
             }
-            gapped = gapped
-                .max(adjacent.map(|score| score + config.gap_start))
-                .map(|score| score + config.gap_extension);
-            adjacent = first_here;
-        } else {
-            // No later column can beat a case-exact word head.
-            best = best.max(first_here);
-            if best >= Some(config.score_match + config.gap_extension + config.bonus_head) {
-                break;
+            if folded == first_key {
+                prefix.record(
+                    here,
+                    reward(ch, first) + config.gap_extension + bonus(),
+                    &config,
+                );
             }
+            previous = Some(ch);
         }
-        previous = Some(ch);
+    } else {
+        for ch in text.chars() {
+            if key(ch) == first_key {
+                best = best.max(Some(
+                    reward(ch, first)
+                        + config.gap_extension
+                        + boundary_bonus(&config, previous, ch),
+                ));
+                // No later column can beat a case-exact word head.
+                if best >= Some(config.score_match + config.gap_extension + config.bonus_head) {
+                    break;
+                }
+            }
+            previous = Some(ch);
+        }
     }
     best.map(i64::from)
 }
@@ -392,6 +419,33 @@ mod tests {
                         full.fuzzy_match(&text, pattern),
                         "{pattern} {text:?}"
                     );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn short_score_keeps_earlier_heads_and_counts_skipped_unicode_scalars() {
+        for (pattern, prefix, middle, suffix) in [
+            ("md", "M", "m", "d"),
+            ("da", "org/d", "D", "a"),
+            ("aA", "x/A", "a", "A"),
+            ("界界", "x/界", "界", "界"),
+            ("🎯A", "🎯", "x🎯", "A"),
+        ] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            for length in [0, 1, 2, 3, 7, 8, 12, 40, 300] {
+                let gap = "编\u{301}📁".repeat(length);
+                for text in [
+                    format!("{prefix}{gap}{middle}{suffix}"),
+                    format!("{prefix}{middle}{gap}{suffix}"),
+                    format!("{prefix}{gap}{suffix}{middle}{suffix}"),
+                ] {
+                    let full = SkimMatcherV2::default().ignore_case();
+                    assert_eq!(vim.score(&text), full.fuzzy_match(&text, pattern));
+                    let full = SkimMatcherV2::default();
+                    assert_eq!(workflow.score(&text), full.fuzzy_match(&text, pattern));
                 }
             }
         }

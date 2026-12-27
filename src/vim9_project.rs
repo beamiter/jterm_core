@@ -40,6 +40,15 @@ pub struct Vim9ProjectSnapshot {
 // Skim's ignore_case accepts an ordered subsequence with ASCII case folding.
 // Check it without materializing either string as a character array.
 fn subsequence_matches(text: &str, query: &str) -> bool {
+    // An ASCII query cannot match a byte inside a multibyte scalar.
+    // A non-ASCII query still needs whole scalar comparisons.
+    if query.is_ascii() {
+        let mut bytes = text.bytes();
+        return query.len() <= text.len()
+            && query
+                .bytes()
+                .all(|needle| bytes.any(|b| b.eq_ignore_ascii_case(&needle)));
+    }
     let mut chars = text.chars();
     query.len() <= text.len()
         && query
@@ -83,9 +92,19 @@ impl Vim9ProjectSnapshot {
                 let exact = name.eq_ignore_ascii_case(query);
                 (exact, exact || subsequence_matches(name, query))
             };
-            let checked = if let Some(worst) = cutoff.filter(|worst| worst.2) {
+            let checked = if cutoff.is_some_and(|worst| worst.1) {
+                // Only exact filenames can enter an all-exact shortlist.
+                // Compare the OS strings without decoding every filename.
+                let Some(name) = file.path.file_name() else {
+                    continue;
+                };
+                if !name.eq_ignore_ascii_case(std::ffi::OsStr::new(query)) {
+                    continue;
+                }
+                Some((true, true))
+            } else if cutoff.is_some_and(|worst| worst.2) {
                 let category = bonus();
-                if category < (worst.1, worst.2) {
+                if !category.1 {
                     continue;
                 }
                 Some(category)
@@ -519,6 +538,30 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn exact_filename_cutoff_still_ranks_later_case_variants_by_path() {
+        let root = Path::new("/project");
+        let files = [
+            "a/longer/版本.RS",
+            "b/longer/版本.RS",
+            "nested/版本.rs.txt",
+            "版本.rs/notes",
+            "版本.rs",
+            "c/版本.Rs",
+        ]
+        .map(|path| indexed_file(root, path.as_bytes()).unwrap());
+        let snapshot = Vim9ProjectSnapshot {
+            files: Arc::new(files.to_vec()),
+            ..Default::default()
+        };
+        // The first two entries fill the first batch when the cap is one.
+        // The later path has the same bonus and a better match score.
+        assert_eq!(snapshot.matches("版本.rs", 1), [files[4].clone()]);
+        assert!(subsequence_matches("图像Md", "md"));
+        // Bytes 0xc3 and 0xa9 occur separately in this string.
+        assert!(!subsequence_matches("êΩ", "é"));
     }
 
     #[test]
