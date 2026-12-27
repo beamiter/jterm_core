@@ -227,6 +227,9 @@ rows retain the complete grapheme text at each head.
 Physical history pages made entirely of hard lines reuse the retained
 export formatter. A page containing a soft wrap uses the selection path
 so that internal padding and the last page boundary stay correct.
+Each page row keeps its optional wide-wrap gap and synthetic blank suffix
+in the archive's 16-bit column format. On x86-64 this saves 24 bytes per
+row, including rows without either marker. Public offsets remain `usize`.
 Projection decodes only the columns participating in reflow, including
 drawn spaces and underline coverage. A projected page can share an archived
 row's grapheme and image annotations when the row keeps its original

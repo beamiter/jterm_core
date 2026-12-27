@@ -267,7 +267,7 @@ impl HistoryPage {
 
     /// Physical column skipped when extracting a logical line from this row.
     pub fn synthetic_margin_gap(&self, index: usize) -> Option<usize> {
-        self.rows.get(index)?.synthetic_gap
+        self.rows.get(index)?.synthetic_gap.map(usize::from)
     }
 
     /// Exclusive physical copy endpoint of a certified synthetic blank suffix.
@@ -278,6 +278,7 @@ impl HistoryPage {
             .wrapped
             .then_some(source.synthetic_copy_suffix)
             .flatten()
+            .map(usize::from)
     }
 
     /// The projected row contains text from an unproven wrap boundary.
@@ -461,10 +462,10 @@ fn copy_page_offsets<const TRIM_PADDING: bool>(rows: &[HistoryCopyRow]) -> Vec<V
                 None
             };
             if cell.flags.wide_continuation()
-                || source.synthetic_gap == Some(column)
+                || source.synthetic_gap.map(usize::from) == Some(column)
                 || source
                     .synthetic_copy_suffix
-                    .is_some_and(|end| column >= end)
+                    .is_some_and(|end| column >= usize::from(end))
             {
                 continue;
             }
@@ -675,8 +676,8 @@ impl SelectionRows for &[HistoryCopyRow] {
             cells: &source.row.cells,
             wrapped: source.row.wrapped,
             annotations: source.annotations.as_deref(),
-            synthetic_gap: source.synthetic_gap,
-            synthetic_copy_suffix: source.synthetic_copy_suffix,
+            synthetic_gap: source.synthetic_gap.map(usize::from),
+            synthetic_copy_suffix: source.synthetic_copy_suffix.map(usize::from),
         }
     }
 }
@@ -7820,6 +7821,36 @@ mod offset_specialization_tests {
             text,
             format!("préa \0a \0{}", "Z".repeat(crate::MAX_TERMINAL_COLS))
         );
+    }
+
+    #[test]
+    fn history_page_copy_boundaries_preserve_zero_and_wide_source_columns() {
+        let mut terminal = Terminal::new(3, 8).unwrap();
+        terminal.feed(b"\n\n\n").unwrap();
+        let cell = TerminalCell {
+            character: 'x',
+            ..TerminalCell::default()
+        };
+        for width in [1, HOST_MAX_COLS, usize::from(u16::MAX)] {
+            for suffix in [0, width / 2, width] {
+                let mut line = ScrollbackLine::compress(&vec![cell; width], true);
+                line.set_synthetic_margin_gap(true);
+                line.set_synthetic_copy_suffix_start(suffix);
+                terminal.history.replace(0, line).unwrap();
+                let page = terminal.history_page(0, 1).unwrap();
+                assert_eq!(page.synthetic_margin_gap(0), Some(width - 1));
+                assert_eq!(page.synthetic_copy_suffix_start(0), Some(suffix));
+                let end = suffix.min(width - 1);
+                assert_eq!(page.text, "x".repeat(end));
+                assert_eq!(page.selection_text(0, 0, 1, 0).unwrap(), page.text);
+                let offsets = page.copy_offsets_utf16().unwrap();
+                assert_eq!(offsets, copy_page_offsets::<true>(&page.rows));
+                assert!(offsets[0]
+                    .iter()
+                    .copied()
+                    .eq((0..=width).map(|i| i.min(end) as u32)));
+            }
+        }
     }
 
     #[test]

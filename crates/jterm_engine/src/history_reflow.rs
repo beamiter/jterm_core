@@ -1015,9 +1015,10 @@ pub(crate) struct HistoryCopyRow {
     pub(crate) underline_colors: Option<Arc<[UnderlineColorRun]>>,
     pub(crate) annotations: Option<Arc<RowAnnotations>>,
     pub(crate) hyperlink_ids: Option<Arc<[HyperlinkId]>>,
-    // Physical addressing retains this slot. Only text extraction omits it.
-    pub(crate) synthetic_gap: Option<usize>,
-    pub(crate) synthetic_copy_suffix: Option<usize>,
+    // Both positions come from a u16-wide archive row. Preserve zero as
+    // a valid boundary and widen only when addressing a cell slice.
+    pub(crate) synthetic_gap: Option<u16>,
+    pub(crate) synthetic_copy_suffix: Option<u16>,
 }
 
 impl HistoryCopyRow {
@@ -1037,8 +1038,10 @@ impl HistoryCopyRow {
                 .then(|| Arc::from(line.underline_color_runs())),
             annotations: line.row_annotations().cloned(),
             hyperlink_ids: None,
-            synthetic_gap: line.synthetic_margin_gap(),
-            synthetic_copy_suffix: line.synthetic_copy_suffix_start(),
+            synthetic_gap: line.synthetic_margin_gap().map(|column| column as u16),
+            synthetic_copy_suffix: line
+                .synthetic_copy_suffix_start()
+                .map(|column| column as u16),
         }
     }
 
