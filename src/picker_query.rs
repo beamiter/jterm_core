@@ -7,7 +7,7 @@ use fuzzy_matcher::{
 enum MatrixScoring {
     Single,
     Pair,
-    Ascii(Box<AsciiPattern>),
+    Indexed(Box<IndexedPattern>),
     Isolated,
     Shared,
 }
@@ -44,8 +44,8 @@ impl<'a> PickerQuery<'a> {
         let matrix = match last {
             None => MatrixScoring::Single,
             Some(_) if chars.as_str().is_empty() => MatrixScoring::Pair,
-            Some(_) if pattern.len() <= u16::BITS as usize && pattern.is_ascii() => {
-                MatrixScoring::Ascii(Box::new(AsciiPattern::new(pattern, case_sensitive)))
+            Some(_) if pattern.chars().nth(MAX_INDEXED_CHARS).is_none() => {
+                MatrixScoring::Indexed(Box::new(IndexedPattern::new(pattern, case_sensitive)))
             }
             // Skim 0.3.7 can retain a first-character bonus. It can affect
             // a consecutive match only if that character appears again
@@ -103,32 +103,38 @@ impl<'a> PickerQuery<'a> {
             } else {
                 0
             };
-        if let MatrixScoring::Ascii(_) = self.matrix {
-            if text.len() < self.columns
-                && candidate.starts_with(self.pattern)
-                && (start == 0
-                    || boundary_bonus(&config, text[..start].chars().next_back(), first)
-                        == config.bonus_head)
-            {
-                return Some(i64::from(cap));
+        if matches!(self.matrix, MatrixScoring::Indexed(_))
+            && text.len() < self.columns
+            && candidate.starts_with(self.pattern)
+            && (start == 0
+                || boundary_bonus(&config, text[..start].chars().next_back(), first)
+                    == config.bonus_head)
+        {
+            return Some(i64::from(cap));
+        }
+        match &self.matrix {
+            MatrixScoring::Single => {}
+            // A reverse search locates the second character. Only the
+            // linear fallback benefits from a separate forward probe.
+            MatrixScoring::Pair if text.len() < self.columns => {}
+            // Only an ASCII pattern has one byte per indexed scalar.
+            MatrixScoring::Indexed(positions) if positions.len == self.pattern.len() => {
+                // ASCII bytes cannot occur inside multibyte characters.
+                let mut tail = &candidate.as_bytes()[1..];
+                for &byte in self.pattern.as_bytes()[1..].iter().take(7) {
+                    let offset = if tail.first() == Some(&byte) {
+                        0
+                    } else {
+                        self.find_ascii(tail, byte)?
+                    };
+                    tail = &tail[offset + 1..];
+                }
             }
-
-            // ASCII bytes cannot occur inside multibyte characters.
-            let mut tail = &candidate.as_bytes()[1..];
-            for &byte in self.pattern.as_bytes()[1..].iter().take(7) {
-                let offset = if tail.first() == Some(&byte) {
-                    0
-                } else {
-                    self.find_ascii(tail, byte)?
-                };
-                tail = &tail[offset + 1..];
-            }
-        } else if !matches!(self.matrix, MatrixScoring::Pair) || text.len() >= self.columns {
-            // For a pair below the cutoff the reverse search already
-            // locates the second character. The scorer enforces order.
-            let mut rest = &candidate[first.len_utf8()..];
-            for ch in chars.take(7) {
-                rest = &rest[self.find(rest, ch)? + ch.len_utf8()..];
+            _ => {
+                let mut rest = &candidate[first.len_utf8()..];
+                for ch in chars.take(7) {
+                    rest = &rest[self.find(rest, ch)? + ch.len_utf8()..];
+                }
             }
         }
 
@@ -160,9 +166,7 @@ impl<'a> PickerQuery<'a> {
         match self.matrix {
             MatrixScoring::Single => short_score(window, first, None, self.case_sensitive, cap),
             MatrixScoring::Pair => short_score(window, first, Some(last), self.case_sensitive, cap),
-            MatrixScoring::Ascii(ref positions) => {
-                positions.score(window, self.pattern.as_bytes(), cap)
-            }
+            MatrixScoring::Indexed(ref positions) => positions.score(window, cap),
             MatrixScoring::Isolated => {
                 matcher(self.case_sensitive).fuzzy_match(window, self.pattern)
             }
@@ -211,36 +215,64 @@ fn boundary_bonus(config: &SkimScoreConfig, previous: Option<char>, ch: char) ->
     }
 }
 
-// Each bit selects a pattern row that can match the current character.
-// A mask is shared by all candidates, including case-folded matches.
-struct AsciiPattern([u16; 128]);
+const MAX_INDEXED_CHARS: usize = u16::BITS as usize;
 
-impl AsciiPattern {
+// Each bit selects a possible pattern position. ASCII matches are exact
+// after case folding. For other scalars a small table groups positions by
+// their low bits and the scorer verifies each candidate against letters.
+struct IndexedPattern {
+    ascii: [u16; 128],
+    non_ascii: [u16; MAX_INDEXED_CHARS],
+    letters: [char; MAX_INDEXED_CHARS],
+    len: usize,
+}
+
+impl IndexedPattern {
     fn new(pattern: &str, case_sensitive: bool) -> Self {
-        let mut masks = [0; 128];
-        for (index, byte) in pattern.bytes().enumerate() {
-            masks[byte as usize] |= 1 << index;
-            if !case_sensitive {
-                masks[byte.to_ascii_lowercase() as usize] |= 1 << index;
-                masks[byte.to_ascii_uppercase() as usize] |= 1 << index;
+        let mut out = Self {
+            ascii: [0; 128],
+            non_ascii: [0; MAX_INDEXED_CHARS],
+            letters: ['\0'; MAX_INDEXED_CHARS],
+            len: 0,
+        };
+        for (i, ch) in pattern.chars().enumerate() {
+            let bit = 1 << i;
+            out.letters[i] = ch;
+            out.len += 1;
+            if ch.is_ascii() {
+                out.ascii[ch as usize] |= bit;
+                if !case_sensitive {
+                    out.ascii[ch.to_ascii_lowercase() as usize] |= bit;
+                    out.ascii[ch.to_ascii_uppercase() as usize] |= bit;
+                }
+            } else {
+                out.non_ascii[ch as usize % MAX_INDEXED_CHARS] |= bit;
             }
         }
-        Self(masks)
+        out
+    }
+
+    fn mask(&self, ch: char) -> u16 {
+        if ch.is_ascii() {
+            self.ascii[ch as usize]
+        } else {
+            self.non_ascii[ch as usize % MAX_INDEXED_CHARS]
+        }
     }
 
     // Keep just the last hit and the best gap cost for each prefix.
     // Outside the linear fallback, the length cap bounds even a gap
     // spanning the entire candidate well within i32.
-    fn score(&self, text: &str, pattern: &[u8], cap: i32) -> Option<i64> {
+    fn score(&self, text: &str, cap: i32) -> Option<i64> {
         let config = SkimScoreConfig::default();
-        let mut rows = [PrefixScore::EMPTY; u16::BITS as usize];
+        let mut rows = [PrefixScore::EMPTY; MAX_INDEXED_CHARS];
         let mut reached = 0;
         // Only the next prefix and those already reached are eligible.
         let mut available = 1u16;
         let mut best = PrefixScore::EMPTY.matched;
         let mut previous = None;
         for (index, ch) in text.chars().enumerate() {
-            let mut hits = self.0.get(ch as usize).copied().unwrap_or(0) & available;
+            let mut hits = self.mask(ch) & available;
             if hits != 0 {
                 let here = index as i32;
                 let bonus = boundary_bonus(&config, previous, ch);
@@ -248,6 +280,11 @@ impl AsciiPattern {
                 while hits != 0 {
                     let i = hits.ilog2() as usize;
                     hits ^= 1 << i;
+                    // Non-ASCII characters can share a slot. Always compare
+                    // complete scalars before advancing a prefix.
+                    if !ch.is_ascii() && self.letters[i] != ch {
+                        continue;
+                    }
                     if i == reached {
                         // Skim 0.3.7 reuses two score rows. At the first
                         // feasible column of each new row, the left edge
@@ -258,7 +295,7 @@ impl AsciiPattern {
                             rows[i].gap_bias = (1 - here) * config.gap_extension;
                         } else if i >= 2 {
                             rows[i].gap_bias = rows[i - 2].gap_bias;
-                            if i + 1 == pattern.len() && rows[i - 2].end == here {
+                            if i + 1 == self.len && rows[i - 2].end == here {
                                 best = rows[i - 2].matched;
                             }
                         }
@@ -272,12 +309,12 @@ impl AsciiPattern {
                     };
                     let score = base
                         + config.score_match
-                        + if pattern[i] == ch as u8 {
+                        + if self.letters[i] == ch {
                             0
                         } else {
                             config.penalty_case_mismatch
                         };
-                    if i + 1 == pattern.len() {
+                    if i + 1 == self.len {
                         if score == cap {
                             return Some(i64::from(score));
                         }
@@ -288,7 +325,7 @@ impl AsciiPattern {
             }
             previous = Some(ch);
         }
-        (reached == pattern.len()).then_some(i64::from(best))
+        (reached == self.len).then_some(i64::from(best))
     }
 }
 
@@ -403,6 +440,68 @@ fn short_score(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unicode_masks_verify_collisions_and_keep_ascii_case_rules() {
+        // 一, 丐 and 丠 share the same low four bits. The ninth character
+        // falls outside the initial eight-character probe.
+        for (pattern, text) in [
+            ("abcdefgh一z", "abcdefgh丐z"),
+            ("abcdefgh一z", "abcdefgh丐z...一z"),
+            ("丐一丠", "一丐丐丠 .. 丐一.一丠"),
+            ("一丐一", "一丠丠丠丐/一丐一"),
+            ("a数据A", "A-数据a/a.数/据A"),
+            ("数据表.RS", "工作区/导出数据表.rs"),
+            ("数据表.rs", "目录/数据导出/表.RS"),
+            ("🧰a🧰", "x/🧰A🧰"),
+            ("👩\u{200d}💻", "x👩/文档/\u{200d}💻"),
+            ("éÉ界", "éé界"),
+            ("e\u{301}界", "é界"),
+            ("a界\0界", "a界/\0界"),
+        ] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            for input in [text, &format!("{pattern}/{text}"), text] {
+                assert_eq!(
+                    vim.score(input),
+                    SkimMatcherV2::default()
+                        .ignore_case()
+                        .fuzzy_match(input, pattern),
+                    "{pattern} {input}"
+                );
+                assert_eq!(
+                    workflow.score(input),
+                    SkimMatcherV2::default().fuzzy_match(input, pattern),
+                    "{pattern} {input}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_patterns_use_scalar_counts_at_both_cutoffs() {
+        for len in [3, 16, 17] {
+            let pattern = format!("{}🧰a", "表".repeat(len - 2));
+            let vim = PickerQuery::ignore_case(&pattern);
+            let workflow = PickerQuery::smart_case(&pattern, 65536);
+            assert_eq!(matches!(vim.matrix, MatrixScoring::Indexed(_)), len <= 16);
+            for (scorer, columns) in [(&vim, 2048), (&workflow, 65536 / len)] {
+                for width in [columns - 1, columns, columns + 1] {
+                    let padding = "文".repeat(width - len);
+                    for input in [
+                        format!("{pattern}{padding}"),
+                        format!("{padding}{pattern}"),
+                        format!("表{padding}{}", &pattern['表'.len_utf8()..]),
+                    ] {
+                        let full = SkimMatcherV2::default()
+                            .ignore_case()
+                            .element_limit(2 * columns);
+                        assert_eq!(scorer.score(&input), full.fuzzy_match(&input, &pattern));
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn word_ceiling_preserves_first_column_case_transitions_and_later_hits() {

@@ -116,26 +116,72 @@ fn large_project_picker() {
             }
         })
         .collect();
+    measure_picker(
+        files,
+        &[
+            "a",
+            "rs",
+            "md",
+            "ww",
+            "main.rs",
+            "commands",
+            "src/cmd",
+            "module",
+            "runtime",
+            "数据",
+            "no-hit",
+            "worker",
+            "sss",
+            "workspace",
+            "数据表",
+            "数据表.md",
+            "文档/数表",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "20,000-file multilingual Quick Open CPU measurement"]
+fn multilingual_project_picker() {
+    let files = (0..20_000)
+        .map(|index| {
+            let filename = match index % 5 {
+                0 => "数据导出/数据报表.rs",
+                1 => "用户管理/导出数据表.md",
+                2 => "数据处理/导入数据表.rs",
+                3 => "工具/数据转换器.rs",
+                _ => "文档/数据导出说明.md",
+            };
+            let relative = format!("工作区/模块_{index:05}/{filename}");
+            Vim9ProjectFile {
+                path: Path::new("/project").join(&relative),
+                relative,
+            }
+        })
+        .collect();
+    measure_picker(
+        files,
+        &[
+            "数据",
+            "数据表",
+            "数表r",
+            "数据数据",
+            "导出数表",
+            "工作区",
+            "表.RS",
+            "工作区模块数表",
+            "rs",
+            "no-hit",
+        ],
+    );
+}
+
+fn measure_picker(files: Vec<Vim9ProjectFile>, queries: &[&str]) {
     let snapshot = Vim9ProjectSnapshot {
         files: Arc::new(files),
         ..Default::default()
     };
-    for query in [
-        "a",
-        "rs",
-        "md",
-        "ww",
-        "main.rs",
-        "commands",
-        "src/cmd",
-        "module",
-        "runtime",
-        "数据",
-        "no-hit",
-        "worker",
-        "sss",
-        "workspace",
-    ] {
+    for &query in queries {
         let rank = || snapshot.matches(black_box(query), 24);
         let expected = rank();
         assert_eq!(expected.len(), if query == "no-hit" { 0 } else { 24 });
