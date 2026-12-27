@@ -74,6 +74,15 @@ every 64 columns. It then rebuilds one strip at a time in display order.
 Both passes use the same recurrence and deletion-first tie rule as the
 small matrix. Each distinct line stores only its nonzero mask words.
 The total number of mask entries cannot exceed the earlier line count.
+Within each strip, identical later lines share the mask expanded in the
+leftmost occurrence's column. Processing from right to left preserves that
+mask until its last use. A later line absent from the earlier output can
+reuse the adjacent suffix lengths unchanged.
+
+During replay, earlier lines already consumed by the edit script occupy
+the high bits of the column. Once an entire high word has been consumed,
+replay omits it. Both shift and subtraction carry toward the high words,
+so dropping them preserves every remaining alignment decision.
 
 At 4096 lines per side, 65 working columns and 64 checkpoints take 64.5 KiB.
 The two passes apply at most 1,048,576 nonzero mask words and LCS recurrence
@@ -90,13 +99,14 @@ coarse alignment counted all 4096 lines on each side as changed.
 
 The edit script uses one byte per operation, at most 8 KiB. It references the
 original line arrays in order. Counts cover both bounded inputs even when
-rendering stops early. Printable ASCII runs can be copied directly up to a
-backslash, control or non-ASCII character. Backslashes and unsafe characters
+rendering stops early. The writer checks printable ASCII in 16-byte blocks
+up to a backslash, control or non-ASCII character. Backslashes and unsafe characters
 are escaped, and the report never splits a UTF-8 scalar.
 
-Expanded display text is capped at 512 KiB, including its clipping notice.
-The writer limits buffer growth to the same budget. Hosts may use an existing
-bounded worker when appropriate.
+An expanded report can use all 512 KiB. Only if another byte would exceed
+that limit does the writer trim the prefix to a UTF-8 boundary to make
+room for the clipping notice. The buffer stays within the same budget.
+Hosts may use an existing bounded worker when appropriate.
 
 Run focused regression coverage with:
 

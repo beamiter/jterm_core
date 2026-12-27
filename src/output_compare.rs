@@ -382,7 +382,7 @@ fn align_repeated(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
     let mut masks: Vec<Mask> = Vec::with_capacity(old.len());
     let mut heads = std::collections::HashMap::new();
     for (k, &line) in old.iter().rev().enumerate() {
-        let head = heads.entry(line).or_insert(NONE);
+        let (head, _) = heads.entry(line).or_insert((NONE, NONE));
         let word = (k / 64) as u16;
         if *head == NONE || masks[*head as usize].word != word {
             masks.push(Mask {
@@ -394,26 +394,61 @@ fn align_repeated(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
         }
         masks[*head as usize].bits |= 1 << (k % 64);
     }
+    // Duplicates in one strip can share a single expanded mask. Keep it
+    // in the leftmost occurrence's column. Right-to-left evaluation only
+    // overwrites that column once all other occurrences have used it.
+    struct Column {
+        head: u16,
+        slot: u16,
+    }
     let columns: Vec<_> = new
         .iter()
-        .map(|line| heads.get(line).copied().unwrap_or(NONE))
+        .enumerate()
+        .map(|(j, line)| {
+            let Some((head, first)) = heads.get_mut(line) else {
+                return Column {
+                    head: NONE,
+                    slot: 0,
+                };
+            };
+            if usize::from(*first) / STRIP != j / STRIP {
+                *first = j as u16;
+            }
+            Column {
+                head: *head,
+                slot: *first % STRIP as u16,
+            }
+        })
         .collect();
     drop(heads);
 
     let mut bits = vec![0u64; (STRIP + 1) * words];
     let mut checkpoints = vec![0u64; new.len().div_ceil(STRIP) * words];
-    let fill = |bits: &mut [u64], strip: &[u16], right: &[u64]| {
+    let fill = |bits: &mut [u64], strip: &[Column], right: &[u64]| {
+        let words = right.len();
         let end = strip.len() * words;
-        bits[..end].fill(0);
         bits[end..end + words].copy_from_slice(right);
-        for (j, &head) in strip.iter().enumerate().rev() {
-            let column = j * words;
-            let mut id = head;
-            while let Some(mask) = masks.get(id as usize) {
-                bits[column + mask.word as usize] = mask.bits;
-                id = mask.next;
+        for (j, column) in strip.iter().enumerate() {
+            if column.head != NONE && j == usize::from(column.slot) {
+                let mask = &mut bits[j * words..(j + 1) * words];
+                mask.fill(0);
+                let mut id = column.head;
+                while let Some(entry) = masks.get(id as usize) {
+                    if let Some(word) = mask.get_mut(entry.word as usize) {
+                        *word = entry.bits;
+                    }
+                    id = entry.next;
+                }
             }
-            update_column(bits, column, column, words);
+        }
+        for (j, column) in strip.iter().enumerate().rev() {
+            let dest = j * words;
+            if column.head == NONE {
+                // An unmatched later line cannot change any LCS length.
+                bits.copy_within(dest + words..dest + 2 * words, dest);
+            } else {
+                update_column(bits, dest, usize::from(column.slot) * words, words);
+            }
         }
     };
 
@@ -431,13 +466,17 @@ fn align_repeated(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
             edits.extend(std::iter::repeat_n(Kind::Added, new.len() - start));
             return true;
         }
+        // The trace only moves forward through old. Consumed lines
+        // occupy the high words, and carries move from low to high, so
+        // those words cannot affect any future decision.
+        let active = (old.len() - i).div_ceil(64);
         let right = index * words;
-        fill(&mut bits, strip, &checkpoints[right..right + words]);
+        fill(&mut bits, strip, &checkpoints[right..right + active]);
         i = trace_columns(
             old,
             &new[start..start + strip.len()],
             &bits,
-            words,
+            active,
             i,
             edits,
         );
@@ -520,10 +559,10 @@ impl ReportWriter {
         }
     }
 
-    // Keep room for the notice and cap geometric growth even when control
-    // escapes expand a small input far beyond the initial estimate.
+    // Use the full budget until the report actually overflows. Geometric
+    // growth stays bounded even when control escapes expand a small input.
     fn take_budget(&mut self, bytes: usize) -> usize {
-        let remaining = MAX_RENDER_BYTES - RENDER_LIMIT_NOTICE.len() - self.text.len();
+        let remaining = MAX_RENDER_BYTES - self.text.len();
         self.clipped = bytes > remaining;
         let count = bytes.min(remaining);
         let needed = self.text.len() + count;
@@ -559,16 +598,24 @@ impl ReportWriter {
         // display cap at the same boundary as individual control characters.
         // Printable ASCII except backslash can be copied without decoding.
         // The first other byte always begins a UTF-8 scalar.
-        let plain = contents
-            .bytes()
-            .position(|b| !(b' '..=b'~').contains(&b) || b == b'\\')
-            .unwrap_or(contents.len());
+        let printable = |b: u8| (b' '..=b'~').contains(&b) && b != b'\\';
+        let (blocks, _) = contents.as_bytes().as_chunks::<16>();
+        let blocks = blocks
+            .iter()
+            .take_while(|block| block.iter().fold(true, |ok, &b| ok & printable(b)))
+            .count();
+        let prefix = blocks * 16;
+        let plain = contents.as_bytes()[prefix..]
+            .iter()
+            .position(|&b| !printable(b))
+            .map_or(contents.len(), |n| prefix + n);
         let mut start = 0;
         for (index, character) in contents[plain..].char_indices() {
             let offset = plain + index;
             if character == '\\'
                 || character.is_control()
-                || crate::review_input::is_terminal_visual_spoofing_character(character)
+                || (!character.is_ascii()
+                    && crate::review_input::is_terminal_visual_spoofing_character(character))
             {
                 if start != offset {
                     self.push(&contents[start..offset]);
@@ -596,6 +643,13 @@ impl ReportWriter {
 
     fn finish(mut self) -> (String, bool) {
         if self.clipped {
+            // Only a clipped report needs space for the notice. Keep the
+            // longest prefix ending on a UTF-8 boundary.
+            let mut end = MAX_RENDER_BYTES - RENDER_LIMIT_NOTICE.len();
+            while !self.text.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.text.truncate(end);
             self.text.reserve_exact(RENDER_LIMIT_NOTICE.len());
             self.text.push_str(RENDER_LIMIT_NOTICE);
         }
@@ -990,6 +1044,23 @@ mod tests {
     }
 
     #[test]
+    fn replay_reuses_masks_after_skipping_whole_unmatched_strips() {
+        // Replaying a partial last strip must ignore consumed high words
+        // without changing which duplicate wins a tie.
+        for pad in [63, 64, 65, 129] {
+            let old = ["a", "b", "a", "c"].repeat(130);
+            let mut new = ["a", "c", "b"].repeat(53);
+            new.extend(std::iter::repeat_n("unmatched", pad));
+            new.extend(["c", "b", "b", "a"].repeat(87));
+            let mut expected = Vec::new();
+            let mut actual = Vec::new();
+            align_dense(&old, &new, &mut expected);
+            assert!(align_repeated(&old, &new, &mut actual));
+            assert!(actual == expected, "pad={pad}");
+        }
+    }
+
+    #[test]
     fn excessive_checkpoint_work_leaves_the_prefix_untouched() {
         // Exercise the guard directly. Public snapshots stop at 4096 lines.
         let old = vec!["a"; MAX_INPUT_LINES];
@@ -1042,6 +1113,49 @@ mod tests {
     }
 
     #[test]
+    fn complete_reports_can_use_the_entire_display_budget() {
+        let earlier = format!("{}\n", "a".repeat(MAX_INPUT_BYTES - 1));
+        let fixed = compare(snapshot(&earlier), snapshot("b\n")).text.len() - 1;
+        for size in [MAX_RENDER_BYTES - 1, MAX_RENDER_BYTES, MAX_RENDER_BYTES + 1] {
+            let later = format!("{}\n", "b".repeat(size - fixed));
+            let report = compare(snapshot(&earlier), snapshot(&later));
+            assert_eq!(report.text.len(), size.min(MAX_RENDER_BYTES));
+            assert!(report.text.capacity() <= MAX_RENDER_BYTES);
+            assert_eq!(report.is_complete(), size <= MAX_RENDER_BYTES);
+            assert_eq!(report.rendering_limited, size > MAX_RENDER_BYTES);
+            assert_eq!(
+                report.text.ends_with(RENDER_LIMIT_NOTICE),
+                report.rendering_limited
+            );
+            if report.is_complete() {
+                assert!(report.text.ends_with(&later));
+            }
+        }
+    }
+
+    #[test]
+    fn printable_blocks_stop_at_every_escape_and_unicode_lane() {
+        for pad in 0..48 {
+            let plain = "a".repeat(pad);
+            let tail = "b".repeat(48 - pad);
+            for (value, displayed) in [
+                ("\\", "\\\\"),
+                ("\t", "\\t"),
+                ("\u{7f}", "\\u{7f}"),
+                ("\u{202e}", "\\u{202e}"),
+                ("中", "中"),
+                ("🙂", "🙂"),
+            ] {
+                let input = format!("{plain}{value}{tail}\n");
+                let report = compare(snapshot(""), snapshot(&input));
+                assert!(report
+                    .text
+                    .ends_with(&format!("+{plain}{displayed}{tail}\n")));
+            }
+        }
+    }
+
+    #[test]
     fn clipping_keeps_full_counts_and_bounds_the_retained_buffer() {
         let huge = "\u{1b}".repeat(MAX_INPUT_BYTES / 2);
         let before = format!("{huge}\nold\nsame\n");
@@ -1069,6 +1183,7 @@ mod tests {
             let pad = MAX_RENDER_BYTES - RENDER_LIMIT_NOTICE.len() - 3;
             writer.push(&"x".repeat(pad));
             writer.line(Kind::Added, input);
+            writer.push(&"y".repeat(RENDER_LIMIT_NOTICE.len()));
             let (text, clipped) = writer.finish();
             assert!(clipped);
             assert_eq!(&text[pad..], format!("+{expected}{RENDER_LIMIT_NOTICE}"));
