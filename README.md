@@ -86,8 +86,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   and history paging; native Claude supports sequential exact-session turns.
   Managed CLI PTYs can detach without stopping their provider.
   [Document search](docs/agent-workspace-v2.md#search-and-exact-evidence)
-  uses mandatory `body:` and `content:` phrases to narrow the candidate list
-  and centers excerpts on a matching phrase in the redacted text.
+  lets each free word match the conversation metadata or the document.
+  Use `body:` or `content:` to require a match in the indexed text.
+  Excerpts center on matching phrases in the redacted text.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -170,11 +171,13 @@ v2 is selected only for a peer that has already advertised v2 support.
   [runtime tests and measurements](docs/benchmarks/runtime-evolution-20261227/README.md)
   cover input buffering, helper events and long-running sessions.
 - Finished output normalizes CRLF directly into the archived text buffer.
-  Line filtering merges overlapping context ranges and keeps UTF-8 offsets
-  in the original text until it remaps styles, hyperlinks and file reference
-  restrictions. Filters without context stream lines without indexing every
-  newline. Case-insensitive searches can match uncased queries such as Chinese
-  words directly and use full Unicode lowercasing when the query needs it.
+  [Line filtering](docs/benchmarks/search-media-20261227/README.md#filtering-finished-output)
+  can jump directly to exact matches, including uncased queries such as
+  Chinese words. It merges context windows without indexing every newline
+  and uses full Unicode lowercasing when needed. Filtering preserves UTF-8
+  offsets when remapping styles, hyperlinks and file reference restrictions.
+  Split annotations stay within history limits even for sparse matches
+  inside a single long hyperlink.
 - [Retained output comparison](docs/output-compare.md) preserves unchanged
   context even across reordered runs of repeated lines. Within the 4096-line,
   256 KiB limit per capture, it finds a shortest edit script without storing
