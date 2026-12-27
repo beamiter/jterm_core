@@ -112,10 +112,17 @@ synchronous on the feed owner. Enable it only where this work fits session
 policy. Use a PTY worker when a decoder might block a UI thread.
 
 GIF, APNG and animated WebP use composited frames with a 10 ms minimum
-delay. GIF repeat counts exclude the initial pass. APNG and animated WebP
-must fit the full frame budget before pixel decoding starts. PNG stills
-round 16-bit samples to eight bits one row at a time. APNG accepts eight-bit
-channels after palette and grayscale expansion, including interlaced patches.
+delay. All three formats must fit the full frame budget before pixel decoding
+starts. GIF repeat counts exclude the initial pass. GIF patches may extend
+outside the canvas. Their combined area before clipping is limited to
+8,388,608 pixels, the same pixel count as 32 MiB of RGBA.
+Run `cargo run --locked --release --example gif_budget` from this crate to
+compare a 32-frame GIF at the exact budget and one byte below it.
+
+PNG stills and APNG frames accept eight- and 16-bit channels after palette
+and grayscale expansion, including interlaced patches. The decoder rounds
+16-bit samples to eight bits one row at a time before compositing. A separate
+APNG poster is validated without retaining its pixels in the animation.
 The JPEG decoder borrows the compressed file and writes YCbCr and grayscale
 images directly into the final RGBA buffer.
 

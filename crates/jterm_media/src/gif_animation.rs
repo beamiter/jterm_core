@@ -1,5 +1,5 @@
-use super::{frame_limit, image_limits, InlineRaster};
-use gif::{Decoder, DisposalMethod, Repeat};
+use super::{frame_limit, image_limits, InlineRaster, MAX_MEDIA_PIXELS_BYTES};
+use gif::{DecodeOptions, Decoder, DisposalMethod, Frame, Repeat};
 use image::ColorType;
 use std::{num::NonZeroU32, time::Duration};
 
@@ -38,50 +38,71 @@ fn palette(rgb: &[u8], transparent: Option<u8>) -> [[u8; 4]; 256] {
     colors
 }
 
-pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
-    let mut decoder = Decoder::new(bytes).ok()?;
+fn full_frame(frame: &Frame<'_>, width: u32, height: u32) -> bool {
+    frame.left == 0
+        && frame.top == 0
+        && u32::from(frame.width) == width
+        && u32::from(frame.height) == height
+}
+
+// GIF has no total frame count. Walk the compressed blocks once so a
+// single over-budget final frame cannot force decoding the whole prefix.
+fn preflight(bytes: &[u8], budget: usize) -> Option<usize> {
+    let mut options = DecodeOptions::new();
+    options.skip_frame_decoding(true);
+    let mut decoder = options.read_info(bytes).ok()?;
     let (w, h) = (u32::from(decoder.width()), u32::from(decoder.height()));
     let limit = frame_limit((w, h), budget)?;
     let mut limits = image_limits();
     limits.reserve_buffer(w, h, ColorType::Rgba8).ok()?;
+    // Clipping can reduce retained pixels, but not the number of indices
+    // we must decompress. Charge patches separately at the global cap.
+    let mut remaining = MAX_MEDIA_PIXELS_BYTES / 4;
+    let mut count = 0;
+    while let Some(frame) = decoder.next_frame_info().ok()? {
+        if count == limit || frame.width == 0 || frame.height == 0 {
+            return None;
+        }
+        let mut local = limits.clone();
+        local
+            .reserve_buffer(frame.width.into(), frame.height.into(), ColorType::Rgba8)
+            .ok()?;
+        if !full_frame(frame, w, h) {
+            local.reserve_buffer(w, h, ColorType::Rgba8).ok()?;
+        }
+        remaining = remaining.checked_sub(usize::from(frame.width) * usize::from(frame.height))?;
+        count += 1;
+    }
+    (count != 0).then_some(count)
+}
+
+pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
+    let count = preflight(bytes, budget)?;
+    let mut decoder = Decoder::new(bytes).ok()?;
+    let (w, h) = (u32::from(decoder.width()), u32::from(decoder.height()));
     // No loop extension means one play. A finite count excludes the first play.
     let plays = match decoder.repeat() {
         Repeat::Infinite => None,
         Repeat::Finite(n) => NonZeroU32::new(u32::from(n) + 1),
     };
 
-    let mut frames: Vec<(Vec<u8>, Duration)> = Vec::new();
+    let mut frames: Vec<(Vec<u8>, Duration)> = Vec::with_capacity(count);
     let mut indices = Vec::new();
     // The next canvas is a retained frame with at most one pending clear.
     // Previous leaves both unchanged, even across consecutive restores.
     let mut base: Option<(usize, Option<Rect>)> = None;
-    while let Some(frame) = decoder.next_frame_info().ok()? {
-        if frames.len() == limit {
-            return None;
-        }
+    for _ in 0..count {
+        let frame = decoder.next_frame_info().ok()??;
         let rect = Rect {
             left: usize::from(frame.left),
             top: usize::from(frame.top),
             width: usize::from(frame.width),
             height: usize::from(frame.height),
         };
-        let full = rect.left == 0
-            && rect.top == 0
-            && rect.width == w as usize
-            && rect.height == h as usize;
+        let full = full_frame(frame, w, h);
         let dispose = frame.dispose;
         let delay = Duration::from_millis(u64::from(frame.delay.max(1)) * 10);
         let transparent = frame.transparent;
-
-        // Preserve the image decoder's dimension and scratch limits even
-        // though indexed decoding now needs only one byte per patch pixel.
-        let mut local = limits.clone();
-        local
-            .reserve_buffer(frame.width.into(), frame.height.into(), ColorType::Rgba8)
-            .ok()?;
-        if !full {
-            local.reserve_buffer(w, h, ColorType::Rgba8).ok()?;
-        }
 
         indices.resize(rect.width * rect.height, 0);
         decoder.read_into_buffer(&mut indices).ok()?;
@@ -117,7 +138,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             };
             for (dst, src) in rect
                 .rows(&mut rgba, w as usize)
-                .zip(indices.chunks_exact(rect.width.max(1)))
+                .zip(indices.chunks_exact(rect.width))
             {
                 for (pixel, &index) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src) {
                     let color = colors[usize::from(index)];
@@ -136,6 +157,10 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             DisposalMethod::Previous => base,
         };
         frames.push((rgba, delay));
+    }
+    // Finish decoding the last block as well as reading its visible pixels.
+    if decoder.next_frame_info().ok()?.is_some() {
+        return None;
     }
     InlineRaster::from_frames(w, h, frames, plays)
 }

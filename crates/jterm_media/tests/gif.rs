@@ -1,6 +1,6 @@
 use gif::{DisposalMethod, Encoder, Frame, Repeat};
 use image::{codecs::gif::GifDecoder, AnimationDecoder};
-use jterm_media::{decode, InlineRaster, MAX_MEDIA_FRAMES};
+use jterm_media::{decode, InlineRaster, MAX_MEDIA_FRAMES, MAX_MEDIA_PIXELS_BYTES};
 use std::{io::Cursor, num::NonZeroU32, time::Duration};
 
 fn encode(width: u16, height: u16, frames: &[Frame<'_>]) -> Vec<u8> {
@@ -94,6 +94,38 @@ fn excess_frames_and_oversized_patches_reject_the_whole_gif() {
         ..pixel.clone()
     };
     assert!(decode(&encode(1, 1, &[pixel, oversized]), usize::MAX).is_none());
+}
+
+#[test]
+fn clipped_patches_count_towards_the_total_pixel_work_limit() {
+    // Each complete patch needs to be decoded, even on a one-pixel canvas.
+    let mut patch = Frame {
+        width: 256,
+        height: 256,
+        buffer: vec![1; 256 * 256].into(),
+        ..Frame::default()
+    };
+    patch.make_lzw_pre_encoded();
+    let count = MAX_MEDIA_PIXELS_BYTES / (4 * 256 * 256);
+    let mut bytes = Vec::new();
+    let mut encoder = Encoder::new(&mut bytes, 1, 1, &[0, 0, 0, 255, 255, 255]).unwrap();
+    for _ in 0..count {
+        encoder.write_lzw_pre_encoded_frame(&patch).unwrap();
+    }
+    let boundary = encoder.get_ref().len();
+    encoder
+        .write_frame(&Frame {
+            width: 1,
+            height: 1,
+            buffer: (&[0][..]).into(),
+            ..Frame::default()
+        })
+        .unwrap();
+    drop(encoder);
+    assert!(decode(&bytes, usize::MAX).is_none());
+    bytes.truncate(boundary);
+    bytes.push(0x3b); // GIF trailer
+    assert_eq!(decode(&bytes, count * 4).unwrap().frame_count(), count);
 }
 
 #[test]

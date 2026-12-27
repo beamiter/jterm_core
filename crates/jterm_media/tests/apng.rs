@@ -3,7 +3,7 @@ use jterm_media::{decode, InlineRaster, MAX_MEDIA_FRAMES};
 use png::{BitDepth, BlendOp, ColorType, DisposeOp, Encoder};
 use std::{io::Cursor, num::NonZeroU32, time::Duration};
 
-fn animation(color: ColorType, poster: bool, plays: u32) -> Vec<u8> {
+fn animation(color: ColorType, depth: BitDepth, poster: bool, plays: u32) -> Vec<u8> {
     use BlendOp::{Over, Source};
     use DisposeOp::{Background, None, Previous};
 
@@ -21,14 +21,24 @@ fn animation(color: ColorType, poster: bool, plays: u32) -> Vec<u8> {
     let mut bytes = Vec::new();
     let mut encoder = Encoder::new(&mut bytes, 9, 5);
     encoder.set_color(color);
-    encoder.set_depth(BitDepth::Eight);
+    encoder.set_depth(depth);
     encoder.set_animated(frames.len() as u32, plays).unwrap();
     encoder.set_sep_def_img(poster).unwrap();
     let mut writer = encoder.write_header().unwrap();
+    let write = |writer: &mut png::Writer<_>, pixels: Vec<u8>| {
+        // Place 16-bit samples on the rounding boundary, e.g. 129 -> 1.
+        let pixels = if depth == BitDepth::Sixteen {
+            pixels
+                .into_iter()
+                .flat_map(|v| (u16::from(v) * 257).saturating_sub(128).to_be_bytes())
+                .collect()
+        } else {
+            pixels
+        };
+        writer.write_image_data(&pixels).unwrap();
+    };
     if poster {
-        writer
-            .write_image_data(&vec![233; 45 * color.samples()])
-            .unwrap();
+        write(&mut writer, vec![233; 45 * color.samples()]);
     }
     for (i, ((x, y, w, h), dispose, blend)) in frames.into_iter().enumerate() {
         writer.reset_frame_position().unwrap();
@@ -50,7 +60,7 @@ fn animation(color: ColorType, poster: bool, plays: u32) -> Vec<u8> {
                 *pixel.last_mut().unwrap() = [0, 1, 127, 254, 255][j % 5];
             }
         }
-        writer.write_image_data(&pixels).unwrap();
+        write(&mut writer, pixels);
     }
     drop(writer);
     bytes
@@ -65,7 +75,7 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
         ColorType::Rgba,
     ] {
         for (poster, plays) in [(true, 2), (false, 0)] {
-            let bytes = animation(color, poster, plays);
+            let bytes = animation(color, BitDepth::Eight, poster, plays);
             let reference = PngDecoder::new(Cursor::new(&bytes))
                 .unwrap()
                 .apng()
@@ -81,9 +91,11 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
                 InlineRaster::from_frames(9, 5, reference, NonZeroU32::new(plays)).unwrap();
             assert_eq!(expected.frame_count(), 9);
             let budget = expected.retained_bytes();
-            assert_eq!(decode(&bytes, budget).unwrap(), expected);
-            assert!(decode(&bytes, budget - 1).is_none());
-            assert!(decode(&bytes[..bytes.len() / 2], budget).is_none());
+            for bytes in [bytes, animation(color, BitDepth::Sixteen, poster, plays)] {
+                assert_eq!(decode(&bytes, budget).unwrap(), expected);
+                assert!(decode(&bytes, budget - 1).is_none());
+                assert!(decode(&bytes[..bytes.len() / 2], budget).is_none());
+            }
         }
     }
 }
@@ -115,11 +127,12 @@ fn adam7_patches_use_their_own_row_stride_and_canvas_offsets() {
 }
 
 #[test]
-fn apng_frame_cap_and_unsupported_depth_preserve_admission() {
+fn apng_frame_cap_applies_to_both_depths() {
     for (count, depth, accepted) in [
         (MAX_MEDIA_FRAMES, BitDepth::Eight, true),
         (MAX_MEDIA_FRAMES + 1, BitDepth::Eight, false),
-        (2, BitDepth::Sixteen, false),
+        (MAX_MEDIA_FRAMES, BitDepth::Sixteen, true),
+        (MAX_MEDIA_FRAMES + 1, BitDepth::Sixteen, false),
     ] {
         let mut bytes = Vec::new();
         let mut encoder = Encoder::new(&mut bytes, 1, 1);

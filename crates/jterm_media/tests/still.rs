@@ -131,7 +131,7 @@ fn jpeg_matches_image_for_rgb_cmyk_and_progressive_sources() {
         let expected = image::load_from_memory(bytes).unwrap().to_rgba8();
         let image = decode(bytes, expected.len()).unwrap();
         assert_eq!(image.rgba(), expected.as_raw());
-        assert!(image.rgba().chunks_exact(4).all(|p| p[3] == 255));
+        assert!(image.rgba().as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         assert!(decode(bytes, expected.len() - 1).is_none());
     }
 }

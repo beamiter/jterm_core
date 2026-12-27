@@ -50,7 +50,7 @@ fn narrow(source: &[u8], samples: &mut [u8]) -> Option<()> {
 }
 
 // Keep subframes tightly packed, independently of the canvas stride used
-// by png's Adam7 decoder. Narrow 16-bit stills one row at a time instead of
+// by png's Adam7 decoder. Narrow 16-bit samples one row at a time instead of
 // holding both a full native-depth image and its RGBA8 copy.
 fn read_pixels(reader: &mut Reader<'_>, size: (u32, u32), pixels: &mut Vec<u8>) -> Option<()> {
     if let Some(frame) = reader.info().frame_control() {
@@ -175,7 +175,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     };
     let (color, depth) = reader.output_color_type();
     let count = usize::try_from(animation.num_frames).ok()?;
-    if depth != BitDepth::Eight || count == 0 || count > limit {
+    if !matches!(depth, BitDepth::Eight | BitDepth::Sixteen) || count == 0 || count > limit {
         return None;
     }
     let mut limits = image_limits();
@@ -184,12 +184,16 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     for _ in 0..2 {
         limits.reserve_buffer(w, h, image::ColorType::Rgba8).ok()?;
     }
-    let raw_bytes = reader.output_buffer_size()?;
-    limits.reserve_usize(raw_bytes).ok()?;
+    // read_pixels narrows 16-bit channels before compositing. The packed
+    // scratch image therefore costs one byte per expanded channel.
+    limits
+        .reserve_usize(w as usize * h as usize * color.samples())
+        .ok()?;
     let mut first = reader.info().frame_control().copied();
     if first.is_none() {
-        // Validate the default image but do not count it as animation data.
-        reader.next_frame(&mut vec![0; raw_bytes]).ok()?;
+        // Validate a separate poster, including Adam7 passes, without
+        // allocating an entire native-depth canvas that no frame uses.
+        while reader.next_interlaced_row().ok()?.is_some() {}
     }
 
     let canvas = w as usize * h as usize * 4;
