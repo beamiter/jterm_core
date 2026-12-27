@@ -1,4 +1,5 @@
 """Checks for the visible video and SDL continuity probes."""
+import json
 from pathlib import Path
 import runpy
 import shlex
@@ -19,6 +20,31 @@ def scanline(n):
 
 
 class ProbeTest(unittest.TestCase):
+    def test_wayland_probe_requires_a_visible_native_surface_for_the_launched_pid(self):
+        native = runpy.run_path(str(Path(__file__).with_name("native-media-smoke.py")))
+        node = dict(id=19, pid=113, shell="xdg_shell", window=None, visible=True)
+        for override in (dict(pid=114), dict(visible=False), dict(window=9), dict(shell="xwayland")):
+            tree = {"nodes": [dict(node, **override)]}
+            with patch("subprocess.check_output", return_value=json.dumps(tree)):
+                self.assertIsNone(native["wayland_window"](113))
+        tree = {"floating_nodes": [{"nodes": [node]}]}
+        with patch("subprocess.check_output", return_value=json.dumps(tree)):
+            self.assertEqual(native["wayland_window"](113)["id"], 19)
+
+    def test_wayland_scanline_keeps_all_twelve_bits_and_rejects_bad_geometry(self):
+        native = runpy.run_path(str(Path(__file__).with_name("native-media-smoke.py")))
+        counter = native["wayland_counter"]
+        for n in (0, 23, 24, 127, 4095):
+            row = bytearray(320 * 3)
+            for x, rgb in zip(range(50, 280, 20), scanline(n)):
+                row[3*x:3*x+3] = rgb.to_bytes(3, "big")
+            with patch("subprocess.check_output", return_value=b"P6\n320 1\n255\n" + row) as run:
+                self.assertEqual(counter((10, 70, 329, 249)), n)
+                self.assertIn("10,159 320x1", run.call_args.args[0])
+        with patch("subprocess.check_output", return_value=b"P6\n1 1\n255\nabc"):
+            with self.assertRaisesRegex(RuntimeError, "geometry"):
+                counter((10, 70, 329, 249))
+
     def test_default_stream_uses_only_the_input_path_and_optional_codec(self):
         native = runpy.run_path(str(Path(__file__).with_name("native-media-smoke.py")))
         fixture = native["stream_fixture"]

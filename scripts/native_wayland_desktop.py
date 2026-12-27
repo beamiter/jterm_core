@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import subprocess
 import tempfile
 import time
@@ -79,6 +80,41 @@ def session(output: Path, pointer_client: Path, *, repeat_probe=False):
     """Start in an existing evidence directory. Never attach to a caller's seat."""
     if not pointer_client.is_file() or not os.access(pointer_client, os.X_OK):
         raise FileNotFoundError("Provide the executable native-pointer fixture")
+    with display_session(output, repeat_probe=repeat_probe):
+        yield
+
+
+def _runtime_mounted(runtime):
+    # The private root is always /tmp/jterm-wl-<random> (no mountinfo escapes).
+    # Read the mount table without looking up a disappearing FUSE endpoint.
+    root = os.fsencode(runtime)
+    with open("/proc/self/mountinfo", "rb") as table:
+        for line in table:
+            target = line.split(maxsplit=5)[4]
+            if target == root or target.startswith(root + b"/"):
+                return True
+    return False
+
+
+@contextmanager
+def _runtime_directory():
+    runtime = Path(tempfile.mkdtemp(prefix="jterm-wl-", dir="/tmp"))
+    try:
+        yield str(runtime)
+    finally:
+        # D-Bus may exit slightly before its document portal and GVFS
+        # unmount. Never recurse into an active mount, even on timeout.
+        deadline = time.monotonic() + 5
+        while _runtime_mounted(runtime):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Private Wayland mount is still active under {runtime}")
+            time.sleep(.025)
+        shutil.rmtree(runtime)
+
+
+@contextmanager
+def display_session(output: Path, *, repeat_probe=False):
+    """Own a display and private session bus, including for capture-only tests."""
     config = output.resolve() / "sway.conf"
     with config.open("x") as stream:
         stream.write(f"xwayland disable\noutput * resolution {SIZE[0]}x{SIZE[1]} scale 1\n"
@@ -89,7 +125,7 @@ def session(output: Path, pointer_client: Path, *, repeat_probe=False):
             stream.write("input type:keyboard repeat_delay 150\ninput type:keyboard repeat_rate 40\n")
     # The case directory can be too deep for Unix sockets. Pass the display
     # by absolute path because each tested application has its own runtime dir.
-    with tempfile.TemporaryDirectory(prefix="jterm-wl-", dir="/tmp") as tmp:
+    with _runtime_directory() as tmp:
         runtime = Path(tmp)
         env = {key: os.environ[key] for key in
                ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES") if key in os.environ}

@@ -80,6 +80,36 @@ class WaylandSessionTests(unittest.TestCase):
         self.assertIs(report["xwayland"], False)
         self.assertEqual(report["compositor"], "sway")
 
+    def test_runtime_detects_mounts_only_under_its_own_root(self):
+        def mounted(path):
+            line = f"1 0 0:27 / {path} rw - fuse.portal portal rw\n".encode()
+            with mock.patch("builtins.open", mock.mock_open(read_data=line)):
+                return wayland._runtime_mounted(Path("/tmp/jterm-wl-test"))
+
+        self.assertTrue(mounted("/tmp/jterm-wl-test/doc"))
+        self.assertTrue(mounted("/tmp/jterm-wl-test/gvfs"))
+        self.assertTrue(mounted("/tmp/jterm-wl-test"))
+        self.assertFalse(mounted("/tmp/jterm-wl-test-extra/doc"))
+
+    def test_runtime_defers_cleanup_until_private_mounts_are_gone(self):
+        with mock.patch.object(wayland, "_runtime_mounted", side_effect=[True, True, False]), \
+             mock.patch.object(wayland.time, "sleep") as pause:
+            with wayland._runtime_directory() as tmp:
+                runtime = Path(tmp)
+                self.assertTrue(runtime.is_dir())
+            self.assertEqual(pause.call_count, 2)
+            self.assertFalse(runtime.exists())
+
+    def test_runtime_never_recurses_into_an_active_mount(self):
+        with mock.patch.object(wayland, "_runtime_mounted", return_value=True), \
+             mock.patch.object(wayland.time, "monotonic", side_effect=[0, 6]), \
+             mock.patch.object(wayland.shutil, "rmtree") as remove:
+            with self.assertRaisesRegex(RuntimeError, "still active"):
+                with wayland._runtime_directory() as tmp:
+                    runtime = Path(tmp)
+            self.addCleanup(runtime.rmdir)
+            remove.assert_not_called()
+
     def test_service_exited_before_socket_is_a_startup_failure(self):
         with wayland._service([sys.executable, "-c", "raise SystemExit(1)"], {}, self.out / "log") as proc:
             with self.assertRaisesRegex(RuntimeError, "exited before creating"):

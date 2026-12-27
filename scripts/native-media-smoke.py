@@ -5,10 +5,13 @@ Requires Linux, xvfb-run, Bash, Pillow with XCB, NumPy, Noto Color Emoji,
 FFmpeg and ffplay. Run once per binary, for example:
   python3 scripts/native-media-smoke.py ../frost/target/debug/frost --out evidence
   python3 scripts/native-media-smoke.py ../ember/target/debug/ember --out evidence --wgpu
+For native Wayland add --backend wayland and install Sway, swaymsg, grim and dbus-daemon.
+The driver owns a headless output with Xwayland disabled and does not use a desktop seat.
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import ctypes as ct
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -22,7 +25,7 @@ import time
 import threading
 
 import numpy as np
-from PIL import ImageGrab
+from PIL import Image, ImageGrab
 
 from inline_media import packet
 from stream_probe import frame_number, make_fixture, media_rectangle
@@ -80,13 +83,64 @@ def stop_session_hosts(binary, home, children):
             os.close(fd)
 
 
+def wayland_display():
+    # The worker creates a private compositor before entering this path.
+    return "DISPLAY" not in os.environ and bool(os.environ.get("WAYLAND_DISPLAY"))
+
+
+def wayland_window(pid):
+    tree = subprocess.check_output(["swaymsg", "-r", "-t", "get_tree"], timeout=5)
+    pending = [json.loads(tree)]
+    while pending:
+        node = pending.pop()
+        if (node.get("pid") == pid and node.get("shell") == "xdg_shell"
+                and node.get("window") is None and node.get("visible")
+                and type(node.get("id")) is int and node["id"] > 0):
+            return {key: node.get(key) for key in ("id", "pid", "shell", "window", "rect")}
+        pending.extend(node.get("nodes", ()))
+        pending.extend(node.get("floating_nodes", ()))
+    return None
+
+
+def wayland_grab(region=None):
+    command = ["grim", "-t", "ppm"]
+    if region:
+        x, y, width, height = region
+        command.extend(["-g", f"{x},{y} {width}x{height}"])
+    with Image.open(BytesIO(subprocess.check_output([*command, "-"], timeout=5))) as shot:
+        if region and shot.size != (width, height):
+            raise RuntimeError("Unexpected Wayland scanline geometry")
+        return shot.convert("RGB")
+
+
 def grab():
+    if wayland_display():
+        return wayland_grab()
     return ImageGrab.grab(xdisplay=os.environ["DISPLAY"])
+
+
+def wayland_matches(bounds, color):
+    left, top, right, bottom = bounds
+    pixel = wayland_grab(((left + right) // 2, (top + bottom) // 2, 1, 1))
+    red, _, blue = pixel.getpixel((0, 0))
+    return red >= 180 and blue <= 70 if color == "red" else blue >= 180 and red <= 70
+
+
+def wayland_counter(bounds):
+    left, top, right, bottom = bounds
+    width = right - left + 1
+    row = wayland_grab((left, (top + bottom) // 2, width, 1))
+    bits = [int.from_bytes(bytes(row.getpixel(((2 * i + 5) * width // 32, 0))), "big")
+            for i in range(12)]
+    return frame_number(bits)
 
 
 @contextmanager
 def pixel_probe():
-    """Poll one pixel between full screenshots on our 24-bit Xvfb display."""
+    """Read one pixel or a scanline between full screenshot checks."""
+    if wayland_display():
+        yield wayland_matches, wayland_counter
+        return
     # Pillow grabs the entire root even for a 1x1 crop. Avoid copying nearly
     # 4 MB per poll while waiting for the next one-second marker. The full
     # rectangle must still pass the original screenshot assertions.
@@ -148,7 +202,7 @@ def sdl_write_position(audio):
 
 
 class FrameMeter:
-    """Measure a lower bound on distinct pictures visible in Xvfb.
+    """Measure a lower bound on distinct pictures visible on the isolated display.
 
     The probe samples one scanline independently of full screenshots. Store
     source indices and timestamps so poll jitter can be audited separately.
@@ -542,7 +596,10 @@ exec sleep 90
             for key in tuple(env):
                 if key.startswith("JTERM_MEDIA_"):
                     del env[key]
-        for key in ("WAYLAND_DISPLAY", "EMBER_SHELL", "FROST_SHELL",
+        backend = "wayland" if wayland_display() else "x11"
+        if backend == "x11":
+            env.pop("WAYLAND_DISPLAY", None)
+        for key in ("EMBER_SHELL", "FROST_SHELL",
                     "FROST_NATIVE_GRAPHEME_PROFILE",
                     "EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES"):
             env.pop(key, None)
@@ -551,12 +608,12 @@ exec sleep 90
                        RUST_LOG="warn,iced_wgpu::window::compositor=info,egui_wgpu=info")
         command = [binary, "--terminal", home]
         if binary.name in {"tauri-terminal-lab", "aether"}:
-            env.update(GDK_BACKEND="x11", GSETTINGS_BACKEND="memory",
+            env.update(GDK_BACKEND=backend, GSETTINGS_BACKEND="memory",
                        WEBKIT_DISABLE_DMABUF_RENDERER="1")
             command = [binary, "--no-restore", "-e", "/bin/bash",
                        "--noprofile", "--norc", home / ".bash_profile"]
         if gtk:
-            env.update(GDK_BACKEND="x11", GSK_RENDERER=os.environ.get("GSK_RENDERER", "cairo"), GTK_USE_PORTAL="0",
+            env.update(GDK_BACKEND=backend, GSK_RENDERER=os.environ.get("GSK_RENDERER", "cairo"), GTK_USE_PORTAL="0",
                        GTK_A11Y="none", GSETTINGS_BACKEND="memory")
             command = [binary, "--mode", "shell", "--no-restore", "-e",
                        "/bin/bash", home / ".bash_profile"]
@@ -570,6 +627,14 @@ exec sleep 90
             stderr=subprocess.STDOUT, start_new_session=True
         ) as process:
             try:
+                identity = {"pid": process.pid, "backend": backend}
+                if backend == "wayland":
+                    window = wait_for(process, "native Wayland window",
+                                      lambda: wayland_window(process.pid), out, timeout=40)
+                    (out / "wayland-surface.json").write_text(json.dumps(window, indent=2) + "\n")
+                    identity["window"] = window["id"]
+                    from native_wayland_desktop import check_surface
+                    check_surface(out, ".", identity)
                 if stream:
                     meter = FrameMeter(stream)
                     try:
@@ -606,7 +671,7 @@ exec sleep 90
                     process.kill()
                     process.wait()
                 stop_session_hosts(binary, home, children())
-                reap_exiting_helpers()
+        report.update(identity)
         if stream and stream * 24 <= 4096:
             # At lower target rates the sender may omit the final source
             # picture. Never infer a complete 24 Hz run solely from colours.
@@ -635,6 +700,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--backend", choices=("x11", "wayland"), default="x11",
+                        help="use private Xvfb or native headless Sway")
     parser.add_argument("--wgpu", action="store_true",
                         help="Exercise Ember or Frost via WGPU (OpenGL by default)")
     parser.add_argument("--compact", action="store_true",
@@ -677,16 +744,28 @@ if __name__ == "__main__":
                                                          args.stream_fps, args.cluster_ms))):
         parser.error("--defaults requires --stream and accepts only --av1 as a playback override")
     if args.worker:
-        run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
-            0 if args.settle is None else args.settle, args.stream_width or 320,
-            args.stream_fps or 24, args.cluster_ms or 100, args.compact, args.defaults)
+        display = nullcontext()
+        if args.backend == "wayland":
+            from native_wayland_desktop import display_session
+            display = display_session(args.out.resolve())
+        else:
+            os.environ.pop("WAYLAND_DISPLAY", None)
+            os.environ.pop("WAYLAND_SOCKET", None)
+        try:
+            with display:
+                run(exe, args.out.resolve(), args.wgpu, args.stream, args.av1, args.mute,
+                    0 if args.settle is None else args.settle, args.stream_width or 320,
+                    args.stream_fps or 24, args.cluster_ms or 100, args.compact, args.defaults)
+        finally:
+            reap_exiting_helpers()
     else:
         args.out.mkdir(parents=True, exist_ok=True)
         evidence = tempfile.mkdtemp(prefix=exe.name + "-", dir=args.out)
         adopt_helpers()
+        prefix = ["xvfb-run", "-a", "-s", "-screen 0 1200x800x24"] if args.backend == "x11" else []
         result = subprocess.call([
-            "xvfb-run", "-a", "-s", "-screen 0 1200x800x24", sys.executable,
-            __file__, str(exe), "--worker", "--out", evidence,
+            *prefix, sys.executable, __file__, str(exe), "--worker", "--out", evidence,
+            "--backend", args.backend,
             *(["--wgpu"] if args.wgpu else []),
             *(["--compact"] if args.compact else []),
             *(["--defaults"] if args.defaults else []),
