@@ -5132,10 +5132,15 @@ fn browser_native_stale_foreign_decline_and_prompt_do_not_reserve_or_dispatch() 
     else {
         panic!("control")
     };
+    // The driver publishes the preview text before it sends TextDelta.
+    // Wait for the reducer to accept that third fixture event (after
+    // SessionStarted and TurnStarted) before measuring rejected operations.
     let before = wait_native(&client, &id, |s| {
-        s.view
-            .as_ref()
-            .is_some_and(|v| v.agent_text.contains("Preview 1"))
+        s.native_progress
+            .is_some_and(|progress| progress.sequence >= 3)
+            && s.view
+                .as_ref()
+                .is_some_and(|v| v.agent_text.contains("Preview 1"))
     });
     let epoch = before.runtime_epoch.unwrap();
     for mode in 0..4 {
