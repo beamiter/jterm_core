@@ -785,8 +785,65 @@ fn copy_pages(smoke: bool, selection: bool) {
     }
 }
 
+// Reuse the destination to measure formatting, excluding PTY population.
+// Preserve an independent copy of the expected bytes before applying SGR.
+fn retained_text(smoke: bool) {
+    let rows = if smoke { 64 } else { 1024 };
+    let iterations = if smoke { 2 } else { 32 };
+    println!("corpus,rows,iterations,wall_ns,thread_cpu_ns,bytes");
+    for (corpus, fragment, styled) in [
+        ("plain", "status ok ", false),
+        ("sparse", "build complete ", false),
+        ("styled", "build complete ", true),
+        ("unicode", "préparation ", false),
+        (
+            "dense",
+            "e\u{301}a\u{308}o\u{302}i\u{301}u\u{308}n\u{303}",
+            false,
+        ),
+        ("wide", "界 e\u{301} 🙂 ", true),
+    ] {
+        let suffix = if matches!(corpus, "sparse" | "styled" | "unicode") {
+            "cafe\u{301}.rs"
+        } else {
+            "done"
+        };
+        let body = fragment.repeat(6);
+        let mut terminal = Terminal::new(8, 120).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.set_history_row_limit(rows);
+        let mut expected = String::new();
+        for i in 0..rows {
+            let line = format!("{i:05} {body}{suffix}");
+            expected.push_str(&line);
+            expected.push('\n');
+            if styled {
+                terminal.feed(b"\x1b[32m").unwrap();
+            }
+            terminal.feed(line.as_bytes()).unwrap();
+            terminal.feed(b"\x1b[m\r\n").unwrap();
+        }
+        let mut output = Vec::new();
+        terminal.write_retained_text(&mut output).unwrap();
+        assert!(output == expected.as_bytes(), "{corpus}");
+        let clock = OperationClock::start();
+        for _ in 0..iterations {
+            output.clear();
+            terminal.write_retained_text(&mut output).unwrap();
+            black_box(&output);
+        }
+        let (wall, cpu) = clock.finish();
+        assert!(output == expected.as_bytes(), "{corpus}");
+        println!("{corpus},{rows},{iterations},{wall},{cpu},{}", output.len());
+    }
+}
+
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|argument| argument == "--retained-text") {
+        retained_text(smoke);
+        return;
+    }
     if std::env::args().any(|argument| argument == "--log-series") {
         log_series(smoke);
         return;

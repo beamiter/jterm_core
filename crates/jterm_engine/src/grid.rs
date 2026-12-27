@@ -6933,8 +6933,8 @@ impl ScrollbackLine {
         self.data.content()
     }
 
-    /// The caller has excluded synthetic gaps and text annotations and matched
-    /// these bytes from this row's Encoded content. Public search stays styled.
+    /// Borrow single-width payload text before applying grapheme annotations.
+    /// The caller excludes synthetic boundaries and supplies this row's bytes.
     // Keep compact decoding out of the common plain-row formatting path.
     #[inline(never)]
     pub(crate) fn compact_copy_text<'a>(&self, bytes: &'a [u8]) -> Option<(&'a str, usize)> {

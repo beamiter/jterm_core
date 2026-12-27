@@ -130,24 +130,27 @@ pub(super) fn format_archive_row<'a>(
     text: &'a mut String,
 ) -> (&'a str, usize) {
     let annotations = line.row_annotations().filter(|row| row.has_text());
-    match (line.content(), annotations) {
-        (ScrollbackContent::Plain(text, trailing), None)
-            if line.synthetic_margin_gap().is_none()
-                && line.synthetic_copy_suffix_start().is_none()
-                && line.drawn_space_end() <= line.columns() - usize::from(trailing) =>
-        {
-            // Plain compression puts unprinted terminal padding in trailing.
-            return (text, usize::from(trailing));
-        }
-        (ScrollbackContent::Encoded(bytes), None)
-            if line.synthetic_margin_gap().is_none()
-                && line.synthetic_copy_suffix_start().is_none() =>
-        {
-            if let Some(copy) = line.compact_copy_text(bytes) {
-                return copy;
+    if line.synthetic_margin_gap().is_none() && line.synthetic_copy_suffix_start().is_none() {
+        let literal = match line.content() {
+            ScrollbackContent::Plain(body, trailing)
+                if line.drawn_space_end() <= line.columns() - usize::from(trailing) =>
+            {
+                // Plain compression puts unprinted terminal padding in trailing.
+                Some((body, usize::from(trailing)))
+            }
+            ScrollbackContent::Encoded(bytes) if !line.has_reflow_wide_continuations() => {
+                line.compact_copy_text(bytes)
+            }
+            _ => None,
+        };
+        if let Some((body, padding)) = literal {
+            let Some(row) = annotations else {
+                return (body, padding);
+            };
+            if splice_copy_clusters(body, line.columns() - padding, row, text).is_some() {
+                return (text, padding);
             }
         }
-        _ => {}
     }
     // Copy and search can both splice sparse wide cells and grapheme
     // replacements into the checked UTF-8 payload without visiting each pen.
@@ -160,6 +163,42 @@ pub(super) fn format_archive_row<'a>(
             format_streamed_archive_row(line, text, std::iter::empty())
         };
     (&text[..end], trailing)
+}
+
+// A plain or compact single-width row has one scalar per stored column.
+// Leave annotations in omitted padding and ambiguous end spaces to the
+// cell formatter, which can consult the original copy flags.
+#[inline(never)]
+fn splice_copy_clusters(
+    body: &str,
+    columns: usize,
+    row: &RowAnnotations,
+    text: &mut String,
+) -> Option<()> {
+    if row.end() > columns {
+        return None;
+    }
+    text.clear();
+    text.reserve(body.len());
+    let ascii = body.len() == columns;
+    let mut chars = body.chars();
+    let mut next_column = 0;
+    let mut offset = 0;
+    for (column, cluster) in row.texts() {
+        let (start, end) = if ascii {
+            (column, column + 1)
+        } else {
+            let replaced = chars.nth(column - next_column)?;
+            let end = body.len() - chars.as_str().len();
+            (end - replaced.len_utf8(), end)
+        };
+        text.push_str(&body[offset..start]);
+        text.push_str(cluster);
+        offset = end;
+        next_column = column + 1;
+    }
+    text.push_str(&body[offset..]);
+    (!text.is_empty() && !text.ends_with(' ')).then_some(())
 }
 
 // Dense wide pairs can store one three-byte scalar and a one-byte continuation
@@ -1492,6 +1531,54 @@ mod underline_projection_tests {
             .flat_map(|row| row.texts());
         let (end, padding) = format_streamed_archive_row(line, out, clusters);
         (&out[..end], padding)
+    }
+
+    #[test]
+    fn annotated_copy_matches_cell_stream_across_byte_and_padding_boundaries() {
+        for (sample, styled) in [
+            ("abcde", false),
+            ("abcde", true),
+            ("λ café Ø éèa long prefix", false),
+            ("an ordinary line with several words", true),
+        ] {
+            let mut grid = crate::grid::TerminalGrid::new(1, 64);
+            for (cell, character) in grid[0].iter_mut().zip(sample.chars()) {
+                cell.character = character;
+                if styled {
+                    cell.foreground = Color::Red;
+                }
+            }
+            grid.row_wrapped[0] = true;
+            let base = grid.archive_row_compact(0, false, &mut Vec::new());
+            let columns = sample.chars().count();
+            let mut scratch = String::new();
+            let mut reference = String::new();
+            for (last, cluster) in [
+                (columns - 1, "x\u{301}"),
+                (columns - 1, "y "),
+                (columns + 3, " \u{308}"),
+            ] {
+                let mut row = RowAnnotations::default();
+                row.set(0, Arc::from("a\u{301}"));
+                row.set(1, Arc::from("b\u{302}"));
+                row.set(columns - 2, Arc::from("e\u{301}"));
+                row.set(last, Arc::from(cluster));
+                let mut line = base.clone();
+                line.attach_decorations(Vec::new(), Some(Arc::new(row)));
+                for (gap, suffix) in [(false, None), (true, None), (false, Some(columns - 1))] {
+                    let mut line = line.clone();
+                    line.set_synthetic_margin_gap(gap);
+                    if let Some(end) = suffix {
+                        line.set_synthetic_copy_suffix_start(end);
+                    }
+                    assert_eq!(
+                        format_archive_row(&line, &mut scratch),
+                        streamed_copy(&line, &mut reference),
+                        "{sample:?}, {styled}, {gap}, {suffix:?}, {cluster:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -224,6 +224,15 @@ Visible text can borrow a verified ASCII prefix. It reads the remaining
 content from the grid and fills known blank suffixes in bulk. Annotated
 rows retain the complete grapheme text at each head.
 
+Retained text export and history search copy unchanged spans between
+grapheme replacements directly from plain and compact single-width rows.
+The cell formatter handles replacements in omitted padding, synthetic
+wrap boundaries and ambiguous trailing spaces. To compare export costs
+on six text samples, run `cargo run --locked --release --example
+history_operation_baseline -- --retained-text`. Each sample checks the
+bytes against the original text and times 32 writes of 1,024 lines into
+a reusable buffer.
+
 Physical history pages made entirely of hard lines reuse the retained
 export formatter. A page containing a soft wrap uses the selection path
 so that internal padding and the last page boundary stay correct.
