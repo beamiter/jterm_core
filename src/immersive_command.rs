@@ -22,6 +22,12 @@ impl Surface {
     pub fn reads(self) -> bool {
         matches!(self, Self::Codex | Self::Claude | Self::Antigravity)
     }
+
+    /// Inline Codex and Claude retain main-screen history even when they
+    /// request mouse reports. Antigravity's own mouse UI keeps priority.
+    pub fn owns_inline_history(self, mouse_reporting: bool) -> bool {
+        self.reads() && !(self == Self::Antigravity && mouse_reporting)
+    }
 }
 
 /// Classify a foreground task. Claude and agy can also run print jobs,
@@ -456,6 +462,17 @@ mod tests {
 #[cfg(test)]
 mod reading_tests {
     use super::reading_agent_command as reads;
+    #[test]
+    fn history_ownership_respects_the_agents_mouse_contract() {
+        use super::Surface::*;
+        for mouse in [false, true] {
+            assert!(Codex.owns_inline_history(mouse));
+            assert!(Claude.owns_inline_history(mouse));
+            assert!(!Immersive.owns_inline_history(mouse));
+            assert_eq!(Antigravity.owns_inline_history(mouse), !mouse);
+        }
+    }
+
     #[test]
     fn claude_foreground_requires_matching_interactive_argv() {
         use super::{foreground, Surface};

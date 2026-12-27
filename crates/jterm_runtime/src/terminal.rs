@@ -23,6 +23,13 @@ pub trait Pty: 'static {
         false
     }
 
+    /// Whether a foreground CLI uses the host's main-screen history. Keep
+    /// Codex identity separate from this input policy. A host may admit other
+    /// interactive agents or defer to their own mouse reporting.
+    fn foreground_uses_inline_history(&self, _mouse_reporting: bool) -> bool {
+        self.foreground_is_codex()
+    }
+
     fn write(&self, bytes: &[u8]) -> Result<(), String>;
 
     fn write_reply(&self, bytes: &[u8]) -> Result<(), String> {

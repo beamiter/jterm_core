@@ -1,4 +1,6 @@
 mod canvas;
+#[cfg(target_os = "linux")]
+mod inline_history;
 mod paste;
 
 #[cfg(target_os = "linux")]
@@ -2299,7 +2301,7 @@ impl<P: Pty> TerminalPane<P> {
         true
     }
 
-    fn inline_codex_history(&self) -> bool {
+    fn inline_agent_history(&self) -> bool {
         #[cfg(target_os = "linux")]
         {
             if std::env::var_os("JTERM_AGENT_SCROLLBACK").is_some_and(|value| value == "0")
@@ -2310,8 +2312,16 @@ impl<P: Pty> TerminalPane<P> {
             }
             match &self.backend {
                 Backend::Host { terminal, .. } => {
-                    !terminal.inspect(Terminal::alternate_screen_active)
-                        && terminal.pty().foreground_is_codex()
+                    let (alternate, mouse_reporting) = terminal.inspect(|t| {
+                        (
+                            t.alternate_screen_active(),
+                            t.mouse_report_profile().is_some(),
+                        )
+                    });
+                    !alternate
+                        && terminal
+                            .pty()
+                            .foreground_uses_inline_history(mouse_reporting)
                 }
                 Backend::Runtime(runtime) => runtime.foreground_is_inline_codex(),
             }
@@ -2351,7 +2361,7 @@ impl<P: Pty> TerminalPane<P> {
                     inline_history: true
                 }
             ) && self.inspect(Terminal::alternate_screen_active) == Ok(false);
-            if !fixed_inline && !self.inline_codex_history() {
+            if !fixed_inline && !self.inline_agent_history() {
                 return false;
             }
         }
@@ -2409,8 +2419,8 @@ impl<P: Pty> TerminalPane<P> {
                 session.pointer_wheel.set((0.0, 0.0));
                 return glib::Propagation::Proceed;
             }
-            if session.inline_codex_history() {
-                // The main-screen Codex transcript belongs to the host when it
+            if session.inline_agent_history() {
+                // The main-screen agent transcript belongs to the host when it
                 // has retained rows. In alternate screen (e.g. Ctrl+T), keep
                 // the application's existing mouse priority.
                 session.pointer_wheel.set((0.0, 0.0));
