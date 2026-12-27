@@ -70,6 +70,7 @@ pub mod pane_layout;
 pub mod parser;
 mod picker_query;
 pub mod prepared_search;
+pub mod preview_syntax;
 pub mod process;
 pub mod pty_input;
 pub mod quick_select;
