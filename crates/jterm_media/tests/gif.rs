@@ -185,7 +185,80 @@ fn full_frames_match_image_with_transparency_and_pending_clears() {
             ..Frame::default()
         });
     }
-    let bytes = encode(33, 11, &frames);
+    assert_pixels_match_image(33, 11, &frames);
+}
+
+#[test]
+fn narrow_interlaced_solid_frame_decodes_to_the_last_row() {
+    // Reading the LZW stream three pixels at a time used to report this
+    // complete, single-color GIF as truncated.
+    let frame = Frame {
+        width: 3,
+        height: 4,
+        interlaced: true,
+        buffer: vec![0; 12].into(),
+        ..Frame::default()
+    };
+    let bytes = encode(3, 4, &[frame]);
+    let raster = decode(&bytes, 48).unwrap();
+    assert_eq!(
+        raster.sample(Duration::ZERO).rgba,
+        [10, 20, 30, 255].repeat(12)
+    );
+}
+
+#[test]
+fn odd_width_frames_and_clipped_interlace_passes_cross_index_batches() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    let patches = [
+        (0, 0, 257, 139, false, Keep),
+        (0, 0, 257, 139, false, Keep),
+        (3, 2, 259, 141, true, Background),
+        (0, 0, 257, 139, true, Previous),
+        (7, 3, 255, 135, false, Previous),
+        (0, 0, 257, 139, false, Keep),
+    ];
+    let mut frames = Vec::new();
+    for (n, (left, top, width, height, interlaced, dispose)) in patches.into_iter().enumerate() {
+        let pixels: Vec<u8> = (0..usize::from(width) * usize::from(height))
+            .map(|i| ((i / 13 + i / 29 + n) & 1) as u8)
+            .collect();
+        frames.push(Frame {
+            left,
+            top,
+            width,
+            height,
+            interlaced,
+            dispose,
+            transparent: (n != 0).then_some(1),
+            palette: (n % 2 == 1).then(|| vec![123, 45, 67, 200, 19, 35]),
+            buffer: pixels.into(),
+            ..Frame::default()
+        });
+    }
+    assert_pixels_match_image(257, 139, &frames);
+}
+
+#[test]
+fn missing_rows_in_a_clipped_final_batch_reject_the_entire_gif() {
+    let mut patch = Frame {
+        width: 257,
+        height: 65,
+        buffer: vec![1; 257 * 65].into(),
+        ..Frame::default()
+    };
+    patch.make_lzw_pre_encoded();
+    patch.height += 1; // The compressed data is one row short.
+    let mut bytes = Vec::new();
+    let mut encoder = Encoder::new(&mut bytes, 1, 1, &[0, 0, 0, 255, 255, 255]).unwrap();
+    encoder.write_lzw_pre_encoded_frame(&patch).unwrap();
+    drop(encoder);
+    assert!(decode(&bytes, 4).is_none());
+}
+
+fn assert_pixels_match_image(width: u16, height: u16, frames: &[Frame<'_>]) {
+    let bytes = encode(width, height, frames);
     let reference = GifDecoder::new(Cursor::new(&bytes))
         .unwrap()
         .into_frames()
@@ -193,6 +266,6 @@ fn full_frames_match_image_with_transparency_and_pending_clears() {
     let actual = decode(&bytes, usize::MAX).unwrap();
     assert_eq!(actual.frame_count(), frames.len());
     for (n, ((pixels, _), expected)) in actual.frames().zip(reference).enumerate() {
-        assert_eq!(pixels, expected, "frame {n}");
+        assert!(pixels == expected, "frame {n}");
     }
 }

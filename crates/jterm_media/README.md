@@ -115,7 +115,10 @@ GIF, APNG and animated WebP use composited frames with a 10 ms minimum
 delay. All three formats must fit the full frame budget before pixel decoding
 starts. GIF repeat counts exclude the initial pass. GIF patches may extend
 outside the canvas. Their combined area before clipping is limited to
-8,388,608 pixels, the same pixel count as 32 MiB of RGBA.
+8,388,608 pixels, the same pixel count as 32 MiB of RGBA. The decoder
+reads complete rows in batches of at most 16 KiB of palette indices,
+including interlaced frames. Clipped rows still undergo decompression
+and validation.
 Run `cargo run --locked --release --example gif_budget` from this crate to
 compare a 32-frame GIF at the exact budget and one byte below it.
 
