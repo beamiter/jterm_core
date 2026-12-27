@@ -283,12 +283,15 @@ struct Terminal {
     output: Vec<u8>,
 }
 impl Terminal {
-    fn spawn(mut command: Command) -> Self {
+    fn spawn(command: Command) -> Self {
+        Self::spawn_at_size(command, 100, 30)
+    }
+    fn spawn_at_size(mut command: Command, cols: u16, rows: u16) -> Self {
         let mut master = -1;
         let mut slave = -1;
         let size = libc::winsize {
-            ws_col: 100,
-            ws_row: 30,
+            ws_col: cols,
+            ws_row: rows,
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
@@ -740,6 +743,76 @@ fn live_picker_transfers_the_reviewed_runtime_and_discards_menu_typeahead() {
     assert_ne!(stale.wait_exit(), 0);
     assert_eq!(h.runtime().epoch, next.epoch);
     request(&h.client(), WorkspaceCommand::Stop { id: next.id }).unwrap();
+}
+
+#[test]
+fn small_picker_keeps_numbers_stable_and_only_accepts_the_visible_page() {
+    let h = Harness::new();
+    let other = h.other_profile("第二个项目 ÜBER 这是一个超过一行的长标题");
+    for session in [&h.session, &other] {
+        let mut writer = h.attach_session(session);
+        writer.wait_for("READY");
+        writer.input(&[0x1d]);
+        assert_eq!(writer.wait_exit(), 0);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let detached = loop {
+        let sessions = h.live_sessions();
+        if sessions.len() == 2
+            && sessions
+                .iter()
+                .all(|row| row.state == RuntimeState::Running)
+        {
+            break sessions;
+        }
+        assert!(Instant::now() < deadline, "both terminals must detach");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let mut command = Command::new(host_executable());
+    command
+        .args(["--jterm-reattach", "--pick", "--filter", "codex"])
+        .env("JTERM_WORKSPACE_STATE_DIR", &h.state);
+    let mut menu = Terminal::spawn_at_size(command, 36, 3);
+    menu.wait_for("> ");
+    let first = &detached[0].epoch[..8];
+    let last = &detached[1].epoch[..8];
+    let visible = String::from_utf8_lossy(&menu.output);
+    assert!(
+        visible.contains(first) && !visible.contains(last),
+        "{visible}"
+    );
+    assert!(visible.contains("1-1/2") && visible.contains("n/p"));
+    assert!(visible
+        .lines()
+        .all(|s| unicode_width::UnicodeWidthStr::width(s) <= 36));
+    menu.input(b"2\r");
+    menu.wait_for("Invalid selection");
+    assert!(h
+        .live_sessions()
+        .iter()
+        .all(|row| row.state == RuntimeState::Running));
+    menu.input(b"n");
+    menu.wait_for(last);
+    menu.output.clear();
+    menu.input(b"p");
+    menu.wait_for(first);
+    menu.output.clear();
+    menu.input(b"n");
+    menu.wait_for(last);
+    menu.input(b"2\rdo-not-forward\r");
+    menu.wait_for("READY");
+    menu.input(b"paged\n");
+    menu.wait_for("REPLY:paged");
+    assert!(!String::from_utf8_lossy(&menu.output).contains("do-not-forward"));
+    let now = h.live_sessions();
+    assert!(now
+        .iter()
+        .any(|row| row.epoch == detached[1].epoch && row.state == RuntimeState::Attached));
+    assert!(now
+        .iter()
+        .any(|row| row.epoch == detached[0].epoch && row.state == RuntimeState::Running));
+    menu.input(&[0x1d]);
+    assert_eq!(menu.wait_exit(), 0);
 }
 
 #[test]

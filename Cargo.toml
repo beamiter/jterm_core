@@ -63,5 +63,6 @@ roxmltree = { version = "=0.21.2", default-features = false, features = ["std"] 
 # through the same serde derive so they cannot disagree about a field's type.
 serde_norway = "=0.9.42"
 toml = "1.1"
+unicode-segmentation = "1.13.3"
 unicode-width = "0.2.3"
 zstd = "0.14"

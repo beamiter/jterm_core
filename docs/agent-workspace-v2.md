@@ -394,6 +394,13 @@ identifies the row on screen. Only the complete epoch works with the
 direct command. Scripts can continue reading JSON with the original
 `--jterm-live-sessions` flag.
 
+In a short split pane, the picker shows a range such as `1-3/7`.
+Press **n** for the next page or **p** for the previous page before
+typing a number. Only numbers on the current page can be confirmed.
+The list and its numbering stay fixed until you close the picker.
+On narrow terminals long labels are shortened to fit. Use the table
+for full runtime identifiers and longer titles.
+
 For a long list, add the same filter to either command. For example, to
 continue a detached Codex terminal whose title includes “release”, run
 

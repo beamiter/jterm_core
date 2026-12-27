@@ -459,6 +459,7 @@ dependencies = [
  "serde_norway",
  "sha2",
  "toml",
+ "unicode-segmentation",
  "unicode-width",
  "uuid",
  "zstd",

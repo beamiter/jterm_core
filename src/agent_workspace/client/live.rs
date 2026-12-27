@@ -5,6 +5,8 @@ use crate::agent_workspace::{ConversationId, LiveTerminalSession, RuntimeState};
 use crate::review_input::safe_inline_display;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::UnicodeWidthStr;
 use uuid::Uuid;
 
 #[derive(Default)]
@@ -145,31 +147,115 @@ pub(super) fn pick(listing: Listing) -> Result<Option<(Uuid, ConversationId)>, S
     }
     let _mode = RawTerminal::enter(true)?;
     let mut output = io::stdout().lock();
-    let choice = choose(&rows, io::stdin().lock(), &mut output).map_err(|err| err.to_string())?;
+    let choice = choose(
+        &rows,
+        super::terminal_size(),
+        io::stdin().lock(),
+        &mut output,
+    )
+    .map_err(|err| err.to_string())?;
     Ok(choice.map(|index| (rows[index].0, rows[index].1.id.clone())))
+}
+
+// Menu rows must fit in cells, not UTF-8 bytes. The table deliberately
+// keeps its original, pipe-friendly format and full runtime identifiers.
+fn fit(text: &str, columns: usize) -> String {
+    if columns == 0 {
+        return String::new();
+    }
+    if text.width() <= columns {
+        return text.to_owned();
+    }
+    let mut left = columns - 1;
+    let mut clipped = String::new();
+    for cluster in text.graphemes(true) {
+        let Some(next) = left.checked_sub(cluster.width()) else {
+            break;
+        };
+        clipped.push_str(cluster);
+        left = next;
+    }
+    clipped.push('…');
+    clipped
+}
+
+fn menu_row(index: usize, epoch: &Uuid, row: &LiveTerminalSession, columns: usize) -> String {
+    let epoch = epoch.to_string();
+    let prefix = if columns >= 48 {
+        format!("{index:>3}  {}  ", &epoch[..8])
+    } else {
+        format!("{index} {} ", &epoch[..8])
+    };
+    let available = columns.saturating_sub(prefix.len());
+    let provider = safe_inline_display(&row.provider, 32);
+    let title = safe_inline_display(&row.title, 160);
+    let provider_width = (available / 3).min(provider.width());
+    let text = if provider_width == 0 {
+        format!("{prefix}{title}")
+    } else {
+        let provider = fit(&provider, provider_width);
+        let gap = if columns >= 48 { "  " } else { " " };
+        format!("{prefix}{provider}{gap}{title}")
+    };
+    fit(&text, columns)
+}
+
+fn prompt(columns: usize, paged: bool) -> &'static str {
+    let options = if paged {
+        [
+            "Choose a terminal by number (n/p next/prev, q to cancel) > ",
+            "Choose a terminal (n/p, q) > ",
+            "Number (n/p, q) > ",
+            "n/p q > ",
+        ]
+    } else {
+        [
+            "Choose a terminal by number and press Enter (q to cancel) > ",
+            "Choose a terminal (q cancels) > ",
+            "Number (q exits) > ",
+            "q > ",
+        ]
+    };
+    options
+        .into_iter()
+        .find(|line| line.len() + 2 <= columns)
+        .unwrap_or(">")
 }
 
 fn choose(
     rows: &[(Uuid, &LiveTerminalSession)],
+    (cols, height): (u16, u16),
     mut input: impl Read,
     mut output: impl Write,
 ) -> io::Result<Option<usize>> {
-    writeln!(output, "Detached Workspace terminals\r")?;
-    for (index, (epoch, row)) in rows.iter().enumerate() {
-        writeln!(
-            output,
-            "{:>3}  {}  {}\r",
-            index + 1,
-            &epoch.to_string()[..8],
-            label(row)
-        )?;
-    }
-    let mut number = String::new();
+    // Freeze page boundaries with the snapshot. Numbering stays global
+    // and a number that was never shown cannot silently attach a writer.
+    let columns = usize::from(cols);
+    let per_page = usize::from(height.saturating_sub(2).max(1));
+    let paged = rows.len() > per_page;
+    let mut start = 0;
+    let mut invalid = false;
     loop {
-        write!(
-            output,
-            "Choose a terminal by number and press Enter (q to cancel) > "
-        )?;
+        let end = (start + per_page).min(rows.len());
+        let range = format!("{}-{end}/{}", start + 1, rows.len());
+        let heading = if invalid {
+            format!("Invalid selection. Choose {} to {end}.", start + 1)
+        } else if paged {
+            let full = format!("Detached Workspace terminals ({range})");
+            if full.len() <= columns {
+                full
+            } else {
+                range
+            }
+        } else {
+            "Detached Workspace terminals".to_owned()
+        };
+        writeln!(output, "{}\r", fit(&heading, columns))?;
+        for (i, (epoch, row)) in rows[start..end].iter().enumerate() {
+            writeln!(output, "{}\r", menu_row(start + i + 1, epoch, row, columns))?;
+        }
+        let mut number = String::new();
+        write!(output, "{}", prompt(columns, paged))?;
         loop {
             output.flush()?;
             let mut key = [0];
@@ -187,18 +273,27 @@ fn choose(
                         write!(output, "\x08 \x08")?;
                     }
                 }
+                b'n' | b'p' if paged && number.is_empty() => {
+                    writeln!(output, "\r")?;
+                    if key[0] == b'p' {
+                        start = start.saturating_sub(per_page);
+                    } else if end < rows.len() {
+                        start = end;
+                    }
+                    invalid = false;
+                    break;
+                }
                 b'\r' | b'\n' => {
                     writeln!(output, "\r")?;
                     if number.is_empty() {
                         return Ok(None);
                     }
                     if let Ok(index) = number.parse::<usize>() {
-                        if (1..=rows.len()).contains(&index) {
+                        if (start + 1..=end).contains(&index) {
                             return Ok(Some(index - 1));
                         }
                     }
-                    writeln!(output, "Invalid selection. Choose 1 to {}.\r", rows.len())?;
-                    number.clear();
+                    invalid = true;
                     break;
                 }
                 // Cancel on Esc, Ctrl+C, Ctrl+D, q and unexpected input.
@@ -271,6 +366,78 @@ mod tests {
     }
 
     #[test]
+    fn picker_clips_cells_without_splitting_graphemes_or_exposing_control_text() {
+        assert_eq!(fit("测量", 3), "测…");
+        assert_eq!(fit("e\u{301}xy", 2), "e\u{301}…");
+        assert_eq!(fit("👩🏽‍💻abc", 3), "👩🏽‍💻…");
+        assert_eq!(fit("👩🏽‍💻abc", 2), "…");
+        assert_eq!(fit("abc", 0), "");
+        let mut sample = row(&format!("项目\r\n\x1b[2J\u{202e}{}", "长".repeat(200)));
+        sample.provider = "测试\t设备".into();
+        let epoch = Uuid::parse_str(&sample.epoch).unwrap();
+        for columns in 1..=240 {
+            let line = menu_row(16, &epoch, &sample, columns);
+            assert!(line.width() <= columns, "{columns}: {line:?}");
+            assert!(!line.contains(['\t', '\r', '\n', '\x1b', '\u{202e}']));
+            if columns >= 12 {
+                assert!(line.contains(&sample.epoch[..8]));
+            }
+            if columns >= 24 {
+                assert!(line.contains("项目"), "{columns}: {line:?}");
+            }
+            for paged in [true, false] {
+                assert!(prompt(columns, paged).len() <= columns);
+            }
+        }
+    }
+
+    #[test]
+    fn short_viewports_keep_numbers_stable_at_the_first_and_last_page() {
+        let sessions: Vec<_> = (0..7).map(|_| row("duplicate")).collect();
+        let rows: Vec<_> = sessions
+            .iter()
+            .map(|row| (Uuid::parse_str(&row.epoch).unwrap(), row))
+            .collect();
+        for (input, expected) in [
+            ("pn4\r", Some(3)),
+            ("nnnn7\r", Some(6)),
+            ("nnp4\r", Some(3)),
+            ("7\r1\r", Some(0)),
+            ("n1\r6\r", Some(5)),
+            ("np2\x7f1\r", Some(0)),
+            ("nn6\rq", None),
+            ("1n4\r", None),
+            ("n\x1b[200~4\r", None),
+            ("p\x03", None),
+            ("n\r", None),
+        ] {
+            let selected = choose(&rows, (32, 5), input.as_bytes(), io::sink()).unwrap();
+            assert_eq!(selected, expected, "{input:?}");
+        }
+    }
+
+    #[test]
+    fn every_session_is_reachable_without_renumbering_across_split_heights() {
+        let sessions: Vec<_> = (0..16).map(|_| row("项目")).collect();
+        let rows: Vec<_> = sessions
+            .iter()
+            .map(|row| (Uuid::parse_str(&row.epoch).unwrap(), row))
+            .collect();
+        for height in 1u16..=20 {
+            let per_page = usize::from(height.saturating_sub(2).max(1));
+            for (i, session) in sessions.iter().enumerate() {
+                let input = format!("{}{}\r", "n".repeat(i / per_page), i + 1);
+                let mut out = Vec::new();
+                let selected = choose(&rows, (28, height), input.as_bytes(), &mut out).unwrap();
+                assert_eq!(selected, Some(i), "{height} rows, {i}");
+                let display = String::from_utf8(out).unwrap();
+                assert!(display.contains(&session.epoch[..8]));
+                assert!(display.lines().all(|line| line.width() <= 28));
+            }
+        }
+    }
+
+    #[test]
     fn menu_selects_by_position_even_for_duplicate_titles() {
         let sessions: Vec<_> = (0..12).map(|_| row("same title")).collect();
         let rows: Vec<_> = sessions
@@ -286,7 +453,7 @@ mod tests {
             ("1a2\r", None),
             ("999999999991\r", None),
         ] {
-            let selected = choose(&rows, input.as_bytes(), io::sink()).unwrap();
+            let selected = choose(&rows, (100, 30), input.as_bytes(), io::sink()).unwrap();
             assert_eq!(selected, expected, "{input:?}");
         }
     }
