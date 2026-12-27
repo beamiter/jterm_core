@@ -113,6 +113,50 @@ fn may_match(mut text: &str, query: &str, case_sensitive: bool) -> bool {
     true
 }
 
+/// Prepare one nonempty query. Both the matrix budget and the case rule
+/// apply to the full strings, even when scoring only a prefix of an entry.
+fn query_scorer(query: &str) -> impl Fn(&str) -> Option<i64> + '_ {
+    let case_sensitive = query.bytes().any(|b| b.is_ascii_uppercase());
+    let last = query.chars().next_back().unwrap();
+    // Score-only Skim uses two rows. Scale the allowed width by the
+    // pattern length to bound the work as well as the allocation.
+    let columns = (MAX_PICKER_SCORE_CELLS / query.chars().count()).max(1);
+    let matcher = SkimMatcherV2::default().element_limit(2 * columns);
+
+    // Skim 0.3.7 reuses a bonus at positions matching the first character
+    // of the query. A later match of that character can inherit a bonus
+    // from another entry. Give such patterns a fresh matrix per match.
+    let mut chars = query.chars();
+    let first = chars.next().unwrap();
+    let repeats_first = chars.any(|ch| ch.eq_ignore_ascii_case(&first));
+
+    move |text| {
+        if !may_match(text, query, case_sensitive) {
+            return None;
+        }
+        // Include the initial empty column. Trimming a long candidate
+        // first could accidentally switch Skim's linear scorer to a matrix.
+        if text.len() >= columns && text.chars().count() >= columns {
+            return matcher.fuzzy_match(text, query);
+        }
+
+        // No alignment can finish beyond the last occurrence of the final
+        // character. Earlier scores depend only on preceding characters.
+        let end = if !case_sensitive && last.is_ascii_lowercase() {
+            let byte = last as u8;
+            memchr::memrchr2(byte, byte.to_ascii_uppercase(), text.as_bytes())
+        } else {
+            text.rfind(last)
+        }?;
+        let prefix = &text[..end + last.len_utf8()];
+        if repeats_first {
+            SkimMatcherV2::default().fuzzy_match(prefix, query)
+        } else {
+            matcher.fuzzy_match(prefix, query)
+        }
+    }
+}
+
 #[derive(Default)]
 struct QueryResults {
     query: String,
@@ -249,14 +293,7 @@ impl WorkflowPicker {
                 .extend((0..self.entries.len()).take(self.policy.max_results));
             return;
         }
-        // Score-only Skim stores two rows, so its allocation limit alone does
-        // not bound work for a long pattern. Scale the allowed columns by the
-        // query length as well; the fallback preserves full-text matching.
-        let columns = (MAX_PICKER_SCORE_CELLS / query.chars().count()).max(1);
-        // Skim 0.3.7 can carry a cached bonus into the next search. Share
-        // its matrix only within this query so typing and pasting agree.
-        let matcher = SkimMatcherV2::default().element_limit(2 * columns);
-        let case_sensitive = query.bytes().any(|b| b.is_ascii_uppercase());
+        let score_entry = query_scorer(query);
         let mut haystack = String::new();
         // Skim requires a complete subsequence before choosing either
         // scorer. Appending can only tighten smart case, so prior misses
@@ -270,10 +307,7 @@ impl WorkflowPicker {
                 continue;
             }
             self.write_haystack(workflow, &mut haystack);
-            if !may_match(&haystack, query, case_sensitive) {
-                continue;
-            }
-            if let Some(score) = matcher.fuzzy_match(&haystack, query) {
+            if let Some(score) = score_entry(&haystack) {
                 self.current.candidates[index] = true;
                 scored.push((score, index));
             }
@@ -506,6 +540,42 @@ mod tests {
         assert!(typed.push_query_text("a"));
         assert_eq!(names(&typed), names(&pasted));
         assert_eq!(typed.selected_workflow(), pasted.selected_workflow());
+    }
+
+    #[test]
+    fn unrelated_entries_cannot_break_a_tie_between_equal_scores() {
+        // "a-a-a" used to lend a bonus to whichever name followed it.
+        for (first, second) in [("baaa", "caaa"), ("caaa", "baaa")] {
+            let entries = [first, "a-a-a", second].map(|name| described(name, "", &[]));
+            let mut picker = WorkflowPicker::new(entries.into(), PickerPolicy::new(2, false));
+            picker.set_query("aaa");
+            assert_eq!(names(&picker), ["a-a-a", first]);
+        }
+    }
+
+    #[test]
+    fn trimmed_scores_match_independent_full_entries_at_the_linear_cutoff() {
+        for (query, head) in [
+            ("ops", "Ops / deploy ops"),
+            ("aaa", "a-a-a"),
+            ("aab", "baab"),
+            ("opS", "opS ops"),
+            ("界🎯", "界-🎯"),
+            ("é", "café"),
+        ] {
+            let score = query_scorer(query);
+            let columns = MAX_PICKER_SCORE_CELLS / query.chars().count();
+            for count in [columns, 0, columns - 1, columns + 1, 17] {
+                let text = format!(
+                    "{head}{}",
+                    "中".repeat(count.saturating_sub(head.chars().count()))
+                );
+                let expected = SkimMatcherV2::default()
+                    .element_limit(2 * columns)
+                    .fuzzy_match(&text, query);
+                assert_eq!(score(&text), expected, "{query:?} at {count}");
+            }
+        }
     }
 
     #[test]
