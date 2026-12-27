@@ -39,6 +39,7 @@ pub mod host;
 pub mod identity;
 #[cfg(all(feature = "image-viewer", target_os = "linux"))]
 pub mod image_viewer;
+pub mod immersive_command;
 #[cfg(feature = "inline-media")]
 pub use jterm_media as inline_media;
 pub mod jsh_install;
