@@ -101,6 +101,7 @@ pub struct CommandBlock {
     pub cwd: Option<String>,
     pub outcome: CompletedBlockOutcome,
     pub provenance: CompletionProvenance,
+    /// Display text. Each concealed UTF-8 byte is retained as a space.
     pub output: Result<String, OutputUnavailable>,
     /// Parsed UTF-8 bytes omitted from the start of a retained text capture.
     pub output_omitted_bytes: usize,
@@ -173,7 +174,17 @@ impl Active {
         if start + retained.len() > output.capacity() && output.capacity() > MAX_OUTPUT_BYTES / 2 {
             output.reserve_exact(MAX_OUTPUT_BYTES - start);
         }
-        output.extend(retained);
+        // SGR 8 bytes must stay hidden even after a truncated capture or
+        // a fragmented style stream loses the optional annotations. Keep
+        // one space per byte so offsets and the eviction budget still
+        // describe the original UTF-8 stream. Newlines use default style.
+        let target = if style.flags.concealed() {
+            output.resize(start + retained.len(), b' ');
+            None
+        } else {
+            output.extend(retained);
+            target
+        };
         // Spans and links use absolute offsets in the original text.
         if self.output_omitted_bytes == 0 {
             self.output_annotations

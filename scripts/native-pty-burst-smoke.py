@@ -2,6 +2,8 @@
 """Check native desktop key delivery to a raw PTY, independent of Codex paste handling.
 
 python3 scripts/native-pty-burst-smoke.py --output /tmp/new-bursts anvil=/path/to/anvil
+Use --stream-lines 8192 --timeout 90 for a separate primary-screen test
+that types during colored output and verifies the final painted marker.
 X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
 xdotool, ImageMagick import and xset. For native Wayland pass --backend wayland
 --pointer-client /path/to/native-pointer with native-keyboard in the same
@@ -23,13 +25,61 @@ import os
 from pathlib import Path
 import select
 import shlex
+import shutil
 import subprocess
 import sys
+import threading
 import time
 import tty
 
 
-def reader(out):
+STREAM_READY = b"\x1b[2J\x1b[4;8H\x1b[48;2;67;233;143m          \x1b[0m   READY\r\n"
+STREAM_END = b"\x1b[48;2;232;113;28m          \x1b[0m   FINAL AUDIT\r\n"
+
+
+def write_all(data):
+    remaining = memoryview(data)
+    while remaining:
+        count = os.write(1, remaining)
+        if not count:
+            raise OSError("PTY write made no progress")
+        remaining = remaining[count:]
+
+
+def stream_output(out, lines, rounds):
+    # Keep one reusable block even for a million-line run. Blocking here
+    # must not prevent the reader from timestamping native keyboard input.
+    rows = []
+    for i in range(128):
+        bars = b"".join(b"\x1b[38;2;" + (b"50;200;230" if i & (1 << bit) else b"240;190;40")
+                        + b"m|" for bit in range(10))
+        rows.append(b"\x1b[38;2;241;88;200m>>" + bars
+                    + b"\x1b[0m output load sample 0123456789 /tmp/probe.rs:42:11\r\n")
+    block = b"".join(rows)
+    blocks, remainder = divmod(lines, len(rows))
+    tail = b"".join(rows[:remainder])
+    for number in range(1, rounds + 1):
+        name = out / f"stream-{number}"
+        if number > 1:
+            while not name.with_suffix(".reset").exists():
+                time.sleep(.01)
+            write_all(STREAM_READY)
+        while not name.with_suffix(".go").exists():
+            time.sleep(.005)
+        start = time.monotonic_ns()
+        name.with_suffix(".started").touch()
+        for _ in range(blocks):
+            write_all(block)
+        write_all(tail)
+        write_all(STREAM_END)
+        stats = dict(write_started_ns=start, write_finished_ns=time.monotonic_ns(),
+                     output_bytes=blocks * len(block) + len(tail) + len(STREAM_END))
+        tmp = name.with_suffix(".tmp")
+        tmp.write_text(json.dumps(stats))
+        tmp.replace(name.with_suffix(".json"))
+
+
+def reader(out, lines=None, rounds=1):
     """Use the terminal's actual PTY, with no extra PTY proxy or echo."""
     if not os.isatty(0):
         raise RuntimeError("Expected a terminal on stdin")
@@ -39,8 +89,12 @@ def reader(out):
             raise TimeoutError("No calibration request")
         time.sleep(.02)
     tty.setraw(0)
-    os.write(1, b"\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[HRaw PTY fixture"
-                b"\x1b[6;3H\x1b[48;2;67;233;143m     \x1b[0m\x1b[H")
+    if lines:
+        write_all(STREAM_READY)
+        threading.Thread(target=stream_output, args=(out, lines, rounds), daemon=True).start()
+    else:
+        os.write(1, b"\x1b[?1049h\x1b[?2004h\x1b[2J\x1b[HRaw PTY fixture"
+                    b"\x1b[6;3H\x1b[48;2;67;233;143m     \x1b[0m\x1b[H")
     with (out / "rx.jsonl").open("x", buffering=1) as stream:
         (out / "ready").touch()
         while data := os.read(0, 4096):
@@ -48,7 +102,7 @@ def reader(out):
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--reader"]:
-    reader(Path(sys.argv[2]))
+    reader(Path(sys.argv[2]), *map(int, sys.argv[3:]))
     sys.exit(0)
 
 
@@ -85,7 +139,7 @@ def cases():
     yield "hold", ["h"]
 
 
-def prepare(out):
+def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None):
     out.mkdir(mode=0o700)
     env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES") if k in os.environ}
     for key, name in {"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
@@ -97,9 +151,16 @@ def prepare(out):
     work.mkdir()
     launcher = out / "fixture-shell"
     command = [sys.executable, str(Path(__file__).resolve()), "--reader", str(out)]
+    if stream_lines:
+        command.extend([str(stream_lines), str(rounds)])
     launcher.write_text("#!/bin/sh\nexec " + shlex.join(command) + "\n")
     launcher.chmod(0o700)
     env.update(LANG="C.UTF-8", TERM="xterm-256color", SHELL=str(launcher))
+    if integrated_mode:
+        # Keep the integrated jsh session. Launch the reader as a command,
+        # since opening a plain terminal tab would silently change modes.
+        env.update(AETHER_STARTUP=integrated_mode, SHELL="/bin/bash",
+                   PATH=str(out) + os.pathsep + env.get("PATH", os.defpath))
     return env, work
 
 
@@ -367,18 +428,125 @@ def trial(board, path, name, keys, number, offset, timeout):
     return row, offset + len(chunks)
 
 
+def stream_marker(path):
+    # Some primary-screen renderers tint backgrounds. Require a solid bar,
+    # not just scattered orange pixels from text or window decorations.
+    with sidebar.Image.open(path) as image:
+        channels = image.convert("RGB").split()
+    r, g, b = [channel.point(lambda v: 255 if abs(v - target) <= 18 else 0)
+               for channel, target in zip(channels, sidebar.MARKS[1])]
+    mask = sidebar.ImageChops.darker(r, sidebar.ImageChops.darker(g, b))
+    if mask.histogram()[255] < 200:
+        return False
+    pixels = mask.tobytes()
+    return any(b"\xff" * 32 in pixels[i:i + mask.width] for i in range(0, len(pixels), mask.width))
+
+
+def stream_trial(board, desktop, path, lines, number, offset, timeout):
+    name = path.parent / f"stream-{number}"
+    if number > 1:
+        name.with_suffix(".reset").touch()
+    # A previous round's last frame cannot satisfy the new observation.
+    ready = name.name + "-ready"
+    sidebar.capture_colors(desktop, ready, sidebar.MARKS[:1],
+                           valid=lambda _: not stream_marker(path.parent / f"{ready}.png"))
+    stamps, sent, observed = [], [], []
+    expected = bytearray()
+
+    def key(letter):
+        times, codes, seen = board.inject([letter], False)
+        stamps.extend(times)
+        sent.extend(codes)
+        observed.extend(seen)
+        expected.extend(letter.encode())
+
+    finished = name.with_suffix(".json")
+    name.with_suffix(".go").touch()
+    sidebar.wait_for(name.with_suffix(".started").exists, "PTY writer", desktop.app, timeout=timeout)
+    deadline = clock() + timeout * 1_000_000_000
+    next_key = 0
+    visible = None
+    while clock() < deadline:
+        if desktop.app.poll() is not None:
+            raise RuntimeError("Frontend exited during streaming output")
+        if clock() >= next_key:
+            key("abcdefghijklmno"[len(stamps) % 15])
+            next_key = clock() + 150_000_000
+        if finished.exists():
+            image = desktop.screenshot(name.name)
+            sampled = clock()
+            if stream_marker(image):
+                visible = sampled
+                break
+        time.sleep(.02)
+
+    # The distinct final probe catches late, missing and duplicated bytes.
+    key("z")
+    chunks, got, quiet = read_until_quiet(path, offset, len(expected), timeout, since=clock())
+    arrivals = [when for when, data in chunks for _ in data]
+    valid = (sent == observed and len(stamps) == len(expected) and got == expected and quiet
+             and all(end >= start for start, end in zip(stamps, arrivals)))
+    row = dict(case="stream", round=number, stream_lines=lines, timeout_s=timeout,
+               native_ok=sent == observed, quiet=quiet,
+               physical_presses=len(sent), expected_hex=expected.hex(), actual_hex=got.hex(),
+               expected_bytes=len(expected), received_bytes=len(got), sent_ns=stamps,
+               received_ns=arrivals, visible_ns=visible, ok=valid and visible is not None)
+    row["wayland_acks" if board.backend == "wayland" else "x11_presses"] = len(observed)
+    if valid:
+        row["key_ms"] = [round((end - start) / 1e6, 3)
+                         for start, end in zip(stamps[:-1], arrivals)]
+    if finished.exists():
+        row.update(json.loads(finished.read_text()))
+        start, end = row["write_started_ns"], row["write_finished_ns"]
+        row["write_ms"] = round((end - start) / 1e6, 3)
+        # A tiny burst may finish before even the first native key dispatch.
+        # Record actual overlap without imposing a machine-speed threshold.
+        row["keys_during_write"] = sum(start <= t <= end for t in stamps)
+        row["arrivals_during_write"] = sum(start <= t <= end for t in arrivals)
+        if visible is not None:
+            row["total_visible_ms"] = round((visible - start) / 1e6, 3)
+            row["flush_to_visible_ms"] = round((visible - end) / 1e6, 3)
+    return row, offset + len(chunks)
+
+
+def check_aether_mode(path, mode):
+    # The test profile fixes WebKit to its default theme at 1x. Check the
+    # actual selected tab above its label. A new plain shell can also paint
+    # a perfectly valid final marker, even when Block or Chat was requested.
+    buttons = {"vte": 294, "block": 236, "unified": 176, "chat": 116}
+    with sidebar.Image.open(path) as image:
+        for name, offset in buttons.items():
+            center = image.width - offset
+            band = image.crop((center - 8, 11, center + 9, 14)).convert("RGB")
+            color = (69, 105, 207) if name == mode else (34, 45, 63)
+            matches = sum(all(abs(a - b) <= 16 for a, b in zip(pixel, color))
+                          for pixel in band.getdata())
+            if matches < band.width * band.height * .8:
+                raise RuntimeError(f"Aether did not show {mode} at {path.name} ({name} tab)")
+
+
 def run(name, binary, out, args):
-    env, work = prepare(out)
+    integrated = name == "aether" and args.stream_lines and args.mode != "vte"
+    env, work = prepare(out, args.stream_lines, args.rounds, integrated_mode=args.mode if integrated else None)
     size = (1592, 850)
     with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer, args.backend,
                             initial_size=size if args.backend == "wayland" else sidebar.WINDOW_SIZE) as (app, env):
         desktop = sidebar.native_window(app, env, out, args.backend, size, args.pointer_client)
-        if name == "aether":
+        if integrated:
+            sidebar.focus_aether_prompt(desktop, args.mode)
+            time.sleep(.4)
+            desktop.type("fixture-shell", delay="45")
+            desktop.key("Return")
+        elif name == "aether":
             sidebar.open_aether_terminal(desktop)
             desktop.type(shlex.join(["env", env["SHELL"]]), delay="4")
             desktop.key("Return")
         (out / "go").touch()
-        sidebar.wait_for((out / "ready").exists, "raw PTY", app)
+        try:
+            sidebar.wait_for((out / "ready").exists, "raw PTY", app)
+        except TimeoutError:
+            desktop.screenshot("pty-timeout")
+            raise
         sidebar.capture_colors(desktop, "pty-ready", (sidebar.MARKS[0],))
         desktop.click(610, 315)
         time.sleep(.3)
@@ -396,8 +564,12 @@ def run(name, binary, out, args):
             offset = len(warmup)
             with (out / "trials.jsonl").open("x", buffering=1) as log:
                 for number in range(1, args.rounds + 1):
-                    for case, keys in cases():
-                        row, offset = trial(board, path, case, keys, number, offset, args.timeout)
+                    for case, keys in ([("stream", None)] if args.stream_lines else cases()):
+                        if case == "stream":
+                            row, offset = stream_trial(board, desktop, path, args.stream_lines,
+                                                       number, offset, args.timeout)
+                        else:
+                            row, offset = trial(board, path, case, keys, number, offset, args.timeout)
                         rows.append(row)
                         log.write(json.dumps(row) + "\n")
                         counts = ((row["hold_repeats"], "repeats") if "hold_repeats" in row else
@@ -411,11 +583,20 @@ def run(name, binary, out, args):
                    "expected_bytes": sum(r["expected_bytes"] for r in fixed),
                    "received_bytes": sum(r["received_bytes"] for r in fixed),
                    "backend": args.backend, "pid": app.pid, "window": desktop.window}
-        if args.backend == "wayland":
+        if args.stream_lines:
+            summary.update(stream_lines=args.stream_lines, mode=args.mode)
+            if name == "aether":
+                check_aether_mode(out / "pty-ready.png", args.mode)
+                for row in rows:
+                    if row["ok"]:
+                        check_aether_mode(out / f"stream-{row['round']}.png", args.mode)
+        elif args.backend == "wayland":
             holds = [r for r in rows if r["case"] == "hold"]
             summary.update(hold_repeats=min(r["hold_repeats"] for r in holds),
                            hold_released=all(r["hold_released"] for r in holds))
-        return summary
+    if args.stream_lines and len(receive(path)) != offset:
+        raise RuntimeError(f"Unaccounted PTY input after the final probe for {name}")
+    return summary
 
 
 def main():
@@ -424,13 +605,17 @@ def main():
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--pointer-client", type=Path, help="native-pointer beside native-keyboard")
     parser.add_argument("--rounds", type=int, default=1)
-    parser.add_argument("--timeout", type=int, default=12, help="read deadline per trial, seconds")
+    parser.add_argument("--stream-lines", type=int, metavar="N",
+                        help="type during N lines of primary-screen output instead of the burst cases")
+    parser.add_argument("--timeout", type=int, default=12, help="seconds per PTY drain or final frame")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
     if min(args.rounds, args.timeout) < 1:
         parser.error("provide positive rounds and timeout")
+    if args.stream_lines is not None and args.stream_lines < 1:
+        parser.error("--stream-lines must be positive")
     targets = {}
     for entry in args.frontends:
         name, sep, path = entry.partition("=")
@@ -438,6 +623,8 @@ def main():
                 or not Path(path).is_file() or not os.access(path, os.X_OK)):
             parser.error(f"invalid frontend executable {entry!r}")
         targets[name] = Path(path).resolve()
+    if args.stream_lines and "aether" in targets and args.mode != "vte" and not shutil.which("jsh"):
+        parser.error("Aether integrated output tests require jsh on PATH")
     if args.backend == "wayland":
         if not args.pointer_client:
             parser.error("Wayland requires --pointer-client /path/to/native-pointer")

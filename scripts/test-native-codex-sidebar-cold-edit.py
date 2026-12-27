@@ -136,6 +136,37 @@ class ColdEditTests(unittest.TestCase):
 class SidebarDisplayTests(unittest.TestCase):
     """Exercise the desktop driver's acceptance conditions without an X server."""
 
+    def test_gtk_profiles_omit_unrecognized_window_settings(self):
+        for name in ("anvil", "forge", "ember", "frost"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                env = {"XDG_CONFIG_HOME": temporary, "SHELL": "/bin/bash"}
+                with mock.patch.object(sidebar.subprocess, "Popen") as launch, \
+                        mock.patch.object(sidebar, "direct_children", return_value=[]), \
+                        mock.patch.object(sidebar, "cleanup"):
+                    with sidebar.native_app(name, name, root, env, root, "chat", "glow"):
+                        gtk = name in ("anvil", "forge")
+                        self.assertEqual("--no-restore" in launch.call_args.args[0], gtk)
+                        config = (root / name / "config.toml").read_text()
+                        for key in ("initial_width", "initial_height", "restore_session", "ui_scale"):
+                            self.assertEqual(key in config, not gtk)
+                        self.assertIn('terminal_mode = "chat"', config)
+
+    def test_aether_fixture_uses_a_plain_shell_independently_of_the_installed_jsh(self):
+        for requested in (None, "block"):
+            with self.subTest(requested=requested), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                env = {"XDG_CONFIG_HOME": temporary, "SHELL": str(root / "fixture-shell")}
+                if requested:
+                    env["AETHER_STARTUP"] = requested
+                with mock.patch.object(sidebar.subprocess, "Popen") as launch, \
+                        mock.patch.object(sidebar, "direct_children", return_value=[]), \
+                        mock.patch.object(sidebar, "cleanup"):
+                    with sidebar.native_app("aether", "aether", root, env, root, "block", "wgpu"):
+                        self.assertEqual(launch.call_args.kwargs["env"]["AETHER_STARTUP"],
+                                         requested or "terminal")
+                self.assertEqual(env.get("AETHER_STARTUP"), requested)
+
     def test_vim_append_must_finish_all_three_fields_before_reading(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "vim-open"

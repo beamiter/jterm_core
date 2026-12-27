@@ -8,6 +8,10 @@ X11 requires Pillow, xvfb-run, dbus-run-session, ImageMagick import, xclip and
 xdotool. For a private Sway session use --backend wayland --pointer-client
 /path/to/native-pointer with grim, wtype and wl-clipboard. The raw fixture
 records only synthetic keystrokes. No model or network is needed.
+
+Use --history for a separate Block session with an isolated Bash profile
+(jsh on PATH for Aether). The visible and concealed paths are printed by
+an executable, never typed, and scrolled out of the grid before selection.
 """
 import argparse
 from contextlib import nullcontext
@@ -19,6 +23,7 @@ import os
 from pathlib import Path
 import select
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -29,8 +34,15 @@ SECOND = "./src/报告【终稿】.rs"
 URL = "https://example.test/src/a【b】.rs"
 ARTIFACT = "sandbox:/mnt/data/report v2.pdf"
 SOURCE = "./pkg/file name.rs#L1-L2"
-OLD, NEW = "./frozen/first.txt", "./frozen/next.txt"
+LOCATION = "./lib/parse.rs:42:7"
+GREP = "lib/读取.rs:25:4"
+GREP_ADDRESS = "192.0.2.7:8080"
+WINDOWS = r"C:\My Project\Main.cpp(42,9)"
+RANGE_URL = "https://example.test/lib/init.rs?view=42#L39-L41"
+OLD, NEW, LIVE = "./frozen/first.txt", "./frozen/next.txt", "./frozen/latest.txt"
 ROWS = (
+    f'{GREP}:let path = "./assets/theme.toml";',
+    f"net/config.ini:16:{GREP_ADDRESS}",
     f"{FIRST} {FIRST} 【{SECOND}】 ./src/main.txt",
     URL,
     f'查看[报告]({ARTIFACT} "下载报告")或其他',
@@ -38,6 +50,9 @@ ROWS = (
     "[link](sandbox:/mnt/data/bad%xx /tmp/real) sandbox:/mnt/data/safe.txt|./safe",
     "\033[8m./hidden/real\033[0m",
     "\033]8;;https://example.test/real\033\\label\033]8;;\033\\",
+    f"{LOCATION} 127.0.0.1:42",
+    f"{WINDOWS}: error",
+    RANGE_URL,
 )
 CASES = (
     ("filtered", ".rs src type:path", "ctrl+Return", FIRST + "\n" + SECOND),
@@ -48,10 +63,28 @@ CASES = (
     ("boundary", "type:path safe", "ctrl+Return", "sandbox:/mnt/data/safe.txt\n./safe"),
     ("frozen", "frozen", "Return", OLD),
     ("refreshed", "frozen", "Return", NEW),
+    ("manual-refresh", "type:path frozen", "ctrl+Return", LIVE),
     ("mixed", "type:url,path src .rs", "ctrl+Return", URL + "\n" + FIRST + "\n" + SECOND),
+    ("locations", "line:42", "ctrl+Return", WINDOWS + "\n" + LOCATION),
+    ("grep", "type:path ext:rs line:25", "ctrl+Return", GREP),
+    ("grep-address", "type:address 192.0", "Return", GREP_ADDRESS),
+    ("span-json", "ext:rs line:41-42", "shift+Return",
+     json.dumps([RANGE_URL, LOCATION], separators=(",", ":"))),
+    ("excluded", "line:40,42 -line:42", "Return", RANGE_URL),
+    ("invalid-line", "type:path -line:42-", "Return", None),
+    ("grid-only", "source:grid type:path line:42", "alt+2", LOCATION),
+    ("no-history", "source:history", "Return", None),
+    ("invalid-source", "type:path -source:grid,typo", "Return", None),
     ("empty", "real", "Return", None),
 )
 SENTINEL = "private-quick-select-sentinel"
+HISTORY_PATH = "./reported/源文件.rs:17:7"
+HISTORY_CASES = (
+    ("history", "source:history type:path line:17 reported", "ctrl+Return", HISTORY_PATH),
+    ("not-grid", "source:grid reported", "Return", None),
+    ("concealed", "source:history notshown", "Return", None),
+    ("partial-line", "source:history clipped", "Return", None),
+)
 
 
 def fixture(out):
@@ -65,16 +98,17 @@ def fixture(out):
         time.sleep(.05)
     tty.setraw(0)
     # Keep the two filtered paths on one line. The grid is scanned bottom-up.
-    screen = "\033[?1049h\033[2J\033[?25l\033[3;4H" + "\r\n".join(ROWS)
-    screen += f"\033[13;4H{OLD}\033[15;3H\033[48;2;67;233;143m     \033[0m"
+    screen = "\033[?1049h\033[2J\033[?25l\033[2;4H" + "\r\n".join(ROWS)
+    screen += f"\033[14;4H{OLD}\033[15;3H\033[48;2;67;233;143m     \033[0m"
     with (out / "received").open("xb", buffering=0) as stream:
         os.write(1, screen.encode())
-        refreshed = False
+        updates = iter((("refresh", NEW, "232;113;28"), ("manual-refresh", LIVE, "67;233;143")))
+        pending = next(updates)
         while True:
-            if not refreshed and (out / "refresh").exists():
-                os.write(1, f"\033[13;4H\033[K{NEW}\033[15;3H\033[48;2;232;113;28m     \033[0m".encode())
-                (out / "updated").touch()
-                refreshed = True
+            if pending and (out / pending[0]).exists():
+                _, value, color = pending
+                os.write(1, f"\033[14;4H\033[K{value}\033[15;3H\033[48;2;{color}m     \033[0m".encode())
+                pending = next(updates, None)
             if select.select([0], [], [], .05)[0]:
                 data = os.read(0, 4096)
                 if not data:
@@ -103,7 +137,7 @@ def load_sidebar():
 sidebar = load_sidebar()
 
 
-def prepare(out):
+def prepare(out, *, history=False):
     out.mkdir(mode=0o700)
     env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES") if k in os.environ}
     for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME",
@@ -113,15 +147,46 @@ def prepare(out):
         env[key] = str(path)
     work = out / "work"
     work.mkdir()
+    env.update(LANG="C.UTF-8", TERM="xterm-256color")
+    if history:
+        env.update(SHELL="/bin/bash", PATH=str(out) + os.pathsep + env.get("PATH", os.defpath),
+                   AETHER_STARTUP="block", CANVAS_PROBE_READY=str(out / "shell-ready"))
+        profile = Path(__file__).with_name("native-command-markers.bash").read_text()
+        for file in (".bashrc", ".bash_profile"):
+            (Path(env["HOME"]) / file).write_text(profile)
+        first = (f"look for {HISTORY_PATH}\n"
+                 "./clipped/left\x1b[8m./notshown/hidden.rs:17\x1b[0m./clipped/right\n")
+        for name, output in (("quickone", first), ("quicknext", "ordinary log line\n" * 88),
+                             ("quickdone", "focus returned\n")):
+            program = out / name
+            program.write_text("#!/bin/sh\nprintf '%s' " + shlex.quote(output)
+                               + "\n: > " + shlex.quote(str(out / (name + ".seen"))) + "\n")
+            program.chmod(0o700)
+        return env, work
     shell = out / "fixture-shell"
     argv = [sys.executable, str(Path(__file__).resolve()), "--fixture", str(out)]
     shell.write_text("#!/bin/sh\nexec " + shlex.join(argv) + "\n")
     shell.chmod(0o700)
-    env.update(LANG="C.UTF-8", TERM="xterm-256color", SHELL=str(shell))
+    env["SHELL"] = str(shell)
     return env, work
 
 
-def trial(desktop, name, query, key, expected):
+def wait_for_redraw(desktop, name, marker, green):
+    # The modal scrim darkens the PTY. Compare the dominant channel at
+    # the calibrated mark, not an absolute RGB value or a timer. This
+    # ensures the app has actually painted the redraw before F5 or Enter.
+    left, top, right, bottom, _ = marker
+    center = ((left + right) // 2, (top + bottom) // 2)
+
+    def painted():
+        with sidebar.Image.open(desktop.screenshot(name + "-redraw")) as image:
+            red, lime, _ = image.convert("RGB").getpixel(center)
+        return lime - red >= 18 if green else red - lime >= 18
+
+    sidebar.wait_for(painted, name + " underlying PTY redraw", desktop.app, timeout=8)
+
+
+def trial(desktop, name, query, key, expected, *, marker=None):
     app, out = desktop.app, desktop.output
     sidebar.write_clipboard(desktop, SENTINEL)
     sidebar.wait_for(lambda: sidebar.read_clipboard(desktop) == SENTINEL, "private clipboard", app, timeout=4)
@@ -130,16 +195,25 @@ def trial(desktop, name, query, key, expected):
     desktop.type(query, delay="28")
     time.sleep(.22)
     desktop.screenshot(name)
+    if name in ("frozen", "manual-refresh"):
+        manual = name == "manual-refresh"
+        (out / ("manual-refresh" if manual else "refresh")).touch()
+        wait_for_redraw(desktop, name, marker, green=manual)
     if name == "frozen":
-        # Change the visible source after opening and before confirming.
-        (out / "refresh").touch()
-        sidebar.wait_for((out / "updated").exists, "PTY update", app, timeout=4)
-        time.sleep(.35)
+        # A modified F5 must leave the opening snapshot alone.
+        desktop.key("shift+F5")
+        time.sleep(.25)
+    if name in ("manual-refresh", "invalid-line"):
+        desktop.key("F5")
+        time.sleep(.4)
+        desktop.screenshot(name + "-after-f5")
+        if sidebar.read_clipboard(desktop) != SENTINEL:
+            raise RuntimeError("Refresh changed the clipboard")
     desktop.key(key)
     if expected is None:
-        # A hidden line, an OSC 8 target and a malformed link all contain
-        # 'real'. None may write to the clipboard or forward Enter to the PTY.
-        for action in ("ctrl+Return", "Escape"):
+        # Empty and malformed filters must leave the clipboard untouched
+        # and must not forward any confirmation shortcut to the PTY.
+        for action in ("ctrl+Return", "shift+Return", "Escape"):
             time.sleep(.3)
             if sidebar.read_clipboard(desktop) != SENTINEL:
                 raise RuntimeError("Empty selection changed the clipboard")
@@ -170,24 +244,59 @@ def probe(desktop, prefix, key):
     return want
 
 
+def history_trials(desktop, name):
+    app, out = desktop.app, desktop.output
+    ready = out / "shell-ready"
+    if name == "aether":
+        sidebar.focus_aether_prompt(desktop)
+    else:
+        sidebar.wait_for(ready.is_file, "Bash prompt", app, timeout=20)
+    time.sleep(.4)
+
+    def command(program, sequence):
+        desktop.type(program, delay="45")
+        desktop.key("Return")
+        sidebar.wait_for((out / (program + ".seen")).is_file, program, app, timeout=12)
+        if name != "aether":
+            sidebar.wait_for(lambda: ready.read_text().strip() == str(sequence),
+                             "completed Bash block", app, timeout=8)
+        time.sleep(.7)
+        desktop.screenshot(program)
+
+    command("quickone", 1)
+    command("quicknext", 2)
+    passed = []
+    for case in HISTORY_CASES:
+        trial(desktop, *case)
+        passed.append(case[0])
+        print(name, case[0], "ok", flush=True)
+    command("quickdone", 3)
+    if sidebar.read_clipboard(desktop) != SENTINEL:
+        raise RuntimeError("Late clipboard write after a hidden or partial line")
+    return passed
+
+
 def run(name, binary, out, args):
-    env, work = prepare(out)
+    env, work = prepare(out, history=args.history)
     size = (1592, 850)
     with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer, args.backend,
                             initial_size=size if args.backend == "wayland" else sidebar.WINDOW_SIZE) as (app, env):
         desktop = sidebar.native_window(app, env, out, args.backend, size, args.pointer_client)
         try:
+            if args.history:
+                return {"passed": history_trials(desktop, name), "backend": args.backend,
+                        "pid": app.pid, "window": desktop.window, "focus_returned": True}
             if name == "aether":
                 sidebar.open_aether_terminal(desktop)
                 desktop.type(shlex.join(["env", env["SHELL"]]), delay="4")
                 desktop.key("Return")
             (out / "go").touch()
-            sidebar.capture_colors(desktop, "grid", sidebar.MARKS[:1])
+            marker, = sidebar.capture_colors(desktop, "grid", sidebar.MARKS[:1])
             desktop.click(610, 315)
             sent = probe(desktop, b"", "q")
             passed = []
             for index, case in enumerate(CASES):
-                trial(desktop, *case)
+                trial(desktop, *case, marker=marker)
                 sent = probe(desktop, sent, chr(ord("a") + index))
                 if case[3] is None and sidebar.read_clipboard(desktop) != SENTINEL:
                     raise RuntimeError("Late clipboard write after empty confirmation")
@@ -207,6 +316,7 @@ def main():
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--pointer-client", type=Path, help="native-pointer for a private Wayland seat")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
+    parser.add_argument("--history", action="store_true", help="probe completed commands in Block mode")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
@@ -216,6 +326,10 @@ def main():
         if name not in sidebar.APPS or name in targets or not Path(path).is_file() or not os.access(path, os.X_OK):
             parser.error(f"invalid frontend executable {entry!r}")
         targets[name] = Path(path).resolve()
+    if args.history and args.mode != "block":
+        parser.error("--history requires --mode block")
+    if args.history and "aether" in targets and not shutil.which("jsh"):
+        parser.error("--history with Aether requires jsh on PATH")
     if args.backend == "wayland":
         if not args.pointer_client:
             parser.error("Wayland requires --pointer-client /path/to/native-pointer")

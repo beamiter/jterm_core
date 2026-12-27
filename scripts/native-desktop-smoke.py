@@ -20,7 +20,9 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 HOSTS = {"forge", "anvil", "ember", "frost", "aether"}
 QUICK_SELECT_CASES = ["filtered", "slot", "url", "artifact", "anchor", "boundary",
-                      "frozen", "refreshed", "mixed", "empty"]
+                      "frozen", "refreshed", "manual-refresh", "mixed", "locations", "grep",
+                      "grep-address", "span-json",
+                      "excluded", "invalid-line", "grid-only", "no-history", "invalid-source", "empty"]
 
 
 def sha256(path):

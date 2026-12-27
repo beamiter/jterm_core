@@ -205,7 +205,16 @@ starts its own compositor and records its checks in `result.json`.
 - The default checks compare keystrokes with raw PTY bytes and exercise
   Quick Select with the system clipboard. The latter checks filtering, exact
   copies of paths with spaces, mixed URL and path results, invalid links,
-  focus after dismissal and the frozen snapshot across a PTY redraw. Wayland
+  focus after dismissal and the frozen snapshot across a PTY redraw. The
+  driver waits for a new color marker behind the dialog before testing
+  stale-copy protection and a second redraw before F5. Only the new
+  filtered value can be copied after refresh. Line filters exercise
+  compiler diagnostics, grep results with attached text, overlapping URL
+  anchors, JSON copy and an incomplete exclusion that must survive F5 and
+  leave the clipboard untouched. The address filter must also extract an
+  IPv4 address and port immediately following a grep location.
+  On the alternate screen the grid source must preserve slot numbers.
+  History and invalid source filters must yield no copies. Wayland
   verifies 1,092 fixed bytes and separately checks key repeat and release.
 - Add `--codex` for the file sidebar. Use a CLI with the file path toggle,
   Vim 9.1+ and the local Responses fixture from the Frost checkout. Override
@@ -230,6 +239,15 @@ remaining cases still run. The runner exits nonzero if any check fails.
 For a focused rerun, use `scripts/native-quick-select-smoke.py` or
 `scripts/native-codex-sidebar-smoke.py --merge-excerpts` with a fresh
 `--output` directory and one `NAME=PATH` pair.
+
+Run `scripts/native-quick-select-smoke.py --history` separately to check
+completed commands in Block mode. The driver installs a Bash profile only in
+the disposable home. Aether uses `jsh` from `PATH`. A fixture prints a Unicode
+source location and a line with a concealed segment. After a second command
+scrolls both off the screen, the driver checks the exact history copy, an
+empty screen-only result, and that neither the concealed text nor fragments
+of its line can be copied. A final shell command verifies that focus returned.
+This exercise uses the same private display options as the grid test.
 
 ## Active Codex and Claude sessions
 
@@ -450,6 +468,32 @@ rapid text, cursor movement, Backspace, repeated taps and a held key.
 The byte check can catch a missing Return even if a later screen redraw
 would hide the error.
 
+For an interactive output test, use the same driver with `--stream-lines`.
+This mode clicks the primary screen and sends keys while an independent
+writer produces colored rows. A separate reader timestamps PTY input even
+when the writer is blocked. Run the fixed bursts separately. Aether needs
+`jsh` on PATH for Block, Chat and Unified. The driver checks the selected
+mode in the ready and completed frames using the default theme at 1×.
+
+```bash
+python3 scripts/native-pty-burst-smoke.py --output /tmp/pty-stream \
+  --stream-lines 65536 --timeout 90 --ember-renderer glow \
+  "anvil=$ANVIL_BIN" "forge=$FORGE_BIN" "ember=$EMBER_BIN" \
+  "frost=$FROST_BIN" "aether=$AETHER_BIN"
+```
+
+Add `--backend wayland --pointer-client /path/to/native-pointer` for the
+private Wayland seat. Each round requires the final orange marker on
+screen and an exact byte match, including a final key after the last row.
+The per-frontend `trials.jsonl` reports `write_ms`, `total_visible_ms`,
+`flush_to_visible_ms` and individual `key_ms` samples. The last verification
+key is excluded from latency samples. Check `keys_during_write` and
+`arrivals_during_write` for actual overlap. A short run can finish writing
+before the first key is sent or received. Increase the line count in that
+case. Compare the total time as well as the delay after writing.
+A bounded output queue can shift waiting from the
+display to the writer. Timings include scheduling and screenshot overhead.
+
 For a simultaneous five-terminal check, supply all five executables to
 the following driver on a Linux desktop with the same X11 test dependencies.
 
@@ -613,7 +657,9 @@ adjustment interruption and actual alternate-screen transitions.
 Run the same generated primary-screen workload in Block and Chat. Use the
 actual local binary paths, including tauri-terminal-lab for Aether. Each run
 opens an isolated Xvfb server, a new home and a synthetic foreground process.
-The output directory must be new.
+The output directory must be new. Aether needs `jsh` on `PATH` for Block and
+Chat. The driver opens the requested mode and waits for the integrated prompt
+before starting the local fixture. No provider is contacted.
 
 ```sh
 for mode in block chat; do
@@ -632,7 +678,23 @@ a stable reading position during a 24-line append, and at least four distinct
 positions during a wheel event. It also tracks a middle marker through each
 frame and rejects backward jumps larger than one raster pixel. Captures
 are timed before marker decoding so image processing cannot block the next
-sample. The marker sequence wraps every 1,024 lines.
+sample. The marker sequence wraps every 1,024 lines. Two extra green cells
+distinguish the last initial row from an older row with the same number.
+`python3 scripts/test-native-cli-reading-smoke.py` checks the marker and
+row sequence across two wraps using a raw PTY and synthetic pixels. The
+writer buffers at most 1,024 rows at a time, including in million-line runs.
+`write_seconds` includes generating and flushing the workload. The separate
+`flush_to_observed_edge_ms` value includes pending terminal work, polling and
+pixel decoding. A successful flush alone cannot establish that the last
+row was displayed.
+
+The page check records `page_overlap_ids` for markers present at full
+height in both images. A few pixels of a clipped marker at the edge do
+not qualify. Run each reading or transcript probe in its own process.
+The driver adopts only its own fixture descendants, waits for the GUI and
+Xvfb to exit, and records the remaining helper count and any forced stops
+in `fixture_helper_teardown`, including when the visual check fails.
+
 Generated line count measures traffic through the terminal. Each frontend
 keeps its configured retention budget. A position count includes sampled
 endpoints and is sensitive to capture timing. Use it as a continuity check

@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import select
 import shlex
 import shutil
@@ -22,6 +23,7 @@ from PIL import ImageGrab
 
 
 COLORS = [(241, 88, 200), (240, 190, 40), (50, 200, 230)]
+EDGE_COLOR = (67, 233, 143)
 FIXTURE = r'''#!PYTHON
 import json, os, select, sys, termios, time, tty
 from pathlib import Path
@@ -30,21 +32,44 @@ fd = sys.stdin.fileno()
 old = termios.tcgetattr(fd)
 fifo = os.open(root / 'control', os.O_RDWR | os.O_NONBLOCK)
 next_row = 0
+mark_edge = os.environ.get('CLI_READING_EDGE') == '1'
+bars = {}
+def bar(number):
+    code = number % 1024
+    if code not in bars:
+        parts = ['\033[38;2;241;88;200m▀▀']
+        for shift in reversed(range(10)):
+            color = '50;200;230' if code & (1 << shift) else '240;190;40'
+            parts.append('\033[38;2;' + color + 'm▀')
+        parts.append('\033[38;2;241;88;200m▀▀')
+        bars[code] = ''.join(parts)
+    return bars[code]
+
 def rows(count):
     global next_row
+    started = time.monotonic()
     out = ['\r\033[2K']
-    for number in range(next_row, next_row + count):
-        out.append('\033[38;2;241;88;200m▀▀')
-        for shift in reversed(range(10)):
-            color = '50;200;230' if number & (1 << shift) else '240;190;40'
-            out.append('\033[38;2;' + color + 'm▀')
-        out.append('\033[38;2;241;88;200m▀▀\033[0m ROW %04d continuous session history\r\n' % number)
+    # Keep one cycle of the 10-bit pattern in memory even at --lines 1000000.
+    end = next_row + count
+    for start in range(next_row, end, 1024):
+        for number in range(start, min(start + 1024, end)):
+            out.append(bar(number))
+            if mark_edge and next_row == 0 and number == end - 1:
+                out.append('\033[38;2;67;233;143m▀▀')
+            out.append('\033[0m ROW %04d continuous session history\r\n' % number)
+        if start + 1024 < end:
+            sys.stdout.write(''.join(out))
+            out.clear()
     next_row += count
     out.append('codex> reading fixture (q exits)')
     sys.stdout.write(''.join(out))
     sys.stdout.flush()
-    (root / 'state.json').write_text(json.dumps({'rows': next_row, 'argv': sys.argv,
+    flushed = time.monotonic()
+    state = root / 'state.tmp'
+    state.write_text(json.dumps({'rows': next_row, 'argv': sys.argv,
+        'write_seconds': flushed - started, 'flushed': flushed,
         'claude_classic': os.environ.get('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN')}))
+    state.replace(root / 'state.json')
 try:
     tty.setraw(fd)
     if os.environ.get('CLI_READING_SESSION_SCOPE') == '1':
@@ -192,6 +217,71 @@ def visible_rows(frame, crop_left=330, crop_right=600, *, grid=None):
     return decoded
 
 
+def page_overlap(before, after):
+    """A sliver of a clipped marker is not a readable shared line."""
+    def full_bars(rows):
+        height = max(row['height'] for row in rows)
+        return {row['id'] for row in rows if row['height'] == height}
+
+    return sorted(full_bars(before) & full_bars(after))
+
+
+def painted_edge(frame, rows, expected):
+    """Distinguish the final bar from earlier rows with the same 10-bit ID."""
+    if not rows or rows[-1]['id'] != expected % 1024:
+        return False
+    row = rows[-1]
+    y = row['y'] + row['height'] // 2
+    for offset in (14.5, 15.5):
+        x = int(row['x'] + offset * row['cell'])
+        if x >= frame.width or y >= frame.height:
+            return False
+        rgb = frame.getpixel((x, y))[:3]
+        if any(abs(a - b) >= 10 for a, b in zip(rgb, EDGE_COLOR)):
+            return False
+    return True
+
+
+def adopt_fixture_helpers(result):
+    """Only a standalone probe may take ownership of all newly adopted children."""
+    scripts = Path(__file__).resolve().parent
+    drivers = ('native-cli-reading-smoke.py', 'native-long-history-smoke.py',
+               'native-transcript-canvas-smoke.py')
+    if Path(sys.argv[0]).resolve() not in {scripts / name for name in drivers}:
+        raise RuntimeError('run the native probe in a dedicated process')
+    helper = runpy.run_path(str(scripts / 'terminal-performance/native-resource-processes.py'))
+    if helper['owned_child_pids']():
+        raise RuntimeError('native probe already has child processes')
+    result['owned_child_subreaper'] = helper['enable_subreaper']()
+    return helper['reap_owned_helpers']
+
+
+def finish_fixture(out, result, processes, logs, reap):
+    """Wait for the GUI and Xvfb before reaping detached session hosts."""
+    try:
+        for process in reversed(processes):
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        if reap is not None:
+            teardown = result['fixture_helper_teardown'] = reap()
+            if teardown['remaining']:
+                raise RuntimeError('owned fixture helpers still running')
+    except Exception as error:
+        result['fixture_cleanup_error'] = str(error)
+        if result.get('status') != 'fail':
+            result.update(status='fail', error=str(error))
+            raise
+    finally:
+        for log in logs:
+            log.close()
+        (out / 'result.json').write_text(json.dumps(result, indent=2))
+
+
 def main(argv=None, *, long_history=False):
     parser = argparse.ArgumentParser(description=__doc__)
     frontends = ['anvil', 'forge', 'ember', 'frost']
@@ -250,6 +340,10 @@ def run_probe(args, *, long_history=False):
     for name in ['.bashrc', '.bash_profile']:
         (task_home / name).write_text(PROFILE)
     env = os.environ.copy()
+    if args.app == 'aether':
+        env.update(AETHER_STARTUP=args.mode, USER='Test', WEBKIT_DISABLE_DMABUF_RENDERER='1')
+        if not shutil.which('jsh', path=env.get('PATH')):
+            raise RuntimeError('Aether Block and Chat checks require jsh on PATH')
     if args.provider == 'codex':
         env['JTERM_AGENT_SCROLLBACK'] = '1'
     for key in ['DISPLAY', 'WAYLAND_DISPLAY', 'SWAYSOCK', 'DBUS_SESSION_BUS_ADDRESS']:
@@ -262,6 +356,7 @@ def run_probe(args, *, long_history=False):
                LIBGL_ALWAYS_SOFTWARE='1', GDK_BACKEND='x11', GSK_RENDERER='cairo',
                ICED_BACKEND='tiny-skia', RUST_LOG='warn')
     env['CLI_READING_INITIAL_LINES'] = str(initial_lines)
+    env['CLI_READING_EDGE'] = '1' if long_history else '0'
     if args.session_scope:
         env['CLI_READING_SESSION_SCOPE'] = '1'
     # Make discovery possible before the frontend prepares the child's PATH
@@ -270,6 +365,19 @@ def run_probe(args, *, long_history=False):
     env['PATH'] = str(out / 'bin') + os.pathsep + env.get('PATH', '')
     config_dir = Path(env['XDG_CONFIG_HOME']) / args.app
     config_dir.mkdir(parents=True)
+    if args.app == 'aether':
+        (config_dir / 'workbench.json').write_text(json.dumps({'shared_eva': False}))
+        # Launch by a short, fixed name. Only this fixture writes the PTY
+        # workload, regardless of quoting or non-ASCII in the temporary path.
+        launch_env = ['env', 'CLI_READING_PROBE=' + str(out),
+                      'CLI_READING_INITIAL_LINES=' + str(initial_lines), 'CLI_READING_EDGE=1']
+        if args.provider == 'claude':
+            launch_env.append('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1')
+        launch = shlex.join(launch_env + [str(fixture)] +
+                            (['--no-alt-screen'] if args.provider == 'codex' else []))
+        program = out / 'bin' / 'showfixture'
+        program.write_text('#!/bin/sh\nexec ' + launch + '\n')
+        program.chmod(0o700)
     shell = str(fixture) if args.direct else '/bin/bash'
     config = (f'shell = {json.dumps(shell)}\nterminal_mode = "{args.mode}"\n'
               'opacity = 1.0\nascii_organism_enabled = false\n')
@@ -323,8 +431,12 @@ def run_probe(args, *, long_history=False):
         expected = range(ids[0], ids[0] + len(ids))
         return ids == ([n % 1024 for n in expected] if long_history else list(expected))
 
-    def rows(name):
-        decoded = decode(capture(name))
+    def rows(name, frame=None):
+        if frame is None:
+            frame = capture(name)
+        else:
+            frame.save(out / (name + '.png'))
+        decoded = decode(frame)
         assert len(decoded) >= 4, f'{name}: fewer than four visible transcript rows'
         ids = [r['id'] for r in decoded]
         assert consecutive(ids), f'{name}: discontinuous rows: {ids}'
@@ -431,10 +543,14 @@ def run_probe(args, *, long_history=False):
         result[name] = {'grab': [x, y], 'target_y': target_y}
         return before, after
 
+    reap = None
     try:
+        reap = adopt_fixture_helpers(result)
         log = (out / 'xvfb.log').open('w')
         logs.append(log)
-        server = subprocess.Popen(['Xvfb', '-displayfd', '1', '-screen', '0', '1280x900x24',
+        # The readiness probe briefly becomes the only X client. Keep its
+        # disconnect from resetting the display while the frontend starts.
+        server = subprocess.Popen(['Xvfb', '-noreset', '-displayfd', '1', '-screen', '0', '1280x900x24',
                                    '-nolisten', 'tcp'], stdout=subprocess.PIPE, stderr=log, text=True)
         processes.append(server)
         assert select.select([server.stdout], [], [], 10)[0], 'Xvfb readiness'
@@ -461,21 +577,18 @@ def run_probe(args, *, long_history=False):
         xdo('windowsize', window, 1100, 760)
         xdo('windowfocus', '--sync', window)
         if args.app == 'aether':
-            # Aether opens the startup workspace before creating its first PTY.
-            time.sleep(1.4)
-            xdo('key', '--clearmodifiers', 'ctrl+shift+t')
-            time.sleep(1.2)
-            if args.mode == 'chat':
-                xdo('mousemove', 906, 20)
-                xdo('click', 1)
-                time.sleep(.5)
+            # The bottom prompt only appears once the first jsh is active.
+            def ready():
+                pixels = np.asarray(capture().crop((300, 460, 490, 725)))
+                cyan = (pixels[:, :, 1] > 147) & (pixels[:, :, 2] > 148) & (pixels[:, :, 0] < 80)
+                return np.count_nonzero(cyan) > 70
+
+            wait_for(ready, 'Aether integrated prompt', 30)
             capture('startup')
-            launch_env = ['env', 'CLI_READING_PROBE=' + str(out)]
-            if args.provider == 'claude':
-                launch_env.append('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1')
-            launch = shlex.join(launch_env + [str(fixture)] +
-                                (['--no-alt-screen'] if args.provider == 'codex' else []))
-            xdo('type', '--clearmodifiers', '--delay', 2, '--', launch)
+            xdo('mousemove', 568, 666)
+            xdo('click', 1)
+            time.sleep(.4)
+            xdo('type', '--clearmodifiers', '--delay', 70, '--', 'showfixture')
             xdo('key', '--clearmodifiers', 'Return')
         else:
             ready = 'state.json' if args.direct else 'shell-ready'
@@ -521,11 +634,25 @@ def run_probe(args, *, long_history=False):
             assert '--no-alt-screen' in launch['argv'], 'Codex launch retains main-screen history'
         else:
             assert launch['claude_classic'] == '1', 'Claude launch selects classic main-screen renderer'
-        time.sleep(3 if long_history else 1)
-        initial = rows('initial')
+        if long_history:
+            # A completed PTY write can be ahead of parsing and painting.
+            # Require both the ID and the unique final marker before scrolling.
+            def at_edge():
+                frame = capture()
+                if painted_edge(frame, decode(frame), initial_lines - 1):
+                    return frame
+
+            result['write_seconds'] = launch['write_seconds']
+            frame = wait_for(at_edge, 'painted final row', 30)
+            result['flush_to_observed_edge_ms'] = (time.monotonic() - launch['flushed']) * 1000
+            initial = rows('initial', frame)
+        else:
+            time.sleep(1)
+            initial = rows('initial')
         assert initial[-1]['id'] == (initial_lines - 1) % 1024, 'starts at live edge'
         before, after = sample_motion('page-up', lambda: xdo('key', '--clearmodifiers', 'Prior'))
-        assert {r['id'] for r in before} & {r['id'] for r in after}, 'page-up needs reading overlap'
+        result['page_overlap_ids'] = page_overlap(before, after)
+        assert result['page_overlap_ids'], 'page-up needs a complete marker in both views'
         read_anchor = after
         with (out / 'control').open('w') as control:
             control.write('append 24\n')
@@ -586,17 +713,7 @@ def run_probe(args, *, long_history=False):
             pass
         raise
     finally:
-        for process in reversed(processes):
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-        for log in logs:
-            log.close()
-        (out / 'result.json').write_text(json.dumps(result, indent=2))
+        finish_fixture(out, result, processes, logs, reap)
         print(json.dumps({key: result[key] for key in ['app', 'mode', 'status', 'error'] if key in result}))
 
 

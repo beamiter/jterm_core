@@ -9,6 +9,74 @@ const START: &[u8] =
 const END: &[u8] = b"\x1b]133;D;7;id=one;session_id=other;seq=999;started_at_ms=999\x1b\\";
 
 #[test]
+fn concealed_output_is_blank_in_plain_captures_across_parser_splits() {
+    let output = concat!(
+        "before \x1b]8;;https://concealed.test/file\x1b\\",
+        "\x1b[8m./隐藏.txt\x1b[28m\x1b]8;;\x1b\\",
+        " \x1b]8;;https://visible.test/path\x1b\\",
+        "\x1b[1mshown\x1b[0m\x1b]8;;\x1b\\\r\n"
+    );
+    let packet = [START, output.as_bytes(), END].concat();
+    let expected = format!("before {} shown\n", " ".repeat("./隐藏.txt".len()));
+    for split in 0..=packet.len() {
+        let mut terminal = Terminal::new(8, 80).unwrap();
+        terminal.enable_hyperlinks(|_, target| target.starts_with("https://"));
+        terminal.observe_command_blocks();
+        terminal.feed(&packet[..split]).unwrap();
+        terminal.feed(&packet[split..]).unwrap();
+        let block = &terminal.completed_command_blocks().unwrap()[0];
+        let text = block.output.as_ref().unwrap();
+        assert_eq!(text, &expected, "split {split}");
+        let annotations = block.output_annotations.as_ref().unwrap();
+        assert!(annotations.valid_for(text));
+        assert_eq!(annotations.links.len(), 1);
+        assert_eq!(annotations.links[0].target, "https://visible.test/path");
+        assert_eq!(&text[annotations.links[0].bytes.clone()], "shown");
+        assert_eq!(annotations.spans.len(), 2);
+        assert!(annotations.spans[0].style.flags.concealed());
+        assert!(annotations.spans[1].style.flags.bold());
+        assert_eq!(&text[annotations.spans[1].bytes.clone()], "shown");
+        assert_eq!(block.output_omitted_bytes, 0);
+        let source = block.output_source.as_ref().unwrap();
+        assert_eq!(source.bytes.end - source.bytes.start, output.len() as u64);
+    }
+}
+
+#[test]
+fn concealed_output_stays_blank_when_annotation_or_text_budgets_are_exhausted() {
+    use jterm_engine::archived_text::MAX_ARCHIVE_SPANS;
+    let fragmented = "\x1b[31mx\x1b[32my".repeat(MAX_ARCHIVE_SPANS);
+    let hidden = "\x1b[8m./hidden-file\x1b[28m";
+    let oversized = "x".repeat(MAX_OUTPUT_BYTES);
+    for (prefix, suffix) in [
+        (fragmented.as_str(), ""),
+        ("", fragmented.as_str()),
+        (oversized.as_str(), ""),
+    ] {
+        let mut terminal = Terminal::new(8, 80).unwrap();
+        terminal.observe_command_blocks();
+        terminal.feed(START).unwrap();
+        for part in [prefix, hidden, suffix, "\x1b[0m\r\nvisible"] {
+            for chunk in part.as_bytes().chunks(MAX_FEED_BYTES) {
+                terminal.feed(chunk).unwrap();
+            }
+        }
+        terminal.feed(END).unwrap();
+        let block = &terminal.completed_command_blocks().unwrap()[0];
+        let text = block.output.as_ref().unwrap();
+        assert!(!text.contains("hidden-file"));
+        assert!(text.contains(&" ".repeat("./hidden-file".len())));
+        assert!(text.ends_with("\nvisible"));
+        assert!(block.output_annotations.is_none());
+        assert_eq!(
+            block.output_omitted_bytes,
+            (prefix.len() + suffix.len() + "./hidden-file\nvisible".len())
+                .saturating_sub(MAX_OUTPUT_BYTES)
+        );
+    }
+}
+
+#[test]
 fn inhibited_alternate_controls_preserve_literal_primary_output_at_every_split() {
     let output = b"A\x1b[?1046;1049l\x1b[?1049hB\x1b[?1048;1049l\x1b[?1046s\
                    \x1b[?47;1046hC\x1b[?1046r\x1b[?1046$pD";

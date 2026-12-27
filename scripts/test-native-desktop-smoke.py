@@ -27,8 +27,10 @@ class DesktopSuite(unittest.TestCase):
         self.digest = desktop.sha256(self.binary)
         self.args = argparse.Namespace(output=self.root / "out", codex=None, jvide_root=None,
                                        backend="x11", terminal_ime=False, pointer_client=None)
-        self.quick = dict(binary_sha256=self.digest, pty_bytes=11,
-                          passed="filtered slot url artifact anchor boundary frozen refreshed mixed empty".split())
+        self.quick = dict(binary_sha256=self.digest, pty_bytes=21,
+                          passed=("filtered slot url artifact anchor boundary frozen refreshed "
+                                  "manual-refresh mixed locations grep grep-address span-json excluded invalid-line "
+                                  "grid-only no-history invalid-source empty").split())
 
     def report(self, data, case="typing", digest=None):
         file = "result.json" if case == "jvide" else "summary.json"
@@ -92,6 +94,7 @@ class DesktopSuite(unittest.TestCase):
         self.report({"forge": self.quick}, "quick-select")
         passed = self.quick["passed"]
         for change in (dict(passed=[]), dict(passed=["filtered"], pty_bytes=2),
+                       dict(passed=passed[:9] + ["empty"], pty_bytes=11),
                        dict(passed=passed[:-1] + [passed[0]]), dict(pty_bytes=len(passed))):
             with self.assertRaises(ValueError):
                 self.report({"forge": {**self.quick, **change}}, "quick-select")

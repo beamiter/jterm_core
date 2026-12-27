@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Check the PTY and pixel witnesses without starting a desktop session."""
+import json
+import os
+from pathlib import Path
+import runpy
+import select
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from PIL import Image, ImageDraw
+
+
+probe = runpy.run_path(str(Path(__file__).with_name('native-cli-reading-smoke.py')))
+
+
+class ReadingTests(unittest.TestCase):
+    def test_canvas_ignores_blended_edges_but_detects_a_one_pixel_shift(self):
+        canvas = runpy.run_path(str(Path(__file__).with_name('native-transcript-canvas-smoke.py')))
+        mask = canvas['marker_pixels_rgb']
+        image = Image.new("RGB", (240, 120))
+        image.paste((241, 88, 200), (150, 100, 172, 103))
+        image.putpixel((172, 101), (158, 66, 142))
+        initial = mask(image)
+        self.assertEqual(initial.sum(), 66)
+        signature = canvas['marker_signature']
+        self.assertEqual(signature(image)['marker_rows'], [10, 11, 12])
+        image.putpixel((172, 101), (168, 76, 149))
+        self.assertTrue((initial == mask(image)).all())
+        shifted = Image.new("RGB", image.size)
+        shifted.paste(image, (0, 1))
+        self.assertEqual(mask(shifted).sum(), 66)
+        self.assertFalse((initial == mask(shifted)).all())
+        self.assertEqual(signature(shifted)['marker_rows'], [11, 12, 13])
+        image.paste((0, 0, 0), (150, 100, 158, 103))
+        self.assertEqual(signature(image)['marker_rows'], [10, 11, 12])
+
+    def test_page_overlap_rejects_partly_clipped_edge_bars(self):
+        overlap = probe['page_overlap']
+        before = [dict(id=648, height=9), dict(id=649, height=9)]
+        after = [dict(id=647, height=9), dict(id=648, height=4)]
+        self.assertEqual(overlap(before, after), [])
+        self.assertEqual(overlap(after, before), [])
+        after[-1]['height'] = 9
+        self.assertEqual(overlap(before, after), [648])
+
+    def test_isolated_drivers_reap_detached_helpers_on_failure(self):
+        # Fail before any display is opened. The fake server leaves a child
+        # in a separate session, just like the frontend's session host.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            server = root / 'Xvfb'
+            server.write_text(f'''#!{sys.executable}
+import subprocess, sys
+host = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'],
+                        start_new_session=True, stdout=subprocess.DEVNULL)
+print(host.pid, file=sys.stderr, flush=True)
+print("invalid-display", flush=True)
+''')
+            server.chmod(0o700)
+            for name in ('native-cli-reading-smoke.py', 'native-long-history-smoke.py',
+                         'native-transcript-canvas-smoke.py'):
+                with self.subTest(driver=name):
+                    out = root / name
+                    run = subprocess.run(
+                        [sys.executable, '-B', str(Path(__file__).with_name(name)),
+                         'anvil', 'chat', '--binary', sys.executable, '--output', str(out)],
+                        env=dict(os.environ, PATH=directory, HOME=directory, XDG_RUNTIME_DIR=directory),
+                        capture_output=True, timeout=15)
+                    self.assertNotEqual(run.returncode, 0)
+                    result = json.loads((out / 'result.json').read_text())
+                    self.assertEqual(result['error'], 'Xvfb display number')
+                    self.assertTrue(result['owned_child_subreaper'])
+                    teardown = result['fixture_helper_teardown']
+                    self.assertEqual(teardown['remaining'], [])
+                    pid = int((out / 'xvfb.log').read_text().splitlines()[0])
+                    self.assertIn(pid, [h['pid'] for h in teardown['helpers'] if h['reaped']])
+
+    def test_preexisting_children_are_never_adopted(self):
+        with patch.object(sys, 'argv', [probe['__file__']]), subprocess.Popen(
+                [sys.executable, '-c', 'import sys; sys.stdin.read()'], stdin=subprocess.PIPE) as child:
+            with self.assertRaisesRegex(RuntimeError, 'already has child processes'):
+                probe['adopt_fixture_helpers']({})
+            self.assertIsNone(child.poll())
+            child.communicate(timeout=3)
+
+    def test_cleanup_failure_preserves_probe_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            report = dict(status='pass', samples=[1, 2])
+            with self.assertRaisesRegex(RuntimeError, 'helpers still running'):
+                probe['finish_fixture'](out, report, [], [], lambda: {'remaining': [123]})
+            saved = json.loads((out / 'result.json').read_text())
+            self.assertEqual(saved['status'], 'fail')
+            self.assertEqual(saved['samples'], [1, 2])
+            self.assertEqual(saved['fixture_helper_teardown']['remaining'], [123])
+
+            def unavailable():
+                raise OSError('cleanup interrupted')
+
+            report = dict(status='fail', error='missing edge')
+            probe['finish_fixture'](out, report, [], [], unavailable)
+            saved = json.loads((out / 'result.json').read_text())
+            self.assertEqual(saved['error'], 'missing edge')
+            self.assertEqual(saved['fixture_cleanup_error'], 'cleanup interrupted')
+
+    def test_only_the_last_initial_bar_has_a_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            os.mkfifo(root / 'control')
+            master, slave = os.openpty()
+            self.addCleanup(os.close, master)
+            env = dict(CLI_READING_PROBE=directory, CLI_READING_EDGE='1',
+                       CLI_READING_INITIAL_LINES='2049', PYTHONUTF8='1')
+            with os.fdopen(slave, 'r+b', buffering=0) as tty:
+                child = subprocess.Popen([sys.executable, '-c', probe['FIXTURE']],
+                                         stdin=tty, stdout=tty, env=env)
+            self.addCleanup(child.wait, 3)
+            self.addCleanup(child.terminate)
+
+            def read_batch(count):
+                deadline = time.monotonic() + 5
+                data = bytearray()
+                state = root / 'state.json'
+                while time.monotonic() < deadline:
+                    if select.select([master], [], [], .01)[0]:
+                        data.extend(os.read(master, 8192))
+                    if data.endswith(b'(q exits)') and state.is_file():
+                        meta = json.loads(state.read_text())
+                        if meta['rows'] == count:
+                            self.assertGreaterEqual(meta['write_seconds'], 0)
+                            self.assertLessEqual(meta['flushed'], time.monotonic())
+                            return bytes(data)
+                self.fail('missing row batch or published state')
+
+            first = read_batch(2049)
+            marker = b'\x1b[38;2;67;233;143m'
+            self.assertEqual(first.count(marker), 1)
+            self.assertIn(marker + '▀▀'.encode() + b'\x1b[0m ROW 2048 ', first)
+            lines = first.removeprefix(b'\r\x1b[2K').split(b'\r\n')
+            self.assertEqual(len(lines), 2050)
+            for i, line in enumerate(lines[:-1]):
+                self.assertTrue(line.endswith(b' ROW %04d continuous session history' % i))
+            self.assertEqual(lines[0].split(b' ROW ')[0], lines[1024].split(b' ROW ')[0])
+            self.assertNotEqual(lines[1023].split(b' ROW ')[0], lines[1024].split(b' ROW ')[0])
+            with (root / 'control').open('w') as stream:
+                stream.write('append 3\n')
+            appended = read_batch(2052)
+            self.assertNotIn(marker, appended)
+            self.assertIn(b' ROW 2051 ', appended)
+            os.write(master, b'q')
+            self.assertEqual(child.wait(timeout=3), 0)
+
+    def test_wrapped_ids_need_both_extra_cells_on_the_actual_last_row(self):
+        frame = Image.new('RGB', (160, 50))
+        paint = ImageDraw.Draw(frame)
+        pink, zero, one = probe['COLORS']
+        for i, value in enumerate((1022, 1023, 0, 1)):
+            bits = [one if value & (1 << bit) else zero for bit in reversed(range(10))]
+            for col, color in enumerate([pink, pink, *bits, pink, pink]):
+                x, y = col * 10, i * 12
+                paint.rectangle((x, y, x + 9, y + 6), color)
+        rows = probe['visible_rows'](frame, 0, 160)
+        self.assertEqual([row['id'] for row in rows], [1022, 1023, 0, 1])
+        at_edge = probe['painted_edge']
+        self.assertFalse(at_edge(frame, rows, 1025))
+        paint.rectangle((140, 24, 159, 30), probe['EDGE_COLOR'])
+        self.assertFalse(at_edge(frame, rows, 1025))
+        paint.rectangle((140, 36, 149, 42), probe['EDGE_COLOR'])
+        self.assertFalse(at_edge(frame, rows, 1025))
+        paint.rectangle((150, 36, 159, 42), probe['EDGE_COLOR'])
+        self.assertTrue(at_edge(frame, rows, 1025))
+        self.assertFalse(at_edge(frame, rows, 1024))
+        self.assertFalse(at_edge(frame.crop((0, 0, 150, 50)), rows, 1025))
+        self.assertFalse(at_edge(frame, [], 1025))
+
+
+if __name__ == '__main__':
+    unittest.main()

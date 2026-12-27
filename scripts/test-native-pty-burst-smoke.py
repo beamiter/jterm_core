@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Check private Wayland keyboard delivery and raw PTY receipts without a display."""
+"""Check keyboard delivery, streaming output and raw PTY receipts without a display."""
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
+import select
+import subprocess
 import tempfile
+import time
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -12,6 +16,168 @@ from unittest import mock
 spec = importlib.util.spec_from_file_location("raw", Path(__file__).with_name("native-pty-burst-smoke.py"))
 raw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(raw)
+
+
+class StreamingTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name)
+
+    def test_stream_line_count_must_be_positive_before_launching_a_desktop(self):
+        for value in ("0", "-1"):
+            argv = ["smoke", "--output", str(self.out), "--stream-lines", value, "bad"]
+            with mock.patch.object(raw.sys, "argv", argv), \
+                 mock.patch.object(raw.sys, "stderr", io.StringIO()) as errors:
+                with self.assertRaises(SystemExit):
+                    raw.main()
+                self.assertIn("--stream-lines must be positive", errors.getvalue())
+
+    def test_integrated_output_starts_in_the_requested_mode_with_a_launchable_fixture(self):
+        for mode in ("block", "chat", "unified"):
+            out = self.out / mode
+            env, _ = raw.prepare(out, 8192, integrated_mode=mode)
+            self.assertEqual(env["AETHER_STARTUP"], mode)
+            self.assertEqual(env["SHELL"], "/bin/bash")
+            self.assertEqual(raw.shutil.which("fixture-shell", path=env["PATH"]), str(out / "fixture-shell"))
+        env, _ = raw.prepare(self.out / "shell")
+        self.assertNotIn("AETHER_STARTUP", env)
+        self.assertEqual(Path(env["SHELL"]).name, "fixture-shell")
+
+    def test_a_painted_shell_cannot_pass_as_a_block_or_chat_frame(self):
+        path = self.out / "stream-1.png"
+        image = raw.sidebar.Image.new("RGB", (1592, 45), (34, 45, 63))
+        image.paste((69, 105, 207), (1280, 7, 1316, 32))
+        image.save(path)
+        raw.check_aether_mode(path, "vte")
+        for mode in ("block", "chat", "unified"):
+            with self.assertRaises(RuntimeError):
+                raw.check_aether_mode(path, mode)
+        image.paste((69, 105, 207), (1460, 7, 1492, 32))
+        image.save(path)
+        with self.assertRaises(RuntimeError):
+            raw.check_aether_mode(path, "chat")
+
+    def test_writer_handles_short_writes_and_bounds_the_largest_block(self):
+        (self.out / "stream-1.go").touch()
+        data = bytearray()
+
+        def partial(fd, view):
+            self.assertEqual(fd, 1)
+            data.extend(view[:53])
+            return min(len(view), 53)
+
+        with mock.patch.object(raw.os, "write", partial):
+            raw.stream_output(self.out, 129, 1)
+        stats = json.loads((self.out / "stream-1.json").read_text())
+        self.assertEqual(stats["output_bytes"], len(data))
+        self.assertEqual(data.count(b"output load sample"), 129)
+        self.assertEqual(data.count(raw.STREAM_END), 1)
+        self.assertTrue(data.endswith(raw.STREAM_END))
+        self.assertNotIn(b"?1049", data)
+        sizes = []
+        with mock.patch.object(raw.os, "write", lambda _, view: sizes.append(len(view)) or len(view)):
+            raw.stream_output(self.out, 100_000, 1)
+        self.assertLessEqual(max(sizes), 64 * 1024)
+        self.assertGreater(sum(sizes), 10_000_000)
+
+    def test_private_pty_accepts_keys_while_output_is_backpressured(self):
+        out = self.out / "app"
+        env, work = raw.prepare(out, 1025)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        with subprocess.Popen([env["SHELL"]], stdin=slave, stdout=slave, env=env, cwd=work) as child:
+            try:
+                (out / "go").touch()
+                raw.sidebar.wait_for((out / "ready").exists, "PTY readiness", child, timeout=5)
+                self.assertEqual(os.read(master, 4096), raw.STREAM_READY)
+                (out / "stream-1.go").touch()
+                raw.sidebar.wait_for((out / "stream-1.started").exists, "writer", child, timeout=5)
+                os.write(master, b"abc")
+                _, got, quiet = raw.read_until_quiet(out / "rx.jsonl", 0, 3, 5)
+                self.assertTrue(quiet)
+                self.assertEqual(got, b"abc")
+                done = out / "stream-1.json"
+                self.assertFalse(done.exists(), "writer must still be waiting for PTY capacity")
+                data = bytearray()
+                deadline = time.monotonic() + 5
+                while not data.endswith(raw.STREAM_END):
+                    self.assertTrue(select.select([master], [], [], max(0, deadline - time.monotonic()))[0])
+                    data.extend(os.read(master, 65536))
+                raw.sidebar.wait_for(done.exists, "stream stats", child, timeout=5)
+                self.assertEqual(len(data), json.loads(done.read_text())["output_bytes"])
+                self.assertEqual(data.count(b"output load sample"), 1025)
+            finally:
+                child.terminate()
+
+    def stream(self, backend="x11", *, native=True, change=bytes, marker=True, early=False):
+        path = self.out / "rx.jsonl"
+        path.write_text('[0, "71"]\n')
+        (self.out / "stream-2.started").touch()
+        done = self.out / "stream-2.json"
+        done.unlink(missing_ok=True)
+        now = 0
+        typed = bytearray()
+
+        def sleep(seconds):
+            nonlocal now
+            now += round(seconds * 1e9)
+            if now >= 350_000_000 and not done.exists():
+                done.write_text(json.dumps(dict(write_started_ns=0, write_finished_ns=now)))
+
+        def screenshot(name):
+            image = raw.sidebar.Image.new("RGB", (110, 30), raw.sidebar.MARKS[0])
+            if not name.endswith("ready"):
+                # Scattered orange noise must not count as a solid painted bar.
+                for x in range(0, 110, 3):
+                    image.paste(raw.sidebar.MARKS[1], (x, 0, x + 1, 10))
+                if marker and now >= 600_000_000:
+                    image.paste((220, 109, 29), (10, 15, 65, 24))
+            file = self.out / f"{name}.png"
+            image.save(file)
+            return file
+
+        def inject(keys, hold):
+            self.assertFalse(hold)
+            code = ord(keys[0])
+            typed.append(code)
+            if keys == ["z"]:
+                # Many keys can arrive together on a slow client.
+                with path.open("a") as log:
+                    arrival = 0 if early else now + 1_500_000_000
+                    log.write(json.dumps([arrival, change(typed).hex()]) + "\n")
+            return [now], [code], [code] if native else []
+
+        board = SimpleNamespace(backend=backend, inject=inject)
+        desktop = SimpleNamespace(app=SimpleNamespace(poll=lambda: None), screenshot=screenshot)
+        with mock.patch.object(raw, "clock", lambda: now), mock.patch.object(raw.time, "sleep", sleep):
+            row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2)
+        self.assertTrue((self.out / "stream-2.reset").exists())
+        self.assertEqual(end, 2)
+        return row
+
+    def test_both_backends_accept_slow_keys_and_keep_timestamps(self):
+        for backend, field in [("x11", "x11_presses"), ("wayland", "wayland_acks")]:
+            row = self.stream(backend)
+            self.assertTrue(row["ok"])
+            self.assertEqual(row[field], row["received_bytes"])
+            self.assertEqual(row["expected_hex"], row["actual_hex"])
+            self.assertEqual(row["received_ns"], [2_100_000_000] * row["received_bytes"])
+            self.assertEqual(row["write_ms"], 360)
+            self.assertEqual(row["total_visible_ms"], 600)
+            self.assertEqual(row["flush_to_visible_ms"], 240)
+            self.assertEqual(row["keys_during_write"], 3)
+            self.assertEqual(row["arrivals_during_write"], 0)
+            self.assertEqual(len(row["key_ms"]), row["physical_presses"] - 1)
+            self.assertGreater(min(row["key_ms"]), 1000)
+
+    def test_missing_paint_native_mismatch_and_changed_bytes_fail(self):
+        for problem in [dict(marker=False), dict(native=False), dict(early=True),
+                        dict(change=lambda keys: keys[:-1]), dict(change=lambda keys: keys + b"z"),
+                        dict(change=lambda keys: b"q" + keys[1:])]:
+            with self.subTest(problem=problem):
+                self.assertFalse(self.stream(**problem)["ok"])
 
 
 class WaylandTests(unittest.TestCase):

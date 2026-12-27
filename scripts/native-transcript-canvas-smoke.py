@@ -10,12 +10,28 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import select
 import subprocess
 import time
 
 from PIL import ImageGrab
 import numpy as np
+
+
+def marker_pixels_rgb(frame, top=90, bottom=600, left=140, right=940):
+    """Track opaque glyph pixels from the fixture's exact truecolor SGR."""
+    # Antialiased edges can blend against a changing background even after
+    # every glyph has stopped. Compare all solid pixels, including their x/y.
+    rgb = np.asarray(frame)[top:bottom, left:right, :3]
+    return (rgb[:, :, 0] == 241) & (rgb[:, :, 1] == 88) & (rgb[:, :, 2] == 200)
+
+
+def marker_signature(frame):
+    pink = marker_pixels_rgb(frame)
+    rows = np.flatnonzero(pink.sum(axis=1) >= 12).tolist()
+    return {"signature": hashlib.sha256(pink.tobytes()).hexdigest(),
+            "marker_pixels": int(pink.sum()), "marker_rows": rows}
 
 
 def main():
@@ -57,56 +73,18 @@ def main():
     config = (
         'shell = "/bin/bash"\n'
         f'terminal_mode = "{args.mode}"\n'
-        'restore_session = false\n'
-        'initial_width = 1100\ninitial_height = 760\n'
         'opacity = 1.0\nascii_organism_enabled = false\n'
     )
+    argv = [str(args.binary.resolve())]
     if args.app in ("anvil", "forge"):
         config += 'font = "DejaVu Sans Mono 13"\n'
+        argv.append("--no-restore")
+    else:
+        config += 'restore_session = false\ninitial_width = 1100\ninitial_height = 760\n'
     if args.app == "ember":
         config += 'app_renderer = "glow"\n'
     (config_dir / "config.toml").write_text(config)
-    shell_profile = r'''export HISTFILE=/dev/null
-set -o history
-unset HISTCONTROL HISTIGNORE HISTTIMEFORMAT
-__canvas_running=0
-__canvas_ready=0
-__canvas_sequence=0
-canvas_sample() {
-    printf '\033[38;2;241;88;200mCANVAS ANCHOR %02d  continuous native transcript\033[0m\n' "$1"
-}
-__canvas_start() {
-    [[ $__canvas_ready == 1 && $BASH_COMMAND != __canvas_prompt ]] || return
-    __canvas_ready=0
-    __canvas_running=1
-    ((__canvas_sequence++)) || :
-    local command encoded='' ch i LC_ALL=C
-    command=$(builtin history 1)
-    command=${command#*[0-9]  }
-    for ((i=0; i<${#command}; i++)); do
-        ch=${command:i:1}
-        case $ch in
-            [a-zA-Z0-9._~-]) encoded+=$ch ;;
-            *) printf -v encoded '%s%%%02X' "$encoded" "'$ch" ;;
-        esac
-    done
-    printf '\e]133;C;id=canvas-%s;cmdline_url=%s\a' "$__canvas_sequence" "$encoded"
-}
-__canvas_prompt() {
-    local status=$?
-    if [[ $__canvas_running == 1 ]]; then
-        printf '\e]133;D;%s;id=canvas-%s\a' "$status" "$__canvas_sequence"
-    fi
-    __canvas_running=0
-    printf '\e]133;A\a'
-    __canvas_ready=1
-    printf '%s\n' "$__canvas_sequence" > "$CANVAS_PROBE_READY"
-}
-PROMPT_COMMAND=__canvas_prompt
-PS0=''
-PS1='canvas> \[\e]133;B\a\]'
-trap '__canvas_start' DEBUG
-'''
+    shell_profile = Path(__file__).with_name("native-command-markers.bash").read_text()
     for name in (".bashrc", ".bash_profile"):
         (task_home / name).write_text(shell_profile)
 
@@ -130,23 +108,15 @@ trap '__canvas_start' DEBUG
                 return
             time.sleep(0.02)
         raise AssertionError(f"shell did not finish command {sequence}; see app.log")
-    def marker_mask(frame):
-        a = np.asarray(frame)[90:600, 140:940, :3].astype(np.int16)
-        return ((a[:, :, 0] > 165) & (a[:, :, 2] > 120) &
-                (a[:, :, 0] - a[:, :, 1] > 65) &
-                (a[:, :, 2] - a[:, :, 1] > 40))
-    def marker_signature(frame):
-        pink = marker_mask(frame)
-        return hashlib.sha256(pink.tobytes()).hexdigest(), int(pink.sum())
     def first_marker_y(frame):
-        a = np.asarray(frame)[45:680, :1100, :3].astype(np.int16)
-        pink = ((a[:, :, 0] > 165) & (a[:, :, 2] > 120) &
-                (a[:, :, 0] - a[:, :, 1] > 65) &
-                (a[:, :, 2] - a[:, :, 1] > 40))
+        pink = marker_pixels_rgb(frame, 45, 680, 0, 1100)
         rows = np.flatnonzero(pink.sum(axis=1) >= 12)
         assert len(rows), "first short-history output is visibly rendered"
         return int(rows[0]) + 45
+    probe = runpy.run_path(str(Path(__file__).with_name("native-cli-reading-smoke.py")))
+    reap = None
     try:
+        reap = probe["adopt_fixture_helpers"](result)
         log = (out / "xvfb.log").open("w")
         logs.append(log)
         server = subprocess.Popen(["Xvfb", "-displayfd", "1", "-screen", "0",
@@ -159,7 +129,7 @@ trap '__canvas_start' DEBUG
         env["DISPLAY"] = ":" + number
         log = (out / "app.log").open("w")
         logs.append(log)
-        app = subprocess.Popen([str(args.binary.resolve())], env=env, cwd=out,
+        app = subprocess.Popen(argv, env=env, cwd=out,
                                stdout=log, stderr=log)
         processes.append(app)
         deadline = time.monotonic() + 20
@@ -175,6 +145,7 @@ trap '__canvas_start' DEBUG
         run("xdotool", "windowmove", window, "0", "0")
         run("xdotool", "windowsize", window, "1100", "760")
         run("xdotool", "windowfocus", "--sync", window)
+        run("xdotool", "mousemove", "20", "750")
         wait_for_prompt(0)
         time.sleep(0.7)
         capture("startup")
@@ -196,9 +167,9 @@ trap '__canvas_start' DEBUG
         )
         time.sleep(0.8)
         before = capture("before-wheel")
-        before_signature, marker_pixels = marker_signature(before)
-        assert marker_pixels > 30, "synthetic history is visibly rendered"
-        marker_y, marker_x = np.nonzero(marker_mask(before))
+        initial = marker_signature(before)
+        assert initial["marker_pixels"] > 30, "synthetic history is visibly rendered"
+        marker_y, marker_x = np.nonzero(marker_pixels_rgb(before))
         point = len(marker_y) // 2
         pointer_x, pointer_y = int(marker_x[point]) + 140, int(marker_y[point]) + 90
         result["wheel_pointer"] = [pointer_x, pointer_y]
@@ -210,25 +181,27 @@ trap '__canvas_start' DEBUG
         run("xdotool", "mousedown", "4", "mouseup", "4")
         for i in range(35):
             frame = capture()
-            signature, count = marker_signature(frame)
             frames.append(frame)
-            samples.append({"seconds": time.monotonic() - start,
-                            "signature": signature, "marker_pixels": count})
+            samples.append({"seconds": time.monotonic() - start, **marker_signature(frame)})
             time.sleep(1 / 90)
         frames[0].save(out / "wheel-first.png")
         frames[-1].save(out / "wheel-settled.png")
         frames[0].save(out / "wheel.gif", save_all=True, append_images=frames[1:],
                        duration=18, loop=0)
-        unique = len(set(sample["signature"] for sample in samples))
-        result.update(marker_pixels=marker_pixels,
+        # A hover decoration hiding part of a line changes the mask hash.
+        # Require vertical motion, including both vacated and newly occupied rows.
+        unique = len({tuple(sample["marker_rows"]) for sample in samples})
+        old, new = set(initial["marker_rows"]), set(samples[-1]["marker_rows"])
+        result.update(marker_pixels=initial["marker_pixels"],
+                      initial_marker_rows=initial["marker_rows"],
                       distinct_wheel_positions=unique,
-                      wheel_changed=samples[-1]["signature"] != before_signature,
+                      wheel_changed=bool(old - new and new - old),
                       samples=samples)
         assert result["wheel_changed"], "real wheel moved visible history"
         assert unique >= 4, f"wheel needs intermediate painted positions, observed {unique}"
-        assert samples[-1]["marker_pixels"] > 30, "no blank frame after scrolling"
+        assert all(s["marker_pixels"] > 30 and s["marker_rows"] for s in samples), "blank wheel frame"
         time.sleep(0.2)
-        settled = marker_signature(capture("rest"))[0]
+        settled = marker_signature(capture("rest"))["signature"]
         result["stable_after_settle"] = settled == samples[-1]["signature"]
         assert result["stable_after_settle"], "canvas must keep its settled position"
         result["status"] = "pass"
@@ -240,17 +213,7 @@ trap '__canvas_start' DEBUG
             pass
         raise
     finally:
-        for proc in reversed(processes):
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
-        for log in logs:
-            log.close()
-        (out / "result.json").write_text(json.dumps(result, indent=2))
+        probe["finish_fixture"](out, result, processes, logs, reap)
         print(json.dumps({k: v for k, v in result.items() if k != "samples"}, indent=2))
 
 

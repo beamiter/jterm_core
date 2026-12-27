@@ -491,19 +491,24 @@ def native_app(app_name, binary, output, env, work, mode, ember_renderer, backen
     config_dir = Path(env["XDG_CONFIG_HOME"]) / app_name
     config_dir.mkdir(mode=0o700)
     if app_name == "aether":
+        # These drivers type the fixture launcher into a plain shell. When
+        # jsh is on PATH, Unified puts the prompt below the click target.
+        env.setdefault("AETHER_STARTUP", "terminal")
         # A private display has no shared companion coordinator or DMA-BUF
         # output for the embedded WebKit view.
         workbench = config_dir / "workbench.json"
         workbench.touch(mode=0o600)
         workbench.write_text(json.dumps({"shared_eva": False}))
         env["WEBKIT_DISABLE_DMABUF_RENDERER"] = "1"
-    dimension_type = ".0" if app_name == "ember" else ""
-    width, height = initial_size
     config = (f'shell = {json.dumps(env["SHELL"])}\nterminal_mode = "{mode}"\n'
-              f"initial_width = {width}{dimension_type}\ninitial_height = {height}{dimension_type}\n"
-              'restore_session = false\njsh_update_check = "never"\nui_scale = 1.0\n'
+              'jsh_update_check = "never"\n'
               'agent_workspace_enabled = false\nascii_organism_enabled = false\n'
               f'eva_companion_enabled = false\nfont = {json.dumps(font)}\nfont_scale = {font_scale}\n')
+    if app_name not in GTK_APPS:
+        dimension_type = ".0" if app_name == "ember" else ""
+        width, height = initial_size
+        config += (f"initial_width = {width}{dimension_type}\ninitial_height = {height}{dimension_type}\n"
+                   "restore_session = false\nui_scale = 1.0\n")
     if app_name == "ember":
         gpu = str(ember_renderer == "wgpu").lower()
         config += f'app_renderer = "{ember_renderer}"\ngpu_rendering = {gpu}\n'
@@ -1104,6 +1109,18 @@ def open_session_preview(desktop, app_name, directory, label, active, inactive, 
     return {"terminal": terminal, "pty": (directory / "pty-device.txt").read_text(),
             "preview": preview, "uploaded_image_id": image_id,
             "original_placement": placement, "paint_grid": pixels, "calibration_grid": grid}
+
+
+def focus_aether_prompt(desktop, mode="block"):
+    # With the fixed test geometry, jsh paints the fixture user in
+    # cyan inside the bottom editor only after the WebKit startup.
+    def editor_ready():
+        with Image.open(desktop.screenshot("loading")) as frame:
+            colors = frame.convert("RGB").crop((342, 666, 507, 782)).getdata()
+        return sum(g > 147 and b > 148 and r < 80 for r, g, b in colors) > 100
+
+    wait_for(editor_ready, "jsh prompt", desktop.app, timeout=40)
+    desktop.click(610, 758 if mode == "chat" else 718)
 
 
 def open_aether_terminal(desktop):
