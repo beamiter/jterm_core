@@ -1161,20 +1161,27 @@ def focus_aether_prompt(desktop, mode="block"):
     desktop.click(610, 758 if mode == "chat" else 718)
 
 
+def aether_frame_ready(gray, *, terminal=False):
+    # A mapped Wayland window can be uniformly gray (63) or white for
+    # several frames before WebKit paints. Require both the dark workbench
+    # and a visible amount of text, even when waiting for an empty canvas.
+    panel = gray.crop((90, 120, 920, 480))
+    low, high = panel.getextrema()
+    if high - low < 80 or sum(panel.histogram()[145:]) < 100:
+        return False
+    if not terminal:
+        return True
+    # The welcome card stays on screen during "Opening local shell".
+    w, h = gray.size
+    body = gray.crop((w * 35 // 100, h * 30 // 100, w * 85 // 100, h * 75 // 100))
+    return sum(body.histogram()[140:]) < 200
+
+
 def open_aether_terminal(desktop):
     """Wait for WebKit before issuing the shortcut, then focus the new PTY."""
     def painted(name, terminal=False):
         with Image.open(desktop.screenshot(name)) as image:
-            gray = image.convert("L")
-        if gray.crop((90, 120, 920, 480)).getextrema()[1] <= 50:
-            return False
-        if not terminal:
-            return True
-        # The welcome card stays on screen during "Opening local shell".
-        # Wait for the empty terminal canvas instead of typing into that card.
-        w, h = gray.size
-        body = gray.crop((w * 35 // 100, h * 30 // 100, w * 85 // 100, h * 75 // 100))
-        return sum(body.histogram()[140:]) < 200
+            return aether_frame_ready(image.convert("L"), terminal=terminal)
 
     # The GTK shell can be mapped seconds before the WebKit view accepts
     # events. Never send the launch command into a blank application window.

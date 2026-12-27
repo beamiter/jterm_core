@@ -28,6 +28,22 @@ def request(*prompts, **extra):
     return {"model": "synthetic", "stream": True, "input": [user(p) for p in prompts], **extra}
 
 
+class WorkbenchFrameTests(unittest.TestCase):
+    def test_unpainted_frames_and_welcome_cards_are_not_ready_terminals(self):
+        for level in (0, 63, 255):
+            frame = sidebar.Image.new("L", (1592, 850), level)
+            self.assertFalse(sidebar.aether_frame_ready(frame))
+            self.assertFalse(sidebar.aether_frame_ready(frame, terminal=True))
+        frame = sidebar.Image.new("L", (1592, 850), 25)
+        frame.putpixel((200, 150), 235)
+        self.assertFalse(sidebar.aether_frame_ready(frame))
+        frame.paste(235, (120, 140, 180, 160))
+        self.assertTrue(sidebar.aether_frame_ready(frame, terminal=True))
+        frame.paste(235, (650, 400, 900, 420))
+        self.assertTrue(sidebar.aether_frame_ready(frame))
+        self.assertFalse(sidebar.aether_frame_ready(frame, terminal=True))
+
+
 class InitialHandler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
         pass
@@ -189,7 +205,7 @@ class SidebarDisplayTests(unittest.TestCase):
                 events.append(frame)
                 image = sidebar.Image.new("L", (1592, 850))
                 if frame != "black":
-                    image.putpixel((130, 160), 200)
+                    image.paste(200, (130, 160, 150, 170))
                 if frame == "welcome":
                     sidebar.ImageDraw.Draw(image).rectangle((700, 400, 850, 440), fill=220)
                 image.save(path)
