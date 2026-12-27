@@ -22,6 +22,8 @@ scrolling, picker scoring and APNG blending with `223b4a1`.
 multilingual searches and GIF background disposal against `1892f42`.
 [Round 13](round-13.md) measures Quick Open filename ranking, chat
 decoding, decorated redraws and sparse GIFs against `028e306`.
+[Round 14](round-14.md) compares repeated picker characters, chat history
+retention, alternating redraws and GIF background clears with `38f52a9`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

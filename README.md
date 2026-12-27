@@ -140,7 +140,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   measures lookup time and checks result order on a fixed list of paths.
   Quick Open, the command palette and workflows score
   [one- and two-character queries](docs/benchmarks/search-media-20261227/round-10.md#short-queries-and-filename-matches)
-  without allocating a matrix. For [queries of 3 to 16 Unicode scalars](docs/benchmarks/search-media-20261227/round-12.md#multilingual-searches),
+  without allocating a matrix. When [both characters are identical](docs/benchmarks/search-media-20261227/round-14.md#repeated-picker-characters),
+  they reuse the same match and boundary calculations for both positions.
+  For [queries of 3 to 16 Unicode scalars](docs/benchmarks/search-media-20261227/round-12.md#multilingual-searches),
   they update only the prefixes that can match each character in a path
   or command. They can [stop scoring a candidate](docs/benchmarks/search-media-20261227/round-11.md#picker-scoring)
   once it reaches the highest possible score. See [the Vim9 IDE guide](docs/vim9-ide.md) and
