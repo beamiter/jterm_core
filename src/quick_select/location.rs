@@ -149,9 +149,11 @@ impl FileReference {
                 let Some((_, tail)) = rest.split_once('/') else {
                     return Self::default();
                 };
+                // Only a slash separates URL components. A backslash in a
+                // file: URL is part of the leaf and cannot advance dir_start.
                 let tail = if scheme.eq_ignore_ascii_case("file")
                     && windows_path(tail)
-                    && tail.as_bytes().get(1) == Some(&b':')
+                    && tail.as_bytes().get(1..3) == Some(b":/")
                 {
                     &tail[3..]
                 } else {

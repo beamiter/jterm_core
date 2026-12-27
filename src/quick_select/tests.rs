@@ -307,6 +307,8 @@ fn project_only_explicit_file_positions_and_keep_byte_ranges_in_the_input() {
             29,
             None,
         ),
+        ("URL", r"file:///C:\源.ts#L3", r"C:\源.ts", 3, 3, None),
+        ("URL", r"file:///C:/源.ts#L3", "源.ts", 3, 3, None),
         ("Path", "./#️⃣.rs#L7C4", "#️⃣.rs", 7, 7, Some((4, 4))),
         ("Path", "./127.0.0.1:9:3", "127.0.0.1", 9, 9, Some((3, 3))),
     ] {
