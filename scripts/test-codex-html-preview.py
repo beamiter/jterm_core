@@ -1427,6 +1427,53 @@ class HtmlPreview(unittest.TestCase):
         self.assertEqual(seen, ["latest/900"])
 
     @native
+    def test_same_document_reuses_monitors_with_many_stylesheets(self):
+        import gi
+        gi.require_version("WebKit2", "4.1")
+        from gi.repository import Gio, WebKit2
+
+        styles = [f"theme-{i}.css" for i in range(63)]
+        for i, name in enumerate(styles):
+            (self.root / name).write_text(f":root{{--theme-{i}:ready}}")
+        tags = "".join(f'<link rel="stylesheet" href="{name}">' for name in styles)
+        self.page.write_text("<!doctype html>" + tags + """<body><script>
+            onload = () => {
+                const style = getComputedStyle(document.documentElement);
+                let ready = 0;
+                for (let i = 0; i < document.styleSheets.length; ++i)
+                    if (style.getPropertyValue("--theme-" + i).trim() === "ready") ++ready;
+                document.title = "loaded-" + ready;
+            };
+        </script>""")
+        monitor = Gio.File.monitor_file
+        watched, finished = [], []
+        requests = 0
+
+        def watch(file, *args):
+            watched.append(file.get_basename())
+            return monitor(file, *args)
+
+        def loaded(_view, event):
+            if event == WebKit2.LoadEvent.FINISHED:
+                finished.append(event)
+
+        def check_page(window, view):
+            nonlocal requests
+            if (view.is_loading() or requests != len(finished)
+                    or view.get_title() != f"loaded-{len(styles)}"):
+                return False
+            if not requests:
+                view.connect("load-changed", loaded)
+            if requests == 11:
+                return True
+            requests += 1
+            view.reload_bypass_cache()
+
+        with patch.object(Gio.File, "monitor_file", watch):
+            self.preview_until(check_page)
+        self.assertCountEqual(watched, [self.page.name, *styles])
+
+    @native
     def test_live_recovers_after_reloading_without_a_stylesheet_or_page(self):
         css = self.root / "theme.css"
         css.write_text("body { color: rgb(1, 2, 3) }")

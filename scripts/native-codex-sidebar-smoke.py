@@ -11,6 +11,8 @@ start their own private Xvfb desktop by default. With --backend wayland,
 their own headless Sway session with a native clipboard, keyboard and pointer.
 --sandbox-hover also checks the pointer over and beside visible Codex artifact
 links on a private Xvfb display. It requires python-xlib and XFIXES.
+--html-preview opens the real embedded WebKitGTK helper from the source
+reader on private Xvfb or Sway and checks rendered pixels before and after a save.
 """
 
 import argparse
@@ -122,7 +124,7 @@ def is_cold_edit_followup(base, body):
 
 
 def preview_response(base, image, second=None, *, inline=False, files=False, sandbox=None,
-                     cold_edit=False, merge=False):
+                     cold_edit=False, merge=False, html_preview=False):
     class SidebarHandler(base.Handler):
         def do_POST(self):
             fixture = self.server.fixture
@@ -190,6 +192,11 @@ def preview_response(base, image, second=None, *, inline=False, files=False, san
                 body += ("\n\nCollect lines 42–45."
                          "\n\nThen collect lines 46–49 from the same source."
                          "\n\nMerge the two ranges locally."
+                         f"\n\n[{SECOND_LINK}]({second})")
+            elif html_preview:
+                body += ("\n\nRead the HTML source in the sidebar."
+                         "\n\nOpen the local page in a preview window."
+                         "\n\nCheck the stylesheet after saving it."
                          f"\n\n[{SECOND_LINK}]({second})")
             elif files:
                 body += ("\n\nOpen the Rust source in Vim."
@@ -561,11 +568,18 @@ class NativeWindow:
         result = self.command("xdotool", "search", "--onlyvisible", "--pid", str(self.app.pid), check=False)
         return (result.stdout.split() or [None])[-1]
 
-    def screenshot(self, name):
+    def named_windows(self, title):
+        return self.command("xdotool", "search", "--onlyvisible", "--name",
+                            f"^{re.escape(title)}$", check=False).stdout.split()
+
+    def focus_window(self, window):
+        self.command("xdotool", "windowfocus", "--sync", window)
+
+    def screenshot(self, name, *, window=None):
         path = self.output / f"{name}.png"
         # Xvfb supplies 8-bit RGB. A low PNG compression level keeps frequent
         # pixel probes from spending most of their timeout encoding the file.
-        self.command("import", "-window", self.window, "-depth", "8",
+        self.command("import", "-window", window or self.window, "-depth", "8",
                      "-define", "png:compression-level=1", "-define", "png:compression-filter=0",
                      f"png24:{path}")
         return path
@@ -622,15 +636,24 @@ class WaylandWindow(NativeWindow):
         # A default cursor over the app can open a tooltip that masks the probe pixels.
         self.send_pointer("move", self.display["width"] - 1, self.display["height"] - 1)
 
-    def window_node(self):
+    def window_nodes(self):
         tree = json.loads(self.command("swaymsg", "-r", "-t", "get_tree").stdout)
         stack = [tree]
         while stack:
             node = stack.pop()
-            if node.get("pid") == self.app.pid and node.get("shell") == "xdg_shell":
-                return node
+            if node.get("shell") == "xdg_shell":
+                yield node
             stack.extend(node.get("nodes", ()))
             stack.extend(node.get("floating_nodes", ()))
+
+    def window_node(self):
+        return next((node for node in self.window_nodes() if node.get("pid") == self.app.pid), None)
+
+    def named_windows(self, title):
+        return [node["id"] for node in self.window_nodes() if node.get("name") == title]
+
+    def focus_window(self, window):
+        self.sway(f"[con_id={window}] floating enable, border none, focus")
 
     def sway(self, operation):
         replies = json.loads(self.command("swaymsg", "-r", operation).stdout)
@@ -638,8 +661,9 @@ class WaylandWindow(NativeWindow):
             if not reply.get("success"):
                 raise RuntimeError(f"Sway could not {operation!r}: {reply.get('error', '')}")
 
-    def rectangle(self):
-        node = self.window_node()
+    def rectangle(self, window=None):
+        node = self.window_node() if window is None else next(
+            (item for item in self.window_nodes() if item["id"] == window), None)
         if node is None:
             raise RuntimeError("Native Wayland window is gone")
         return node["rect"]
@@ -656,9 +680,9 @@ class WaylandWindow(NativeWindow):
                  f"Wayland window geometry {size}", self.app)
         time.sleep(.5)
 
-    def screenshot(self, name):
+    def screenshot(self, name, *, window=None):
         path = self.output / f"{name}.png"
-        rect = self.rectangle()
+        rect = self.rectangle(window)
         crop = f'{rect["x"]},{rect["y"]} {rect["width"]}x{rect["height"]}'
         self.command("grim", "-l", "1", "-g", crop, str(path))
         return path
@@ -2028,9 +2052,75 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
             "same_cli_pty": True, "followup_received": True, "clipboard_preserved": True}
 
 
+def html_fixture(work):
+    source, style = work / "report.html", work / "report.css"
+    source.write_text("""<!doctype html><link rel="stylesheet" href="report.css">
+        <body><div id="top">xneedle</div>
+        <div style="margin-top:1500px">Needle</div>
+        <div id="bottom" style="margin-top:1500px">needle</div>
+        <script>history.scrollRestoration = "manual"; document.body.className = "ready"</script>""")
+    style.write_text(".ready div { width:200px; height:80px }"
+                     f".ready #top {{background:rgb{COLORS[0]}}}"
+                     f".ready #bottom {{background:rgb{COLORS[1]}}}")
+    return source, style
+
+
+def check_html_preview(desktop, name, source, style, vim, system):
+    """Distinguish a source-only click, WebKit rendering and the desktop fallback."""
+    app = desktop.app
+    before = source.read_bytes()
+
+    def window():
+        ids = desktop.named_windows(source.name)
+        if len(ids) > 1 or desktop.window in ids:
+            raise RuntimeError("Expected one separate local HTML preview")
+        return ids[0] if ids else None
+
+    if window():
+        raise RuntimeError("Opening the source reader ran the HTML page")
+    desktop.key("o")
+    preview = wait_for(window, "local HTML preview window", app)
+    desktop.focus_window(preview)
+
+    def marker(label, color, width):
+        def rendered():
+            path = desktop.screenshot(f"html-{label}", window=preview)
+            box = color_bounds(path, [color])[0]
+            if box[4] > 4_000 and abs(painted_width([box]) - width) <= 1:
+                return box
+
+        return wait_for(rendered, f"HTML preview {label} ({width}px)", app, timeout=10)
+
+    initial = marker("initial", COLORS[0], 200)
+    desktop.key("ctrl+equal")
+    width = 220 if name == "frost" else 230
+    zoomed = marker("zoom", COLORS[0], width)
+    # Only the last hit satisfies both case and word-start constraints.
+    for key in ("ctrl+f", "ctrl+i", "ctrl+b"):
+        desktop.key(key)
+    desktop.type("needle")
+    found = marker("found", COLORS[1], width)
+    desktop.key("Escape")
+    replacement = style.with_suffix(".tmp")
+    replacement.write_text(style.read_text().replace(str(COLORS[1]), str(COLORS[2])))
+    replacement.replace(style)
+    updated = marker("updated", COLORS[2], width)
+    desktop.key("ctrl+0")
+    reset = marker("reset", COLORS[2], 200)
+    desktop.key("Escape")
+    wait_for(lambda: not window(), "HTML preview to close", app)
+    desktop.focus_window(desktop.window)
+    wait_for(lambda: active_file_tab(desktop, "source-after"), "original source tab", app)
+    if vim.exists() or system.exists() or source.read_bytes() != before:
+        raise RuntimeError("The HTML preview edited the source or launched another app")
+    return {"html_preview": source.name, "initial": initial, "zoomed": zoomed,
+            "match_case_and_word_start": found, "live_css": updated, "reset": reset,
+            "returned_to_source": True}
+
+
 def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
                 hover=False, collection_helper=None, enter_files=False, cold_edit=False, merge=False,
-                backend="x11", pointer_client=None):
+                backend="x11", pointer_client=None, html_preview=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / ("文  档.rs" if merge else "文 档.rs")
@@ -2042,8 +2132,13 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
         second_link = f"{page}#L1" if collection else page
         if merge:
             second_link = str(source).replace(" ", "%20") + "#L46-L49"
+        if html_preview:
+            source, page = html_fixture(work)
+            link = str(source).replace(" ", "%20") + "#L1"
+            second_link = page
         fixture.server.RequestHandlerClass = preview_response(
-            base, link, second_link, files=True, sandbox=sandbox, cold_edit=cold_edit, merge=merge)
+            base, link, second_link, files=True, sandbox=sandbox, cold_edit=cold_edit, merge=merge,
+            html_preview=html_preview)
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
@@ -2115,6 +2210,8 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             if vim.exists() or system.exists():
                 raise RuntimeError("Previewing a file started an editor or viewer")
 
+            if html_preview:
+                return surface | check_html_preview(desktop, name, source, page, vim, system)
             if merge:
                 return surface | check_merge_excerpts(desktop, source, vim, system, hover=link_hover)
             if collection:
@@ -2225,6 +2322,8 @@ def main(*, collection_helper=None):
                        help="click Codex artifacts in a temporary /mnt/data directory")
     cases.add_argument("--open-files", action="store_true",
                        help="copy a source reference, open a range in native Vim, view and edit TSX")
+    cases.add_argument("--html-preview", action="store_true",
+                       help="open a local page from the source pane and check WebKit zoom, Find and Live")
     cases.add_argument("--enter-files", action="store_true",
                        help="preview with Enter and edit with e from the preview and file list")
     cases.add_argument("--cold-edit-files", action="store_true",
@@ -2248,15 +2347,14 @@ def main(*, collection_helper=None):
     args = parser.parse_args()
     if args.sandbox_hover:
         args.sandbox_links = True
-    file_case = (args.open_files or args.enter_files or args.cold_edit_files or args.collection
-                 or args.merge_excerpts)
-    private_sway = args.backend == "wayland" and (args.enter_files or args.cold_edit_files
-                                                   or args.collection or args.merge_excerpts)
+    shared_files = args.enter_files or args.cold_edit_files or args.collection or args.merge_excerpts
+    file_case = args.open_files or args.html_preview or shared_files
+    private_sway = args.backend == "wayland" and (args.html_preview or shared_files)
     if private_sway:
-        if not all(shutil.which(tool) for tool in ("wl-copy", "wl-paste")):
+        if not args.html_preview and not all(shutil.which(tool) for tool in ("wl-copy", "wl-paste")):
             parser.error("the native Wayland file tests need wl-clipboard")
     elif file_case or args.image_clipboard or args.sandbox_links:
-        if args.backend != "x11" or (not args.sandbox_links and not shutil.which("xclip")):
+        if args.backend != "x11" or (not args.sandbox_links and not args.html_preview and not shutil.which("xclip")):
             parser.error("file tests require X11 and clipboard tests also require xclip")
         if not os.environ.pop("JTERM_PRIVATE_CLIPBOARD_TEST", ""):
             env = os.environ.copy()
@@ -2327,7 +2425,7 @@ def run_frontends(args, targets, cli, version, base, output, file_case, collecti
                                           collection=args.collection, collection_helper=collection_helper,
                                           enter_files=args.enter_files, cold_edit=args.cold_edit_files,
                                           merge=args.merge_excerpts, backend=args.backend,
-                                          pointer_client=args.pointer_client))
+                                          pointer_client=args.pointer_client, html_preview=args.html_preview))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,
