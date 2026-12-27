@@ -6800,12 +6800,39 @@ mod tests {
         let descendant_pid: i32 = output.trim().parse().expect("setsid descendant pid");
         assert_eq!(unsafe { libc::getpgid(descendant_pid) }, descendant_pid);
         assert_eq!(unsafe { libc::getsid(descendant_pid) }, descendant_pid);
+        // Keep this proc entry tied to the original task across PID reuse.
+        let mut stat = File::open(format!("/proc/{descendant_pid}/stat")).unwrap();
         guard.stop_and_reap().unwrap();
         let snapshot = *process_snapshot.lock();
         assert!(snapshot.provider_released);
         assert!(snapshot.reaped);
         assert!(snapshot.containment_verified_empty);
-        let proc_state = std::fs::read_to_string(format!("/proc/{descendant_pid}/stat"));
-        assert!(proc_state.is_err() || proc_state.unwrap().contains(") Z "));
+        // The cgroup can become empty before procfs reports the final state.
+        // Bound only this secondary observation, after asserting containment.
+        let deadline = Instant::now() + Duration::from_secs(1);
+        loop {
+            let mut record = String::new();
+            match stat.read_to_string(&mut record) {
+                Ok(_) => {
+                    let (_, fields) = record.rsplit_once(") ").expect("descendant stat fields");
+                    if fields.starts_with("Z ") {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "descendant {descendant_pid} did not exit: {record}"
+                    );
+                    thread::sleep(IO_POLL_INTERVAL);
+                    stat.rewind().unwrap();
+                }
+                Err(error)
+                    if error.kind() == io::ErrorKind::NotFound
+                        || error.raw_os_error() == Some(libc::ESRCH) =>
+                {
+                    break;
+                }
+                Err(error) => panic!("cannot read descendant {descendant_pid} state: {error}"),
+            }
+        }
     }
 }
