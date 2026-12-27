@@ -106,6 +106,8 @@ v2 is selected only for a peer that has already advertised v2 support.
   checks for older messages without counting the whole transcript.
   [Draft and chat saves](docs/benchmarks/search-media-20261227/round-10.md#draft-and-chat-saves)
   roll back the write if the host cannot rebuild the saved chat.
+  [Saving a chat](docs/benchmarks/search-media-20261227/round-11.md#saving-a-chat)
+  reuses validation only for byte-identical templates within that save.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -138,7 +140,8 @@ v2 is selected only for a peer that has already advertised v2 support.
   [one- and two-character queries](docs/benchmarks/search-media-20261227/round-10.md#short-queries-and-filename-matches)
   without allocating a matrix. For [ASCII queries of 3 to 16 characters](docs/benchmarks/search-media-20261227/round-9.md#picker-ranking),
   they update only the prefixes that can match each character in a path
-  or command. See [the Vim9 IDE guide](docs/vim9-ide.md) and
+  or command. They can [stop scoring a candidate](docs/benchmarks/search-media-20261227/round-11.md#picker-scoring)
+  once it reaches the highest possible score. See [the Vim9 IDE guide](docs/vim9-ide.md) and
   [cursor movement and frame decoding measurements](docs/vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
 - Split-pane navigation uses actual pane rectangles across the family: nearest
   adjacent edge, perpendicular overlap, then center alignment and stable
