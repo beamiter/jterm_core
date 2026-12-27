@@ -99,21 +99,27 @@ for the workloads and API boundaries.
 Literal history searches can skip previously visited 64-row windows.
 Fully indexed windows hash every overlapping three-byte sequence, so the
 filter also works for a single Han character or a three-letter word.
-Sampled windows start with disjoint four-byte sequences. A first miss for
-a one-, two- or three-byte query records the exact set of bytes in the
+Sampled windows start with disjoint four-byte sequences. A full scan that
+misses a one-, two- or three-byte query records the exact set of bytes in the
 window. For example, a window containing only `cafè` can exclude `é`
 because 0xA9 is absent, even though both characters start with 0xC3.
 When all bytes are present, their order still needs to be checked.
 Repeated rows can share the work of indexing their common suffixes.
-When byte and trigram coverage coexist, four words of the trigram filter
-fold into the remaining words to keep the 512 entries within 104 KiB.
-Later searches can reuse the index without storing queries or text in it.
+The first short miss on a densely sampled window spends extra time
+collecting the byte set. Later searches can reuse it even after a
+switch to longer queries or a change from samples to trigrams. Four
+words of the sample or trigram filter fold into the remaining words
+to keep the 512 entries within 104 KiB. The index stores no queries
+or archive text.
 A possible match or hash collision triggers an ordinary scan. Skipping a
 window preserves byte charges and checks for matches across soft wraps.
 To measure cold and repeat searches on mixed Unicode and
 styled rows, run
 `cargo run --release --locked --example history_operation_baseline -- --short-series`
 on Linux. Each query reports the first match or end and both clocks.
+Use `--log-series` to alternate short and long queries on 32,000 log
+rows with distinct request IDs. The first two queries in each series
+exercise opposite orders. The remaining 16 queries are identical.
 The [paired measurements](../../docs/benchmarks/history-navigation-20261227/README.md)
 separate the first query from later searches of the same archive.
 

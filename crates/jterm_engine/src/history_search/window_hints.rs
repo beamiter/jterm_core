@@ -61,11 +61,28 @@ enum IndexFor {
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 enum Coverage {
     #[default]
+    ShortBytes,
     Sampled,
     SampledAscii,
+    SampledWithShortBytes,
     Full,
-    ShortBytes,
     FullWithShortBytes,
+}
+
+impl Coverage {
+    fn sampled(self) -> bool {
+        matches!(
+            self,
+            Self::Sampled | Self::SampledAscii | Self::SampledWithShortBytes
+        )
+    }
+
+    fn has_bytes(self) -> bool {
+        matches!(
+            self,
+            Self::ShortBytes | Self::SampledWithShortBytes | Self::FullWithShortBytes
+        )
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -155,6 +172,8 @@ impl Entry {
         } else if slice.len() < FILTER_BITS * 8 {
             entry.refine(text);
             return Some(entry);
+        } else {
+            entry.coverage = Coverage::Sampled;
         }
         // For long or high-entropy rows sample one disjoint word at a
         // time. Overlapping words could fill the signature on the first scan.
@@ -231,10 +250,16 @@ impl Entry {
     }
 
     fn refine(&mut self, text: &str) {
-        // The old samples use a different word size.
+        // The old samples use a different word size. The exact byte set
+        // remains valid when switching from samples to trigrams.
+        let seen = (self.coverage == Coverage::SampledWithShortBytes)
+            .then(|| self.bits[..BYTE_WORDS].try_into().unwrap());
         self.bits.fill(0);
         self.coverage = Coverage::Full;
         self.index_trigrams(text.as_bytes());
+        if let Some(seen) = seen {
+            self.install_bytes(seen);
+        }
     }
 
     // One four-byte load contains two adjacent three-byte words. Advance
@@ -282,16 +307,18 @@ impl Entry {
         self.install_bytes(seen);
     }
 
-    // Reserve four of the existing words, folding their trigrams into the
-    // last four. Extra collisions can only cause a regular scan.
+    // Reserve four of the existing words, folding their samples or trigrams
+    // into the last four. Extra collisions can only cause a regular scan.
     fn install_bytes(&mut self, seen: [u64; BYTE_WORDS]) {
-        if self.coverage == Coverage::Full {
+        if !self.coverage.has_bytes() {
             for i in 0..BYTE_WORDS {
                 self.bits[WORDS - BYTE_WORDS + i] |= self.bits[i];
             }
-            self.coverage = Coverage::FullWithShortBytes;
-        } else {
-            self.coverage = Coverage::ShortBytes;
+            self.coverage = if self.coverage == Coverage::Full {
+                Coverage::FullWithShortBytes
+            } else {
+                Coverage::SampledWithShortBytes
+            };
         }
         self.bits[..BYTE_WORDS].copy_from_slice(&seen);
     }
@@ -300,13 +327,11 @@ impl Entry {
         if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii() {
             return true;
         }
-        if matches!(
-            self.coverage,
-            Coverage::ShortBytes | Coverage::FullWithShortBytes
-        ) && query
-            .iter()
-            .take(8)
-            .any(|&byte| self.bits[usize::from(byte / 64)] & (1u64 << (byte % 64)) == 0)
+        if self.coverage.has_bytes()
+            && query
+                .iter()
+                .take(8)
+                .any(|&byte| self.bits[usize::from(byte / 64)] & (1u64 << (byte % 64)) == 0)
         {
             return true;
         }
@@ -315,7 +340,7 @@ impl Entry {
         }
         let absent = |bytes: &[u8]| {
             let (word, bit) = Self::position(bytes);
-            let word = if self.coverage == Coverage::FullWithShortBytes && word < BYTE_WORDS {
+            let word = if self.coverage.has_bytes() && word < BYTE_WORDS {
                 word + WORDS - BYTE_WORDS
             } else {
                 word
@@ -441,12 +466,14 @@ impl WindowHints {
         if same_window && (short || slot.coverage != Coverage::ShortBytes) {
             // A sampled window that needed a second complete scan can
             // cover every query alignment while its filter is still sparse.
-            if matches!(slot.coverage, Coverage::Sampled | Coverage::SampledAscii)
+            if slot.coverage.sampled()
                 && slot.bits.iter().map(|n| n.count_ones()).sum::<u32>() < (FILTER_BITS / 2) as u32
             {
                 slot.refine(text);
             }
-            if short && slot.coverage == Coverage::Full {
+            // Even a dense sample can reject a missing byte on the next
+            // short query. Reuse the just-scanned text to capture that set.
+            if query_len <= MIN_QUERY && !slot.coverage.has_bytes() {
                 slot.index_short_bytes(text.as_bytes());
             }
             return;
@@ -464,7 +491,7 @@ impl WindowHints {
             if let Some(mut entry) = Entry::build(end, following, text, widths, plan) {
                 // A second visit here upgrades a byte-only entry. Retain
                 // the exact byte information without reading the text again.
-                if same_window && entry.coverage == Coverage::Full {
+                if same_window {
                     debug_assert!(slot.coverage == Coverage::ShortBytes);
                     entry.install_bytes(slot.bits[..BYTE_WORDS].try_into().unwrap());
                 }

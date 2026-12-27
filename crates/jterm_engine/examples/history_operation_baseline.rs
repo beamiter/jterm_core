@@ -428,6 +428,55 @@ fn query_series(smoke: bool, short: bool) {
     assert_eq!(process_history_usage().retained_bytes, 0);
 }
 
+// Distinct request IDs keep the final bytes of each row independent. Search
+// the same log in both orders to exercise changes in index coverage.
+fn log_series(smoke: bool) {
+    let rows = if smoke { 512 } else { 32_000 };
+    query_header();
+    for (corpus, initial) in [
+        ("long_first", ["request failed", "!"]),
+        ("short_first", ["!", "trace=0000000000000000"]),
+    ] {
+        let mut t = Terminal::new(1, 120).unwrap();
+        t.set_history_row_limit(rows);
+        for i in 1..=rows {
+            let id = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            t.feed(
+                format!(
+                    "row={i:07} INFO response=200 trace={id:016x} span={:016x} parent={:016x}\r\n",
+                    id.rotate_left(17),
+                    id.rotate_right(31)
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        }
+        assert_eq!(t.history_rows(), rows);
+        let probes = [
+            "ERR",
+            "GET",
+            "PUT",
+            "IO",
+            "?",
+            "%",
+            "!",
+            "404",
+            "502",
+            "Í",
+            "新",
+            "row=0000033",
+            "INFO",
+            "response=201",
+            "trace=",
+            "id",
+        ];
+        for (index, query) in initial.into_iter().chain(probes).enumerate() {
+            time_query(&t, corpus, index, query);
+        }
+    }
+    assert_eq!(process_history_usage().retained_bytes, 0);
+}
+
 fn stream_line(corpus: &str, i: usize, rng: &mut u64) -> String {
     let label = format!("row={i:07} ");
     let row = match corpus {
@@ -738,6 +787,10 @@ fn copy_pages(smoke: bool, selection: bool) {
 
 fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
+    if std::env::args().any(|argument| argument == "--log-series") {
+        log_series(smoke);
+        return;
+    }
     if std::env::args().any(|argument| argument == "--viewport-scroll") {
         viewport_scroll(smoke);
         return;

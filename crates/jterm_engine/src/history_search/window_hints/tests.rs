@@ -160,6 +160,60 @@ fn refinement_replaces_sampled_words_with_every_three_byte_alignment() {
 }
 
 #[test]
+fn sampled_windows_keep_byte_evidence_in_both_query_orders() {
+    let end = SEARCH_ROWS as u64;
+    let ids: String = (1u64..=256)
+        .map(|i| format!("{:016x}", i.wrapping_mul(0x9e37_79b9_7f4a_7c15)))
+        .collect();
+    for text in [ids.clone(), ids.repeat(2) + "è"] {
+        for queries in [
+            ["trace", "!"],
+            ["trace", "ERR"],
+            ["!", "00000000"],
+            ["ERR", "00000000"],
+        ] {
+            let hints = WindowHints::default();
+            let exclude = |q: &str| hints.excluded_bytes(end, true, text.len(), q, "");
+            for needle in queries {
+                assert!(!text.contains(needle));
+                hints.remember(end, true, &text, RowWidths::default(), needle.len());
+            }
+            for needle in ["!", "é", "ERR"] {
+                assert_eq!(exclude(needle), Some(text.len()), "{queries:?} {needle}");
+            }
+            // Folding sampled words must preserve all four alignments.
+            for start in 0..ids.len() - 20 {
+                assert_eq!(exclude(&text[start..start + 20]), None);
+            }
+            // A byte absent from this window can be in the following one.
+            let across = format!("{}!", &text[text.len() - 8..]);
+            assert_eq!(
+                hints.excluded_bytes(end, true, text.len(), &across, "!"),
+                None
+            );
+        }
+    }
+}
+
+#[test]
+fn sparse_samples_retain_their_bytes_when_refined_after_a_short_query() {
+    let hints = WindowHints::default();
+    let end = SEARCH_ROWS as u64;
+    let text = "abcdefghijklmnop".repeat(128);
+    for query in ["!", "abcdefgha", "abca"] {
+        hints.remember(end, false, &text, RowWidths::default(), query.len());
+        assert_eq!(
+            hints.excluded_bytes(end, false, text.len(), "!", ""),
+            Some(text.len())
+        );
+    }
+    assert_eq!(
+        hints.excluded_bytes(end, false, text.len(), "cda", ""),
+        Some(text.len())
+    );
+}
+
+#[test]
 fn sampled_ascii_rejects_interior_misses_but_keeps_soft_wrap_candidates() {
     for len in [FILTER_BITS, FILTER_BITS * 8] {
         let text = "x".repeat(len);
