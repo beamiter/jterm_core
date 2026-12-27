@@ -489,52 +489,102 @@ fn project_color(color: Color) -> GridColor {
     }
 }
 
-// Merge overlapping or adjacent context windows in source order. Each
-// match extends at most one range even when its context covers every line.
+// Merge overlapping or adjacent windows by examining only the gaps between
+// selected lines. Each gap includes both bordering newlines. If we cannot
+// cut off context + 1 newlines at each end, no unselected line remains.
+// No per-line offset table, even for regexes and unbounded context.
+fn with_context(
+    text: &str,
+    context: usize,
+    mut lines: impl Iterator<Item = Range<usize>>,
+) -> Option<Vec<Range<usize>>> {
+    let mut retained = Vec::new();
+    let Some(mut current) = lines.next() else {
+        return Some(retained);
+    };
+    // Bytes on each side bound the number of neighboring lines.
+    if context >= current.start.max(text.len() - current.end) {
+        return None;
+    }
+    let bytes = text.as_bytes();
+    if context != 0 {
+        current.start = memchr::memrchr_iter(b'\n', &bytes[..current.start])
+            .nth(context)
+            .map_or(0, |pos| pos + 1);
+    }
+    for mut line in lines {
+        if current.end + 1 == line.start {
+            current.end = line.end;
+            continue;
+        }
+        if context != 0 {
+            let mut gap = memchr::memchr_iter(b'\n', &bytes[current.end..line.start]);
+            if let (Some(left), Some(right)) = (gap.nth(context), gap.nth_back(context)) {
+                line.start = current.end + right + 1;
+                current.end += left;
+            } else {
+                current.end = line.end;
+                continue;
+            }
+        }
+        retained.push(current);
+        current = line;
+    }
+    if context != 0 {
+        current.end = memchr::memchr_iter(b'\n', &bytes[current.end..])
+            .nth(context)
+            .map_or(text.len(), |pos| current.end + pos);
+    }
+    if retained.is_empty() && current == (0..text.len()) {
+        return None;
+    }
+    retained.push(current);
+    Some(retained)
+}
+
 fn retained_line_ranges(
     text: &str,
     context: usize,
     mut keep: impl FnMut(&str) -> bool,
 ) -> Option<Vec<Range<usize>>> {
-    let mut retained: Vec<Range<usize>> = Vec::new();
-    let mut append = |first, last| {
-        if let Some(previous) = retained.last_mut().filter(|range| first <= range.end + 1) {
-            previous.end = last;
-        } else {
-            retained.push(first..last);
-        }
-    };
     // Include the final, possibly empty line just like split('\n').
     let ends = memchr::memchr_iter(b'\n', text.as_bytes()).chain(std::iter::once(text.len()));
     let mut start = 0;
-    if context == 0 {
-        // With no neighboring lines to look up, keep only the matching runs.
-        for end in ends {
-            if keep(&text[start..end]) {
-                append(start, end);
-            }
-            start = end + 1;
-        }
-    } else {
-        let ends: Vec<_> = ends.collect();
-        for (index, &end) in ends.iter().enumerate() {
-            if keep(&text[start..end]) {
-                let first = if index > context {
-                    ends[index - context - 1] + 1
-                } else {
-                    0
-                };
-                let last = ends[index.saturating_add(context).min(ends.len() - 1)];
-                append(first, last);
-                if last == text.len() {
-                    break; // All later windows are contained in this one.
-                }
-            }
-            start = end + 1;
-        }
-    }
-    (!matches!(retained.as_slice(), [all] if all.start == 0 && all.end == text.len()))
-        .then_some(retained)
+    let lines = ends.filter_map(|end| {
+        let line = start..end;
+        start = end + 1;
+        keep(&text[line.clone()]).then_some(line)
+    });
+    with_context(text, context, lines)
+}
+
+// A nonempty exact needle without LF cannot cross a logical line. Jump
+// directly to the next hit and skip the remainder of its line, even if
+// it contains thousands of occurrences.
+fn exact_line_ranges(
+    text: &str,
+    context: usize,
+    finder: &memchr::memmem::Finder<'_>,
+) -> Option<Vec<Range<usize>>> {
+    let bytes = text.as_bytes();
+    let mut start = 0;
+    let lines = std::iter::from_fn(|| {
+        let rest = bytes.get(start..)?;
+        let hit = finder.find(rest)?;
+        // For consecutive hits a single newline search bounds the line.
+        let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+        let line = if hit < end {
+            start..start + end
+        } else {
+            let first = memchr::memrchr(b'\n', &rest[..hit]).unwrap() + 1;
+            let after = hit + finder.needle().len();
+            let end = memchr::memchr(b'\n', &rest[after..]).map_or(rest.len(), |pos| after + pos);
+            start + first..start + end
+        };
+        start = line.end + 1;
+        Some(line)
+    });
+    with_context(text, context, lines)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -590,33 +640,52 @@ pub fn filter_archived_output(
         let lower = (!case_sensitive).then(|| query.to_lowercase());
         let finder = memchr::memmem::Finder::new(lower.as_deref().unwrap_or(query));
         let mode = lower.as_deref().map_or(LiteralCase::Exact, literal_case);
-        if mode == LiteralCase::Exact && finder.find(document.text.as_bytes()).is_none() {
+        if query.contains('\n') {
             return Ok((!invert).then(ArchivedText::default));
         }
-        let mut scratch = String::new();
-        retained_line_ranges(&document.text, context, |line| {
-            if mode == LiteralCase::Exact {
-                return finder.find(line.as_bytes()).is_some() ^ invert;
+        if mode == LiteralCase::Exact && !invert {
+            exact_line_ranges(&document.text, context, &finder)
+        } else {
+            if mode == LiteralCase::Exact && finder.find(document.text.as_bytes()).is_none() {
+                return Ok(None);
             }
-            if !line.is_ascii() {
-                // A verbatim match of the lowercase needle survives lowercasing.
-                if finder.find(line.as_bytes()).is_some() {
-                    return !invert;
+            let mut scratch = String::new();
+            retained_line_ranges(&document.text, context, |line| {
+                if mode == LiteralCase::Exact {
+                    return finder.find(line.as_bytes()).is_some() ^ invert;
                 }
-                if mode == LiteralCase::Unicode {
-                    // Final sigma depends on surrounding characters.
-                    return finder.find(line.to_lowercase().as_bytes()).is_some() ^ invert;
+                if !line.is_ascii() {
+                    // A verbatim match of the lowercase needle survives lowercasing.
+                    if finder.find(line.as_bytes()).is_some() {
+                        return !invert;
+                    }
+                    if mode == LiteralCase::Unicode {
+                        // Final sigma depends on surrounding characters.
+                        return finder.find(line.to_lowercase().as_bytes()).is_some() ^ invert;
+                    }
                 }
-            }
-            scratch.clear();
-            scratch.push_str(line);
-            scratch.make_ascii_lowercase();
-            finder.find(scratch.as_bytes()).is_some() ^ invert
-        })
+                scratch.clear();
+                scratch.push_str(line);
+                scratch.make_ascii_lowercase();
+                finder.find(scratch.as_bytes()).is_some() ^ invert
+            })
+        }
     };
     let Some(retained) = retained else {
         return Ok(None);
     };
+    // Every cut can split at most one range in each sorted, disjoint
+    // annotation list. When this could exceed the history format's limits,
+    // keep fragments of the same original range together. Only synthetic
+    // newlines separate them, never text from a different target.
+    let cuts = retained.len().saturating_sub(1);
+    let compact_links = cuts > MAX_LINKS.saturating_sub(document.links.len());
+    let compact_blockers = cuts
+        > MAX_ARCHIVE_FILE_REFERENCE_BLOCKERS
+            .saturating_sub(document.file_reference_blockers.len());
+    let mut last_span = None;
+    let mut last_link = None;
+    let mut last_blocker = None;
     let mut filtered = ArchivedText::default();
     filtered
         .text
@@ -643,7 +712,9 @@ pub fn filter_archived_output(
             if let Some(bytes) = remap(&span.bytes) {
                 if let Some(last) = filtered.spans.last_mut().filter(|last| {
                     last.style == span.style
-                        && filtered.text.as_bytes().get(last.bytes.end..bytes.start) == Some(b"\n")
+                        && (last_span == Some(span.bytes.start)
+                            || filtered.text.as_bytes().get(last.bytes.end..bytes.start)
+                                == Some(b"\n"))
                 }) {
                     last.bytes.end = bytes.end;
                 } else {
@@ -652,6 +723,7 @@ pub fn filter_archived_output(
                         style: span.style,
                     });
                 }
+                last_span = Some(span.bytes.start);
             }
         }
         let start = document
@@ -662,21 +734,33 @@ pub fn filter_archived_output(
                 break;
             }
             if let Some(bytes) = remap(&link.bytes) {
-                filtered.links.push(ArchiveLink {
-                    bytes,
-                    target: link.target.clone(),
-                });
+                if compact_links && last_link == Some(link.bytes.start) {
+                    filtered.links.last_mut().unwrap().bytes.end = bytes.end;
+                } else {
+                    filtered.links.push(ArchiveLink {
+                        bytes,
+                        target: link.target.clone(),
+                    });
+                    last_link = Some(link.bytes.start);
+                }
             }
         }
         let start = document
             .file_reference_blockers
             .partition_point(|range| range.end <= source.start);
-        filtered.file_reference_blockers.extend(
-            document.file_reference_blockers[start..]
-                .iter()
-                .take_while(|range| range.start < source.end)
-                .filter_map(remap),
-        );
+        for blocker in &document.file_reference_blockers[start..] {
+            if blocker.start >= source.end {
+                break;
+            }
+            if let Some(bytes) = remap(blocker) {
+                if compact_blockers && last_blocker == Some(blocker.start) {
+                    filtered.file_reference_blockers.last_mut().unwrap().end = bytes.end;
+                } else {
+                    filtered.file_reference_blockers.push(bytes);
+                    last_blocker = Some(blocker.start);
+                }
+            }
+        }
     }
     Ok(Some(filtered))
 }
@@ -885,6 +969,110 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(filter_archived_output(&archive, "[", true, true, false, 0).is_err());
+    }
+
+    #[test]
+    fn filtering_keeps_blank_lines_between_distinct_style_runs_unstyled() {
+        let doc =
+            project_bounded_archive("\x1b[31mkeep\x1b[m\n\n\x1b[31mkeep\x1b[m\ndrop").unwrap();
+        let filtered = filter_archived_output(&doc, "keep|^$", true, true, false, 0)
+            .unwrap()
+            .unwrap();
+        assert_eq!(filtered.text, "keep\n\nkeep");
+        assert_eq!(filtered.spans, doc.spans);
+    }
+
+    #[test]
+    fn large_filters_keep_multiline_annotations_within_history_limits() {
+        use crate::screen_replay::{FinishedDocument, FinishedHistoryFrame};
+
+        let target = format!("https://example.org/{}", "x".repeat(2028));
+        let rows = "保留\nskip\n\nskip\n".repeat(750);
+        let capture = format!(
+            "\x1b[31m\x1b]8;;{target}\x07{rows}\x1b]8;;\x07\x1b[mplain 保留\n\
+             \x1b]8;;https://second.test\x07保留\x1b]8;;\x07"
+        );
+        let mut document = FinishedDocument::capture(&capture, (80, 24)).unwrap();
+        document.archive.file_reference_blockers.push(0..rows.len());
+        let filtered = filter_archived_output(&document.archive, "保留|^$", true, true, false, 0)
+            .unwrap()
+            .unwrap();
+        let prefix = "保留\n\n".repeat(750);
+        assert_eq!(filtered.text, format!("{prefix}plain 保留\n保留"));
+        assert_eq!(filtered.spans.len(), 1);
+        assert_eq!(filtered.links.len(), 2);
+        let first = &filtered.links[0];
+        assert_eq!(first.target, target);
+        assert_eq!(first.bytes, 0..prefix.len() - 2);
+        assert_eq!(filtered.spans[0].bytes, first.bytes);
+        assert_eq!(
+            filtered.file_reference_blockers,
+            std::slice::from_ref(&first.bytes)
+        );
+        assert_eq!(filtered.links[1].target, "https://second.test");
+        assert_eq!(&filtered.text[filtered.links[1].bytes.clone()], "保留");
+        document.archive = filtered;
+        let frame = document.attach(&document.archive.text, b"record");
+        let restored = FinishedHistoryFrame::read(&frame)
+            .document(&document.archive.text)
+            .unwrap();
+        assert_eq!(restored.archive, document.archive);
+    }
+
+    #[test]
+    fn sparse_and_streamed_filters_match_a_line_oracle_for_every_small_gap() {
+        for mask in 0..256u32 {
+            let lines: Vec<_> = (0..8)
+                .map(|n| {
+                    if mask & (1 << n) != 0 {
+                        "甲x甲"
+                    } else if n % 2 == 0 {
+                        ""
+                    } else {
+                        "🙂"
+                    }
+                })
+                .collect();
+            let doc = ArchivedText {
+                text: lines.join("\n"),
+                ..ArchivedText::default()
+            };
+            for invert in [false, true] {
+                for context in [0, 1, 2, 3, 7, usize::MAX] {
+                    let kept: Vec<_> = lines
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, &line)| {
+                            lines
+                                .iter()
+                                .enumerate()
+                                .any(|(j, text)| {
+                                    i.abs_diff(j) <= context && (text.contains('甲') ^ invert)
+                                })
+                                .then_some(line)
+                        })
+                        .collect();
+                    let expected = (kept.len() < lines.len()).then(|| kept.join("\n"));
+                    let actual = filter_archived_output(&doc, "甲", false, true, invert, context)
+                        .unwrap()
+                        .map(|d| d.text);
+                    assert_eq!(
+                        actual, expected,
+                        "mask={mask} invert={invert} context={context}"
+                    );
+                    let streamed =
+                        retained_line_ranges(&doc.text, context, |s| s.contains('甲') ^ invert);
+                    assert_eq!(
+                        streamed.map(|ranges| ranges
+                            .into_iter()
+                            .map(|r| &doc.text[r])
+                            .collect::<Vec<_>>()
+                            .join("\n")),
+                        expected
+                    );
+                }
+            }
+        }
     }
 
     #[test]
