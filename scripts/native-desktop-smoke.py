@@ -19,10 +19,17 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HOSTS = {"forge", "anvil", "ember", "frost", "aether"}
-QUICK_SELECT_CASES = ["filtered", "slot", "url", "artifact", "anchor", "boundary",
-                      "frozen", "refreshed", "manual-refresh", "mixed", "locations", "grep",
-                      "grep-address", "span-json",
-                      "excluded", "invalid-line", "grid-only", "no-history", "invalid-source", "empty"]
+# Keep a complete, ordered contract independent of any captured report.
+# Fixture tests compare these lists with the commands each probe dispatches.
+QUICK_SELECT_CASES = (
+    "filtered slot url artifact anchor boundary frozen refreshed manual-refresh mixed locations "
+    "bare-paths file-names unicode-name mixed-paths anchor-name no-paths grep grep-address "
+    "explicit-port service excluded-service invalid-service span-json excluded invalid-line "
+    "grid-only no-history invalid-source trace-lines rust-location jvm-location quoted-location "
+    "invalid-column concealed-frame empty"
+).split()
+HISTORY_CASES = "history history-name history-path not-grid concealed partial-line".split()
+HOLD_CASES = "slot names paths json lines enter".split()
 
 
 def sha256(path):
@@ -36,10 +43,15 @@ def sha256(path):
 def cases(args, name, executable):
     target = f"{name}={executable}"
     display = ["--backend", args.backend]
+    if name == "ember":
+        display.extend(["--ember-renderer", args.ember_renderer])
     if args.backend == "wayland":
         display.extend(["--pointer-client", args.pointer_client])
     yield "typing", [HERE / "native-pty-burst-smoke.py", *display, target]
     yield "quick-select", [HERE / "native-quick-select-smoke.py", *display, target]
+    if args.extended_quick_select:
+        yield "quick-select-history", [HERE / "native-quick-select-smoke.py", *display, "--history", target]
+        yield "quick-select-hold", [HERE / "native-quick-select-hold-smoke.py", *display, target]
     if args.codex:
         for feature in ("merge-excerpts", "cold-edit-files"):
             yield feature, [HERE / "native-codex-sidebar-smoke.py", *display, "--codex", args.codex,
@@ -96,7 +108,7 @@ def check_report(directory, case, host, digest, backend="x11", terminal_ime=Fals
                     and tty["host_background"] in ("light", "dark")
                     and tty["background"] == tty["host_background"]):
                 raise ValueError(f"{session} did not inherit title, focus and background support")
-    elif case in ("typing", "quick-select"):
+    elif case in ("typing", "quick-select", "quick-select-history", "quick-select-hold"):
         row = report[host]
         if row["binary_sha256"] != digest or row.get("error"):
             raise ValueError("failed probe or inconsistent binary")
@@ -108,6 +120,20 @@ def check_report(directory, case, host, digest, backend="x11", terminal_ime=Fals
             if backend == "wayland" and not (row["expected_bytes"] == 1092
                                              and row["hold_repeats"] >= 2 and row["hold_released"] is True):
                 raise ValueError("missing Wayland keyboard repeat or release")
+        elif case == "quick-select-history":
+            if row["passed"] != HISTORY_CASES or row["focus_returned"] is not True:
+                raise ValueError("incomplete history selection or shell focus checks")
+        elif case == "quick-select-hold":
+            repeats = row["bare_repeats"]
+            if (row["passed"] != HOLD_CASES or not isinstance(repeats, dict)
+                    or set(repeats) != {"1", "n", "Return"}
+                    or not all(type(n) is int and n >= 2 for n in repeats.values())):
+                raise ValueError("incomplete shortcut holds or missing bare key repeats")
+            # One initial probe, each bare press plus its repeats, then a
+            # fresh press and a sentinel after every held shortcut.
+            expected = 1 + len(repeats) + sum(repeats.values()) + 2 * len(HOLD_CASES)
+            if row["pty_bytes"] != expected:
+                raise ValueError("inconsistent PTY byte count after held shortcuts")
         # Quick Select probes the PTY before the first dialog and after each case.
         elif row["passed"] != QUICK_SELECT_CASES or row.get("pty_bytes") != len(QUICK_SELECT_CASES) + 1:
             raise ValueError("incomplete Quick Select or PTY focus checks")
@@ -219,6 +245,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new evidence directory")
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--extended-quick-select", action="store_true",
+                        help="also exercise completed history and held shortcuts (Aether needs jsh)")
+    parser.add_argument("--ember-renderer", choices=("wgpu", "glow"), default="wgpu")
     parser.add_argument("--pointer-client", type=Path, help="Wayland native-pointer beside native-keyboard")
     parser.add_argument("--terminal-ime", action="store_true", help="also verify Wayland preedit and commit in JVide")
     parser.add_argument("--codex", type=Path, help="also run sidebar merge and cold editor tests")

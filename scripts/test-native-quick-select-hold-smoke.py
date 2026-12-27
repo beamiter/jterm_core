@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the held-key test driver without a display or an external clipboard."""
 import importlib.util
+import runpy
 from pathlib import Path
 import tempfile
 import unittest
@@ -23,6 +24,10 @@ class HoldTests(unittest.TestCase):
         sleep = mock.patch.object(hold.time, "sleep")
         sleep.start()
         self.addCleanup(sleep.stop)
+
+    def test_desktop_contract_covers_every_dispatched_case(self):
+        desktop = runpy.run_path(str(Path(__file__).with_name("native-desktop-smoke.py")))
+        self.assertEqual(list(hold.CASES), desktop["HOLD_CASES"])
 
     def test_ctrl_and_shift_are_up_while_return_remains_down_even_on_failure(self):
         events = []

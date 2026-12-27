@@ -26,11 +26,10 @@ class DesktopSuite(unittest.TestCase):
         self.binary.write_bytes(b"version 1")
         self.digest = desktop.sha256(self.binary)
         self.args = argparse.Namespace(output=self.root / "out", codex=None, jvide_root=None,
-                                       backend="x11", terminal_ime=False, pointer_client=None)
-        self.quick = dict(binary_sha256=self.digest, pty_bytes=21,
-                          passed=("filtered slot url artifact anchor boundary frozen refreshed "
-                                  "manual-refresh mixed locations grep grep-address span-json excluded invalid-line "
-                                  "grid-only no-history invalid-source empty").split())
+                                       backend="x11", terminal_ime=False, pointer_client=None,
+                                       extended_quick_select=False, ember_renderer="wgpu")
+        self.quick = dict(binary_sha256=self.digest, pty_bytes=37,
+                          passed=desktop.QUICK_SELECT_CASES.copy())
 
     def report(self, data, case="typing", digest=None):
         file = "result.json" if case == "jvide" else "summary.json"
@@ -79,7 +78,8 @@ class DesktopSuite(unittest.TestCase):
     def test_wayland_commands_route_all_five_cases_without_x11(self):
         args = argparse.Namespace(backend="wayland", pointer_client=self.root / "native-pointer",
                                   jvide_root=self.root, terminal_ime=True, codex=self.binary,
-                                  responses_fixture=self.root / "mock.py")
+                                  responses_fixture=self.root / "mock.py",
+                                  extended_quick_select=False, ember_renderer="wgpu")
         commands = dict(desktop.cases(args, "forge", self.binary))
         self.assertEqual(set(commands), {"typing", "quick-select", "cold-edit-files", "merge-excerpts", "jvide"})
         editor = commands.pop("jvide")
@@ -98,6 +98,28 @@ class DesktopSuite(unittest.TestCase):
                        dict(passed=passed[:-1] + [passed[0]]), dict(pty_bytes=len(passed))):
             with self.assertRaises(ValueError):
                 self.report({"forge": {**self.quick, **change}}, "quick-select")
+
+    def test_extended_quick_select_routes_history_and_repeat_checks(self):
+        self.args.extended_quick_select = True
+        self.args.ember_renderer = "glow"
+        commands = dict(desktop.cases(self.args, "ember", self.binary))
+        self.assertIn("--history", commands["quick-select-history"])
+        self.assertEqual(commands["quick-select-hold"][0].name, "native-quick-select-hold-smoke.py")
+        for cmd in commands.values():
+            self.assertEqual(cmd[cmd.index("--ember-renderer") + 1], "glow")
+        history = dict(binary_sha256=self.digest, passed=desktop.HISTORY_CASES, focus_returned=True)
+        self.report({"forge": history}, "quick-select-history")
+        for change in (dict(focus_returned=False), dict(passed=desktop.HISTORY_CASES[:-1])):
+            with self.assertRaises(ValueError):
+                self.report({"forge": {**history, **change}}, "quick-select-history")
+        held = dict(binary_sha256=self.digest, passed=desktop.HOLD_CASES, pty_bytes=25,
+                    bare_repeats={"1": 2, "n": 3, "Return": 4})
+        self.report({"forge": held}, "quick-select-hold")
+        for change in (dict(pty_bytes=24), dict(pty_bytes=26), dict(passed=desktop.HOLD_CASES[:-1]),
+                       dict(bare_repeats={"1": 2, "n": 8}),
+                       dict(bare_repeats={"1": 2, "n": 1, "Return": 6})):
+            with self.assertRaises(ValueError):
+                self.report({"forge": {**held, **change}}, "quick-select-hold")
 
     def test_sidebar_needs_evidence_for_the_requested_workflow(self):
         base = dict(sha256=self.digest, status="pass")

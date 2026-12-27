@@ -181,6 +181,14 @@ python3 scripts/native-desktop-smoke.py --output /path/to/new-evidence \
   frost=/path/to/frost aether=/path/to/tauri-terminal-lab
 ```
 
+The default Quick Select check covers all 36 clipboard cases and sends
+one PTY byte before the first dialog and after each dismissal. Add
+`--extended-quick-select` to check six completed-history cases and six
+held shortcuts. The history check requires `jsh` on PATH for Aether.
+The hold check first verifies ordinary key repeat, then releases modifiers
+early and checks the exact bytes delivered after a fresh press.
+Use `--ember-renderer glow` to run Ember’s native probes with OpenGL.
+
 For native Wayland, run as a regular user with Sway, grim, wtype,
 wl-clipboard, dbus-daemon and xkb-data. Build the input clients once with
 a C compiler, pkg-config, wayland-scanner, Wayland and xkbcommon development

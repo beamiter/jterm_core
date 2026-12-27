@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test the Quick Select PTY fixture and evidence checks without a display."""
 import importlib.util
+import runpy
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,14 @@ class QuickSelectTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.out = Path(directory.name) / "run with spaces"
         self.env, self.work = quick.prepare(self.out)
+
+    def test_desktop_contract_covers_every_dispatched_case(self):
+        desktop = runpy.run_path(str(Path(__file__).with_name("native-desktop-smoke.py")))
+        names = [case[0] for case in quick.CASES]
+        self.assertEqual(names, desktop["QUICK_SELECT_CASES"])
+        self.assertEqual(len(names), len(set(names)))
+        self.assertGreaterEqual(len(quick.PROBES), len(names))
+        self.assertEqual([case[0] for case in quick.HISTORY_CASES], desktop["HISTORY_CASES"])
 
     def test_completed_commands_only_emit_the_paths_in_the_disposable_shell(self):
         out = self.out / "block session with 'quotes'"
