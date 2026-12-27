@@ -114,3 +114,32 @@ fn short_scroll_above_the_budget_preserves_the_original_cached_viewport() {
         assert!(again.iter().zip(&originals).all(|(a, b)| a.row == b.row));
     }
 }
+
+#[test]
+fn viewport_reference_mask_reads_only_incoming_rows_on_equal_height_scrolls() {
+    let mut mask = ReferenceBoundaries::default();
+    let uncertain = |row: usize| row % 5 == 0 || row % 11 == 3;
+    for height in [0, 1, 8, 40, 127, 128, 129] {
+        let mut previous: Option<Range<usize>> = None;
+        for first in [0, 0, 1, 2, 1, 0, 7, 15, 127, 0, 128, 5, 6, 6] {
+            let range = first..first + height;
+            let covered = first..first + height.min(128);
+            let mut reads = Vec::new();
+            let bits = mask.read(range, |row| {
+                reads.push(row);
+                uncertain(row)
+            });
+            let expected = covered
+                .clone()
+                .filter(|&row| uncertain(row))
+                .fold(0u128, |bits, row| bits | (1 << (row - first)));
+            assert_eq!(bits, expected, "page {covered:?}");
+            if let Some(old) = previous {
+                assert!(reads
+                    .into_iter()
+                    .eq(covered.clone().filter(|row| !old.contains(row))));
+            }
+            previous = Some(covered);
+        }
+    }
+}

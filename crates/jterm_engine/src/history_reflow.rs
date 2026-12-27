@@ -1079,7 +1079,56 @@ pub(crate) fn process_history_viewport_budget() -> &'static Arc<RetainedBytesBud
 }
 
 #[derive(Default)]
-pub(crate) struct HistoryViewportCache(Option<CachedViewport>);
+pub(crate) struct HistoryViewportCache {
+    window: Option<CachedViewport>,
+    pub(crate) boundaries: ReferenceBoundaries,
+}
+
+// The layout is immutable for the lifetime of this cache. Keep a fixed
+// mask even if a large page could not be retained under the row budget.
+#[derive(Default)]
+pub(crate) struct ReferenceBoundaries {
+    range: Range<usize>,
+    uncertain: u128,
+}
+
+impl ReferenceBoundaries {
+    pub(crate) fn read(
+        &mut self,
+        mut range: Range<usize>,
+        mut is_uncertain: impl FnMut(usize) -> bool,
+    ) -> u128 {
+        // Any canvas overscan row outside this mask is always uncertain.
+        let width = u128::BITS as usize;
+        range.end = range.start + range.len().min(width);
+        let mut incoming = range.clone();
+        let mut bits = 0;
+        if range.len() == self.range.len() {
+            let shift = range.start.abs_diff(self.range.start);
+            if shift == 0 {
+                return self.uncertain;
+            }
+            if shift < range.len() {
+                if range.start > self.range.start {
+                    bits = self.uncertain >> shift;
+                    incoming.start = self.range.end;
+                } else {
+                    // Discard rows leaving the bottom before a later reverse scroll.
+                    bits = (self.uncertain << shift) & (u128::MAX >> (width - range.len()));
+                    incoming.end = self.range.start;
+                }
+            }
+        }
+        for index in incoming {
+            if is_uncertain(index) {
+                bits |= 1 << (index - range.start);
+            }
+        }
+        self.range = range;
+        self.uncertain = bits;
+        bits
+    }
+}
 
 #[cfg(test)]
 mod viewport_tests;
@@ -1160,7 +1209,7 @@ impl HistoryViewportCache {
     ) -> (Arc<[HistoryCopyRow]>, bool) {
         let first = range.start;
         let cached = self
-            .0
+            .window
             .as_mut()
             .filter(|window| window.first < range.end && first < window.first + window.rows.len());
         // A page jump needs its link table once. Build row summaries when a
@@ -1198,14 +1247,14 @@ impl HistoryViewportCache {
         let bytes = history_rows_retained_bytes(&rows);
         // A cache miss or a full budget leaves delivery available. The layout
         // owns at most one decoded window and releases it with its lease.
-        if let Some(window) = &mut self.0 {
+        if let Some(window) = &mut self.window {
             if window.lease.try_resize(bytes) {
                 window.first = first;
                 window.rows = Arc::clone(&rows);
                 window.links_cached = cache_links;
             }
         } else if let Some(lease) = budget.reserve(bytes) {
-            self.0 = Some(CachedViewport {
+            self.window = Some(CachedViewport {
                 first,
                 rows: Arc::clone(&rows),
                 links_cached: cache_links,

@@ -246,6 +246,9 @@ the original width and after a resize. See the [read and X11 measurements](../..
 For smaller scrolls, use
 `cargo run --release --locked --example history_operation_baseline -- --viewport-scroll`.
 The cache can reuse an unshared row list when moving up to eight rows.
+On equal-height scrolls the layout also reuses its 128-bit reference
+boundary mask for overlapping rows, even while a reader holds the old
+page. The extra canvas row stays uncertain until it enters the grid.
 The [scroll measurements](../../docs/benchmarks/history-navigation-20261227/README.md#small-viewport-scrolls)
 include both retained and released previous pages at three heights.
 

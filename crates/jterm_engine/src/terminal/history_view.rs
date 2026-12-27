@@ -8,6 +8,7 @@ use crate::{
     grid::ScrollbackContent,
     history_reflow::{
         process_history_viewport_budget, source_columns, HistoryAnchor, ProjectedHistoryRow,
+        ReferenceBoundaries,
     },
     retained_bytes::RetainedBytesBudget,
     RowClusters, TerminalCell,
@@ -887,17 +888,6 @@ impl Terminal {
         let edge = usize::from(matches!(text, HistoryPageText::Canvas) && limit == MAX_ROWS + 1);
         let end = self.projected_history_page_end(layout, first, limit - edge)?;
         let end = (end + edge).min(layout.len());
-        // HistoryPage::has_uncertain_reference_boundary conservatively rejects
-        // the overscan row beyond the mask, even on a fully wrapped line.
-        let uncertain_reference_rows = (first..end)
-            .take(u128::BITS as usize)
-            .enumerate()
-            .filter(|&(_, index)| {
-                layout
-                    .has_uncertain_reference_boundary(index)
-                    .unwrap_or_else(|| self.history[index].has_uncertain_reference_boundary())
-            })
-            .fold(0, |rows, (offset, _)| rows | (1 << offset));
         let reference_start_complete =
             first
                 .checked_sub(1)
@@ -911,7 +901,17 @@ impl Terminal {
             Some(projected) => reader.read_visible(projected),
             None => HistoryCopyRow::from_line(&self.history[index], &mut reader.decoded),
         };
-        let cache = use_cache.then(|| layout.viewport.lock().ok()).flatten();
+        let mut cache = use_cache.then(|| layout.viewport.lock().ok()).flatten();
+        let uncertain_reference_rows = cache
+            .as_deref_mut()
+            .map_or(&mut ReferenceBoundaries::default(), |cache| {
+                &mut cache.boundaries
+            })
+            .read(first..end, |index| {
+                layout
+                    .has_uncertain_reference_boundary(index)
+                    .unwrap_or_else(|| self.history[index].has_uncertain_reference_boundary())
+            });
         let (rows, cached_links) = if let Some(mut cache) = cache {
             let collect_links = self
                 .hyperlinks
@@ -2386,4 +2386,39 @@ fn projected_text_borrow_matches_native_page_at_branch_boundaries() {
             _ => {}
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn viewport_scroll_rechecks_the_canvas_overscan_row_when_it_enters_the_grid() {
+    let mut terminal = Terminal::new(3, 8).unwrap();
+    terminal.feed(&[b'\n'; 150]).unwrap();
+    for index in [0, 5, 126, 129, 136] {
+        let mut row = terminal.history[index].clone();
+        row.mark_uncertain_reference_boundary();
+        terminal.history.replace(index, row).unwrap();
+    }
+    let layout = terminal.history_layout_for_viewport().unwrap();
+    let capture = |first| {
+        terminal
+            .projected_history_canvas_rows(&layout, first, MAX_ROWS + 1)
+            .unwrap()
+    };
+    let initial = capture(0);
+    assert!(initial.has_uncertain_reference_boundary(MAX_ROWS));
+    for first in [1, 2, 1, 0, 7, 15, 23, 148, 0] {
+        let page = capture(first);
+        let fresh = terminal
+            .projected_history_page(&layout, first, MAX_ROWS)
+            .unwrap();
+        for row in 0..MAX_ROWS {
+            assert_eq!(
+                page.has_uncertain_reference_boundary(row),
+                fresh.has_uncertain_reference_boundary(row)
+            );
+        }
+        assert!(page.has_uncertain_reference_boundary(MAX_ROWS));
+    }
+    assert!(!capture(1).has_uncertain_reference_boundary(MAX_ROWS - 1));
+    assert!(initial.has_uncertain_reference_boundary(0));
 }
