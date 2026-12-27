@@ -48,11 +48,16 @@ deletions combined, with at most 1,048,576 line comparisons. It stores one
 one deletion and one insertion. For example, changing just the first and last
 lines of a 4096-line capture keeps all 4094 intervening lines as context.
 
-When the edit search runs out of budget, a Hunt–Szymanski LCS search can
-still align logs with many distinct lines. It first counts equal line pairs
-using an index of the later lines. Each occurrence counts separately, so
-128 copies of one line on each side use the full 16,384-pair budget. Up to
-that limit, the search processes each earlier line's matches in descending
+When the edit search runs out of budget, the next pass indexes the later
+lines and counts equal line pairs. It first tries to match every earlier
+line that occurs anywhere in the later output, in order. Success proves
+that the path is optimal, since the unmatched lines have no counterpart.
+This takes linear work even for thousands of identical messages.
+
+If that pass fails, a Hunt–Szymanski LCS search handles up to 16,384
+matching pairs. Each occurrence counts separately, so 128 copies of one
+line on each side use the full pair budget. The search processes each
+earlier line's matches in descending
 order, keeping the earliest possible ending position for each subsequence
 length. It releases the index before allocating the path table, which uses
 at most 96 KiB (three `u16` values per pair). No matching pairs means an
@@ -60,9 +65,28 @@ exact replacement of the whole middle.
 
 For example, if every third line starting at line one changes in a 4096-line
 log with unique step numbers, the report keeps 2730 unchanged lines and
-shows 1366 removals and 1366 additions. If the pair count exceeds the budget,
-the comparison keeps the common prefix and suffix and shows the entire middle
-as removed and added with a coarse-alignment notice.
+shows 1366 removals and 1366 additions.
+
+### Repeated and reordered lines
+
+Above the pair budget, the comparison saves one bit-parallel LCS column
+every 64 columns. It then rebuilds one strip at a time in display order.
+Both passes use the same recurrence and deletion-first tie rule as the
+small matrix. Each distinct line stores only its nonzero mask words.
+The total number of mask entries cannot exceed the earlier line count.
+
+At 4096 lines per side, 65 working columns and 64 checkpoints take 64.5 KiB.
+The two passes apply at most 1,048,576 nonzero mask words and LCS recurrence
+updates combined, excluding buffer clearing and checkpoint copies.
+This covers every admitted pair of snapshots. A guard keeps the coarse
+comparison notice available if a future change raises the input limits
+without increasing the work allowance.
+
+For example, swapping two runs of 2048 identical lines retains one run as
+context. The report shows 2048 removals and 2048 additions. The previous
+coarse alignment counted all 4096 lines on each side as changed.
+
+### Rendering
 
 The edit script uses one byte per operation, at most 8 KiB. It references the
 original line arrays in order. Counts cover both bounded inputs even when
@@ -82,6 +106,8 @@ cargo test --locked --lib output_compare
 
 Coverage includes inserted lines, repeated/reordered content, reconstruction of
 both sources, empty output, CRLF/final-newline differences, Unicode, upstream
-truncation, input limits, coarse fallback, and expansion by control characters.
-Both large-input paths are checked against dense LCS lengths and both source texts
-for every pair of binary line sequences through length five.
+truncation, input limits, the work guard, and expansion by control characters.
+All three large-input paths are checked against dense LCS lengths and both
+source texts for every pair of binary line sequences through length five.
+Additional tests compare the exact edit order across 64-bit word and strip
+boundaries and exercise a full 4096-line reversal of two repeated runs.

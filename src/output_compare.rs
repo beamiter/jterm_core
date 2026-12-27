@@ -8,7 +8,8 @@
 pub const MAX_INPUT_BYTES: usize = 256 * 1024;
 /// Maximum physical lines examined from either snapshot.
 pub const MAX_INPUT_LINES: usize = 4096;
-/// Maximum logical cells for dense alignment and comparisons for Myers search.
+/// Maximum logical cells for dense alignment, comparisons for Myers search,
+/// or mask and LCS word operations for checkpointed alignment.
 pub const MAX_ALIGNMENT_CELLS: usize = 1024 * 1024;
 /// Maximum insertions plus deletions tried when the full matrix would be too large.
 const MAX_SPARSE_EDITS: usize = 128;
@@ -188,12 +189,37 @@ fn align_pairs(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
     for line in old {
         let (head, count) = lists.get(line).copied().unwrap_or((NONE, 0));
         pairs += usize::from(count);
-        if pairs > MAX_MATCH_PAIRS {
-            return false;
-        }
         starts.push(head);
     }
     drop(lists);
+
+    // When only the log messages change, all old lines that occur at all
+    // in the new log may still occur in order. Matching every such line
+    // reaches an upper bound on the LCS, regardless of duplicate counts.
+    // Discard the trial path if even one of them cannot be placed.
+    let prefix = edits.len();
+    let mut j = 0;
+    let ordered = starts.iter().zip(old).all(|(&head, &line)| {
+        if head == NONE {
+            edits.push(Kind::Removed);
+            return true;
+        }
+        let Some(skip) = new[j..].iter().position(|&other| other == line) else {
+            return false;
+        };
+        edits.extend(std::iter::repeat_n(Kind::Added, skip));
+        edits.push(Kind::Same);
+        j += skip + 1;
+        true
+    });
+    if ordered {
+        edits.extend(std::iter::repeat_n(Kind::Added, new.len() - j));
+        return true;
+    }
+    edits.truncate(prefix);
+    if pairs > MAX_MATCH_PAIRS {
+        return false;
+    }
 
     // tails[k] points at the smallest later index ending a subsequence of
     // length k + 1. Descending positions prevent reusing an earlier line.
@@ -278,24 +304,42 @@ fn align_dense(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) {
         } else {
             first[line] * words
         };
-        // Allison-Dix recurrence for all 64 positions in a word. Subtracting
-        // (previous << 1 | 1) selects the first possible match after each
-        // previous increase. Carry both the shift and subtraction across words.
-        let mut shift = 1;
-        let mut borrow = false;
-        for w in 0..words {
-            let previous = bits[column + words + w];
-            let x = previous | bits[mask + w];
-            let y = (previous << 1) | shift;
-            shift = previous >> 63;
-            let (diff, b1) = x.overflowing_sub(y);
-            let (diff, b2) = diff.overflowing_sub(u64::from(borrow));
-            borrow = b1 || b2;
-            bits[column + w] = x & !diff;
-        }
+        update_column(&mut bits, column, mask, words);
     }
+    let i = trace_columns(old, new, &bits, words, 0, edits);
+    edits.extend(std::iter::repeat_n(Kind::Removed, old.len() - i));
+}
 
-    let (mut i, mut j) = (0, 0);
+// The match mask may occupy the destination column itself.
+fn update_column(bits: &mut [u64], column: usize, mask: usize, words: usize) {
+    // Allison-Dix recurrence for all 64 positions in a word. Subtracting
+    // (previous << 1 | 1) selects the first possible match after each
+    // previous increase. Carry both the shift and subtraction across words.
+    let mut shift = 1;
+    let mut borrow = false;
+    for w in 0..words {
+        let previous = bits[column + words + w];
+        let x = previous | bits[mask + w];
+        let y = (previous << 1) | shift;
+        shift = previous >> 63;
+        let (diff, b1) = x.overflowing_sub(y);
+        let (diff, b2) = diff.overflowing_sub(u64::from(borrow));
+        borrow = b1 || b2;
+        bits[column + w] = x & !diff;
+    }
+}
+
+// Stop at the right edge of a strip. Deletions there depend on the first
+// column of the next strip, so carry the old-line index into the next call.
+fn trace_columns(
+    old: &[&str],
+    new: &[&str],
+    bits: &[u64],
+    words: usize,
+    mut i: usize,
+    edits: &mut Vec<Kind>,
+) -> usize {
+    let mut j = 0;
     while i < old.len() && j < new.len() {
         let k = old.len() - 1 - i;
         if old[i] == new[j] {
@@ -310,8 +354,96 @@ fn align_dense(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) {
             i += 1;
         }
     }
-    edits.extend(std::iter::repeat_n(Kind::Removed, old.len() - i));
+
     edits.extend(std::iter::repeat_n(Kind::Added, new.len() - j));
+    i
+}
+
+// Repeated log lines can exhaust both sparse searches. Keep a suffix LCS
+// checkpoint every 64 columns, then replay each strip in display order.
+// This bounds the trace to 65 working columns and at most 64 checkpoints.
+fn align_repeated(old: &[&str], new: &[&str], edits: &mut Vec<Kind>) -> bool {
+    const STRIP: usize = 64;
+    const NONE: u16 = u16::MAX;
+    let words = old.len().div_ceil(64);
+    // Two passes, each with at most one mask word and one LCS update per
+    // 64 old lines. Check the work limit before appending any edits.
+    if 4 * words * new.len() > MAX_ALIGNMENT_CELLS {
+        return false;
+    }
+
+    // Store only nonzero mask words. A line repeated 4096 times needs
+    // 64 entries, and all lists together have at most old.len() entries.
+    struct Mask {
+        word: u16,
+        bits: u64,
+        next: u16,
+    }
+    let mut masks: Vec<Mask> = Vec::with_capacity(old.len());
+    let mut heads = std::collections::HashMap::new();
+    for (k, &line) in old.iter().rev().enumerate() {
+        let head = heads.entry(line).or_insert(NONE);
+        let word = (k / 64) as u16;
+        if *head == NONE || masks[*head as usize].word != word {
+            masks.push(Mask {
+                word,
+                bits: 0,
+                next: *head,
+            });
+            *head = (masks.len() - 1) as u16;
+        }
+        masks[*head as usize].bits |= 1 << (k % 64);
+    }
+    let columns: Vec<_> = new
+        .iter()
+        .map(|line| heads.get(line).copied().unwrap_or(NONE))
+        .collect();
+    drop(heads);
+
+    let mut bits = vec![0u64; (STRIP + 1) * words];
+    let mut checkpoints = vec![0u64; new.len().div_ceil(STRIP) * words];
+    let fill = |bits: &mut [u64], strip: &[u16], right: &[u64]| {
+        let end = strip.len() * words;
+        bits[..end].fill(0);
+        bits[end..end + words].copy_from_slice(right);
+        for (j, &head) in strip.iter().enumerate().rev() {
+            let column = j * words;
+            let mut id = head;
+            while let Some(mask) = masks.get(id as usize) {
+                bits[column + mask.word as usize] = mask.bits;
+                id = mask.next;
+            }
+            update_column(bits, column, column, words);
+        }
+    };
+
+    // The final strip has an empty suffix. Earlier strips inherit the
+    // first column of the strip immediately to their right.
+    for (index, strip) in columns.chunks(STRIP).enumerate().skip(1).rev() {
+        let right = index * words;
+        fill(&mut bits, strip, &checkpoints[right..right + words]);
+        checkpoints[right - words..right].copy_from_slice(&bits[..words]);
+    }
+    let mut i = 0;
+    for (index, strip) in columns.chunks(STRIP).enumerate() {
+        let start = index * STRIP;
+        if i == old.len() {
+            edits.extend(std::iter::repeat_n(Kind::Added, new.len() - start));
+            return true;
+        }
+        let right = index * words;
+        fill(&mut bits, strip, &checkpoints[right..right + words]);
+        i = trace_columns(
+            old,
+            &new[start..start + strip.len()],
+            &bits,
+            words,
+            i,
+            edits,
+        );
+    }
+    edits.extend(std::iter::repeat_n(Kind::Removed, old.len() - i));
+    true
 }
 
 fn align(before: &[&str], after: &[&str]) -> (Vec<Kind>, bool) {
@@ -339,7 +471,10 @@ fn align(before: &[&str], after: &[&str]) -> (Vec<Kind>, bool) {
         edits.extend(std::iter::repeat_n(Kind::Removed, old.len()));
     } else if (old.len() + 1) * (new.len() + 1) <= MAX_ALIGNMENT_CELLS {
         align_dense(old, new, &mut edits);
-    } else if !align_sparse(old, new, &mut edits) && !align_pairs(old, new, &mut edits) {
+    } else if !align_sparse(old, new, &mut edits)
+        && !align_pairs(old, new, &mut edits)
+        && !align_repeated(old, new, &mut edits)
+    {
         // Preserve every bounded line, with an explicit non-minimal alignment
         // notice. Common prefix/suffix still provide useful surrounding context.
         alignment_limited = true;
@@ -474,7 +609,8 @@ impl ReportWriter {
 /// The common prefix/suffix is found in linear time. The middle is aligned by
 /// LCS within a fixed cell budget. Larger middles get a bounded shortest-edit
 /// search, then an exact search over a bounded number of matching line
-/// pairs before falling back to marked coarse edits.
+/// pairs. Highly repetitive output uses a bounded, checkpointed bit-parallel
+/// search before falling back to marked coarse edits.
 /// All limits apply before expensive alignment or expanded display allocation.
 pub fn compare(before: OutputSnapshot<'_>, after: OutputSnapshot<'_>) -> OutputComparison {
     let before = bounded_lines(before);
@@ -707,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn sparse_and_pair_alignments_match_dense_lcs_and_reconstruct_both_inputs() {
+    fn large_input_algorithms_match_dense_lcs_and_reconstruct_both_inputs() {
         // All binary sequences through length five, including repeated,
         // shifted and reordered lines. Optimal scripts need not be unique.
         let inputs: Vec<Vec<_>> = (1..64u32)
@@ -720,7 +856,7 @@ mod tests {
         for old in &inputs {
             for new in &inputs {
                 let (dense, _) = align(old, new);
-                for search in [align_sparse, align_pairs] {
+                for search in [align_sparse, align_pairs, align_repeated] {
                     let mut sparse = Vec::new();
                     assert!(search(old, new, &mut sparse));
                     let matches = |edits: &[Kind]| {
@@ -743,16 +879,21 @@ mod tests {
 
     #[test]
     fn pair_limit_is_inclusive_and_failure_preserves_prefix() {
-        let old = vec!["x"; 128];
-        let mut new = vec!["x"; MAX_MATCH_PAIRS / old.len()];
-        let mut edits = vec![Kind::Removed];
+        // More old copies than new ones prevent the linear shortcut.
+        let mut old = vec!["x"; 256];
+        let new = vec!["x"; MAX_MATCH_PAIRS / old.len()];
+        let mut edits = vec![Kind::Added];
         assert!(align_pairs(&old, &new, &mut edits));
-        assert!(edits[0] == Kind::Removed);
-        assert_eq!(edits.len(), 129);
-        assert!(edits[1..].iter().all(|e| *e == Kind::Same));
-        new.push("x");
+        assert!(edits[0] == Kind::Added);
+        assert_eq!(edits.len(), old.len() + 1);
+        assert_eq!(
+            edits.iter().filter(|e| **e == Kind::Same).count(),
+            new.len()
+        );
+        let prefix = edits.clone();
+        old.push("x");
         assert!(!align_pairs(&old, &new, &mut edits));
-        assert_eq!(edits.len(), 129);
+        assert!(edits == prefix);
     }
 
     #[test]
@@ -792,15 +933,70 @@ mod tests {
     }
 
     #[test]
-    fn repetitive_large_middle_uses_explicit_bounded_fallback() {
+    fn repetitive_large_middle_preserves_the_moved_run() {
         let before = format!("start\n{}{}end\n", "old\n".repeat(1024), "x\n".repeat(1024));
         let after = format!("start\n{}{}end\n", "x\n".repeat(1024), "new\n".repeat(1024));
         let report = compare(snapshot(&before), snapshot(&after));
-        assert!(report.alignment_limited);
-        assert_eq!((report.added_lines, report.removed_lines), (2048, 2048));
-        assert_eq!(report.unchanged_lines, 2);
-        assert!(report.text.contains("not a minimal edit distance"));
-        assert!(report.text.len() <= MAX_RENDER_BYTES);
+        assert!(report.is_complete());
+        assert_eq!((report.added_lines, report.removed_lines), (1024, 1024));
+        assert_eq!(report.unchanged_lines, 1026);
+        assert!(report.text.contains(&" x\n".repeat(1024)));
+        assert!(!report.text.contains("Coarse comparison"));
+    }
+
+    #[test]
+    fn reordered_repetitions_use_exact_alignment_at_the_full_limit() {
+        // Reordering excludes the in-order shortcut. Every pair of runs
+        // would exceed the pair budget on its own.
+        let run = MAX_INPUT_LINES / 2;
+        let a = "甲\n".repeat(run);
+        let b = "乙\n".repeat(run);
+        let before = format!("{a}{b}");
+        let after = format!("{b}{a}");
+        let report = compare(snapshot(&before), snapshot(&after));
+        assert!(report.is_complete());
+        assert_eq!(report.unchanged_lines, run);
+        assert_eq!((report.added_lines, report.removed_lines), (run, run));
+        assert!(report.text.ends_with(&format!(
+            "{}{}{}",
+            "-甲\n".repeat(run),
+            " 乙\n".repeat(run),
+            "+甲\n".repeat(run),
+        )));
+    }
+
+    #[test]
+    fn checkpoints_match_dense_ties_across_partial_words_and_strips() {
+        let mut state = 13u32;
+        let mut lines = |n| {
+            (0..n)
+                .map(|_| {
+                    state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+                    ["abc", "ß", "界", "a", "又"][(state as usize >> 16) % 5]
+                })
+                .collect::<Vec<_>>()
+        };
+        for m in [1, 63, 64, 65, 127, 128, 129, 513] {
+            let old = lines(m);
+            for n in [1, 63, 64, 65, 127, 128, 129, 513] {
+                let new = lines(n);
+                let mut expected = vec![Kind::Same];
+                let mut actual = expected.clone();
+                align_dense(&old, &new, &mut expected);
+                assert!(align_repeated(&old, &new, &mut actual));
+                assert!(actual == expected, "old={m} new={n}");
+            }
+        }
+    }
+
+    #[test]
+    fn excessive_checkpoint_work_leaves_the_prefix_untouched() {
+        // Exercise the guard directly. Public snapshots stop at 4096 lines.
+        let old = vec!["a"; MAX_INPUT_LINES];
+        let new = vec!["a"; MAX_INPUT_LINES + 1];
+        let mut edits = vec![Kind::Same];
+        assert!(!align_repeated(&old, &new, &mut edits));
+        assert!(edits == [Kind::Same]);
     }
 
     #[test]
