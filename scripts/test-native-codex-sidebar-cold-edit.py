@@ -332,9 +332,30 @@ class SidebarDisplayTests(unittest.TestCase):
             mock.call("wtype", "-s", "250", "-M", "ctrl", "-M", "shift", "-k", "t",
                       "-m", "shift", "-m", "ctrl", "-s", "50")])
 
+    def test_sidebar_chords_use_one_wayland_device_and_release_ctrl_before_the_suffix(self):
+        desktop = mock.Mock(spec=sidebar.WaylandWindow)
+        with mock.patch.object(sidebar.time, "sleep") as pause:
+            sidebar.sidebar_chord(desktop, "t", .25)
+            sidebar.sidebar_chord(desktop, "c", .2)
+        desktop.key.assert_not_called()
+        self.assertEqual(desktop.command.call_args_list, [
+            mock.call("wtype", "-s", "250", "-M", "ctrl", "-k", "x", "-m", "ctrl",
+                      "-s", delay, "-k", key, "-s", "50")
+            for delay, key in (("250", "t"), ("200", "c"))
+        ])
+        self.assertEqual(pause.call_args_list, [mock.call(.25), mock.call(.2)])
+
+    def test_x11_sidebar_chord_keeps_both_key_delays(self):
+        desktop = mock.Mock(spec=sidebar.NativeWindow)
+        with mock.patch.object(sidebar.time, "sleep") as pause:
+            sidebar.sidebar_chord(desktop, "t", .25)
+        self.assertEqual(desktop.key.call_args_list, [mock.call("ctrl+x"), mock.call("t")])
+        self.assertEqual(pause.call_args_list, [mock.call(.25), mock.call(.25)])
+
     def test_wayland_file_cases_start_one_private_desktop_for_all_requested_hosts(self):
         tool = Path("/usr/bin/true").resolve()
-        for option in ("--enter-files", "--cold-edit-files", "--collection", "--merge-excerpts"):
+        for option in ("--enter-files", "--cold-edit-files", "--collection", "--merge-excerpts",
+                       "--html-preview"):
             with self.subTest(option=option), tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp).resolve() / "evidence"
                 args = ["sidebar", "--output", str(output), "--backend", "wayland", option,

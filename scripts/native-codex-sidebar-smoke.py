@@ -740,6 +740,20 @@ def native_window(app, env, output, backend, size=WINDOW_SIZE, pointer_client=No
     return NativeWindow(app, env, output, size)
 
 
+def sidebar_chord(desktop, key, delay):
+    """Keep Ctrl+X and its unmodified suffix on the same virtual keyboard."""
+    if isinstance(desktop, WaylandWindow):
+        # Sway can send focus out/in when a new wtype device takes over.
+        # With DEC 1004 enabled, that cancels the pending prefix in Codex.
+        desktop.command("wtype", "-s", "250", "-M", "ctrl", "-k", "x", "-m", "ctrl",
+                        "-s", str(round(delay * 1000)), "-k", key, "-s", "50")
+    else:
+        desktop.key("ctrl+x")
+        time.sleep(delay)
+        desktop.key(key)
+    time.sleep(delay)
+
+
 def read_clipboard(desktop):
     # wl-paste normally appends a newline. Exact exports include their own
     # delimiters, so compare the bytes the app actually published.
@@ -1775,11 +1789,11 @@ def check_collection(desktop, source, page, link, vim, system, first_tab, *, hov
     gesture("l")
     wait_for(lambda: clipboard() == page_reference, "active collection", app, timeout=5)
     sentinel()
-    for field, keys in (("search", ["F3"]),
-                        ("composer", ["Escape", "ctrl+x", "c"])):
-        for key in keys:
-            desktop.key(key)
-            time.sleep(.2)
+    for field, key in (("search", "F3"), ("composer", "Escape")):
+        desktop.key(key)
+        time.sleep(.2)
+        if field == "composer":
+            sidebar_chord(desktop, "c", .2)
         desktop.type(COLLECTION_DIGITS + "linwgauz", delay="100")
         time.sleep(.4)
         desktop.screenshot("collection-" + field)
@@ -1896,7 +1910,8 @@ def check_enter_files(desktop, source, page, vim, system):
     for index, (path, moves) in enumerate(((source, ("Down", "Down")), (page, ("Up",))), 1):
         # The first chooser starts at New side chat. The second keeps the
         # selected Rust file, immediately below the TSX file.
-        for key in ("ctrl+x", "t", *moves):
+        sidebar_chord(desktop, "t", .25)
+        for key in moves:
             desktop.key(key)
             time.sleep(.25)
         desktop.screenshot(f"chooser-{index}")
@@ -2003,7 +2018,8 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     original = source.read_bytes()
     if vim.exists() or system.exists() or active_file_tab(desktop, "cold-initial"):
         raise RuntimeError("Cold chooser started with a file tab or launch")
-    for key in ("ctrl+x", "t", "Down", "Down"):
+    sidebar_chord(desktop, "t", .25)
+    for key in ("Down", "Down"):
         desktop.key(key)
         time.sleep(.25)
     desktop.screenshot("cold-chooser")
@@ -2025,9 +2041,9 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     if cli_identity(pid_file, codex) != before:
         raise RuntimeError("Codex CLI or PTY changed after editor exit")
     # A real ordinary e key must reach the composer, not dispatch to Vim.
-    for key in ("Escape", "ctrl+x", "c"):
-        desktop.key(key)
-        time.sleep(.2)
+    desktop.key("Escape")
+    time.sleep(.2)
+    sidebar_chord(desktop, "c", .2)
     desktop.key("e")
     desktop.type(COLD_EDIT_PROMPT[1:], delay="60")
     # Wait for Codex's paste-burst timer to settle before a single Return.
@@ -2286,10 +2302,11 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             wait_for(lambda: file_links(desktop, "resumed"), "resumed Codex session", app)
             # Keep the preview visible. The same keys must remain ordinary text
             # in both the sidebar search and the main conversation composer.
-            for field, shortcut in (("search", ["F3"]), ("composer", ["Escape", "ctrl+x", "c"])):
-                for key in shortcut:
-                    desktop.key(key)
-                    time.sleep(.15)
+            for field, key in (("search", "F3"), ("composer", "Escape")):
+                desktop.key(key)
+                time.sleep(.15)
+                if field == "composer":
+                    sidebar_chord(desktop, "c", .15)
                 desktop.type("efovtsbdy", delay="100")
                 time.sleep(.5)
                 desktop.screenshot(field)
