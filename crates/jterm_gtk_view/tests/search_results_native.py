@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Exercise large GTK search results with the mouse, keyboard and AT-SPI.
+
+From crates/jterm_gtk_view, run
+    /usr/bin/python3 tests/search_results_native.py /path/to/anvil /path/to/forge
+
+Supply one or both built GUI binaries. On Linux this needs Xvfb, xvfb-run,
+xauth, dbus-run-session, xdotool, xclip, python3-gi, gir1.2-atspi-2.0 and
+at-spi2-core. Each run owns an isolated X11 server, D-Bus, session host and
+temporary home. Missing prerequisites exit 77 with a SKIP message. A broken
+app or interaction exits nonzero and prints the relevant fixture log.
+"""
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROW = 'needle-{index:04d} diagnostic: preparing file #{index} · 项目 Ubuntu build arch-x64'
+SHELL = r"""#!/usr/bin/python3
+from pathlib import Path
+
+root = Path(__file__).parent
+prompt = '\x1b]133;A\x07history> \x1b]133;B\x07'
+command = input(prompt)
+print(f'\x1b]133;C;id=test;cmdline_url={command};cwd_url=%2Fwork%2FSample\x07')
+for index in range(850):
+    print(ROW_TEMPLATE.format(index=index))
+print('\x1b]133;D;0;id=test\x07' + prompt, end='', flush=True)
+(root / 'done').touch()
+(root / 'receipt').write_text(input())
+input()
+""".replace('ROW_TEMPLATE', repr(ROW))
+
+
+def skip(message):
+    print(f'SKIP search results: {message}', file=sys.stderr)
+    raise SystemExit(77)
+
+
+@contextmanager
+def private_host(binary, wait_for):
+    # Reap the session host instead of letting the GUI start a detached one.
+    # A short private path keeps the Unix socket inside this temporary tree.
+    with tempfile.TemporaryDirectory(prefix='gtk-find-', dir='/tmp') as state:
+        env = dict(os.environ, JTERM_WORKSPACE_STATE_DIR=state)
+        endpoint = Path(state) / 'run/host.sock'
+        with subprocess.Popen([binary, '--jterm-session-host'], env=env, cwd=state,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL) as host:
+            def ready():
+                if host.poll() is not None:
+                    raise RuntimeError(f'Session host exited with {host.returncode}')
+                return endpoint.is_socket()
+
+            try:
+                wait_for('private session host', ready)
+                yield env
+            finally:
+                host.terminate()
+                try:
+                    host.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    host.kill()
+
+
+def exercise(binary):
+    from native import Atspi, GLib, accessible_text, application_nodes, start_accessibility, wait_for
+    from native_jsh import application, send, shared_screen, window_for, xdotool
+
+    binary = Path(binary)
+    root = Path.home()
+    try:
+        start_accessibility()
+    except GLib.Error as error:
+        skip(f'AT-SPI bus unavailable ({error})')
+    shell = root / 'fixture'
+    shell.write_text(SHELL)
+    shell.chmod(0o700)
+    config = root / f'{binary.name}.toml'
+    config.write_text(f'shell = {json.dumps(str(shell))}\nterminal_mode = "block"\n'
+                      'sidebar_visible = false\nagent_workspace_enabled = false\n'
+                      'eva_companion_enabled = false\njsh_update_check = "never"\n')
+    config.chmod(0o600)
+    with private_host(binary, wait_for) as env, \
+            application(binary, config, env, root / 'app.log', restore=False) as process:
+        pid = process.pid
+        window = window_for(pid)
+
+        def key(*keys):
+            xdotool('key', '--clearmodifiers', *keys)
+
+        def shown():
+            return (n for n in application_nodes(pid)
+                    if n.get_state_set().contains(Atspi.StateType.SHOWING))
+
+        def focused_entry():
+            return next((n for n in shown() if n.get_role() == Atspi.Role.ENTRY
+                         and n.get_state_set().contains(Atspi.StateType.FOCUSED)), None)
+
+        def bounds(node):
+            return node.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+
+        def open_button(index):
+            needle = f'needle-{index:04d} '
+            return next((n for n in shown() if n.get_role() == Atspi.Role.PUSH_BUTTON
+                         and needle in n.get_name()), None)
+
+        def bookmark(index, active):
+            button = open_button(index)
+            if not button:
+                return None
+            row = bounds(button)
+            action = 'Remove bookmark' if active else 'Bookmark this block'
+            for node in shown():
+                if node.get_role() != Atspi.Role.TOGGLE_BUTTON or not node.get_name().startswith(action):
+                    continue
+                mark = bounds(node)
+                if row.y <= mark.y + mark.height / 2 < row.y + row.height:
+                    return node
+            return None
+
+        def point(node, click=False):
+            area = bounds(node)
+            if min(area.width, area.height) <= 0:
+                raise AssertionError(f'No clickable area for {node.get_name()!r}')
+            xdotool('mousemove', '--window', window, str(area.x + area.width // 2),
+                    str(area.y + area.height // 2))
+            if click:
+                xdotool('click', '1')
+
+        def copy(index):
+            expected = ROW.format(index=index).encode()
+            key('ctrl+shift+c')
+            wait_for(f'clipboard line {index}', lambda: subprocess.run(
+                ['xclip', '-selection', 'clipboard', '-o'], capture_output=True, timeout=3
+            ).stdout == expected)
+
+        xdotool('windowsize', '--sync', window, '1200', '720')
+        wait_for('fixture prompt', lambda: 'history> ' in accessible_text(shared_screen(pid)))
+        send('fixture')
+        wait_for('completed fixture', (root / 'done').exists)
+        key('ctrl+shift+g')
+        entry = wait_for('search query focus', focused_entry)
+        status = wait_for('result count', lambda: next((n for n in shown()
+                          if n.get_role() == Atspi.Role.STATUS_BAR and n.get_text_iface()), None))
+
+        def search(query, count):
+            key('ctrl+a')
+            xdotool('type', '--clearmodifiers', '--delay', '2', '--', query)
+            start = time.monotonic()
+            wait_for(f'{count} results for {query!r}', lambda:
+                     f'1 of {count} ' in (accessible_text(status) or status.get_name()))
+            unit = 'result' if count == 1 else 'results'
+            print(f'{binary.name}: {count} {unit} after {(time.monotonic() - start) * 1000:.0f} ms')
+
+        search('needle', 500)
+        key('ctrl+End')
+        # Hover over another row while the keyboard selection is at the end.
+        # GTK single-click activation would steal the selection on hover.
+        point(wait_for('penultimate row', lambda: open_button(498)))
+        copy(499)
+        search('needle-0009', 1)
+        copy(9)
+        search('needle', 500)
+        key('ctrl+End')
+        point(wait_for('penultimate bookmark', lambda: bookmark(498, False)), click=True)
+        wait_for('bookmark updated its sibling', lambda: bookmark(499, True))
+        wait_for('query focus after bookmark', focused_entry)
+        key('ctrl+Home')
+        wait_for('first page sees the same bookmark', lambda: bookmark(1, True))
+        key('ctrl+shift+b')
+        wait_for('keyboard bookmark removal', lambda: bookmark(1, False))
+        key('ctrl+End')
+        wait_for('last page sees removal', lambda: bookmark(498, False))
+        copy(499)
+        if accessible_text(entry) != 'needle':
+            raise AssertionError(f'Query changed to {accessible_text(entry)!r}')
+        point(wait_for('jump to another row', lambda: open_button(498)), click=True)
+        wait_for('focus restored to terminal', lambda: shared_screen(pid))
+        send('deliberate')
+        receipt = root / 'receipt'
+        wait_for('deliberate input', lambda: receipt.exists() and receipt.stat().st_size)
+        if receipt.read_bytes() != b'deliberate':
+            raise AssertionError(f'Unexpected PTY input {receipt.read_bytes()!r}')
+        print(f'{binary.name}: 500 results, repeated jumps, exact copy, bookmark sync and PTY passed')
+
+
+@contextmanager
+def private_home():
+    root = Path(tempfile.mkdtemp(prefix='gtk-results-', dir='/tmp'))
+    try:
+        yield root
+    finally:
+        # Some desktops start a document portal even for private D-Bus
+        # sessions. Its FUSE mount can briefly outlive dbus-run-session.
+        deadline = time.monotonic() + 5
+        while any(row.split()[4].startswith(f'{root}/') for row in
+                  Path('/proc/self/mountinfo').read_text().splitlines()):
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f'Cannot safely remove {root} while a mount is active')
+            time.sleep(0.05)
+        shutil.rmtree(root)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binaries', nargs='+', type=Path)
+    args = parser.parse_args()
+    binaries = [path.absolute() for path in args.binaries]
+    for binary in binaries:
+        if binary.name not in ('anvil', 'forge') or not (binary.is_file() and os.access(binary, os.X_OK)):
+            parser.error(f'Expected an executable named anvil or forge, got {binary}')
+    tools = ('Xvfb', 'xvfb-run', 'xauth', 'dbus-run-session', 'xdotool', 'xclip')
+    missing = [tool for tool in tools if not shutil.which(tool)]
+    if missing:
+        skip('missing ' + ', '.join(missing))
+    try:
+        import gi
+        gi.require_version('Atspi', '2.0')
+    except (ImportError, ValueError) as error:
+        skip(f'Python AT-SPI bindings unavailable ({error})')
+    for binary in binaries:
+        with private_home() as tmp:
+            env = {k: v for k, v in os.environ.items() if not k.startswith(
+                ('ANVIL_', 'FORGE_', 'JSH_', 'JTERM_', 'BASH_ENV', 'AT_SPI_', 'DBUS_',
+                 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'PYTHONPATH'))}
+            for key in ('HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME',
+                        'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR'):
+                path = tmp / key
+                path.mkdir(mode=0o700)
+                env[key] = str(path)
+            env.update(LC_ALL='C.UTF-8', GDK_BACKEND='x11', GSK_RENDERER='cairo', GTK_A11Y='atspi',
+                       GDK_DEBUG='no-portals', ADW_DISABLE_PORTAL='1',
+                       GTK_IM_MODULE='simple', GSETTINGS_BACKEND='memory', GIO_USE_VFS='local')
+            result = subprocess.run([
+                'xvfb-run', '-a', '-s', '-screen 0 1600x900x24 -nolisten tcp -noreset',
+                'dbus-run-session', '--', sys.executable, '-B', '-s', '-u', '-c',
+                'import sys, search_results_native as test; test.exercise(sys.argv[1])', binary,
+            ], cwd=Path(__file__).resolve().parent, env=env)
+            if result.returncode:
+                raise SystemExit(result.returncode)
+
+
+if __name__ == '__main__':
+    main()

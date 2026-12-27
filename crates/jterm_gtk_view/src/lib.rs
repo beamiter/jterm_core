@@ -37,6 +37,7 @@ mod runtime_observer;
 mod observer;
 mod text_link;
 mod selection;
+pub mod search_results;
 mod terminal_find;
 mod transcript;
 mod view;
