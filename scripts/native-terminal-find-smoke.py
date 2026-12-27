@@ -9,12 +9,15 @@ import argparse
 from importlib import import_module
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import time
 
 
 QUERY = 'hit814z'
 PREFIX = 'target '
 JOIN = ' twice '
+HITS = ('Hit814z', 'HiT814z', 'HIT814Z', 'hit814Z', 'Hit814Z')
 # The newest match appears near the bottom of the live viewport. The other
 # three force jumps into history. The second row has two independent hits.
 DISTANCES = (895, 643, 387, 6)
@@ -75,9 +78,17 @@ class FindTest:
         for i, distance in enumerate(DISTANCES)
     }
 
-    def __init__(self, app, output):
+    def __init__(self, app, output, actions=False, partial=False):
         self.app = app
         self.output = output
+        self.actions = actions
+        self.partial = partial
+        if actions:
+            first, left, right, third, last = HITS
+            self.labels = {
+                distance: PREFIX + text + ' 完成'
+                for distance, text in zip(DISTANCES, (first, left + JOIN + right, third, last))
+            }
 
     def check(self, result, capture, decode, _rows, xdo):
         result.update(scope='terminal-find', full_cli_reading_suite=False,
@@ -172,6 +183,8 @@ class FindTest:
         settle('previous-after-append', 0, keys=(prev,))
         settle('burst', 2, keys=('F3', 'F3', 'F3'))
 
+        if self.actions:
+            self.check_actions(report, settle, capture, xdo)
         xdo('key', '--clearmodifiers', 'Escape')
         time.sleep(.3)
         assert not read(), 'Find dismissal leaked to the child'
@@ -183,6 +196,85 @@ class FindTest:
         report['status'] = 'pass'
         return True
 
+    def check_actions(self, report, settle, capture, xdo):
+        # xdotool runs xclip under the same isolated environment and
+        # display as the keyboard driver. Never read a caller's clipboard.
+        copies = report['copies'] = []
+        report['batch_expectation'] = 'unchanged' if self.partial else 'complete'
+        targets = report['targets']
+        rows = ['▀' * 14 + f' ROW {number:04d} ' + self.labels[distance]
+                for number, distance in zip(targets, DISTANCES)]
+
+        def hold(modifier, key):
+            xdo('keydown', modifier)
+            xdo('keydown', key)
+            time.sleep(.15)
+            xdo('keyup', modifier)
+            time.sleep(1.05)
+            xdo('keyup', key)
+
+        def copy(chord, expected, held=False, withheld=None):
+            if held:
+                hold(*chord.split('+'))
+            else:
+                xdo('key', '--clearmodifiers', chord)
+            entry = {'chord': chord, 'held': held, 'expected': expected}
+            copies.append(entry)
+            if withheld:
+                # The sole prior clipboard value is a known matching row.
+                # Require the following keys to take effect before checking
+                # that a partial batch left this clipboard unchanged.
+                entry['withheld'] = True
+                settle('partial-' + withheld, 2, keys=('F3',))
+                settle('partial-back-' + withheld, 1, 1, ('shift+F3',))
+
+            def copied():
+                try:
+                    out = xdo('exec', '--sync', 'xclip', '-selection', 'clipboard', '-o')
+                except subprocess.CalledProcessError:
+                    return False
+                entry['observed'] = out.stdout
+                return out.stdout == expected
+
+            try:
+                wait_for(copied, chord + ' exact clipboard')
+            except AssertionError:
+                capture('find-' + chord + '-timeout')
+                raise
+
+        # On an early modifier release the repeating key must never be
+        # reinterpreted as query input or typed into the number field.
+        copy('ctrl+y', HITS[3], held=True)
+        settle('held-copy', 2)
+        hold('alt', 'g')
+        settle('held-number', 1, 1, ('3', 'Return'))
+        copy('ctrl+y', HITS[2])
+        settle('held-number-next', 2, keys=('F3',))
+
+        # A six-digit entry must not silently become the valid prefix 00003.
+        xdo('key', '--clearmodifiers', '--delay', 45, 'alt+g', *'000030', 'Return')
+        settle('invalid-number', 2)
+        xdo('key', '--clearmodifiers', 'Escape')
+        copy('ctrl+y', HITS[3])
+        settle('cancel-number', 2)
+
+        # Select the second occurrence on a repeated row, forcing exact
+        # original-case copies even in case-insensitive search mode.
+        settle('number-three', 1, 1, ('alt+g', '3', 'Return'))
+        copy('ctrl+y', HITS[2])
+        copy('ctrl+shift+y', rows[1])
+        if self.partial:
+            copy('ctrl+alt+y', rows[1], withheld='rows')
+            copy('ctrl+shift+alt+y', rows[1], withheld='hits')
+        else:
+            copy('ctrl+alt+y', '\n'.join(rows))
+            copy('ctrl+shift+alt+y', '\n'.join(HITS))
+        settle('after-copy', 1, 1)
+        settle('after-copy-next', 2, keys=('F3',))
+        xdo('key', '--clearmodifiers', '--delay', 1, 'alt+g', '2', 'Return')
+        settle('rapid-number', 1)
+        copy('ctrl+y', HITS[1])
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
@@ -192,12 +284,20 @@ def main(argv=None):
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--lines', type=int, default=4096)
     parser.add_argument('--workload', choices=['plain', 'mixed'], default='mixed')
+    parser.add_argument('--actions', action='store_true',
+                        help='also verify numbered jumps and exact X11 copies (needs xclip)')
+    parser.add_argument('--expect-partial', action='store_true',
+                        help='with --actions, require both batch copy attempts to be refused')
     parser.set_defaults(provider='codex', direct=False, session_scope=False, wheel_trials=0)
     args = parser.parse_args(argv)
     if not 1000 <= args.lines <= 1000000:
         parser.error('--lines must be between 1000 and 1000000')
+    if args.expect_partial and not args.actions:
+        parser.error('--expect-partial requires --actions')
+    if args.actions and not shutil.which('xclip'):
+        parser.error('--actions requires xclip')
     shared = import_module('native-cli-reading-smoke')
-    find = FindTest(args.app, args.output.resolve())
+    find = FindTest(args.app, args.output.resolve(), args.actions, args.expect_partial)
     return shared.run_probe(args, long_history=True, reader_test=find)
 
 

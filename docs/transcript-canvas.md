@@ -840,10 +840,10 @@ python3 scripts/native-terminal-find-smoke.py frost chat \
 The private Xvfb check also accepts `unified`, `shell` (alias `vte`),
 `--workload plain` and `--lines 100000`. Its default fixture prints
 4,096 mixed rows. Four include the query and one includes it twice.
-The test decodes each target row and samples the orange background on the requested occurrence. A row
-number alone cannot show whether a search bar covers the hit or which
-occurrence is active. The color checks use the default theme and the
-probe's fixed window size.
+The test decodes each target row and samples the orange background on
+the requested occurrence. A row number alone cannot show whether a search
+bar covers the hit or which occurrence is active. The color checks use
+the default theme and the probe's fixed window size.
 
 The test covers first and last, forward and reverse row jumps, repeated
 matches, wraparound, an append of 24 rows and three rapid F3 presses.
@@ -852,6 +852,26 @@ Each settled step saves a PNG and records the row position and observed
 highlight under `find.steps` in `result.json`. The settling time includes
 a second confirming frame. The dedicated `terminal-find` scope leaves
 paging, wheel, scrollbar and session-boundary tests to the CLI suite.
+
+For builds with both numbered jumps and clipboard actions, add
+`--actions`. This requires `xclip`. The driver uses its private Xvfb
+clipboard and saves the eight expected and observed synthetic strings
+under `find.copies`. It checks case-preserving copies, repeated matches,
+one entry per matching row and no trailing newline. The driver also
+releases Ctrl before Y and Alt before G, enters an oversized match
+number, cancels and tries a rapid numbered jump.
+
+The default action check expects a complete search. Use
+`--expect-partial` when the fixture exceeds the search budget.
+For example, Frost scans up to 8,192 rows. This run checks that
+both batch shortcuts leave a known single-row copy untouched.
+It navigates between clipboard reads to confirm input is still active.
+
+```sh
+python3 scripts/native-terminal-find-smoke.py frost unified \
+  --binary ../frost/target/release/frost --output /tmp/frost-partial-find \
+  --actions --lines 100000 --expect-partial
+```
 
 ### After an idle interval
 
