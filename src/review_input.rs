@@ -53,9 +53,11 @@ pub(crate) fn validate_characters(text: &str) -> Result<(), ReviewInputError> {
     // Test a block of printable ASCII together. A different byte falls back
     // to the scalar rules, preserving the precedence of control characters.
     let printable = |byte: &u8| (b' '..=b'~').contains(byte);
-    let mut blocks = text.as_bytes().chunks_exact(16);
-    if blocks.all(|block| block.iter().fold(true, |ok, b| ok & printable(b)))
-        && blocks.remainder().iter().all(printable)
+    let (blocks, tail) = text.as_bytes().as_chunks::<16>();
+    if blocks
+        .iter()
+        .all(|block| block.iter().fold(true, |ok, b| ok & printable(b)))
+        && tail.iter().all(printable)
     {
         return Ok(());
     }
