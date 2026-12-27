@@ -1,0 +1,94 @@
+# JTerm Remote adapter
+
+This is the source shared by the five Linux frontends and the JWM phone
+broker. The adapter is compiled by each frontend. The toolkit-independent
+jterm_core library gains no GTK, Tauri, browser, server or relay dependencies.
+
+## Ownership
+
+* `wire.rs` defines a bounded, length-prefixed JSON protocol for a local Unix
+  stream and the matching JWM relay records. Only list, conditional frame
+  read and typed input operations exist. Up to 4000 UTF-8 bytes and the
+  optional Enter sequence fit in a single PTY admission. A label is opt-in. The title, working
+  directory, shell environment and OSC metadata are never catalog fields.
+* `mod.rs` registers one random ID per live PTY. One discovery worker per
+  process checks a same-UID socket in the private runtime directory. A weak
+  slot expires with its owner. The worker wakes that specific owner and waits
+  up to 900 ms. Only the owner can inspect a frame or submit input.
+* `screen.rs` limits work to 512 columns, 160 rows and at most 48 rows of
+  recent physical history when provided by the owning backend. Concealed
+  graphemes and display control characters are masked before serialization.
+  The change detector is a cache validator, never a secret or an input grant.
+* `gtk.rs` supplies the GTK main-context handoff for Anvil and Forge.
+  The shell runtime uses a temporary observer of the published grid. Block
+  and Chat also retain a small masked tail of visible, recently completed
+  cards during the current broker connection. No archive is reopened.
+* Ember and Frost wake their native event loops and encode keys with the
+  terminal's keyboard modes. Aether services jobs on the local sessions
+  worker. A normal tab switch can retain a healthy local writer. Explicit
+  detach, recovery or a retired generation cannot reuse it.
+
+The broker enables only selected applications. It validates peer credentials,
+connection ownership, ID, view, generation and sequence before dispatch.
+The host and gateway each default to read-only. Only the browser's current
+view can submit input. Missing acknowledgements are ambiguous and cannot
+be retried automatically. One foreground service can publish a given app
+in a user runtime directory. No process starts a network service on its own.
+
+## Synchronizing pinned applications
+
+The five releases pin a published revision of the shared Rust crates.
+Checked-in copies keep each checkout independently buildable with its existing
+lockfile. Edit the sources here and run the following commands with the
+six other repositories as siblings. The sync script also accepts `--root DIR`.
+
+```bash
+rustfmt --edition 2021 adapters/terminal_remote/{mod,gtk}.rs
+python3 scripts/sync-terminal-remote.py
+python3 scripts/sync-terminal-remote.py --check
+```
+
+The copies live under `vendor/terminal_remote`. Only the two GTK frontends
+need `gtk.rs`. JWM consumes just the wire definitions under
+`src/remote/relay/terminal/wire.rs`. Keep the copied sources valid under both
+Rust 2021 and 2024 formatting. The phone UI and the HTTPS, pairing and broker
+code are in JWM's `tools/phone/terminal` directory.
+
+## End-to-end tests
+
+Point `BIN` at a flat directory of actual Linux executables named `anvil`,
+`forge`, `ember`, `frost`, `aether` (or `tauri-terminal-lab`) and `jwm-remote`.
+The harness uses a private D-Bus without activation, fresh home and runtime
+directories, a private display and loopback-only ports by default. The X11 suite needs
+Xvfb and xauth. The tab suite uses xdotool on its own Xvfb. The Wayland suite
+uses headless Sway with Xwayland disabled. The optional browser suite uses
+Node, a locally installed Playwright and its Chromium build. The independent
+WebKit test needs Python GObject introspection for GTK 3 and WebKit2 4.1.
+
+```bash
+test_script=scripts/native-terminal-remote-smoke.py
+python3 "$test_script" --bin-dir "$BIN" --browser
+python3 "$test_script" --bin-dir "$BIN" --webkit
+python3 "$test_script" --bin-dir "$BIN" --tabs
+python3 "$test_script" --bin-dir "$BIN" --backend wayland
+python3 "$test_script" --bin-dir "$BIN" --netns --browser
+for mode in shell block chat unified; do
+  python3 "$test_script" --bin-dir "$BIN" --mode "$mode" || exit 1
+done
+```
+
+Pass `--relay-binary PATH` to use an existing phone-capable JWM relay server.
+The optional Xvfb `--netns` test uses unprivileged user and network namespaces,
+Python 3.12+, iproute2 and util-linux. The phone, the gateway, each of the
+three hosts and the relay get separate networks. There is no default route
+or direct client route. Only the relay has access to both the registration
+and HTTPS networks. No network configuration of the real machine is changed.
+
+Raw tests compare the exact PTY bytes at each destination, including all 24
+named keys and, without `--browser`, maximum-length input. Bash tests check
+the result of a command after the native prompt returned. Browser tests
+include a deliberately lost acknowledgement, a full-screen application,
+UTF-8 input, a narrow viewport, a read-only host, a complete relay restart
+and revocation. WebKit additionally checks gateway restart with a saved
+browser and re-pairing when the permission scope changes.
+Use `--screenshots DIR` with `--browser` to save the isolated test pages.

@@ -1,0 +1,194 @@
+"use strict";
+
+// Run via native-terminal-remote-smoke.py --browser with local Playwright.
+// Only the harness's private invitation and its synthetic PTYs are used.
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const [invitationFile, output] = process.argv.slice(2);
+const invitation = JSON.parse(fs.readFileSync(invitationFile));
+const url = new URL(invitation.url);
+assert.equal(url.hostname, process.env.JTERM_TEST_PHONE_HOST || "127.0.0.1");
+assert(["127.0.0.1", "203.0.113.1"].includes(url.hostname));
+assert.equal(url.protocol, "https:");
+const base = url.origin + "/connect";
+const root = path.dirname(invitationFile);
+function received(host, app) {
+  return fs.readFileSync(path.join(root, host, app, "received"));
+}
+async function run() {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 393, height: 852 }, deviceScaleFactor: 1, hasTouch: true,
+      isMobile: true, locale: "zh-CN", ignoreHTTPSErrors: true,
+    });
+    const page = await context.newPage();
+    const errors = [], external = [];
+    page.setDefaultTimeout(16000);
+    page.on("pageerror", e => errors.push(e.message));
+    page.on("request", r => {
+      if (new URL(r.url()).origin !== url.origin) external.push("non-local request");
+    });
+    async function shot(name) {
+      if (!output) return;
+      fs.mkdirSync(output, {recursive:true});
+      await page.waitForTimeout(200);
+      await page.screenshot({path: path.join(output, name + ".png")});
+    }
+    const wait = selector => page.locator(selector).first().waitFor();
+    const tap = selector => page.locator(selector).first().tap();
+    const choose = async (host, app) => {
+      await tap('.session[data-machine="' + host + '"]:has-text("' + app + '")');
+      await wait('#live[data-state="ok"]');
+      const screen = await page.locator("#screen").innerText();
+      assert(screen.includes(app.toLowerCase()));
+      assert(!screen.includes("HIDDEN_SECRET"));
+      assert.equal(await page.locator("#screen b, #screen a, #screen img").count(), 0);
+    };
+    const arm = async () => {
+      await tap("#arm:enabled");
+      await wait("#sheet[open]");
+      await tap("#sheet-body button.primary");
+      await wait("#text");
+    };
+    await page.goto(base);
+    await wait("#pin");
+    await shot("01-connect");
+    await page.goto("about:blank");
+    await page.goto(invitation.url);
+    await page.locator(".session").nth(6).waitFor();
+    assert.equal(page.url(), base);
+    assert.equal(await page.locator(".machine").count(), 4);
+    assert.equal(await page.locator(".session").count(), 7);
+    await shot("02-machines");
+    await tap("#search");
+    await page.fill("#query", "Ember");
+    assert.equal(await page.locator(".session:visible").count(), 3);
+    await page.fill("#query", "office Forge");
+    assert.equal(await page.locator(".session:visible").count(), 1);
+    await page.fill("#query", "unknown");
+    await wait("#no-matches");
+    await tap("#cancel-search");
+    const start = received("office", "forge");
+    await choose("office", "Forge");
+    assert.equal(await page.locator("#text").isVisible(), false);
+    await shot("03-view");
+    await arm();
+    await page.setViewportSize({width: 320, height: 408});
+    await page.waitForFunction(() => window.visualViewport.height <= 409 &&
+      document.getElementById("workspace").clientHeight <= 409);
+    for (const id of ["#screen", "#text", "#send", "#more"]) {
+      const bounds = await page.locator(id).boundingBox();
+      assert(bounds.width > 0 && bounds.height > 0 && bounds.x >= 0);
+      assert(bounds.y >= 0 && bounds.x + bounds.width <= 321 && bounds.y + bounds.height <= 409, id + " " + JSON.stringify(bounds));
+    }
+    // Count encoded bytes, retain the draft and never send a partial line.
+    const oversized = "字".repeat(1333) + "ab";
+    await page.locator("#text").fill(oversized);
+    await tap("#send");
+    await wait("#toast");
+    assert.match(await page.innerText("#toast"), /4001.*4000/);
+    assert.equal(await page.inputValue("#text"), oversized);
+    assert.deepEqual(received("office","forge"), start);
+    await page.locator("#text").fill("手机端确认");
+    await shot("04-keyboard");
+    await tap("#send");
+    await page.waitForFunction(() => document.getElementById("screen").innerText.includes("手机端确认"));
+    await tap("#submit-mode");
+    await page.locator("#text").fill(" + insert");
+    await tap("#send:enabled");
+    await tap('#keys [data-key="ctrl_c"]:enabled');
+    await wait("#send:enabled");
+    await page.setViewportSize({width:393, height:852});
+    await tap("#more");
+    await shot("05-keys");
+    await tap('#sheet [data-key="escape"]');
+    await wait("#send:enabled");
+    await page.locator("#text").fill("discard me");
+    await tap("#back");
+    await choose("vault", "Ember");
+    assert.equal(await page.locator("#arm").isVisible(), false);
+    assert.equal(received("vault", "ember").length, 0);
+    await page.goBack();
+    await wait("#machines");
+    await choose("office", "Forge");
+    await arm();
+    assert.equal(await page.inputValue("#text"), "");
+    assert.equal((await page.locator("#submit-mode").getAttribute("aria-pressed")), "true");
+    const expected = Buffer.concat([start, Buffer.from("手机端确认\r + insert\x03\x1b")]);
+    assert.deepEqual(received("office","forge"), expected);
+    // Drop a genuine reply, after the test PTY accepted the text. A failure
+    // must disarm input and display uncertainty, without sending it twice.
+    await page.route("**/input", async route => {
+      const result = await route.fetch();
+      assert.equal(result.status(), 200);
+      await route.abort("failed");
+    }, {times:1});
+    await page.locator("#text").fill("only-once");
+    await tap("#send");
+    await wait("#warning");
+    assert.equal(await page.locator("#text").isVisible(), false);
+    assert((await page.innerText("#warning")).includes("可能已执行"));
+    await page.waitForTimeout(700);
+    assert.deepEqual(received("office","forge"), Buffer.concat([expected, Buffer.from("only-once\r")]));
+    await shot("06-unconfirmed");
+    await tap("#back");
+    await choose("lab", "Anvil");
+    await arm();
+    await page.locator("#text").fill("jtr-test-grid");
+    await tap("#send");
+    await page.waitForFunction(() => document.getElementById("screen").innerText.includes("Grid test"));
+    assert.equal(await page.getAttribute("#wrap", "aria-pressed"), "false");
+    await page.waitForFunction(() => {
+      const box = document.getElementById("screen"), cell = box.querySelector(".cursor");
+      if (!cell) return false;
+      const viewport = box.getBoundingClientRect(), cursor = cell.getBoundingClientRect();
+      return box.scrollLeft > 0 && cursor.left >= viewport.left && cursor.right <= viewport.right &&
+        cursor.top >= viewport.top && cursor.bottom <= viewport.bottom;
+    });
+    await page.locator("#text").fill("jtr-test-main");
+    await tap("#send:enabled");
+    await wait('#wrap[aria-pressed="true"]');
+    await tap("#lock");
+    // Bring down the entire public relay after the view is armed. The
+    // gateway, the host and the PTY stay alive. No draft may survive.
+    await arm();
+    const saved = received("lab", "anvil");
+    await page.locator("#text").fill("must never be delivered");
+    fs.writeFileSync(path.join(root, "restart-relay"), "", {flag:"wx",mode:0o600});
+    await wait('#live[data-state="bad"]');
+    await page.locator('#live[data-state="ok"]').waitFor({timeout:30000});
+    assert.equal(await page.locator("#text").isVisible(), false);
+    assert.equal(await page.inputValue("#text"), "");
+    assert.deepEqual(received("lab","anvil"), saved);
+    await arm();
+    await page.locator("#text").fill("reconnected");
+    await tap("#send");
+    await page.waitForFunction(() => document.getElementById("screen").innerText.includes("reconnected"));
+    assert.deepEqual(received("lab","anvil"), Buffer.concat([saved, Buffer.from("reconnected\r")]));
+    await tap("#lock");
+    console.log("ok  relay stop and restart / same PTY / cleared draft / explicit rearm");
+    await page.setViewportSize({width:1260,height:780});
+    await choose("office","Aether");
+    await shot("07-wide");
+    await page.reload();
+    await page.locator(".session").nth(6).waitFor();
+    assert.equal(await page.locator("#screen").isVisible(), false);
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+    await tap("#exit");
+    await tap("#sheet button.danger");
+    await wait("#retry");
+    assert.equal(await page.locator("#rows").innerText(), "");
+    await tap("#retry");
+    await page.locator(".session").nth(6).waitFor();
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    console.log("ok  mobile pairing / 4 machines / keyboard / dropped acknowledgement / reload / disconnect");
+  } finally { await browser.close(); }
+}
+run().catch(error => {
+  console.error(String(error.message).replace(/#pair=[a-f0-9]+/gi, "#pair=…"));
+  process.exitCode = 1;
+});

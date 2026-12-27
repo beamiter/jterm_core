@@ -11,6 +11,13 @@ The crate deliberately has no GUI-toolkit dependency. Frontends own widgets,
 rendering, and event-loop integration; this crate owns byte-level protocols,
 bounds, validation, and operating-system primitives.
 
+## Phone access to live terminals
+
+The [Linux terminal adapter](adapters/terminal_remote/README.md) exposes
+a bounded text projection and explicitly authorized input to a local
+`jwm-remote terminal` broker. One HTTPS page can reach all five applications
+on several invited machines. See the [setup guide](https://github.com/beamiter/jwm/blob/HEAD/docs/terminal-remote.zh-CN.md).
+
 ## Modern terminal rendering
 
 Enable grapheme clusters and use `row_graphemes` and `resolved_colors` on
