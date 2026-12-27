@@ -104,6 +104,8 @@ v2 is selected only for a peer that has already advertised v2 support.
   the host tracks pending numeric IDs so each batch can skip completed rows.
   Recovery checks only active API requests. Opening a [long API chat](docs/benchmarks/search-media-20261227/round-9.md#long-api-chats)
   checks for older messages without counting the whole transcript.
+  [Draft and chat saves](docs/benchmarks/search-media-20261227/round-10.md#draft-and-chat-saves)
+  roll back the write if the host cannot rebuild the saved chat.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -133,7 +135,7 @@ v2 is selected only for a peer that has already advertised v2 support.
   owned by Vim. [Quick Open](docs/benchmarks/search-media-20261227/round-7.md#quick-open)
   keeps ties in the same order across project rescans, including queries
   with repeated letters. Quick Open, the command palette and workflows score
-  [one- and two-character queries](docs/benchmarks/search-media-20261227/round-8.md#short-picker-queries)
+  [one- and two-character queries](docs/benchmarks/search-media-20261227/round-10.md#short-queries-and-filename-matches)
   without allocating a matrix. For [ASCII queries of 3 to 16 characters](docs/benchmarks/search-media-20261227/round-9.md#picker-ranking),
   they update only the prefixes that can match each character in a path
   or command. See [the Vim9 IDE guide](docs/vim9-ide.md) and
