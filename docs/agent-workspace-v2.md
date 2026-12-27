@@ -87,6 +87,10 @@ than the restored window contains, so it need not count a long transcript
 on each restore or draft edit. An imported truncation marker still reports
 older history. Saving checks the original pairs for overlap before appending
 new messages, even if the visible snapshot omitted an invalid pair.
+Ordinary loads and post-write replies reuse the validated SQLite window's
+turns. For borrowed histories, snapshot construction checks the role sequence
+before selecting the newest complete pairs that fit both the turn and byte
+limits. Only the retained texts are copied.
 During a save, the host reuses the validated input to restore block context
 only when the stored template matches it byte for byte. It validates any
 different template separately and still reads the message window from SQLite.

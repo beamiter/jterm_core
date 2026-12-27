@@ -9,7 +9,8 @@
 use super::{BlockContext, Role, Turn};
 use serde::de::{self, DeserializeSeed, Deserializer, Visitor};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashSet, VecDeque};
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::fmt;
 
 const LEGACY_CONVERSATION_SNAPSHOT_VERSION: u32 = 1;
@@ -129,6 +130,26 @@ impl ChatSnapshot {
         title: &str,
         archived: bool,
         history: &[Turn],
+        block_context: Option<&BlockContext>,
+        draft: &str,
+    ) -> Self {
+        Self::from_history(
+            id,
+            title,
+            archived,
+            Cow::Borrowed(history),
+            block_context,
+            draft,
+        )
+    }
+
+    // A validated database window can be moved into the snapshot. Live
+    // callers use the borrowed constructor and keep their original history.
+    pub(crate) fn from_history(
+        id: u64,
+        title: &str,
+        archived: bool,
+        history: Cow<'_, [Turn]>,
         block_context: Option<&BlockContext>,
         draft: &str,
     ) -> Self {
@@ -1338,48 +1359,47 @@ where
     }
 }
 
-fn completed_history(history: &[Turn]) -> (Vec<Turn>, bool) {
-    // Retain only the bounded newest window while scanning. Building an
-    // intermediate Vec of every historical pair would let an otherwise valid
-    // caller amplify a large live transcript before retention is applied.
-    let mut retained = VecDeque::<(Turn, Turn, usize)>::new();
-    let mut retained_bytes = 0usize;
-    let mut history_truncated = false;
-    for pair in history.chunks(2) {
-        if pair.len() != 2 {
-            // A final lone user turn is an ordinary in-flight request, not
-            // persisted history loss.
-            break;
-        }
-        let (user, assistant) = (&pair[0], &pair[1]);
-        if user.role != Role::User || assistant.role != Role::Assistant {
-            history_truncated = true;
-            break;
-        }
-        if !valid_turn_text(&user.text) || !valid_turn_text(&assistant.text) {
-            history_truncated = true;
-            continue;
-        }
-        let pair_bytes = user.text.len().saturating_add(assistant.text.len());
-        retained_bytes = retained_bytes.saturating_add(pair_bytes);
-        retained.push_back((user.clone(), assistant.clone(), pair_bytes));
-        while retained.len().saturating_mul(2) > MAX_PERSISTED_TURNS
-            || retained_bytes > MAX_CHAT_TURN_TEXT_BYTES
-        {
-            let Some((_, _, removed_bytes)) = retained.pop_front() else {
-                break;
-            };
-            retained_bytes = retained_bytes.saturating_sub(removed_bytes);
-            history_truncated = true;
-        }
+fn completed_history(history: Cow<'_, [Turn]>) -> (Vec<Turn>, bool) {
+    if validate_turns(&history).is_ok() {
+        return (history.into_owned(), false);
     }
 
-    let mut turns = Vec::with_capacity(retained.len().saturating_mul(2));
-    for (user, assistant, _) in retained {
-        turns.push(user);
-        turns.push(assistant);
+    // A broken role sequence cuts off the transcript even when it occurs
+    // before the retained window. A final lone turn is still in flight.
+    let (pairs, _) = history.as_chunks::<2>();
+    let complete = pairs.len();
+    let usable = pairs
+        .iter()
+        .take_while(|pair| pair[0].role == Role::User && pair[1].role == Role::Assistant)
+        .count();
+    let mut truncated = usable < complete;
+
+    // Retain a suffix of valid pairs, skipping bad text without splitting
+    // a pair. Once a valid pair no longer fits, older pairs are gone too.
+    let mut retained = Vec::with_capacity(usable.min(MAX_PERSISTED_TURNS / 2));
+    let mut remaining = MAX_CHAT_TURN_TEXT_BYTES;
+    for pair in pairs[..usable].iter().rev() {
+        if retained.len() == MAX_PERSISTED_TURNS / 2 {
+            truncated = true;
+            break;
+        }
+        if !valid_turn_text(&pair[0].text) || !valid_turn_text(&pair[1].text) {
+            truncated = true;
+            continue;
+        }
+        let bytes = pair[0].text.len() + pair[1].text.len();
+        if bytes > remaining {
+            truncated = true;
+            break;
+        }
+        remaining -= bytes;
+        retained.push(pair);
     }
-    (turns, history_truncated)
+    let mut turns = Vec::with_capacity(2 * retained.len());
+    for pair in retained.into_iter().rev() {
+        turns.extend_from_slice(pair);
+    }
+    (turns, truncated)
 }
 
 fn validate_turns(turns: &[Turn]) -> Result<(), ConversationSnapshotError> {
@@ -1839,6 +1859,53 @@ mod tests {
         assert!(retained.title().chars().count() <= MAX_CHAT_TITLE_CHARS);
         assert_eq!(retained.draft(), "draft");
         assert!(retained.history_truncated());
+    }
+
+    #[test]
+    fn valid_owned_window_moves_the_turns_into_the_snapshot() {
+        let history = pair(1).to_vec();
+        let original = history.as_ptr();
+        let expected =
+            ChatSnapshot::from_completed_history(7, "Title", true, &history, None, "draft");
+        let owned =
+            ChatSnapshot::from_history(7, "Title", true, Cow::Owned(history), None, "draft");
+        assert_eq!(owned, expected);
+        assert_eq!(owned.turns().as_ptr(), original);
+    }
+
+    #[test]
+    fn retention_skips_blank_pairs_but_stops_at_a_broken_role_before_the_window() {
+        let mut history = pair(1).to_vec();
+        history.extend([turn(Role::User, "   "), turn(Role::Assistant, "answer")]);
+        history.extend(pair(3));
+        history.extend([turn(Role::User, "query"), turn(Role::User, "wrong role")]);
+        for index in 0..MAX_PERSISTED_TURNS {
+            history.extend(pair(index));
+        }
+        let chat = ChatSnapshot::from_completed_history(1, "Chat", false, &history, None, "");
+        let owned = ChatSnapshot::from_history(1, "Chat", false, Cow::Owned(history), None, "");
+        assert_eq!(owned, chat);
+        assert_eq!(chat.turns(), [pair(1), pair(3)].concat());
+        assert!(chat.history_truncated());
+    }
+
+    #[test]
+    fn byte_retention_does_not_fill_a_gap_with_an_older_smaller_pair() {
+        let mut history = pair(0).to_vec();
+        history.extend([
+            turn(Role::User, "q".repeat(128)),
+            turn(Role::Assistant, "a"),
+        ]);
+        for _ in 0..MAX_CHAT_TURN_TEXT_BYTES / (2 * MAX_TURN_BYTES) {
+            history.extend([
+                turn(Role::User, "x".repeat(MAX_TURN_BYTES)),
+                turn(Role::Assistant, "y".repeat(MAX_TURN_BYTES)),
+            ]);
+        }
+        history[4].text.truncate(MAX_TURN_BYTES - 64);
+        let chat = ChatSnapshot::from_completed_history(1, "Chat", false, &history, None, "");
+        assert_eq!(chat.turns(), &history[4..]);
+        assert!(chat.history_truncated());
     }
 
     #[test]
