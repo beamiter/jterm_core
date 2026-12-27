@@ -67,6 +67,40 @@ fn patches_match_composited_frames_across_disposal_and_clipping() {
 }
 
 #[test]
+fn background_returns_to_blank_only_when_no_pixels_survive_the_clear() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    // A clipped Background patch leaves any pixels outside it intact.
+    // Only the last oversized patch reaches the origin and clears them.
+    let patches = [
+        (1, 1, 2, 2, Background),
+        (3, 2, 2, 2, Background),
+        (0, 0, 2, 2, Previous),
+        (0, 0, 1, 1, Keep),
+        (1, 0, 5, 4, Background),
+        (0, 1, 5, 4, Background),
+        (0, 0, 5, 4, Background),
+        (2, 1, 1, 1, Keep),
+    ];
+    let frames: Vec<_> = patches
+        .into_iter()
+        .enumerate()
+        .map(|(n, (left, top, width, height, dispose))| Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            interlaced: n % 2 == 1,
+            transparent: (n == 6).then_some(1),
+            buffer: vec![1; usize::from(width * height)].into(),
+            ..Frame::default()
+        })
+        .collect();
+    assert_pixels_match_image(4, 3, &frames);
+}
+
+#[test]
 fn excess_frames_and_oversized_patches_reject_the_whole_gif() {
     let pixel = Frame {
         width: 1,

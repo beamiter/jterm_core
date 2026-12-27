@@ -122,6 +122,18 @@ and validation.
 Run `cargo run --locked --release --example gif_budget` from this crate to
 compare a 32-frame GIF at the exact budget and one byte below it.
 
+Clearing a GIF patch with `Background` restores a blank canvas if the patch
+started on one or covered the entire canvas. The next frame can then skip
+copying the preceding canvas. For the 16 moving patches below, this avoids
+15 copies of 2 MiB each. All 32 MiB of retained frames still count toward
+the budget. The example reports peak RSS on Linux. Use `keep` in place
+of `background` to measure a clip that needs its earlier pixels.
+
+```sh
+cargo run --locked --release --example gif_disposal -- encode background patches.gif
+cargo run --locked --release --example gif_disposal -- measure patches.gif
+```
+
 PNG stills and APNG frames accept eight- and 16-bit channels after palette
 and grayscale expansion, including interlaced patches. The decoder rounds
 16-bit samples to eight bits one row at a time before compositing. A separate

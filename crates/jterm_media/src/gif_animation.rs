@@ -16,6 +16,13 @@ struct Rect {
 }
 
 impl Rect {
+    fn covers_canvas(self, width: u32, height: u32) -> bool {
+        self.left == 0
+            && self.top == 0
+            && self.width >= width as usize
+            && self.height >= height as usize
+    }
+
     // fill_buffer yields indices in file order. GIF interlace consists of
     // four passes whose row offsets are relative to the encoded patch.
     // Keep one output slot for every encoded row, including clipped rows.
@@ -197,7 +204,9 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
         base = match dispose {
             DisposalMethod::Any | DisposalMethod::Keep => Some((frames.len(), None)),
-            DisposalMethod::Background if full => None,
+            // Clearing a patch on a blank canvas returns it to blank, as
+            // does clearing a patch that covers the screen after clipping.
+            DisposalMethod::Background if base.is_none() || rect.covers_canvas(w, h) => None,
             DisposalMethod::Background => Some((frames.len(), Some(rect))),
             DisposalMethod::Previous => base,
         };
