@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+import native_job_control as jobs
+
 spec = importlib.util.spec_from_file_location("raw", Path(__file__).with_name("native-pty-burst-smoke.py"))
 raw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(raw)
@@ -39,6 +41,8 @@ class StreamingTests(unittest.TestCase):
             (["--stream-lines", "3,7", "--rounds", "1"], "--rounds must match"),
             (["--stream-lines", "3", "--cadence-ms", "0"], "--cadence-ms must be positive"),
             (["--workload", "plain"], "require --stream-lines"),
+            (["--job-control", "--stream-lines", "2"], "not allowed"),
+            (["--job-control", "--cadence-ms", "1"], "require --stream-lines"),
             (["--cadence-ms", "25"], "require --stream-lines"),
         ]
         for options, message in cases:
@@ -236,6 +240,95 @@ class StreamingTests(unittest.TestCase):
                         dict(change=lambda keys: b"q" + keys[1:])]:
             with self.subTest(problem=problem):
                 self.assertFalse(self.stream(**problem)["ok"])
+
+
+class JobControlTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory(prefix="native job ")
+        self.addCleanup(directory.cleanup)
+        self.out = Path(directory.name) / "probe"
+
+    def test_only_the_launch_wrapper_changes_ignored_and_blocked_signals(self):
+        self.out.mkdir()
+        original = jobs.state()
+        wrapper = jobs.launcher(self.out, raw.sys.executable)
+        command = "import json, native_job_control as jobs; print(json.dumps(jobs.state()))"
+        with subprocess.Popen([wrapper, "-B", "-c", command], stdout=subprocess.PIPE,
+                              cwd=Path(jobs.__file__).parent) as process:
+            state = json.loads(process.communicate(timeout=5)[0])
+            self.assertEqual(process.returncode, 0)
+        self.assertEqual(state, json.loads((self.out / "job-launcher.json").read_text()))
+        self.assertEqual(state, dict(pid=process.pid, ignored=["SIGINT", "SIGQUIT"],
+                                    blocked=["SIGINT", "SIGQUIT"]))
+        self.assertEqual(original, jobs.state())
+
+    def test_parent_and_foreground_must_both_prove_their_signal_state(self):
+        parent = dict(pid=5, ignored=["SIGINT", "SIGQUIT"], blocked=["SIGINT", "SIGQUIT"])
+        child = dict(pid=7, ignored=[], blocked=[], foreground=True,
+                     canonical=True, isig=True, intr="03")
+        jobs.check_state(parent, child, 5)
+        for change in (dict(pid=6), dict(ignored=[]), dict(blocked=[])):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "Launcher"):
+                jobs.check_state(parent | change, child, 5)
+        for change in (dict(pid=5), dict(ignored=["SIGQUIT"]), dict(blocked=["SIGINT"]),
+                       dict(isig=False), dict(intr="1c"), dict(foreground=False), dict(canonical=False)):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "foreground PTY"):
+                jobs.check_state(parent, child | change, 5)
+
+    def test_controlling_pty_delivers_interrupt_twice_and_accepts_exact_input(self):
+        env, work = raw.prepare(self.out, rounds=2, job_control=True)
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        self.addCleanup(os.close, slave)
+        # Become a fresh foreground group without changing the test runner.
+        setup = """
+import fcntl, os, signal, termios
+fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+signals = [signal.SIGINT, signal.SIGQUIT]
+for number in signals:
+    signal.signal(number, signal.SIG_DFL)
+signal.pthread_sigmask(signal.SIG_UNBLOCK, signals)
+shell = os.environ["SHELL"]
+os.execv(shell, [shell])
+"""
+        desktop = SimpleNamespace(
+            window=42, type=lambda text, delay: os.write(master, text.encode()),
+            key=lambda key: os.write(master, {"Return": b"\r", "ctrl+c": b"\x03"}[key]),
+            screenshot=mock.Mock())
+        args = SimpleNamespace(timeout=5, rounds=2, backend="x11", mode="block")
+        parent = SimpleNamespace(pid=os.getpid(), poll=lambda: None)
+        jobs.record(self.out, "launcher",
+                    dict(pid=parent.pid, ignored=["SIGINT", "SIGQUIT"], blocked=["SIGINT", "SIGQUIT"]))
+        with subprocess.Popen([raw.sys.executable, "-c", setup], start_new_session=True,
+                              stdin=slave, stdout=slave, env=env, cwd=work) as child:
+            try:
+                (self.out / "go").touch()
+                raw.sidebar.wait_for((self.out / "ready").exists, "canonical PTY", child, timeout=5)
+                report = jobs.exercise(self.out, desktop, parent, args, raw.sidebar.wait_for)
+                self.assertEqual(report["foreground"]["pid"], child.pid)
+                self.assertEqual(report["passed"], report["total"])
+                self.assertEqual(report["passed"], 2)
+                self.assertIsNone(child.poll())
+                desktop.screenshot.assert_called_once_with("job-resumed")
+            finally:
+                child.kill()
+
+    def test_changed_pid_returned_control_byte_or_dropped_text_fails(self):
+        self.out.mkdir()
+        jobs.record(self.out, "launcher", dict(pid=5, ignored=["SIGINT", "SIGQUIT"],
+                                               blocked=["SIGINT", "SIGQUIT"]))
+        jobs.record(self.out, "child", dict(pid=7, ignored=[], blocked=[], foreground=True,
+                                            canonical=True, isig=True, intr="03"))
+        jobs.record(self.out, "1-reading", dict(pid=7, data=b"preflight1\n".hex()))
+        jobs.record(self.out, "1-resumed", dict(pid=7, data=b"resume\n".hex()))
+        app = SimpleNamespace(pid=5, poll=lambda: None)
+        for receipt in (dict(pid=7, data="03"), dict(pid=9, foreground=True),
+                        dict(pid=7, foreground=False), dict(pid=7, foreground=True)):
+            jobs.record(self.out, "1-interrupt", receipt)
+            stage = "resumed" if receipt == dict(pid=7, foreground=True) else "interrupt"
+            with self.subTest(receipt=receipt), self.assertRaisesRegex(RuntimeError, stage):
+                jobs.exercise(self.out, mock.Mock(), app,
+                              SimpleNamespace(rounds=1, timeout=1), raw.sidebar.wait_for)
 
 
 class WaylandTests(unittest.TestCase):

@@ -27,7 +27,7 @@ class DesktopSuite(unittest.TestCase):
         self.digest = desktop.sha256(self.binary)
         self.args = argparse.Namespace(output=self.root / "out", codex=None, jvide_root=None,
                                        backend="x11", terminal_ime=False, pointer_client=None,
-                                       extended_quick_select=False, ember_renderer="wgpu")
+                                       extended_quick_select=False, job_control=False, ember_renderer="wgpu")
         self.quick = dict(binary_sha256=self.digest, pty_bytes=37,
                           passed=desktop.QUICK_SELECT_CASES.copy())
 
@@ -79,7 +79,7 @@ class DesktopSuite(unittest.TestCase):
         args = argparse.Namespace(backend="wayland", pointer_client=self.root / "native-pointer",
                                   jvide_root=self.root, terminal_ime=True, codex=self.binary,
                                   responses_fixture=self.root / "mock.py",
-                                  extended_quick_select=False, ember_renderer="wgpu")
+                                  extended_quick_select=False, job_control=False, ember_renderer="wgpu")
         commands = dict(desktop.cases(args, "forge", self.binary))
         self.assertEqual(set(commands), {"typing", "quick-select", "cold-edit-files", "merge-excerpts", "jvide"})
         editor = commands.pop("jvide")
@@ -89,6 +89,34 @@ class DesktopSuite(unittest.TestCase):
         for command in commands.values():
             self.assertEqual(command[command.index("--backend") + 1], "wayland")
             self.assertEqual(command[command.index("--pointer-client") + 1], args.pointer_client)
+
+    def test_job_control_requires_two_interrupts_in_the_selected_mode_and_same_process(self):
+        self.args.job_control = True
+        commands = dict(desktop.cases(self.args, "forge", self.binary))
+        for mode in ("block", "chat"):
+            command = commands[f"job-{mode}"]
+            self.assertIn("--job-control", command)
+            self.assertEqual(command[command.index("--mode") + 1], mode)
+            self.assertEqual(command[command.index("--rounds") + 1], "2")
+        row = dict(binary_sha256=self.digest, pid=5, backend="x11", mode="chat", passed=2, total=2,
+                   launcher=dict(pid=5, ignored=["SIGINT", "SIGQUIT"], blocked=["SIGINT", "SIGQUIT"]),
+                   foreground=dict(pid=7, ignored=[], blocked=[], foreground=True,
+                                   canonical=True, isig=True, intr="03"))
+        folder = self.root / "forge"
+        folder.mkdir()
+        for number in (1, 2):
+            for phase, fields in (("reading", dict(data=f"preflight{number}\n".encode().hex())),
+                                  ("interrupt", dict(foreground=True)),
+                                  ("resumed", dict(data=f"resume{number}\n".encode().hex()))):
+                (folder / f"job-{number}-{phase}.json").write_text(json.dumps(dict(pid=7, **fields)))
+        self.report({"forge": row}, "job-chat")
+        for change in (dict(mode="block"), dict(binary_sha256="other"), dict(passed=1, total=1),
+                       dict(backend="wayland"), dict(pid=6), dict(foreground=row["foreground"] | {"pid": 8})):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                self.report({"forge": row | change}, "job-chat")
+        (folder / "job-2-resumed.json").write_text((folder / "job-1-resumed.json").read_text())
+        with self.assertRaisesRegex(ValueError, "2-resumed"):
+            self.report({"forge": row}, "job-chat")
 
     def test_quick_select_requires_each_case_and_return_to_pty(self):
         self.report({"forge": self.quick}, "quick-select")

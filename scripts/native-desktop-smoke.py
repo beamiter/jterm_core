@@ -48,6 +48,10 @@ def cases(args, name, executable):
     if args.backend == "wayland":
         display.extend(["--pointer-client", args.pointer_client])
     yield "typing", [HERE / "native-pty-burst-smoke.py", *display, target]
+    if args.job_control:
+        for mode in ("block", "chat"):
+            yield f"job-{mode}", [HERE / "native-pty-burst-smoke.py", *display, "--mode", mode,
+                                  "--job-control", "--rounds", "2", target]
     yield "quick-select", [HERE / "native-quick-select-smoke.py", *display, target]
     if args.extended_quick_select:
         yield "quick-select-history", [HERE / "native-quick-select-smoke.py", *display, "--history", target]
@@ -95,6 +99,23 @@ def check_report(directory, case, host, digest, backend="x11", terminal_ime=Fals
                     and tty["host_background"] in ("light", "dark")
                     and tty["background"] == tty["host_background"]):
                 raise ValueError(f"{session} did not inherit title, focus and background support")
+    elif case in ("job-block", "job-chat"):
+        from native_job_control import check_state
+        row = report[host]
+        if (row["binary_sha256"] != digest or row.get("error")
+                or row["mode"] != case.removeprefix("job-") or row["backend"] != backend
+                or row["passed"] != 2 or row["total"] != 2):
+            raise ValueError("incomplete job control test or inconsistent binary")
+        check_state(row["launcher"], row["foreground"], row["pid"])
+        pid = row["foreground"]["pid"]
+        for number in (1, 2):
+            expected = {"reading": dict(data=f"preflight{number}\n".encode().hex()),
+                        "interrupt": dict(foreground=True),
+                        "resumed": dict(data=f"resume{number}\n".encode().hex())}
+            for phase, fields in expected.items():
+                path = directory / host / f"job-{number}-{phase}.json"
+                if json.loads(path.read_text()) != dict(pid=pid, **fields):
+                    raise ValueError(f"inconsistent PTY receipt at {number}-{phase}")
     elif case in ("typing", "quick-select", "quick-select-history", "quick-select-hold"):
         row = report[host]
         if row["binary_sha256"] != digest or row.get("error"):
@@ -233,6 +254,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="new evidence directory")
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
+    parser.add_argument("--job-control", action="store_true",
+                        help="also interrupt and resume foreground input in Block and Chat (Aether needs jsh)")
     parser.add_argument("--extended-quick-select", action="store_true",
                         help="also exercise completed history and held shortcuts (Aether needs jsh)")
     parser.add_argument("--ember-renderer", choices=("wgpu", "glow"), default="wgpu")
@@ -270,6 +293,8 @@ def main():
         if name not in HOSTS or name in targets or not Path(path).is_file() or not os.access(path, os.X_OK):
             parser.error(f"invalid frontend {arg!r}")
         targets[name] = Path(path).resolve()
+    if args.job_control and "aether" in targets and not shutil.which("jsh"):
+        parser.error("Aether job control tests require jsh on PATH")
     return run(args, targets)
 
 

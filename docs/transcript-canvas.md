@@ -187,6 +187,8 @@ one PTY byte before the first dialog and after each dismissal. Add
 held shortcuts. The history check requires `jsh` on PATH for Aether.
 The hold check first verifies ordinary key repeat, then releases modifiers
 early and checks the exact bytes delivered after a fresh press.
+Add `--job-control` to verify two interrupts and resumed input in both
+Block and Chat. Aether runs the foreground fixture through `jsh`.
 Use `--ember-renderer glow` to run Ember’s native probes with OpenGL.
 
 For native Wayland, run as a regular user with Sway, grim, wtype,
@@ -486,6 +488,16 @@ X11 desktop. It compares the actual bytes with the expected stream for
 rapid text, cursor movement, Backspace, repeated taps and a held key.
 The byte check can catch a missing Return even if a later screen redraw
 would hide the error.
+
+To reproduce a background launch, run the driver separately with
+`--job-control --mode block --rounds 3`. Its private launcher ignores and
+blocks SIGINT and SIGQUIT before starting the terminal. The PTY fixture
+checks its foreground process group, signal state and canonical line
+discipline. Each round types a numbered line, presses Ctrl+C, and sends
+another line to the same process. The output directory includes the
+launcher and child states and each round’s input and interrupt receipts.
+Use `--mode chat` or `--mode vte` to check the other views. Aether needs
+`jsh` on PATH for its integrated views.
 
 For an interactive output test, use the same driver with `--stream-lines`.
 This mode clicks the primary screen and sends keys while an independent

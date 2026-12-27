@@ -2,6 +2,8 @@
 """Check native desktop key delivery to a raw PTY, independent of Codex paste handling.
 
 python3 scripts/native-pty-burst-smoke.py --output /tmp/new-bursts anvil=/path/to/anvil
+Use --job-control --rounds 3 to verify foreground Ctrl+C and resumed
+input after launching with SIGINT and SIGQUIT both ignored and blocked.
 Use --stream-lines 8192 --timeout 90 for a separate primary-screen test
 that types during colored output and verifies the final painted marker.
 For a changing load, try --stream-lines 1024,32768,4096 --workload mixed
@@ -124,7 +126,7 @@ def stream_output(out, lines, rounds, workload="rgb"):
         tmp.replace(name.with_suffix(".json"))
 
 
-def reader(out, lines=None, rounds=1, workload="rgb"):
+def reader(out, lines=None, rounds=1, workload="rgb", *, job_control=False):
     """Use the terminal's actual PTY, with no extra PTY proxy or echo."""
     if not os.isatty(0):
         raise RuntimeError("Expected a terminal on stdin")
@@ -133,6 +135,9 @@ def reader(out, lines=None, rounds=1, workload="rgb"):
         if time.monotonic() >= deadline:
             raise TimeoutError("No calibration request")
         time.sleep(.02)
+    if job_control:
+        import native_job_control
+        return native_job_control.reader(out, rounds, STREAM_READY)
     tty.setraw(0)
     if lines:
         write_all(STREAM_READY)
@@ -144,6 +149,11 @@ def reader(out, lines=None, rounds=1, workload="rgb"):
         (out / "ready").touch()
         while data := os.read(0, 4096):
             stream.write(json.dumps([time.monotonic_ns(), data.hex()]) + "\n")
+
+
+if __name__ == "__main__" and sys.argv[1:2] == ["--job-reader"]:
+    reader(Path(sys.argv[2]), rounds=int(sys.argv[3]), job_control=True)
+    sys.exit(0)
 
 
 if __name__ == "__main__" and sys.argv[1:2] == ["--reader"]:
@@ -186,7 +196,8 @@ def cases():
     yield "hold", ["h"]
 
 
-def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None, workload="rgb"):
+def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None, workload="rgb",
+            job_control=False):
     out.mkdir(mode=0o700)
     env = {k: os.environ[k] for k in ("PATH", "LD_LIBRARY_PATH", "VK_DRIVER_FILES") if k in os.environ}
     for key, name in {"HOME": "home", "XDG_CONFIG_HOME": "config", "XDG_DATA_HOME": "data",
@@ -197,7 +208,11 @@ def prepare(out, stream_lines=None, rounds=1, *, integrated_mode=None, workload=
     work = out / "work"
     work.mkdir()
     launcher = out / "fixture-shell"
-    command = [sys.executable, str(Path(__file__).resolve()), "--reader", str(out)]
+    command = [sys.executable, "-B", str(Path(__file__).resolve())]
+    if job_control:
+        command.extend(["--job-reader", str(out), str(rounds)])
+    else:
+        command.extend(["--reader", str(out)])
     if stream_lines:
         counts = ",".join(map(str, stream_lines)) if isinstance(stream_lines, list) else str(stream_lines)
         command.extend([counts, str(rounds), workload])
@@ -613,9 +628,12 @@ def check_aether_mode(path, mode):
 
 
 def run(name, binary, out, args):
-    integrated = name == "aether" and args.stream_lines and args.mode != "vte"
+    integrated = name == "aether" and (args.stream_lines or args.job_control) and args.mode != "vte"
     env, work = prepare(out, args.stream_lines, args.rounds, workload=args.workload,
-                        integrated_mode=args.mode if integrated else None)
+                        integrated_mode=args.mode if integrated else None, job_control=args.job_control)
+    if args.job_control:
+        import native_job_control
+        binary = native_job_control.launcher(out, binary)
     size = (1592, 850)
     with sidebar.native_app(name, binary, out, env, work, args.mode, args.ember_renderer, args.backend,
                             initial_size=size if args.backend == "wayland" else sidebar.WINDOW_SIZE) as (app, env):
@@ -631,13 +649,24 @@ def run(name, binary, out, args):
             desktop.key("Return")
         (out / "go").touch()
         try:
-            sidebar.wait_for((out / "ready").exists, "raw PTY", app)
+            sidebar.wait_for((out / "ready").exists, "PTY readiness", app)
         except TimeoutError:
             desktop.screenshot("pty-timeout")
             raise
         sidebar.capture_colors(desktop, "pty-ready", (sidebar.MARKS[0],))
         desktop.click(610, 315)
         time.sleep(.3)
+        if args.job_control:
+            try:
+                result = native_job_control.exercise(out, desktop, app, args, sidebar.wait_for)
+                if name == "aether":
+                    check_aether_mode(out / "pty-ready.png", args.mode)
+                    check_aether_mode(out / "job-resumed.png", args.mode)
+                print(name, "job-control", result["passed"], "ok", flush=True)
+                return result
+            except Exception:
+                desktop.screenshot("job-failure")
+                raise
         board = (WaylandKeys(desktop, args.pointer_client.with_name("native-keyboard"))
                  if args.backend == "wayland" else NativeKeys(desktop, name))
         path = out / "rx.jsonl"
@@ -695,8 +724,11 @@ def main():
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--pointer-client", type=Path, help="native-pointer beside native-keyboard")
     parser.add_argument("--rounds", type=int, help="repeat count (default 1 or length of line list)")
-    parser.add_argument("--stream-lines", type=stream_lines, metavar="N[,N,...]",
-                        help="type during primary-screen output of N lines or a list of round sizes")
+    exercise = parser.add_mutually_exclusive_group()
+    exercise.add_argument("--job-control", action="store_true",
+                          help="verify foreground Ctrl+C and continued input after a background launch")
+    exercise.add_argument("--stream-lines", type=stream_lines, metavar="N[,N,...]",
+                          help="type during primary-screen output of N lines or a list of round sizes")
     parser.add_argument("--workload", choices=("rgb", "plain", "wide", "mixed"),
                         help="colored output (default), ASCII, Unicode, or alternating ASCII/Unicode")
     parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
@@ -725,7 +757,8 @@ def main():
                 or not Path(path).is_file() or not os.access(path, os.X_OK)):
             parser.error(f"invalid frontend executable {entry!r}")
         targets[name] = Path(path).resolve()
-    if args.stream_lines and "aether" in targets and args.mode != "vte" and not shutil.which("jsh"):
+    if ((args.stream_lines or args.job_control) and "aether" in targets
+            and args.mode != "vte" and not shutil.which("jsh")):
         parser.error("Aether integrated output tests require jsh on PATH")
     if args.backend == "wayland":
         if not args.pointer_client:
