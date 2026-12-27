@@ -49,6 +49,18 @@ fn narrow(source: &[u8], samples: &mut [u8]) -> Option<()> {
     Some(())
 }
 
+// For noninterlaced rows the decoder's scratch buffer already holds a
+// complete scanline. The destination may be packed or a slice of a canvas.
+fn read_row(reader: &mut Reader<'_>, depth: BitDepth, dst: &mut [u8]) -> Option<()> {
+    let row = reader.next_row().ok()??;
+    match depth {
+        BitDepth::Eight if row.data().len() == dst.len() => dst.copy_from_slice(row.data()),
+        BitDepth::Sixteen => narrow(row.data(), dst)?,
+        _ => return None,
+    }
+    Some(())
+}
+
 // Keep subframes tightly packed, independently of the canvas stride used
 // by png's Adam7 decoder. Narrow 16-bit samples one row at a time instead of
 // holding both a full native-depth image and its RGBA8 copy.
@@ -91,12 +103,7 @@ fn read_pixels(reader: &mut Reader<'_>, size: (u32, u32), pixels: &mut Vec<u8>) 
         }
     } else {
         for dst in raw.chunks_exact_mut(stride) {
-            let row = reader.next_row().ok()??;
-            match depth {
-                BitDepth::Eight if row.data().len() == stride => dst.copy_from_slice(row.data()),
-                BitDepth::Sixteen => narrow(row.data(), dst)?,
-                _ => return None,
-            }
+            read_row(reader, depth, dst)?;
         }
         // Consume the frame terminator before looking for the next header.
         if reader.next_row().ok()?.is_some() {
@@ -156,7 +163,11 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     };
     let (color, depth) = reader.output_color_type();
     let count = usize::try_from(animation.num_frames).ok()?;
-    if !matches!(depth, BitDepth::Eight | BitDepth::Sixteen) || count == 0 || count > limit {
+    if color == ColorType::Indexed
+        || !matches!(depth, BitDepth::Eight | BitDepth::Sixteen)
+        || count == 0
+        || count > limit
+    {
         return None;
     }
     let mut limits = image_limits();
@@ -200,12 +211,15 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             .clone()
             .reserve_buffer(fw, fh, image::ColorType::Rgba8)
             .ok()?;
-        read_pixels(&mut reader, (fw, fh), &mut scratch)?;
         if matches!(color, ColorType::Rgb | ColorType::Grayscale) {
             frame.blend_op = BlendOp::Source;
         }
         // Full replacements need neither a copy nor the preceding disposal.
         let full = (fw, fh) == (w, h);
+        let direct_patch = !full && frame.blend_op == BlendOp::Source && !reader.info().interlaced;
+        if !direct_patch {
+            read_pixels(&mut reader, (fw, fh), &mut scratch)?;
+        }
         let pixels = if full && frame.blend_op == BlendOp::Source {
             std::mem::take(&mut scratch)
         } else if full && !matches!(base, Some((_, Some(_)))) {
@@ -223,7 +237,21 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             } else {
                 vec![0; canvas]
             };
-            paint(&mut pixels, w, frame, &scratch);
+            if direct_patch {
+                // Source replaces every channel. Expand each row in place
+                // so even an almost full-size patch needs no second image.
+                let stride = fw as usize * color.samples();
+                for row in rows(frame, w) {
+                    let dst = &mut pixels[row];
+                    read_row(&mut reader, depth, &mut dst[..stride])?;
+                    expand_to_rgba(dst, color.samples())?;
+                }
+                if reader.next_row().ok()?.is_some() {
+                    return None;
+                }
+            } else {
+                paint(&mut pixels, w, frame, &scratch);
+            }
             pixels
         };
         base = match frame.dispose_op {

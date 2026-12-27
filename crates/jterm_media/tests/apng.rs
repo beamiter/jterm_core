@@ -228,3 +228,64 @@ fn apng_frame_cap_applies_to_both_depths() {
         );
     }
 }
+
+#[test]
+fn offset_source_rows_preserve_canvas_edges_and_transparent_colors() {
+    // Vary the packed row size around expand_to_rgba's 32-pixel blocks.
+    // Source replaces the entire pixel, even when its alpha is zero.
+    for color in [
+        ColorType::Grayscale,
+        ColorType::GrayscaleAlpha,
+        ColorType::Rgb,
+        ColorType::Rgba,
+    ] {
+        for depth in [BitDepth::Eight, BitDepth::Sixteen] {
+            let mut bytes = Vec::new();
+            let mut encoder = Encoder::new(&mut bytes, 69, 5);
+            encoder.set_color(color);
+            encoder.set_depth(depth);
+            encoder.set_animated(5, 1).unwrap();
+            let mut writer = encoder.write_header().unwrap();
+            let mut expected = Vec::new();
+            let mut canvas = vec![0; 69 * 5 * 4];
+            for (n, width) in [69, 31, 32, 33, 65].into_iter().enumerate() {
+                let (x, y, height) = if n == 0 { (0, 0, 5) } else { (3, 1, 3) };
+                writer.reset_frame_position().unwrap();
+                writer.set_frame_dimension(width, height).unwrap();
+                writer.set_frame_position(x, y).unwrap();
+                writer.set_blend_op(BlendOp::Source).unwrap();
+                let mut pixels = Vec::new();
+                for j in y..y + height {
+                    for i in x..x + width {
+                        let l = (i * 11 + j * 17 + n as u32) as u8;
+                        let a = if i % 3 == 0 { 0 } else { 219 };
+                        let rgba = match color {
+                            ColorType::Grayscale => [l, l, l, 255],
+                            ColorType::GrayscaleAlpha => [l, l, l, a],
+                            ColorType::Rgb => [l, 22, 44, 255],
+                            ColorType::Rgba => [l, 22, 44, a],
+                            _ => unreachable!(),
+                        };
+                        if color == ColorType::GrayscaleAlpha {
+                            pixels.extend([l, a]);
+                        } else {
+                            pixels.extend_from_slice(&rgba[..color.samples()]);
+                        }
+                        let offset = (j * 69 + i) as usize * 4;
+                        canvas[offset..offset + 4].copy_from_slice(&rgba);
+                    }
+                }
+                write_pixels(&mut writer, depth, pixels);
+                expected.push(canvas.clone());
+            }
+            drop(writer);
+            let budget = canvas.len() * expected.len();
+            let raster = decode(&bytes, budget).unwrap();
+            assert_eq!(raster.frame_count(), expected.len());
+            for ((got, _), wanted) in raster.frames().zip(expected) {
+                assert_eq!(got, wanted, "{color:?} {depth:?}");
+            }
+            assert!(decode(&bytes[..bytes.len() - 16], budget).is_none());
+        }
+    }
+}
