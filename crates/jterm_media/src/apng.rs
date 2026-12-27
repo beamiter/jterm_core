@@ -61,6 +61,16 @@ fn read_row(reader: &mut Reader<'_>, depth: BitDepth, dst: &mut [u8]) -> Option<
     Some(())
 }
 
+// This buffer can later become a retained full frame. A larger row or
+// patch overwrites every channel, so avoid copying or doubling its capacity.
+fn prepare_pixels(pixels: &mut Vec<u8>, len: usize) {
+    if pixels.capacity() < len {
+        *pixels = vec![0; len];
+    } else {
+        pixels.resize(len, 0);
+    }
+}
+
 // Keep subframes tightly packed, independently of the canvas stride used
 // by png's Adam7 decoder. Narrow 16-bit samples one row at a time instead of
 // holding both a full native-depth image and its RGBA8 copy.
@@ -72,14 +82,7 @@ fn read_pixels(reader: &mut Reader<'_>, size: (u32, u32), pixels: &mut Vec<u8>) 
     }
     let (w, h) = (size.0 as usize, size.1 as usize);
     let (color, depth) = reader.output_color_type();
-    let len = w * h * 4;
-    if pixels.capacity() < len {
-        // A larger patch overwrites every channel. Avoid copying old rows
-        // or doubling the allocation when the new frame fits exactly.
-        *pixels = vec![0; len];
-    } else {
-        pixels.resize(len, 0);
-    }
+    prepare_pixels(pixels, w * h * 4);
     let stride = w * color.samples();
     let raw = pixels.get_mut(..stride * h)?;
     if depth == BitDepth::Eight && reader.info().size() == size {
@@ -123,23 +126,68 @@ fn rows(frame: FrameControl, width: u32) -> impl Iterator<Item = Range<usize>> {
     })
 }
 
-fn paint(base: &mut [u8], width: u32, frame: FrameControl, pixels: &[u8]) {
-    for (row, source) in rows(frame, width).zip(pixels.chunks_exact(frame.width as usize * 4)) {
-        let target = &mut base[row];
+fn blend_row(target: &mut [u8], source: &[u8]) {
+    for (dst, src) in target
+        .as_chunks_mut::<4>()
+        .0
+        .iter_mut()
+        .zip(source.as_chunks::<4>().0)
+    {
+        Rgba::from_slice_mut(dst).blend(Rgba::from_slice(src));
+    }
+}
+
+// Apply a frame to the canvas after disposal. Only Adam7 needs all the
+// patch's pixels at once because its passes revisit the same output rows.
+fn read_patch(
+    reader: &mut Reader<'_>,
+    canvas: &mut [u8],
+    frame: FrameControl,
+    scratch: &mut Vec<u8>,
+) -> Option<()> {
+    let width = reader.info().width;
+    let row_bytes = frame.width as usize * 4;
+    if reader.info().interlaced {
+        read_pixels(reader, (frame.width, frame.height), scratch)?;
+        for (row, source) in rows(frame, width).zip(scratch.chunks_exact(row_bytes)) {
+            match frame.blend_op {
+                BlendOp::Source => canvas[row].copy_from_slice(source),
+                BlendOp::Over => blend_row(&mut canvas[row], source),
+            }
+        }
+        return Some(());
+    }
+
+    let (color, depth) = reader.output_color_type();
+    let stride = frame.width as usize * color.samples();
+    let native = (color, depth) == (ColorType::Rgba, BitDepth::Eight);
+    if frame.blend_op == BlendOp::Over && !native {
+        prepare_pixels(scratch, row_bytes);
+    }
+    for row in rows(frame, width) {
+        let dst = &mut canvas[row];
         match frame.blend_op {
-            BlendOp::Source => target.copy_from_slice(source),
-            BlendOp::Over => {
-                for (dst, src) in target
-                    .as_chunks_mut::<4>()
-                    .0
-                    .iter_mut()
-                    .zip(source.as_chunks::<4>().0)
-                {
-                    Rgba::from_slice_mut(dst).blend(Rgba::from_slice(src));
+            // Source replaces even transparent colors, so unpack directly.
+            BlendOp::Source => {
+                read_row(reader, depth, &mut dst[..stride])?;
+                expand_to_rgba(dst, color.samples())?;
+            }
+            // Blend RGBA8 straight from the decoder's borrowed scanline.
+            BlendOp::Over if native => {
+                let row = reader.next_row().ok()??;
+                if row.data().len() != row_bytes {
+                    return None;
                 }
+                blend_row(dst, row.data());
+            }
+            BlendOp::Over => {
+                read_row(reader, depth, &mut scratch[..stride])?;
+                expand_to_rgba(scratch, color.samples())?;
+                blend_row(dst, scratch);
             }
         }
     }
+    reader.next_row().ok()?.is_none().then_some(())
 }
 
 // Composite a full Over frame in place. Read the retained canvas (or
@@ -216,14 +264,12 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         }
         // Full replacements need neither a copy nor the preceding disposal.
         let full = (fw, fh) == (w, h);
-        let direct_patch = !full && frame.blend_op == BlendOp::Source && !reader.info().interlaced;
-        if !direct_patch {
+        let needs_clear = matches!(base, Some((_, Some(_))));
+        let pixels = if full && (frame.blend_op == BlendOp::Source || !needs_clear) {
             read_pixels(&mut reader, (fw, fh), &mut scratch)?;
-        }
-        let pixels = if full && frame.blend_op == BlendOp::Source {
-            std::mem::take(&mut scratch)
-        } else if full && !matches!(base, Some((_, Some(_)))) {
-            over_canvas(&mut scratch, base.map(|(i, _)| frames[i].0.as_slice()));
+            if frame.blend_op == BlendOp::Over {
+                over_canvas(&mut scratch, base.map(|(i, _)| frames[i].0.as_slice()));
+            }
             std::mem::take(&mut scratch)
         } else {
             let mut pixels = if let Some((i, clear)) = base {
@@ -237,21 +283,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             } else {
                 vec![0; canvas]
             };
-            if direct_patch {
-                // Source replaces every channel. Expand each row in place
-                // so even an almost full-size patch needs no second image.
-                let stride = fw as usize * color.samples();
-                for row in rows(frame, w) {
-                    let dst = &mut pixels[row];
-                    read_row(&mut reader, depth, &mut dst[..stride])?;
-                    expand_to_rgba(dst, color.samples())?;
-                }
-                if reader.next_row().ok()?.is_some() {
-                    return None;
-                }
-            } else {
-                paint(&mut pixels, w, frame, &scratch);
-            }
+            read_patch(&mut reader, &mut pixels, frame, &mut scratch)?;
             pixels
         };
         base = match frame.dispose_op {

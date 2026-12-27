@@ -230,9 +230,13 @@ fn apng_frame_cap_applies_to_both_depths() {
 }
 
 #[test]
-fn offset_source_rows_preserve_canvas_edges_and_transparent_colors() {
+fn offset_patches_preserve_canvas_edges_and_transparent_colors() {
+    use image::{Pixel, Rgba};
+
+    let widths = [69, 31, 32, 33, 65, 31, 32, 33, 65];
     // Vary the packed row size around expand_to_rgba's 32-pixel blocks.
-    // Source replaces the entire pixel, even when its alpha is zero.
+    // Source replaces every channel, even at zero alpha. Then overlap the
+    // same areas using Over, varying both the front and back alpha.
     for color in [
         ColorType::Grayscale,
         ColorType::GrayscaleAlpha,
@@ -244,21 +248,26 @@ fn offset_source_rows_preserve_canvas_edges_and_transparent_colors() {
             let mut encoder = Encoder::new(&mut bytes, 69, 5);
             encoder.set_color(color);
             encoder.set_depth(depth);
-            encoder.set_animated(5, 1).unwrap();
+            encoder.set_animated(widths.len() as u32, 1).unwrap();
             let mut writer = encoder.write_header().unwrap();
             let mut expected = Vec::new();
             let mut canvas = vec![0; 69 * 5 * 4];
-            for (n, width) in [69, 31, 32, 33, 65].into_iter().enumerate() {
+            for (n, width) in widths.into_iter().enumerate() {
+                let blend = if n < 5 {
+                    BlendOp::Source
+                } else {
+                    BlendOp::Over
+                };
                 let (x, y, height) = if n == 0 { (0, 0, 5) } else { (3, 1, 3) };
                 writer.reset_frame_position().unwrap();
                 writer.set_frame_dimension(width, height).unwrap();
                 writer.set_frame_position(x, y).unwrap();
-                writer.set_blend_op(BlendOp::Source).unwrap();
+                writer.set_blend_op(blend).unwrap();
                 let mut pixels = Vec::new();
                 for j in y..y + height {
                     for i in x..x + width {
                         let l = (i * 11 + j * 17 + n as u32) as u8;
-                        let a = if i % 3 == 0 { 0 } else { 219 };
+                        let a = [0, 1, 127, 254, 255][(i as usize + n) % 5];
                         let rgba = match color {
                             ColorType::Grayscale => [l, l, l, 255],
                             ColorType::GrayscaleAlpha => [l, l, l, a],
@@ -272,7 +281,11 @@ fn offset_source_rows_preserve_canvas_edges_and_transparent_colors() {
                             pixels.extend_from_slice(&rgba[..color.samples()]);
                         }
                         let offset = (j * 69 + i) as usize * 4;
-                        canvas[offset..offset + 4].copy_from_slice(&rgba);
+                        let dst = &mut canvas[offset..offset + 4];
+                        match blend {
+                            BlendOp::Source => dst.copy_from_slice(&rgba),
+                            BlendOp::Over => Rgba::from_slice_mut(dst).blend(&Rgba(rgba)),
+                        }
                     }
                 }
                 write_pixels(&mut writer, depth, pixels);

@@ -123,9 +123,11 @@ PNG stills and APNG frames accept eight- and 16-bit channels after palette
 and grayscale expansion, including interlaced patches. The decoder rounds
 16-bit samples to eight bits one row at a time before compositing. A separate
 APNG poster is validated without retaining its pixels in the animation.
-Noninterlaced APNG patches using `Source` decode one row at a time into
-the final canvas. A 2044 × 2044 patch on a 2048 × 2048 image avoids a
-16,711,744-byte temporary RGBA buffer. The retained frame budget is unchanged.
+Noninterlaced APNG patches decode one row at a time. `Source` writes to
+the final canvas. `Over` blends RGBA8 directly from the decoder's scanline
+and uses one extra RGBA row when conversion is necessary. Both modes avoid
+a 16,711,744-byte temporary image for a 2044 × 2044 patch on a 2048 × 2048
+canvas. The retained frame budget is unchanged.
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
 The JPEG decoder borrows the compressed file and writes YCbCr and grayscale
