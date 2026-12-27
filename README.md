@@ -138,7 +138,7 @@ v2 is selected only for a peer that has already advertised v2 support.
   keeps ties in the same order across project rescans, including queries
   with repeated letters. Quick Open, the command palette and workflows score
   [one- and two-character queries](docs/benchmarks/search-media-20261227/round-10.md#short-queries-and-filename-matches)
-  without allocating a matrix. For [ASCII queries of 3 to 16 characters](docs/benchmarks/search-media-20261227/round-9.md#picker-ranking),
+  without allocating a matrix. For [queries of 3 to 16 Unicode scalars](docs/benchmarks/search-media-20261227/round-12.md#multilingual-searches),
   they update only the prefixes that can match each character in a path
   or command. They can [stop scoring a candidate](docs/benchmarks/search-media-20261227/round-11.md#picker-scoring)
   once it reaches the highest possible score. See [the Vim9 IDE guide](docs/vim9-ide.md) and

@@ -18,6 +18,8 @@ project paths, frame delta application and indexed PNG decoding
 against `4c81285`.
 [Round 11](round-11.md) compares repeated chat saves, full-height
 scrolling, picker scoring and APNG blending with `223b4a1`.
+[Round 12](round-12.md) covers one-row terminal updates, draft saves,
+multilingual searches and GIF background disposal against `1892f42`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
