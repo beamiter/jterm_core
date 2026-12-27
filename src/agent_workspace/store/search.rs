@@ -459,16 +459,26 @@ impl Store {
     ) -> Result<WorkspaceReply, String> {
         let limit = limit.clamp(1, 256);
         let cursor = before.map(to_i64).transpose()?.unwrap_or(i64::MAX);
-        let records: Vec<(i64, String)> = self.db.prepare("SELECT numeric_id,row_json FROM conversations WHERE numeric_id<?1 ORDER BY numeric_id DESC LIMIT ?2").map_err(err)?
-            .query_map(params![cursor, limit as i64 + 1], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_,_>>().map_err(err)?;
-        let has_more = records.len() > limit;
-        let mut rows = Vec::new();
+        let mut stmt = self
+            .db
+            .prepare_cached(
+                "SELECT c.id,c.row_json,c.active_nonce,j.nonce,j.snapshot,c.numeric_id
+                 FROM conversations c LEFT JOIN api_jobs j ON j.id=c.id
+                 WHERE c.numeric_id<?1 ORDER BY c.numeric_id DESC LIMIT ?2",
+            )
+            .map_err(err)?;
+        let mut records = stmt.query(params![cursor, limit as i64 + 1]).map_err(err)?;
+        let mut rows = Vec::with_capacity(limit);
         let mut next_before = None;
-        for (numeric, json) in records.into_iter().take(limit) {
-            let mut row = serde_json::from_str(&json).map_err(err)?;
-            self.hydrate_row(&mut row)?;
-            rows.push(row);
-            next_before = Some(numeric as u64);
+        while let Some(record) = records.next().map_err(err)? {
+            rows.push(Self::catalog_row(record)?);
+            if rows.len() == limit {
+                let last = record.get::<_, i64>("numeric_id").map_err(err)?;
+                if records.next().map_err(err)?.is_some() {
+                    next_before = Some(last as u64);
+                }
+                break;
+            }
         }
         let total: i64 = self
             .db
@@ -476,47 +486,74 @@ impl Store {
             .map_err(err)?;
         Ok(WorkspaceReply::CatalogPage {
             rows,
-            next_before: has_more.then_some(next_before).flatten(),
+            next_before,
             total: total as usize,
         })
     }
 
-    pub(super) fn hydrate_row(&self, row: &mut WorkspaceRow) -> Result<(), String> {
+    pub(super) fn catalog_row(record: &rusqlite::Row<'_>) -> Result<WorkspaceRow, String> {
+        // Both catalog queries select the stored ID and row JSON first.
+        let id = record.get_ref(0).map_err(err)?.as_str().map_err(err)?;
+        let json = record.get_ref(1).map_err(err)?.as_str().map_err(err)?;
+        let mut row: WorkspaceRow = serde_json::from_str(json).map_err(err)?;
+        if row.id.0 != id {
+            return Err("Catalog row belongs to another workspace conversation".into());
+        }
         if row.kind == ConversationKind::Api {
-            let active: Option<String> = self
-                .db
-                .query_row(
-                    "SELECT active_nonce FROM conversations WHERE id=?1",
-                    [&row.id.0],
-                    |r| r.get(0),
-                )
-                .map_err(err)?;
-            if let Some(snapshot) = self.api_snapshot(&row.id)? {
-                row.apply_api_snapshot(&snapshot)?;
-                // An unacknowledged legacy writer is not the settled host job.
-                let hosted_nonce: String = self
-                    .db
-                    .query_row("SELECT nonce FROM api_jobs WHERE id=?1", [&row.id.0], |r| {
-                        r.get(0)
-                    })
-                    .map_err(err)?;
-                if active
-                    .as_deref()
-                    .is_some_and(|nonce| nonce != hosted_nonce || !snapshot.state.is_live())
-                    || (active.is_none() && snapshot.state.is_live())
-                {
-                    row.runtime = RuntimeState::Conflict;
-                }
-            } else {
-                row.facts.capabilities = crate::agent_workspace::WorkspaceCapabilities::api();
-                row.runtime = if active.is_some() {
-                    RuntimeState::Running
-                } else {
-                    RuntimeState::Idle
-                };
+            Self::apply_api_state(&mut row, record)?;
+        }
+        Ok(row)
+    }
+
+    fn apply_api_state(row: &mut WorkspaceRow, record: &rusqlite::Row<'_>) -> Result<(), String> {
+        let column = |name: &str| {
+            record
+                .get_ref(name)
+                .map_err(err)?
+                .as_str_or_null()
+                .map_err(err)
+        };
+        let active = column("active_nonce")?;
+        if let Some(json) = column("snapshot")? {
+            let snapshot = serde_json::from_str(json).map_err(err)?;
+            row.apply_api_snapshot(&snapshot)?;
+            let hosted_nonce = column("nonce")?.ok_or("Missing API job nonce")?;
+            // An unacknowledged legacy writer is not the settled host job.
+            if active.is_some_and(|nonce| nonce != hosted_nonce || !snapshot.state.is_live())
+                || (active.is_none() && snapshot.state.is_live())
+            {
+                row.runtime = RuntimeState::Conflict;
             }
+        } else {
+            row.facts.capabilities = crate::agent_workspace::WorkspaceCapabilities::api();
+            row.runtime = if active.is_some() {
+                RuntimeState::Running
+            } else {
+                RuntimeState::Idle
+            };
         }
         Ok(())
+    }
+
+    // Search hydrates once per run of matching documents. Joining the snapshot
+    // to every candidate would repeatedly copy a potentially large result.
+    fn hydrate_row(&self, row: &mut WorkspaceRow) -> Result<(), String> {
+        if row.kind != ConversationKind::Api {
+            return Ok(());
+        }
+        let mut stmt = self
+            .db
+            .prepare_cached(
+                "SELECT c.active_nonce,j.nonce,j.snapshot
+                 FROM conversations c LEFT JOIN api_jobs j ON j.id=c.id WHERE c.id=?1",
+            )
+            .map_err(err)?;
+        let mut records = stmt.query([&row.id.0]).map_err(err)?;
+        let record = records
+            .next()
+            .map_err(err)?
+            .ok_or("Missing API conversation")?;
+        Self::apply_api_state(row, record)
     }
 
     pub(super) fn search(
@@ -1199,6 +1236,104 @@ mod tests {
     }
 
     #[test]
+    fn catalog_and_search_agree_on_api_admission_and_snapshot_identity() {
+        use crate::agent_workspace::{ApiSnapshot, ApiState};
+        let (mut store, paths) = fixture();
+        let cases = [
+            (None, Some(ApiState::Completed), RuntimeState::Idle),
+            (Some("job"), Some(ApiState::Running), RuntimeState::Running),
+            (None, Some(ApiState::Running), RuntimeState::Conflict),
+            (
+                Some("other"),
+                Some(ApiState::Running),
+                RuntimeState::Conflict,
+            ),
+            (
+                Some("job"),
+                Some(ApiState::Completed),
+                RuntimeState::Conflict,
+            ),
+            (Some("legacy"), None, RuntimeState::Running),
+            (None, None, RuntimeState::Idle),
+        ];
+        let ids: Vec<_> = (0..cases.len())
+            .map(|n| chat(&mut store, &format!("Catalogfixture {n}")))
+            .collect();
+        for (id, (active, state, _)) in ids.iter().zip(cases) {
+            store
+                .db
+                .execute(
+                    "UPDATE conversations SET active_nonce=?1 WHERE id=?2",
+                    params![active, id.0],
+                )
+                .unwrap();
+            if let Some(state) = state {
+                let snapshot = ApiSnapshot {
+                    id: id.clone(),
+                    epoch: 1,
+                    sequence: 42,
+                    state,
+                    user_text: String::new(),
+                    submitted_draft_revision: 0,
+                    preview: String::new(),
+                    result: None,
+                    error: None,
+                };
+                store
+                    .db
+                    .execute(
+                        "INSERT INTO api_jobs(id,epoch,nonce,draft_revision,snapshot)
+                         VALUES(?1,1,'job',0,?2)",
+                        params![id.0, serde_json::to_string(&snapshot).unwrap()],
+                    )
+                    .unwrap();
+            }
+        }
+        let refreshed = store.rows().unwrap();
+        let WorkspaceReply::CatalogPage { rows, .. } = store.catalog_page(None, 256).unwrap()
+        else {
+            panic!("page")
+        };
+        let hits = store
+            .search(&WorkspaceSearchRequest {
+                query: "catalogfixture".into(),
+                limit: 10,
+                ..Default::default()
+            })
+            .unwrap()
+            .hits;
+        assert_eq!(rows.len(), cases.len());
+        assert_eq!(hits.len(), cases.len());
+        for ((id, (_, state, runtime)), row) in ids.iter().zip(cases).zip(rows.iter().rev()) {
+            assert_eq!(&row.id, id);
+            assert_eq!(row.runtime, runtime);
+            assert_eq!(row.facts.api_state, state);
+            assert_eq!(row.facts.source_sequence, state.map(|_| 42));
+            assert!(refreshed.contains(row));
+            assert!(hits.iter().any(|hit| &hit.row == row));
+        }
+
+        // A foreign snapshot must fail only when that conversation is returned.
+        store
+            .db
+            .execute(
+                "UPDATE api_jobs SET snapshot=json_set(snapshot,'$.id',?1) WHERE id=?2",
+                params![ids[1].0, ids[0].0],
+            )
+            .unwrap();
+        let WorkspaceReply::CatalogPage { next_before, .. } =
+            store.catalog_page(None, cases.len() - 1).unwrap()
+        else {
+            panic!("page")
+        };
+        assert!(next_before.is_some());
+        assert!(store.catalog_page(next_before, 1).is_err());
+        assert!(store.rows().is_err());
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
     fn pagination_has_no_legacy_catalog_cap_and_forged_sources_fail() {
         let (mut store, paths) = fixture();
         let ids: Vec<_> = (0..3)
@@ -1242,10 +1377,18 @@ mod tests {
             );
             if n == 0 {
                 row.title = "Oldest unique evidence".into();
+                row.pinned = true;
             }
             store.upsert_runtime_row(&row).unwrap();
         }
         store.db.execute_batch("COMMIT").unwrap();
+        let refreshed = store.rows().unwrap();
+        assert_eq!(refreshed.len(), MAX_ROWS);
+        assert_eq!(refreshed[0].id.0, "jterm:api:scale-0");
+        assert!(refreshed
+            .iter()
+            .any(|row| row.id.0 == "jterm:api:scale-9999"));
+        assert!(!refreshed.iter().any(|row| row.id.0 == "jterm:api:scale-1"));
         let mut before = None;
         let mut identities = std::collections::HashSet::new();
         loop {

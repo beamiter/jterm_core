@@ -63,6 +63,11 @@ are not a substitute for desktop IME or accessibility verification.
 
 Schema 5 adds an incremental FTS5 trigram index and a bounded fallback for short
 terms. `CatalogPage` pages up to 256 rows using a stable numeric cursor.
+Catalog pages and refreshes read each conversation and its optional hosted API
+job together. Refresh selects up to 4096 conversation IDs, pinned first, before
+loading snapshots. A live job without a matching admission receipt still
+appears as a conflict. Search loads this same state once per consecutive run
+of documents from a conversation.
 `Search` returns at most 100 hits, scans at most 4096 candidate records per
 page, and reports coverage and pending work. Background backfill processes up
 to 64 existing records per host iteration. Provider history remains explicitly

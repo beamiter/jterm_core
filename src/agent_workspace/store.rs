@@ -167,23 +167,24 @@ impl Store {
     }
 
     pub fn rows(&self) -> Result<Vec<WorkspaceRow>, String> {
+        // Keep large row and API snapshot payloads out of the pinned-first sort.
         let mut stmt = self
             .db
-            .prepare(
-                "SELECT row_json,active_nonce FROM conversations ORDER BY COALESCE(json_extract(row_json,'$.pinned'),0) DESC,numeric_id DESC LIMIT ?1",
+            .prepare_cached(
+                "WITH selected AS (
+                     SELECT numeric_id FROM conversations
+                     ORDER BY COALESCE(json_extract(row_json,'$.pinned'),0) DESC,numeric_id DESC
+                     LIMIT ?1
+                 )
+                 SELECT c.id,c.row_json,c.active_nonce,j.nonce,j.snapshot
+                 FROM selected s JOIN conversations c ON c.numeric_id=s.numeric_id
+                 LEFT JOIN api_jobs j ON j.id=c.id",
             )
             .map_err(err)?;
-        let mapped = stmt
-            .query_map([MAX_ROWS as i64], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-            })
-            .map_err(err)?;
+        let mut records = stmt.query([MAX_ROWS as i64]).map_err(err)?;
         let mut rows = Vec::new();
-        for value in mapped {
-            let (json, _active) = value.map_err(err)?;
-            let mut row: WorkspaceRow = serde_json::from_str(&json).map_err(err)?;
-            self.hydrate_row(&mut row)?;
-            rows.push(row);
+        while let Some(record) = records.next().map_err(err)? {
+            rows.push(Self::catalog_row(record)?);
         }
         rows.sort_by(|a, b| {
             b.pinned
