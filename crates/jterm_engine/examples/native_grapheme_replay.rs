@@ -189,6 +189,20 @@ fn main() {
         color.push_str("\x1b[0m output load sample 0123456789 /tmp/probe.rs:42:11\r\n");
     }
     let color = color.repeat(lines / 128);
+    // Keep this equal to the raw PTY driver's wide workload, including its
+    // path suffix, keycap, ZWJ cluster and decomposed final accent.
+    let mut wide_log = String::new();
+    let mut varied_han = String::new();
+    for i in 0..128 {
+        wide_log.push_str(&format!("{i:04} 编译项目 ./src/路径/测试-{i:03}.rs:42:11 "));
+        wide_log.push_str(
+            "检查本地缓存与单元测试 已完成任务 1\u{fe0f}\u{20e3} 👩🏽\u{200d}💻 e\u{301}\r\n",
+        );
+        for col in 0..24 {
+            varied_han.push(char::from_u32(0x4e00 + i * 24 + col).unwrap());
+        }
+        varied_han.push_str("\r\n");
+    }
     println!("profile,fixture,sample,batch,chunk,input_bytes,rows_moved,nanoseconds,thread_cpu_ns");
     for (name, data, chunk) in [
         (
@@ -204,6 +218,13 @@ fn main() {
             65536,
         ),
         ("wide", "宽字符和长句子𠀀这是日志\r\n".repeat(lines), 65536),
+        ("han", varied_han.repeat(lines / 128), 65536),
+        ("wide-log", wide_log.repeat(lines / 128), 65536),
+        (
+            "path",
+            "编译项目 ./src/modules/tests/tool-007.rs:42:11 finished 234 tests in 0.241 seconds [OK]\r\n".repeat(lines),
+            65536,
+        ),
         (
             "mixed",
             "e\u{301} and plain text 5\u{fe0f}\u{20e3} plus 👋🏾 tail\r\n".repeat(lines),

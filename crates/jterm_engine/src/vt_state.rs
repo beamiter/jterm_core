@@ -404,10 +404,10 @@ impl VtState {
                 }
             } else {
                 let count = bytes.len().min(room) - 1;
-                if !input.retire_ascii_prefix(scope, screen, count) {
+                let (prefix, tail) = bytes.split_at(count);
+                if !input.retire_ascii_prefix(scope, screen, prefix) {
                     break;
                 }
-                let (prefix, tail) = bytes.split_at(count);
                 batch(host, prefix);
                 bytes = tail;
             }
@@ -418,6 +418,33 @@ impl VtState {
         for &byte in bytes {
             scalar(host, input, char::from(byte));
         }
+    }
+
+    /// Legacy Frost ASCII overwrites discard all row annotations. A rich
+    /// prefix after a cluster instead owns only its verified columns. Keep
+    /// Frost's REP and idle notification order before the bounded write.
+    fn frost_grapheme_prefix<H: NativeTerminalHost + FrostCsiHost>(host: &mut H, bytes: &[u8]) {
+        let terminal = host.native_terminal();
+        let screen = &mut terminal.screen;
+        if screen.grid.row_annotations(screen.cursor_row).is_none() {
+            return Self::ascii_frost(host, bytes);
+        }
+        let columns = screen.cursor_col..screen.cursor_col + bytes.len();
+        let wrap = terminal.protocol.modes().contains(&7);
+        screen.last_printed_char = bytes.last().copied().map(char::from);
+        host.native_effect(NativeEffect::Ascii(NativeAsciiStep::ObserveIdle {
+            columns: columns.clone(),
+            nonblank: bytes.iter().any(|byte| !byte.is_ascii_whitespace()),
+        }));
+        let (_, mutation) = host
+            .native_terminal()
+            .screen
+            .write_ascii_in_row(bytes, wrap)
+            .expect("verified non-empty grapheme prefix");
+        host.native_effect(NativeEffect::Ascii(NativeAsciiStep::Written {
+            mutation,
+            columns,
+        }));
     }
 
     /// Consume bytes through the opt-in Ember grapheme scanner. Control
@@ -883,7 +910,14 @@ impl VtState {
                         Event::Boundary => {}
                         Event::Print(ch) => write(h, rich, *ch),
                         Event::Ascii(bytes) => {
-                            Self::grapheme_ascii(h, bytes, rich, *scope, Self::ascii_frost, write);
+                            Self::grapheme_ascii(
+                                h,
+                                bytes,
+                                rich,
+                                *scope,
+                                Self::frost_grapheme_prefix,
+                                write,
+                            );
                         }
                         other => {
                             rich.invalidate();
@@ -3609,6 +3643,50 @@ mod tests {
     }
 
     #[test]
+    fn rich_ascii_appends_after_unicode_and_retains_the_original_head() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember_graphemes::<Host>,
+                NativeProfile::FrostLegacy => {
+                    VtState::feed_frost_graphemes_reversible_with_wrap::<Host>
+                }
+            };
+            for head in ["界", "é", "e\u{301}", "👩🏽\u{200d}💻"] {
+                let mut host = Host::rich(profile, 32, true);
+                let mut input = NativeGraphemeInput::default();
+                let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+                assert_eq!(
+                    feed(&mut host, head.as_bytes(), None, &mut input, &mut scope),
+                    FeedReport::default()
+                );
+                host.trace.clear();
+                assert_eq!(
+                    feed(&mut host, b"payload-42!", None, &mut input, &mut scope),
+                    FeedReport::default()
+                );
+                let screen = &host.vt.screen;
+                assert_eq!(screen.grid[0][0].character, head.chars().next().unwrap());
+                assert_eq!(
+                    screen.grid.cluster_text(0, 0),
+                    (head.chars().count() > 1).then_some(head)
+                );
+                assert_eq!(screen.last_printed_char, Some('!'));
+                let expected = if profile == NativeProfile::FrostLegacy {
+                    2
+                } else {
+                    1
+                };
+                assert_eq!(
+                    host.trace.iter().filter(|event| *event == "ascii").count(),
+                    expected,
+                    "{profile:?} after {head:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn rich_ascii_matches_scalar_anchors_wraps_and_capture_at_every_cut() {
         use crate::native_graphemes::NativeGraphemeInput;
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
@@ -3626,6 +3704,12 @@ mod tests {
                 "abcdE\u{301}\u{302}\x1b[2b",
                 "abcd👩🏽\u{200d}💻tail",
                 "ab界\rprntZ\u{301}",
+                "路径 ./src/tool.rs:42:11\u{fe0f}\u{20e3}",
+                "Лог abcde\u{301}123456789",
+                "e\u{301}abcdef5\u{fe0f}\u{20e3}Z\u{301}",
+                "👩🏽\u{200d}💻tail5678\x1b[2b",
+                "\u{600}abcdef1\u{fe0f}\u{20e3}",
+                "e\u{301}abcdef\rXY1234",
                 "e\u{301}\x1b[3Gabcde",
                 "abcd 界\x1b[Hxyz",
                 "\x1b[?7labcd5\u{fe0f}\u{20e3}X",

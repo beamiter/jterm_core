@@ -126,6 +126,28 @@ enum AnchorText {
     Cluster(Arc<str>),
 }
 
+impl AnchorText {
+    fn extension<'a>(
+        &self,
+        scalars: &mut graphemes::ScalarCache,
+        next: char,
+        bytes: &'a mut [u8; MAX_NATIVE_GRAPHEME_BYTES + 4],
+    ) -> Option<&'a str> {
+        match self {
+            // The pinned Unicode tables break between two plain Han
+            // ideographs. Clusters still need their full left context.
+            Self::Scalar(base)
+                if graphemes::is_fixed_wide_ideograph(*base)
+                    && graphemes::is_fixed_wide_ideograph(next) =>
+            {
+                None
+            }
+            Self::Scalar(base) => scalars.scalar_extension(*base, next, bytes),
+            Self::Cluster(text) => graphemes::extension(text, next, bytes),
+        }
+    }
+}
+
 struct Anchor {
     scope: NonZeroU64,
     row: usize,
@@ -563,7 +585,8 @@ impl NativeGraphemeInput {
     ) -> Option<Contraction> {
         let column = screen.cursor_col;
         if width != 2
-            || !graphemes::may_contract(ch)
+            || graphemes::is_fixed_wide_ideograph(ch)
+            || !self.presentation_can_change(ch, width)
             || screen.pending_wrap
             || screen.insert_mode
             || column + 2 > screen.write_columns_for(column).end
@@ -975,7 +998,8 @@ impl NativeGraphemeInput {
                 .presentation_can_change(translated, scalar_width)
     }
 
-    /// Printable ASCII always breaks after another printable ASCII scalar.
+    /// Check the boundary with the previous head once. Printable ASCII
+    /// always breaks after another printable ASCII scalar.
     /// The caller leaves the final byte for the normal scalar transaction so
     /// a later combining mark, keycap or presentation selector can still use
     /// its exact pre-write checkpoint, even across a feed boundary.
@@ -983,8 +1007,9 @@ impl NativeGraphemeInput {
         &mut self,
         scope: NonZeroU64,
         screen: &ScreenState,
-        count: usize,
+        prefix: &[u8],
     ) -> bool {
+        let count = prefix.len();
         let grid = &screen.grid;
         let row = screen.cursor_row;
         let col = screen.cursor_col;
@@ -996,11 +1021,12 @@ impl NativeGraphemeInput {
             || screen.single_shift_pending()
             || count >= grid.cols().saturating_sub(col)
             || !grid.raw_row_id(row).is_some_and(|id| id.is_tracked())
-            // Frost's legacy run writer discards a whole row's sidecars,
-            // even those outside the span. Keep those rows and ambiguous
-            // wrap boundaries on the scalar path.
+            // A prior cluster is safe only when the complete annotation
+            // prefix ends before this span. Keep overlapping annotations,
+            // copy padding and ambiguous wraps on the scalar path.
             || grid.row_wrapped[row]
-            || grid.has_print_checkpoint_metadata(row)
+            || grid.has_copy_padding(row)
+            || grid.row_annotations(row).is_some_and(|notes| notes.end() > col)
             || !grid.underline_colors(row).is_empty()
             || grid.native_wrap_margin_pending(row)
             || grid[row][col..col + count].iter().any(|c| c.flags.wide() || c.flags.wide_continuation())
@@ -1008,9 +1034,20 @@ impl NativeGraphemeInput {
             return false;
         }
         if let Some(anchor) = &self.active {
-            if !matches!(anchor.text, AnchorText::Scalar(' '..='~')) || !anchor.valid(scope, screen)
-            {
+            if !anchor.valid(scope, screen) {
                 return false;
+            }
+            if !matches!(anchor.text, AnchorText::Scalar(' '..='~')) {
+                // GB9b allows a Prepend character to extend into printable
+                // ASCII. Check the real leading byte before skipping a head.
+                let mut bytes = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
+                if anchor
+                    .text
+                    .extension(&mut self.scalars, char::from(prefix[0]), &mut bytes)
+                    .is_some()
+                {
+                    return false;
+                }
             }
         }
         // Every skipped write observes a fresh scalar, then its successor
@@ -1109,12 +1146,9 @@ impl NativeGraphemeInput {
             return Admission::Rejected(AdmissionError::StaleAnchor);
         }
         let mut bytes = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
-        let candidate = match &anchor.text {
-            AnchorText::Scalar(base) => {
-                self.scalars.scalar_extension(*base, translated, &mut bytes)
-            }
-            AnchorText::Cluster(text) => graphemes::extension(text, translated, &mut bytes),
-        };
+        let candidate = anchor
+            .text
+            .extension(&mut self.scalars, translated, &mut bytes);
         let Some(text) = candidate else {
             self.invalidate();
             return Admission::Scalar;
@@ -1553,22 +1587,81 @@ mod tests {
     fn ascii_prefix_retires_each_generation_and_rejects_stale_heads() {
         let mut s = screen();
         let mut input = NativeGraphemeInput::default();
-        assert!(input.retire_ascii_prefix(scope(), &s, 3));
+        assert!(input.retire_ascii_prefix(scope(), &s, b"abc"));
         assert_eq!(input.generation, 6);
         let write = write(&mut s, '1', GraphicProfile::Ember);
         input.observe_written(scope(), &s, &write).unwrap();
         let extension = extension(&mut input, &s, '\u{301}');
-        assert!(!input.retire_ascii_prefix(NonZeroU64::new(2).unwrap(), &s, 2));
+        assert!(!input.retire_ascii_prefix(NonZeroU64::new(2).unwrap(), &s, b"ab"));
         assert_eq!(input.generation, 7);
-        assert!(input.retire_ascii_prefix(scope(), &s, 2));
+        assert!(input.retire_ascii_prefix(scope(), &s, b"ab"));
         assert_eq!(input.generation, 12);
         assert_eq!(
             input.commit_unchanged(scope(), &mut s, &extension),
             Err(AdmissionError::StaleAnchor)
         );
         input.generation = u64::MAX - 4;
-        assert!(!input.retire_ascii_prefix(scope(), &s, 3));
+        assert!(!input.retire_ascii_prefix(scope(), &s, b"abc"));
         assert_eq!(input.generation, u64::MAX - 4);
+    }
+
+    #[test]
+    fn scalar_boundaries_preserve_unicode_marks_and_context() {
+        let mut scalars = graphemes::ScalarCache::default();
+        for left in [
+            '界', '㐀', '𠀀', 'A', '1', 'é', 'Ж', 'ע', 'ش', '⌚', '\u{600}', '\u{200d}',
+        ] {
+            let mut utf8 = [0; 4];
+            let encoded = left.encode_utf8(&mut utf8);
+            for right in [
+                '界', '𠀀', '1', 'A', ' ', 'é', 'Ж', 'ع', '\u{301}', '\u{fe0e}', '\u{fe0f}',
+                '\u{200d}', '\u{20e3}', '🏽',
+            ] {
+                let mut reference = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
+                let mut head = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
+                assert_eq!(
+                    AnchorText::Scalar(left).extension(&mut scalars, right, &mut head),
+                    graphemes::extension(encoded, right, &mut reference),
+                    "{left:?} {right:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ascii_prefix_checks_the_real_previous_head_and_never_extends_a_prepend() {
+        for (ch, accepted) in [('界', true), ('é', true), ('Ж', true), ('\u{600}', false)] {
+            let mut s = screen();
+            let mut input = NativeGraphemeInput::default();
+            let w = write(&mut s, ch, GraphicProfile::Ember);
+            input.observe_written(scope(), &s, &w).unwrap();
+            assert!(!input.retire_ascii_prefix(NonZeroU64::new(2).unwrap(), &s, b"abc"));
+            assert_eq!(
+                input.retire_ascii_prefix(scope(), &s, b"abc"),
+                accepted,
+                "{ch:?}"
+            );
+            if !accepted {
+                assert!(matches!(
+                    input.admit(scope(), &s, 'a'),
+                    Admission::Extension(_)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn ascii_prefix_can_append_after_a_cluster_but_never_overwrite_it() {
+        let mut s = screen();
+        let mut input = NativeGraphemeInput::default();
+        let w = write(&mut s, 'e', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &w).unwrap();
+        let p = extension(&mut input, &s, '\u{301}');
+        input.commit_unchanged(scope(), &mut s, &p).unwrap();
+        assert!(input.retire_ascii_prefix(scope(), &s, b"abc"));
+        s.cursor_col = 0;
+        assert!(!input.retire_ascii_prefix(scope(), &s, b"abc"));
+        assert_eq!(s.grid.cluster_text(0, 0), Some("e\u{301}"));
     }
 
     #[test]

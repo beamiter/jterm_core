@@ -7,12 +7,25 @@ of a run, the physical right edge and the first write through a wrap still
 use scalar transactions. This preserves the checkpoint for a later selector,
 combining mark or keycap, even after the next PTY read or a scroll.
 
-The fast path needs ordinary one-column ASCII, a tracked row, a valid prior
-ASCII head when present and enough remaining generation numbers. It excludes
-insert mode, horizontal margins, shifted character sets, wide cells in the
-overwritten span, wrap seams and rows with annotations, underline colors or
-copy padding. The checks apply again after moving between rows. A host should
-decline when it needs per-cell ownership, idle tracking or other callbacks.
+When an ASCII run follows a non-ASCII head, the scanner validates the
+anchor and checks the first byte with the same grapheme rules as ordinary
+printing. A Unicode Prepend character can join the next printable byte.
+In that case the scalar path handles the whole run. Earlier annotations
+may stay in the row when their last column precedes the new span. Frost
+uses a bounded overwrite for this case and preserves the earlier clusters,
+the idle notification and the source of the repeat command.
+
+Batching requires ordinary one-column ASCII, a tracked row and enough
+remaining generation numbers. The guards exclude insert mode, horizontal
+margins, shifted character sets, wide cells in the overwritten span, wrap
+seams, annotations in or after the span, underline colors and copy padding.
+The checks apply again after moving between rows. A host should decline
+when it needs per-cell ownership, idle tracking or other callbacks.
+
+The scalar path also recognizes pairs of plain Han ideographs with a
+guaranteed break and fixed width. This uses the existing version checks
+for the Unicode width and segmentation tables. Combining marks, emoji
+sequences and presentation selectors retain their full context.
 
 ## Reproduce
 
@@ -23,19 +36,33 @@ clock as `unicode_operation_baseline`. Choose an available CPU in the
 ```sh
 cargo test --locked --lib rich_ascii
 cargo test --locked --lib ascii_prefix
-cargo build --locked --release --example native_grapheme_replay
-target/release/examples/native_grapheme_replay --smoke
-taskset -c 4 target/release/examples/native_grapheme_replay > /tmp/native-grapheme.csv
-python3 - /tmp/native-grapheme.csv <<'PY'
+cargo test --locked --lib scalar_boundaries
+work=$(mktemp -d)
+git -C "$(git rev-parse --show-toplevel)" archive 592a714a crates/jterm_engine | tar -xf - -C "$work"
+prior="$work/crates/jterm_engine"
+cp examples/native_grapheme_replay.rs "$prior/examples/"
+for build in prior current
+do
+    manifest=Cargo.toml
+    if [ "$build" = prior ]; then manifest="$prior/Cargo.toml"; fi
+    cargo build --manifest-path "$manifest" --target-dir "$work/$build" \
+        --locked --release --example native_grapheme_replay
+    replay="$work/$build/release/examples/native_grapheme_replay"
+    "$replay" --smoke
+    taskset -c 4 "$replay" > "$work/$build.csv"
+done
+python3 - "$work/prior.csv" "$work/current.csv" <<'PY'
 import collections, csv, statistics, sys
 samples = collections.defaultdict(list)
-with open(sys.argv[1]) as source:
-    for row in csv.DictReader(source):
-        key = row["fixture"], row["profile"], row["batch"]
-        samples[key].append(int(row["thread_cpu_ns"]) / 1e6)
+for build, path in zip(("prior", "current"), sys.argv[1:]):
+    with open(path) as source:
+        for row in csv.DictReader(source):
+            key = row["fixture"], row["profile"], build, row["batch"]
+            samples[key].append(int(row["thread_cpu_ns"]) / 1e6)
+columns = [("current", "false"), ("prior", "true"), ("current", "true")]
 for fixture, profile in sorted({key[:2] for key in samples}):
-    values = [statistics.median(samples[fixture, profile, batch])
-              for batch in ("false", "true")]
+    values = [statistics.median(samples[fixture, profile, build, batch])
+              for build, batch in columns]
     print(fixture, profile, *(round(ms, 3) for ms in values))
 PY
 ```
@@ -61,19 +88,30 @@ Other builds were running concurrently. The CSV also records elapsed time
 including scheduling delays. These values describe this run and set no
 machine-independent timing threshold.
 
-| Fixture | Bytes | Ember scalar | Ember batch | Frost scalar | Frost batch |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| plain | 253,952 | 19.353 | 1.255 | 50.680 | 1.462 |
-| color | 1,089,536 | 24.324 | 9.416 | 58.096 | 15.342 |
-| split | 1,089,536 | 30.644 | 18.701 | 65.808 | 29.196 |
-| wrapped | 1,400,832 | 121.757 | 3.998 | 648.095 | 12.932 |
-| wide | 159,744 | 6.112 | 6.126 | 8.370 | 8.379 |
-| mixed | 192,512 | 13.320 | 13.337 | 21.123 | 21.175 |
-| edge | 688,128 | 48.631 | 3.090 | 78.639 | 5.746 |
+The scalar column opts out of grouping adjacent ASCII cells in the current
+engine. The prior column runs the same example against `592a714a`, which
+already batches plain ASCII. Both prior and current columns opt in.
+
+| Fixture | Bytes | Ember scalar | Ember prior | Ember current | Frost scalar | Frost prior | Frost current |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| plain | 253,952 | 19.687 | 1.226 | 1.257 | 49.993 | 1.442 | 1.456 |
+| color | 1,089,536 | 24.462 | 9.092 | 9.219 | 59.379 | 15.018 | 15.153 |
+| split | 1,089,536 | 30.110 | 17.666 | 17.867 | 66.485 | 28.352 | 28.637 |
+| wrapped | 1,400,832 | 122.190 | 3.910 | 3.947 | 656.293 | 12.905 | 12.942 |
+| wide | 159,744 | 5.396 | 5.914 | 5.397 | 7.738 | 8.281 | 7.746 |
+| han | 303,104 | 10.247 | 12.682 | 10.250 | 14.934 | 17.494 | 14.923 |
+| wide-log | 532,480 | 26.439 | 26.594 | 19.072 | 54.982 | 48.691 | 28.237 |
+| path | 380,928 | 27.539 | 27.580 | 2.924 | 61.786 | 61.798 | 3.901 |
+| mixed | 192,512 | 13.217 | 13.288 | 5.869 | 20.959 | 20.984 | 9.208 |
+| edge | 688,128 | 50.424 | 3.046 | 3.038 | 79.434 | 5.605 | 5.641 |
 
 `color` repeats the ten truecolor bars and path suffix from
 `scripts/native-pty-burst-smoke.py`. `split` sends the same bytes in
 seven-byte chunks. The other fixtures use 64 KiB chunks. `wrapped` writes
 340 ASCII cells per line. `edge` starts each keycap at column 160.
-`wide` contains CJK characters and `mixed` creates a combining cluster
-before inline ASCII. Both intentionally exercise scalar fallback.
+
+`wide` repeats a short CJK sentence. `han` cycles through 3,072 different
+ideographs. `wide-log` follows the raw PTY driver's `--workload wide`
+input, with 130 bytes per row. `path` puts a long ASCII path and result
+after a Chinese status label. `mixed` checks ASCII following a combining
+cluster, a keycap and an emoji with a skin tone modifier.
