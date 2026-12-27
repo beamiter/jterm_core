@@ -783,6 +783,36 @@ That longer protocol checks scrollbar movement, the session boundary and
 application input ownership. The short-history origin check remains in
 `scripts/native-transcript-canvas-smoke.py`.
 
+### Codex reader and terminal history
+
+On Ember and Frost, verify that paging out of the conversation exposes the
+original rows and that returning to the live edge restores the reader. Run
+the private Xvfb probe in both `block` and `chat` with release binaries.
+
+```sh
+python3 scripts/native-reader-transition-smoke.py ember block --surface reply \
+  --binary ../ember/target/release/ember --output /tmp/ember-reader-reply
+python3 scripts/native-reader-transition-smoke.py frost chat --surface activity \
+  --binary ../frost/target/release/frost --output /tmp/frost-reader-activity
+```
+
+The default 4,096-line fixture places a Codex marker 128 lines before the
+end. The `reply` and `question` cases include a local reference in an
+explicit message. The `activity` case uses a command heading. No file
+preview or external provider is needed. The test checks a complete shared
+row during individual page transitions, repeated key presses, a wheel
+return from between pages, and both manual reader controls. In raw mode
+it checks that a page still uses the full viewport. It also checks that
+these page keys stayed out of the CLI input before appending output.
+
+Each step saves a PNG and records its marker range under
+`reader_transition.steps` in `result.json`. The usual long-history checks
+then exercise a fresh Page Up, 24 new lines and wheel motion. Check the
+overall status as well as the transition status. A slow software display
+can miss intermediate wheel frames. This probe uses the long-history
+scope and leaves scrollbar dragging, session boundaries and the
+post-append Page Down and input checks to the full CLI suite.
+
 ### After an idle interval
 
 A new discrete wheel gesture begins with up to 8.333 ms of the analytic
