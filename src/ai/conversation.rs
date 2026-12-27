@@ -402,10 +402,22 @@ impl ConversationSnapshot {
         if encoded.len() > MAX_CONVERSATION_SNAPSHOT_JSON_BYTES {
             return Err(ConversationSnapshotError::EncodedTooLarge);
         }
-        // Peek the schema version without retaining any other field.
-        let version: SnapshotVersion = serde_json::from_str(encoded)
-            .map_err(|error| ConversationSnapshotError::InvalidJson(error.to_string()))?;
-        match version.version {
+        let probe = || {
+            serde_json::from_str::<SnapshotVersion>(encoded)
+                .map_err(|error| ConversationSnapshotError::InvalidJson(error.to_string()))
+        };
+        // Our compact v2 output can skip a full scan for the version. This
+        // shape is only a hint: the bounded decoder still checks every field,
+        // the version and the end of the input.
+        if encoded.starts_with(r#"{"version":2,"#) && encoded.ends_with("]}") {
+            return decode_snapshot(encoded).or_else(|error| {
+                // Preserve envelope errors (e.g. a duplicate version) even
+                // when decoding stopped earlier at a field or budget error.
+                probe()?;
+                Err(error)
+            });
+        }
+        match probe()?.version {
             LEGACY_CONVERSATION_SNAPSHOT_VERSION => {
                 let legacy = decode_legacy_snapshot(encoded)?;
                 legacy.validate()?;
@@ -424,11 +436,7 @@ impl ConversationSnapshot {
                 Self::from_chats(1, vec![chat])
                     .ok_or(ConversationSnapshotError::ConversationTooLarge)
             }
-            CONVERSATION_SNAPSHOT_VERSION => {
-                let snapshot = decode_snapshot(encoded)?;
-                snapshot.validate()?;
-                Ok(snapshot)
-            }
+            CONVERSATION_SNAPSHOT_VERSION => decode_snapshot(encoded),
             version => Err(ConversationSnapshotError::UnsupportedVersion(version)),
         }
     }
@@ -1293,7 +1301,9 @@ fn decode_snapshot(encoded: &str) -> Result<ConversationSnapshot, ConversationSn
     let mut state = DecodeState::new();
     let mut deserializer = serde_json::Deserializer::from_str(encoded);
     let decoded = SnapshotSeed { state: &mut state }.deserialize(&mut deserializer);
-    finish_decode(decoded, &mut deserializer, state)
+    let snapshot = finish_decode(decoded, &mut deserializer, state)?;
+    snapshot.validate()?;
+    Ok(snapshot)
 }
 
 fn decode_legacy_snapshot(
@@ -1781,6 +1791,36 @@ mod tests {
             ConversationSnapshot::from_json(&format!("{valid}{valid}")),
             Err(ConversationSnapshotError::InvalidJson(_))
         ));
+    }
+
+    #[test]
+    fn compact_v2_and_reordered_fields_preserve_validation_and_error_precedence() {
+        let chat = chat_json(1, &pair_json("q"));
+        let compact = snapshot_json(&chat);
+        let reordered = format!(r#"{{"chats":[{chat}],"active_chat_id":1,"version":2}}"#);
+        assert_eq!(
+            ConversationSnapshot::from_json(&compact).unwrap(),
+            ConversationSnapshot::from_json(&reordered).unwrap()
+        );
+
+        let oversized = compact.replace("chat 1", &"x".repeat(MAX_CHAT_TITLE_BYTES + 1));
+        assert_eq!(
+            ConversationSnapshot::from_json(&oversized),
+            Err(ConversationSnapshotError::InvalidChatTitle)
+        );
+        // The title fails before the trailing document is reached. The
+        // envelope's syntax error still takes precedence over the budget.
+        let trailing = format!("{oversized}{compact}");
+        let duplicate = r#"{"version":2,"unknown":true,"version":1,"chats":[]}"#;
+        for input in [trailing.as_str(), duplicate] {
+            let envelope_error = serde_json::from_str::<SnapshotVersion>(input).unwrap_err();
+            assert_eq!(
+                ConversationSnapshot::from_json(input),
+                Err(ConversationSnapshotError::InvalidJson(
+                    envelope_error.to_string()
+                ))
+            );
+        }
     }
 
     #[test]

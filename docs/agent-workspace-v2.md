@@ -93,6 +93,9 @@ different template separately and still reads the message window from SQLite.
 For single-chat replies and imports, the host keeps the first validated JSON
 encoding if it fits the 8 MiB limit. If escaping pushes it over the limit,
 the host applies the usual snapshot compaction order before encoding again.
+The bounded decoder checks compact v2 snapshots in one pass. Legacy and
+reordered snapshots still load, and malformed inputs retain the same error
+precedence, including duplicate version fields and trailing content.
 The host reads the acknowledged draft and its API job together. Both
 `SetDraft` and `SaveChat` rebuild the reply before committing the write.
 If the resulting chat cannot be loaded, the revision, draft, history and
