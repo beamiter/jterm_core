@@ -481,3 +481,25 @@ fn copied_components_preserve_spelling_without_exporting_roots_or_fragment_paths
     );
     assert_eq!(unique_lines(["", ""]), None);
 }
+
+#[test]
+fn one_unfinished_keycap_can_be_edited_but_never_copied() {
+    for input in ["*\u{fe0f}", "-name:1\u{fe0f}.rs", "✈️/#\u{fe0f}/ok"] {
+        assert_eq!(path_text(input), PathText::IncompleteKeycap, "{input:?}");
+        assert!(unsafe_path_text(input));
+    }
+    for input in [
+        "#\u{fe0f}*\u{fe0f}",
+        "*\u{fe0f}\u{fe0f}",
+        "-file:1\u{fe0f}\u{202e}.rs",
+        "a\u{fe0f}",
+        "☀\u{fe0f}\u{20e3}",
+    ] {
+        assert_eq!(path_text(input), PathText::Unsafe, "{input:?}");
+        assert!(unsafe_path_text(input));
+    }
+    for input in ["#️⃣*️⃣1️⃣", "src/✈️.rs", "src/readme.md"] {
+        assert_eq!(path_text(input), PathText::Valid, "{input:?}");
+        assert!(!unsafe_path_text(input));
+    }
+}

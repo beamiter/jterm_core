@@ -18,7 +18,9 @@ pub use location::{
     SourceSpan,
 };
 pub use pattern::WildcardPattern;
-pub use tokens::{grep_location, position, unsafe_path_text, windows_path, URL_SCHEMES};
+pub use tokens::{
+    grep_location, path_text, position, unsafe_path_text, windows_path, PathText, URL_SCHEMES,
+};
 
 /// Upper bounds shared by all sources in one frozen snapshot.
 pub const MAX_BYTES: usize = 128 * 1024;

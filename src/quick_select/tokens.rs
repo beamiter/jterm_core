@@ -391,21 +391,49 @@ pub(super) fn has_fragment_marker(text: &str) -> bool {
 // pictograph from one column to two, as in ✈️. Keep isolated, repeated and
 // redundant selectors out of copied paths. Never strip bytes to make a match.
 pub fn unsafe_path_text(text: &str) -> bool {
+    path_text(text) != PathText::Valid
+}
+
+/// State of an editable path filter. An editor may retain one unfinished
+/// keycap across input events, but only a valid query may expose results.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PathText {
+    Valid,
+    IncompleteKeycap,
+    Unsafe,
+}
+
+/// Check the entire query, including exclusions and any text after an
+/// unfinished selector. This never repairs or normalizes a copied value.
+pub fn path_text(text: &str) -> PathText {
     use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
     if text.is_ascii() {
-        return crate::review_input::validate_characters(text).is_err();
+        return if crate::review_input::validate_characters(text).is_ok() {
+            PathText::Valid
+        } else {
+            PathText::Unsafe
+        };
     }
     let mut previous = None;
+    let mut state = PathText::Valid;
     for (at, ch) in text.char_indices() {
         if ch == '\u{fe0f}' {
             let Some((start, head)) = previous else {
-                return true;
+                return PathText::Unsafe;
             };
+            let keycap = matches!(head, '#' | '*' | '0'..='9');
             let end = if text[at..].starts_with(KEYCAP_SUFFIX) {
-                if !matches!(head, '#' | '*' | '0'..='9') {
-                    return true;
+                if !keycap {
+                    return PathText::Unsafe;
                 }
                 at + KEYCAP_SUFFIX.len()
+            } else if keycap {
+                if state == PathText::IncompleteKeycap {
+                    return PathText::Unsafe;
+                }
+                state = PathText::IncompleteKeycap;
+                previous = None;
+                continue;
             } else {
                 at + ch.len_utf8()
             };
@@ -414,14 +442,14 @@ pub fn unsafe_path_text(text: &str) -> bool {
                 || cluster.width() != 2
                 || !jterm_engine::native_graphemes::prefers_emoji_font(head, Some(cluster), true)
             {
-                return true;
+                return PathText::Unsafe;
             }
         } else if crate::artifact_uri::unsafe_character(ch) {
-            return true;
+            return PathText::Unsafe;
         }
         previous = Some((at, ch));
     }
-    false
+    state
 }
 
 pub(super) fn diagnostic_file(name: &str) -> bool {
