@@ -557,6 +557,19 @@ inside that interval. Compare `deliveries_during_overlap` with the separate
 dispatch and arrival counts. The post-paint probe never counts towards
 this check. If a short stream yields no overlap, increase the line count.
 
+For a changing load, use `--stream-lines 65536,131072,65536 --workload mixed
+--cadence-ms 25 --require-live-input`. The three rounds run in the same
+five PTYs. All participants must use the requested sizes, content and key
+interval. The driver checks the per-round writer records, including the
+start times of all nonempty phases, against the keyboard trials.
+
+`shared_write_key_ms` in `pty-parallel-timing.json` measures keys dispatched
+while all five writers were active. The distribution includes late arrivals
+so slow deliveries remain visible. In `pty-parallel.json` the same field
+pools the observed keys across rounds and reports their count, median,
+95th percentile, 99th percentile and maximum. Missing samples yield null
+latencies. Use the separate byte and timing verdicts to interpret a run.
+
 For a separate comparison of PTY input, sampled pixel changes and exact
 Codex submissions across terminals, run the
 [local X11 benchmark](../scripts/terminal-performance/codex-cli/README.md).

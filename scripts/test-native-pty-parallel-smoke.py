@@ -49,6 +49,83 @@ def streams(number=1, offsets=(0, 1, 2, 3, 4), duration=500):
 
 
 class StreamTimingTests(unittest.TestCase):
+    def test_changing_sizes_share_one_schedule_and_retain_the_legacy_cli(self):
+        args = SimpleNamespace(stream_lines=[100, 800, 200], rounds=None, workload="mixed",
+                               cadence_ms=25, require_live_input=True)
+        parser = SimpleNamespace(error=lambda message: self.fail(message))
+        parallel.stream_plan(args, parser)
+        self.assertEqual(args.rounds, 3)
+        self.assertEqual(parallel.stream_options(args.stream_lines, args.workload, args.cadence_ms),
+                         ["--stream-lines", "100,800,200", "--timeout", "90",
+                          "--workload", "mixed", "--cadence-ms", "25"])
+        self.assertEqual(parallel.stream_options(42, None, None),
+                         ["--stream-lines", "42", "--timeout", "90"])
+        for bad in [dict(rounds=2), dict(cadence_ms=0), dict(stream_lines=None, rounds=1)]:
+            trial = SimpleNamespace(**(vars(args) | bad))
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                parallel.stream_plan(trial, parser)
+
+    def test_latency_includes_keys_that_arrive_after_the_last_shared_write(self):
+        data = streams()
+        data[-1]["received_ns"][0] += 500 * MS
+        samples = {app: [] for app in parallel.APPS}
+        report = parallel.assess_stream(data, require_live_input=True, samples=samples)
+        self.assertFalse(report["timing_proven"])
+        self.assertEqual(report["deliveries_during_overlap"]["aether"], 0)
+        self.assertEqual(samples["aether"], [502 * MS])
+        self.assertEqual(report["shared_write_key_ms"]["aether"],
+                         dict(count=1, p50=502, p95=502, p99=502, max=502))
+        self.assertEqual(report["shared_write_key_ms"]["anvil"]["count"], 1)
+        self.assertIsNone(parallel.latency_ms([])["p95"])
+        self.assertEqual(parallel.latency_ms([i * MS for i in range(100, 0, -1)]),
+                         dict(count=100, p50=50, p95=95, p99=99, max=100))
+
+    def test_participants_cannot_mix_workloads_or_cadences(self):
+        for key, value in [("workload", "wide"), ("cadence_ms", 50)]:
+            data = streams()
+            data[-1][key] = value
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "workload or cadence"):
+                parallel.assess_stream(data)
+
+    def test_writer_and_reader_verify_each_round_of_mixed_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for before, after in zip(streams(1), streams(2)):
+                app = before.pop("app")
+                after.pop("app")
+                work = root / app / app
+                work.mkdir(parents=True)
+                info = dict(total=2, passed=2, stream_lines=[8192, 2], mode="block", workload="mixed", cadence_ms=25)
+                (work.parent / "summary.json").write_text(json.dumps({app: info}))
+                after["stream_lines"] = 2
+                for row in (before, after):
+                    start = row["write_started_ns"]
+                    phases = [start + i * MS for i in range(min(4, row["stream_lines"]))]
+                    receipt = dict(workload="mixed", phase_started_ns=phases, output_bytes=130 * row["stream_lines"],
+                                   write_started_ns=start, write_finished_ns=row["write_finished_ns"])
+                    row.update(receipt, cadence_ms=25)
+                    (work / f"stream-{row['round']}.json").write_text(json.dumps(receipt))
+                (work / "trials.jsonl").write_text(json.dumps(before) + "\n" + json.dumps(after) + "\n")
+                chunks = [[1, "71"]] + [[t, b] for row in (before, after)
+                                         for t, b in zip(row["received_ns"], ("61", "7a"))]
+                (work / "rx.jsonl").write_text("".join(json.dumps(r) + "\n" for r in chunks))
+            config = dict(workload="mixed", cadence_ms=25, require_live_input=True)
+            self.assertTrue(parallel.collect(root, [8192, 2], 2, **config))
+            summary = json.loads((root / "pty-parallel.json").read_text())
+            self.assertEqual(summary["forge"]["shared_write_key_ms"]["count"], 2)
+            with self.assertRaisesRegex(RuntimeError, "workload or cadence"):
+                parallel.collect(root, [8192, 2], 2, workload="wide", cadence_ms=25)
+            with self.assertRaisesRegex(RuntimeError, "round or line count"):
+                parallel.collect(root, [8192, 8192], 2, **config)
+            path = work / "stream-2.json"
+            receipt["phase_started_ns"].reverse()
+            path.write_text(json.dumps(receipt))
+            with self.assertRaisesRegex(RuntimeError, "writer record"):
+                parallel.collect(root, [8192, 2], 2, **config)
+            (work / "trials.jsonl").write_text(json.dumps(before) + "\n" + json.dumps(after) + "\n")
+            with self.assertRaisesRegex(RuntimeError, "stream phases"):
+                parallel.collect(root, [8192, 2], 2, **config)
+
     def test_all_writers_and_first_probes_overlap(self):
         report = parallel.assess_stream(streams())
         self.assertTrue(report["timing_proven"])

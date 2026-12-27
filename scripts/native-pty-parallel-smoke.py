@@ -10,7 +10,8 @@ Add --stream-lines 65536 --rounds 3 to synchronize primary-screen output
 instead. Each round measures the actual writer overlap and verifies keyboard
 dispatch during the shared interval. Add --require-live-input to require
 one key per display to reach its PTY inside the same interval. Aether uses
-jsh from PATH in this mode.
+jsh from PATH in this mode. To vary the load without restarting any client,
+try --stream-lines 65536,131072,65536 --workload mixed --cadence-ms 25.
 
 python3 scripts/native-pty-parallel-smoke.py --output /tmp/new-pty-stress \
   anvil=/path/anvil forge=/path/forge ember=/path/ember frost=/path/frost \
@@ -56,10 +57,26 @@ def wait_for_all(directory, index, app):
     return ready, target
 
 
-def worker(app, binary, script, root, stream_lines=0, rounds=1):
+def load_raw(script):
     spec = importlib.util.spec_from_file_location("native_raw", script)
     raw = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(raw)
+    return raw
+
+
+def stream_options(lines, workload, cadence_ms):
+    """Keep the original invocation for runners using the fixed-size interface."""
+    counts = ",".join(map(str, lines)) if isinstance(lines, list) else str(lines)
+    options = ["--stream-lines", counts, "--timeout", "90"]
+    if workload:
+        options.extend(["--workload", workload])
+    if cadence_ms is not None:
+        options.extend(["--cadence-ms", str(cadence_ms)])
+    return options
+
+
+def worker(app, binary, script, root, stream_lines=0, rounds=1, workload=None, cadence_ms=None):
+    raw = load_raw(script)
     trial = raw.trial
 
     class SynchronizedKeys(raw.NativeKeys):
@@ -91,7 +108,7 @@ def worker(app, binary, script, root, stream_lines=0, rounds=1):
     sys.argv = [str(script), "--rounds", str(rounds), "--output", str(root / app), f"{app}={binary}"]
     if stream_lines:
         raw.stream_trial = partial(raw.stream_trial, gate=stream_gate)
-        sys.argv.extend(["--stream-lines", str(stream_lines), "--timeout", "90"])
+        sys.argv.extend(stream_options(stream_lines, workload, cadence_ms))
     else:
         raw.NativeKeys = SynchronizedKeys
         raw.trial = record
@@ -150,16 +167,32 @@ def assess_timing(group, name):
     return report
 
 
-def assess_stream(group, *, require_live_input=False):
+def latency_ms(delays_ns):
+    """Nearest-rank quantiles across keys, not across per-round percentiles."""
+    samples = sorted(delays_ns)
+
+    def percentile(pct):
+        return round(samples[(len(samples) * pct - 1) // 100] / 1e6, 3) if samples else None
+
+    return dict(count=len(samples), p50=percentile(50), p95=percentile(95),
+                p99=percentile(99), max=percentile(100))
+
+
+def assess_stream(group, *, require_live_input=False, samples=None):
     """Require five overlapping PTY writes and a real dispatch per display during overlap."""
     if (len(group) != len(APPS) or {r["app"] for r in group} != set(APPS)
             or len({r["display"] for r in group}) != len(APPS)
             or any(len({r[key] for r in group}) != 1 for key in ("round", "stream_lines", "target_ns"))):
         raise RuntimeError("Inconsistent stream participants, settings or clocks")
     target = group[0]["target_ns"]
+    settings = {(r.get("workload", "rgb"), r.get("cadence_ms", 150)) for r in group}
+    if len(settings) != 1:
+        raise RuntimeError("Inconsistent stream workload or cadence")
+    workload, cadence_ms = settings.pop()
     if max(r["ready_ns"] for r in group) + LEAD_NS != target:
         raise RuntimeError("Unexpected writer start target")
     report = dict(case="stream", round=group[0]["round"], stream_lines=group[0]["stream_lines"],
+                  workload=workload, cadence_ms=cadence_ms,
                   scope="local writes, X11 dispatch and PTY reads on five isolated displays",
                   require_live_input=require_live_input,
                   max_allowed_start_lag_ns=MAX_START_LAG_NS, timing_proven=False)
@@ -190,18 +223,61 @@ def assess_stream(group, *, require_live_input=False):
     delivered = {r["app"]: sum(left <= start <= end < right
                                for start, end in zip(r["sent_ns"][:-1], r["received_ns"][:-1]))
                  if r["ok"] else 0 for r in group}
+    # Measure all dispatches inside the common writer interval. Restricting
+    # this distribution to in-window arrivals would hide the slowest keys.
+    latency = {}
+    for row in group:
+        delays = [end - start for start, end in zip(row["sent_ns"][:-1], row["received_ns"][:-1])
+                  if left <= start < right] if row["ok"] else []
+        latency[row["app"]] = latency_ms(delays)
+        if samples is not None:
+            samples[row["app"]].extend(delays)
     common = left - target <= MAX_START_LAG_NS
     report.update(write_start_spread_ns=left - min(starts), maximum_start_lag_ns=left - target,
                   write_overlap_ns=max(0, right - left), common_start_proven=common,
                   dispatches_during_overlap=sent, arrivals_during_overlap=received,
                   all_readers_received_during_overlap=all(received.values()),
-                  deliveries_during_overlap=delivered,
+                  deliveries_during_overlap=delivered, shared_write_key_ms=latency,
                   timing_proven=(common and right > left and all(sent.values())
                                  and (not require_live_input or all(delivered.values()))))
     return report
 
 
-def collect(root, stream_lines=0, rounds=1, *, require_live_input=False):
+def check_stream_settings(info, trials, work, lines, rounds, workload, cadence_ms):
+    counts = lines if isinstance(lines, list) else [lines] * rounds
+    if (len(counts) != rounds or info["stream_lines"] != lines or info["mode"] != "block"
+            or any(row["round"] != index or row["stream_lines"] != counts[index - 1]
+                   for index, row in enumerate(trials, 1))):
+        raise RuntimeError(f"Unexpected stream round or line count for {work.name}")
+    expected = (workload or "rgb", cadence_ms or 150)
+    # Old fixed-size receipts have no workload or cadence fields. A request
+    # for explicit settings, including a changing load, needs the new proof.
+    explicit = workload is not None or cadence_ms is not None or isinstance(lines, list)
+    for data in [info, *trials]:
+        if not explicit and "workload" not in data and "cadence_ms" not in data:
+            continue
+        if data.get("write_finished_ns") is None and data is not info and not data["ok"]:
+            continue
+        if (data.get("workload"), data.get("cadence_ms")) != expected:
+            raise RuntimeError(f"Unexpected stream workload or cadence for {work.name}")
+    for row in trials:
+        if "workload" not in row:
+            continue
+        # Compare with the fixture's independent writer log, in addition to
+        # the separate PTY reader transcript checked below.
+        path = work / f"stream-{row['round']}.json"
+        writer = json.loads(path.read_text())
+        fields = ("workload", "phase_started_ns", "write_started_ns", "write_finished_ns", "output_bytes")
+        if any(key not in writer or writer[key] != row.get(key) for key in fields):
+            raise RuntimeError(f"Stream writer record disagrees for {work.name}")
+        phases = writer["phase_started_ns"]
+        count = min(4, row["stream_lines"]) if writer["workload"] == "mixed" else 1
+        if (len(phases) != count or phases != sorted(phases)
+                or not writer["write_started_ns"] <= phases[0] <= phases[-1] <= writer["write_finished_ns"]):
+            raise RuntimeError(f"Invalid stream phases for {work.name}")
+
+
+def collect(root, stream_lines=0, rounds=1, *, require_live_input=False, workload=None, cadence_ms=None):
     summary, rows = {}, []
     for app in APPS:
         data = root / app
@@ -217,10 +293,7 @@ def collect(root, stream_lines=0, rounds=1, *, require_live_input=False):
                 or info["passed"] != sum(r["ok"] for r in trials)):
             raise RuntimeError(f"Incomplete trial set for {app}")
         if stream_lines:
-            if (info["stream_lines"] != stream_lines or info["mode"] != "block"
-                    or any(row["round"] != index or row["stream_lines"] != stream_lines
-                           for index, row in enumerate(trials, 1))):
-                raise RuntimeError(f"Unexpected stream round or line count for {app}")
+            check_stream_settings(info, trials, work, stream_lines, rounds, workload, cadence_ms)
             if any(row["ok"] and row["actual_hex"] != row["expected_hex"] for row in trials):
                 raise RuntimeError(f"Stream input bytes disagree for {app}")
             # Check every reported byte against the independent raw TTY log.
@@ -237,13 +310,16 @@ def collect(root, stream_lines=0, rounds=1, *, require_live_input=False):
         rows.extend(dict(app=app, **r) for r in trials)
     timing = []
     if stream_lines:
+        samples = {app: [] for app in APPS}
         for index in range(1, rounds + 1):
             receipt = assess_stream([row for row in rows if row["round"] == index],
-                                    require_live_input=require_live_input)
+                                    require_live_input=require_live_input, samples=samples)
             timing.append(receipt)
             overlap = receipt.get("write_overlap_ns", 0) / 1e6
             print(f'stream {index}: {overlap:.3f} ms of shared writes, '
                   f'timing {"proven" if receipt["timing_proven"] else "inconclusive"}')
+        for app in APPS:
+            summary[app]["shared_write_key_ms"] = latency_ms(samples[app])
     else:
         for name in dict.fromkeys(r["case"] for r in rows):
             group = [r for r in rows if r["case"] == name]
@@ -293,14 +369,33 @@ def stop_workers(root, children):
             return
 
 
+def stream_plan(args, parser):
+    if isinstance(args.stream_lines, list):
+        if args.rounds is not None and args.rounds != len(args.stream_lines):
+            parser.error("--rounds must match the number of --stream-lines values")
+        args.rounds = len(args.stream_lines)
+    elif args.rounds is None:
+        args.rounds = 1
+    if args.rounds < 1:
+        parser.error("--rounds must be positive")
+    if args.cadence_ms is not None and args.cadence_ms < 1:
+        parser.error("--cadence-ms must be positive")
+    if not args.stream_lines and (args.rounds != 1 or args.require_live_input or args.workload or args.cadence_ms):
+        parser.error("stream settings require --stream-lines")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sibling = Path(__file__).with_name("native-pty-burst-smoke.py")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--script", type=Path, default=Path(__file__).with_name("native-pty-burst-smoke.py"),
+    parser.add_argument("--script", type=Path, default=sibling,
                         help="raw PTY test script (default: sibling native-pty-burst-smoke.py)")
-    parser.add_argument("--stream-lines", type=int, metavar="N",
-                        help="synchronize N lines of colored output instead of the keyboard cases")
-    parser.add_argument("--rounds", type=int, default=1, help="synchronized stream rounds in each live PTY")
+    parser.add_argument("--stream-lines", type=lambda value: load_raw(sibling).stream_lines(value),
+                        metavar="N[,N,...]", help="synchronize one or more output sizes in each PTY")
+    parser.add_argument("--rounds", type=int, help="repeat a single stream size in each live PTY")
+    parser.add_argument("--workload", choices=("rgb", "plain", "wide", "mixed"),
+                        help="use the same output profile on every display (default rgb)")
+    parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
     parser.add_argument("--require-live-input", action="store_true",
                         help="require one complete key delivery per PTY during the shared write interval")
     parser.add_argument("--display-start", type=int, default=203)
@@ -313,10 +408,7 @@ def main():
         parser.error(str(error))
     if args.display_start <= 0 or not args.script.is_file():
         parser.error("provide a positive private display number and the test script path")
-    if args.rounds < 1 or (args.stream_lines is not None and args.stream_lines < 1):
-        parser.error("provide positive rounds and stream lines")
-    if (args.rounds != 1 or args.require_live_input) and not args.stream_lines:
-        parser.error("--rounds and --require-live-input need --stream-lines")
+    stream_plan(args, parser)
     os.umask(0o077)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -331,7 +423,8 @@ def main():
                    "-screen 0 1700x1100x24 -nolisten tcp", "dbus-run-session", "--",
                    sys.executable, str(Path(__file__).resolve()), "--worker", name,
                    str(bins[name]), str(args.script.resolve()), str(root),
-                   str(args.stream_lines or 0), str(args.rounds)]
+                   json.dumps(args.stream_lines or 0), str(args.rounds),
+                   json.dumps(args.workload), json.dumps(args.cadence_ms)]
             if name in runners:
                 cmd.insert(0, str(runners[name]))
             with (root / f"{name}.log").open("w") as log:
@@ -347,7 +440,8 @@ def main():
             time.sleep(.1)
         if (root / "abort").exists() or not all((root / app / "summary.json").is_file() for app in APPS):
             raise RuntimeError("Calibration or barrier failed. See the individual frontend logs.")
-        passed = collect(root, args.stream_lines, args.rounds, require_live_input=args.require_live_input)
+        passed = collect(root, args.stream_lines, args.rounds, require_live_input=args.require_live_input,
+                         workload=args.workload, cadence_ms=args.cadence_ms)
         return int(not passed or any(child.returncode for child in children.values()))
     finally:
         stop_workers(root, children)
@@ -356,7 +450,7 @@ def main():
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--worker"]:
         sys.exit(worker(sys.argv[2], sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5]),
-                        *map(int, sys.argv[6:])))
+                        *map(json.loads, sys.argv[6:])))
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         sys.exit(main())
