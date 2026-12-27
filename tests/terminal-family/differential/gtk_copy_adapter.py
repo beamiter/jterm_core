@@ -109,7 +109,12 @@ def braced_item(source, prefix):
 
 # The bridge below mirrors only the live linear-copy entry's boundary and
 # colored-erase rules. Admit a reviewed selected_text shape, not just a name.
-LIVE_SELECTION_SHA256 = "a12a44495db2cdd6552ae57aee7d75f73b76fbe13f2177af3e47a677e7016bb0"
+REVIEWED_LIVE_SELECTION_SHA256 = frozenset({
+    "a12a44495db2cdd6552ae57aee7d75f73b76fbe13f2177af3e47a677e7016bb0",
+    # a7abb0a: the colored-erase and_then closure is wrapped in braces;
+    # its expression and all other selected_text code are unchanged.
+    "d0729d01163d3efcc9c47e4cfc2bcca598016fb1c78d55220e252bd796d63354",
+})
 
 
 def row_projection_source(source):
@@ -119,11 +124,11 @@ def row_projection_source(source):
     if not any(present):
         return None
     reviewed = {
-        "\nfn selected_text(": LIVE_SELECTION_SHA256,
-        "\n    fn character_offset(": "47254151a571f3f2e432112348d17f2bc722c2d940748139c75c47e3c66054fe",
-        "\n    fn character_range(": "747921f96c1d0f4ba99c295393d5a759bbb81c2ee032f1067ddd53f6c64dd08b",
+        "\nfn selected_text(": REVIEWED_LIVE_SELECTION_SHA256,
+        "\n    fn character_offset(": {"47254151a571f3f2e432112348d17f2bc722c2d940748139c75c47e3c66054fe"},
+        "\n    fn character_range(": {"747921f96c1d0f4ba99c295393d5a759bbb81c2ee032f1067ddd53f6c64dd08b"},
     }
-    if not all(present) or any(digest(braced_item(source, marker)) != expected
+    if not all(present) or any(digest(braced_item(source, marker)) not in expected
                                for marker, expected in reviewed.items()):
         raise Blocked("unreviewed live GTK selection projection")
     row = braced_item(source, "\npub(crate) enum RowSource<'a> ")
@@ -220,7 +225,8 @@ def production_source(core, revision):
         "template_sha256": digest(template), "bridge_source_sha256": digest(generated),
         "supports_synthetic_suffix": suffix,
         "gtk_projection_source_sha256": digest(projection) if projection is not None else None,
-        "live_selection_sha256": LIVE_SELECTION_SHA256 if projection is not None else None,
+        "live_selection_sha256": (digest(braced_item(source, "\nfn selected_text("))
+                                  if projection is not None else None),
         "verbatim_functions": ["logical_selection", "push_painted_character"],
         "projection_scope": "engine cells projected by the test bridge; GTK presentation not executed",
     }
