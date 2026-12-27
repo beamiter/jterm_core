@@ -7,6 +7,8 @@ workspace revisions, command correction and APNG blending.
 catalog loading and GIF decoding against `755a3dc`.
 [Round 6](round-6.md) measures indexed catalog refreshes, workflow scoring,
 history page size and GIF disposal against `5e5a997`.
+[Round 7](round-7.md) covers idle workspace checks, Quick Open ranking,
+history export with combining marks and Adam7 animation patches.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

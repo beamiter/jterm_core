@@ -96,7 +96,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   load conversation details and hosted API state together, avoiding extra
   database calls for each row. A [pin index](docs/benchmarks/search-media-20261227/round-6.md#workspace-catalog)
   lets refresh stop after 4,096 conversations. Provider scans preserve local
-  edits and skip writes for unchanged sessions.
+  edits and skip writes for unchanged sessions. When both search queues
+  are empty, [background checks](docs/benchmarks/search-media-20261227/round-7.md#workspace-polling)
+  skip the write transaction. Recovery checks only active API requests.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -123,7 +125,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   an authenticated loopback channel, and publishes buffers, mode, cursor,
   quickfix diagnostics and asynchronous build state. A bundled `vim9script`
   runtime preserves the user's vimrc and plugins; PTY input and editing remain
-  owned by Vim. See [the Vim9 IDE guide](docs/vim9-ide.md) and
+  owned by Vim. [Quick Open](docs/benchmarks/search-media-20261227/round-7.md#quick-open)
+  keeps ties in the same order across project rescans, including queries
+  with repeated letters. See [the Vim9 IDE guide](docs/vim9-ide.md) and
   [cursor movement and frame decoding measurements](docs/vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
 - Split-pane navigation uses actual pane rectangles across the family: nearest
   adjacent edge, perpendicular overlap, then center alignment and stable
