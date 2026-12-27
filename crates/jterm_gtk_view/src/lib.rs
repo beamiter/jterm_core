@@ -40,6 +40,8 @@ mod runtime_shell;
 mod runtime_timing;
 pub mod search_results;
 mod selection;
+mod selection_reveal;
+pub use selection_reveal::reveal_selected_card;
 mod terminal_find;
 mod text_link;
 mod transcript;
