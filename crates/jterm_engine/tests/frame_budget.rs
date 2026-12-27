@@ -7,6 +7,7 @@ use jterm_engine::{
 use std::{
     alloc::{GlobalAlloc, Layout, System},
     cell::Cell,
+    sync::Arc,
 };
 
 struct CountingAllocator;
@@ -83,7 +84,13 @@ fn base() -> CellFrame {
 #[test]
 fn tightened_budgets_reject_without_allocating_or_advancing_receiver() {
     let base = base();
-    for rows in [vec![], vec![(1, base.rows()[1].clone())]] {
+    let mut replacement = base.rows()[1].clone();
+    replacement.cells = Arc::from(replacement.cells.as_ref());
+    for (rows, expected_allocations) in [
+        (vec![], 0),
+        (vec![(1, base.rows()[1].clone())], 0),
+        (vec![(1, replacement)], 1),
+    ] {
         let delta = Delta::new(
             base.stamp(),
             Stamp {
@@ -97,15 +104,15 @@ fn tightened_budgets_reject_without_allocating_or_advancing_receiver() {
             },
             rows,
         );
-        // Cursor-only updates reuse the rows; content updates still exercise
-        // the allocation observer's successful-copy positive control.
+        // Replacing cells with an equal but separately owned allocation
+        // must still publish the supplied Arc.
         let (accepted, allocations) = measured(|| base.apply(&delta, LIMITS));
-        if delta.rows.is_empty() {
-            assert_eq!(allocations, 0);
-        } else {
-            assert!(allocations > 0);
+        assert_eq!(allocations, expected_allocations);
+        let accepted = accepted.unwrap();
+        if let Some((index, row)) = delta.rows.first() {
+            assert!(Arc::ptr_eq(&accepted.rows()[*index].cells, &row.cells));
         }
-        assert_eq!(accepted.unwrap().stamp(), delta.next);
+        assert_eq!(accepted.stamp(), delta.next);
         for limits in [
             Limits {
                 max_rows: 2,
@@ -160,18 +167,58 @@ fn decorated_deltas_allocate_only_the_published_row_tables() {
         .unwrap();
     let revised = terminal.frame().unwrap();
 
-    for (before, after, changed_rows) in [(&plain, &decorated, 3), (&decorated, &revised, 1)] {
+    for (before, after, changed_rows, expected_allocations) in
+        [(&plain, &decorated, 3, 3), (&decorated, &revised, 1, 2)]
+    {
         let mut delta = before.delta_to(after).unwrap();
         assert_eq!(delta.rows.len(), changed_rows);
         delta.rows.reverse();
 
         let (applied, allocations) = measured(|| before.apply(&delta, LIMITS));
         assert_eq!(applied.as_ref(), Ok(after));
+        assert_eq!(allocations, expected_allocations);
         assert_eq!(
-            allocations, 3,
-            "cell rows, underline colors, and annotations"
+            Arc::ptr_eq(&before.shared_rows(), &applied.unwrap().shared_rows()),
+            expected_allocations == 2,
         );
     }
+}
+
+#[test]
+fn shared_cells_still_apply_wrap_and_clear_raw_decorations() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    terminal.feed("\x1b[4;58;5;1me\u{301}".as_bytes()).unwrap();
+    let original = terminal.frame().unwrap();
+    let mut next = original.stamp();
+    next.revision += 1;
+    let mut delta = Delta::new(
+        original.stamp(),
+        next,
+        original.cursor(),
+        vec![
+            (0, original.rows()[0].clone()),
+            (1, original.rows()[1].clone()),
+        ],
+    );
+    let cleared = original.apply(&delta, LIMITS).unwrap();
+    assert!(Arc::ptr_eq(&cleared.shared_rows(), &original.shared_rows()));
+    assert_eq!(cleared.cluster_text(0, 0), None);
+    assert!(cleared.underline_color_runs(0).is_empty());
+    assert_eq!(original.cluster_text(0, 0), Some("e\u{301}"));
+    assert!(!original.underline_color_runs(0).is_empty());
+
+    // A later edit can change a wrap without changing either cell slice.
+    delta.rows[1].1.wrapped = true;
+    let wrapped = original.apply(&delta, LIMITS).unwrap();
+    assert!(!Arc::ptr_eq(
+        &wrapped.shared_rows(),
+        &original.shared_rows()
+    ));
+    assert!(wrapped.rows()[1].wrapped);
+    assert!(!original.rows()[1].wrapped);
+    assert_eq!(wrapped.cluster_text(0, 0), None);
 }
 
 #[test]

@@ -38,13 +38,27 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 
 fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
     let mut terminal = Terminal::new(rows, cols).unwrap();
-    let decorated = scenario != "plain_row";
+    let decorated = !matches!(scenario, "plain_row" | "scroll");
     if decorated {
         terminal.enable_underline_colors();
         terminal.enable_grapheme_clusters();
         terminal
             .feed("\x1b[4;58;5;33me\u{301}\x1b[0m".as_bytes())
             .unwrap();
+    }
+    if scenario == "scroll" {
+        for row in 1..=rows {
+            terminal
+                .feed(format!("\x1b[{row};1Hline {row}").as_bytes())
+                .unwrap();
+        }
+    }
+    if scenario == "dense_decorations" {
+        for row in 2..=rows {
+            terminal
+                .feed(format!("\x1b[{row};1H\x1b[4;58;5;33me\u{301}\x1b[0m").as_bytes())
+                .unwrap();
+        }
     }
     let before = terminal.frame().unwrap();
     match scenario {
@@ -58,7 +72,10 @@ fn measure(rows: usize, cols: usize, scenario: &str, reps: usize) {
                 .feed("\x1b[1;1H\x1b[4;58;5;44me\u{308}\x1b[0m".as_bytes())
                 .unwrap();
         }
-        "dense_redraw" => {
+        "scroll" => {
+            terminal.feed(b"\r\nnext").unwrap();
+        }
+        "dense_redraw" | "dense_decorations" => {
             for row in 1..=rows {
                 terminal
                     .feed(format!("\x1b[{row};1H\x1b[4;58;5;44me\u{308}\x1b[0m").as_bytes())
@@ -204,6 +221,8 @@ fn main() {
             "untouched_decorations",
             "replaced_decorations",
             "dense_redraw",
+            "dense_decorations",
+            "scroll",
         ] {
             measure(rows, cols, scenario, reps);
         }

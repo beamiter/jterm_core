@@ -1315,29 +1315,43 @@ impl CellFrame {
             HyperlinkDelta::Inherit => &self.hyperlinks,
             HyperlinkDelta::Snapshot(resources) => resources,
         };
+        // Even a decoration-only edit carries a complete row. A matching
+        // cell allocation and wrap bit prove the row table can stay shared.
+        // Always use the validated patches: callers can edit public rows.
+        let replace_rows = delta.rows.iter().any(|(index, row)| {
+            let old = &self.rows[*index];
+            old.wrapped != row.wrapped || !Arc::ptr_eq(&old.cells, &row.cells)
+        });
         let links_survive = resources.as_ref().is_some_and(|resources| {
+            if !self
+                .hyperlinks
+                .as_ref()
+                .is_some_and(|old| Arc::ptr_eq(old, resources))
+            {
+                return false;
+            }
+            if !replace_rows {
+                return true;
+            }
             // If an ID might disappear with an edited row, check the new
             // row table after applying all edits. Read the old cells first.
             let compare_links = delta.rows.len() <= resources.len();
-            self.hyperlinks
-                .as_ref()
-                .is_some_and(|old| Arc::ptr_eq(old, resources))
-                && delta.rows.iter().all(|(index, row)| {
-                    self.rows[*index]
-                        .cells
-                        .iter()
-                        .zip(row.cells.iter())
-                        .all(|(old, new)| {
-                            old.hyperlink_id.is_none()
-                                || (compare_links && old.hyperlink_id == new.hyperlink_id)
-                        })
-                })
+            delta.rows.iter().all(|(index, row)| {
+                self.rows[*index]
+                    .cells
+                    .iter()
+                    .zip(row.cells.iter())
+                    .all(|(old, new)| {
+                        old.hyperlink_id.is_none()
+                            || (compare_links && old.hyperlink_id == new.hyperlink_id)
+                    })
+            })
         });
 
         // Nothing below can reject the delta. A receiver may own the only
         // reference to its row table between snapshots. In that case replace
         // just the edited rows without cloning every untouched cell Arc.
-        if !edited.is_empty() {
+        if replace_rows {
             if let Some(rows) = Arc::get_mut(&mut self.rows) {
                 for (index, row) in &delta.rows {
                     rows[*index] = row.clone();
@@ -1350,6 +1364,8 @@ impl CellFrame {
                     .map(|(before, patch)| patch.unwrap_or(before).clone())
                     .collect();
             }
+        }
+        if !edited.is_empty() {
             patch_row_metadata(
                 &mut self.underline_colors,
                 &delta.rows,
