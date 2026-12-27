@@ -37,6 +37,7 @@ SOURCE = "./pkg/file name.rs#L1-L2"
 LOCATION = "./lib/parse.rs:42:7"
 GREP = "lib/读取.rs:25:4"
 GREP_ADDRESS = "192.0.2.7:8080"
+ENDPOINT = "wss://node.example.test:8443/health"
 WINDOWS = r"C:\My Project\Main.cpp(42,9)"
 RANGE_URL = "https://example.test/lib/init.rs?view=42#L39-L41"
 PYTHON = "/work/项目 甲/code.py:14"
@@ -55,7 +56,7 @@ ROWS = (
     "[link](sandbox:/mnt/data/bad%xx /tmp/real) sandbox:/mnt/data/safe.txt|./safe",
     "\033[8m./hidden/real\033[0m",
     "\033]8;;https://example.test/real\033\\label\033]8;;\033\\",
-    f"{LOCATION} 127.0.0.1:42",
+    f"{LOCATION} 127.0.0.1:42 {ENDPOINT}",
     f"{WINDOWS}: error",
     RANGE_URL,
     '  File "/work/项目 甲/code.py", line 14, in run',
@@ -87,6 +88,10 @@ CASES = (
     ("no-paths", "type:url src", "ctrl+shift+Return", None),
     ("grep", "type:path ext:rs line:25", "ctrl+Return", GREP),
     ("grep-address", "type:address 192.0", "Return", GREP_ADDRESS),
+    ("explicit-port", "port:42", "ctrl+Return", "127.0.0.1:42"),
+    ("service", "scheme:wss host:*.example.test port:8400-8500", "Return", ENDPOINT),
+    ("excluded-service", "port:8080,8443 -scheme:wss", "ctrl+Return", GREP_ADDRESS),
+    ("invalid-service", "-scheme:https,typo", "Return", None),
     ("span-json", "ext:rs line:41-42", "shift+Return",
      json.dumps([RANGE_URL, LOCATION], separators=(",", ":"))),
     ("excluded", "line:40,42 -line:42", "Return", RANGE_URL),

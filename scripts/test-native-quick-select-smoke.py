@@ -141,6 +141,16 @@ class QuickSelectTests(unittest.TestCase):
         self.assertEqual(cases["excluded"], ("line:40,42 -line:42", "Return", quick.RANGE_URL))
         self.assertEqual(cases["invalid-line"], ("type:path -line:42-", "Return", None))
 
+    def test_explicit_ports_are_independent_of_location_and_url_query_numbers(self):
+        cases = {name: (query, expected) for name, query, _, expected in quick.CASES}
+        self.assertIn("view=42", quick.RANGE_URL)
+        self.assertIn(":42:", quick.LOCATION)
+        self.assertEqual(cases["explicit-port"], ("port:42", "127.0.0.1:42"))
+        self.assertEqual(cases["service"],
+                         ("scheme:wss host:*.example.test port:8400-8500", quick.ENDPOINT))
+        self.assertEqual(cases["excluded-service"], ("port:8080,8443 -scheme:wss", quick.GREP_ADDRESS))
+        self.assertEqual(cases["invalid-service"], ("-scheme:https,typo", None))
+
     def test_frames_exercise_copy_and_reject_incomplete_positions(self):
         cases = {name: (query, key, expected) for name, query, key, expected in quick.CASES}
         self.assertEqual(cases["trace-lines"], ("line:14", "ctrl+Return", quick.STACK + "\n" + quick.PYTHON))

@@ -607,7 +607,7 @@ class NativeWindow:
         self.command("xdotool", "key", "--clearmodifiers", key)
 
     def type(self, text, delay="15"):
-        self.command("xdotool", "type", "--clearmodifiers", "--delay", delay, text)
+        self.command("xdotool", "type", "--clearmodifiers", "--delay", delay, "--", text)
 
 
 class WaylandWindow(NativeWindow):

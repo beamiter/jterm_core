@@ -224,6 +224,13 @@ class SidebarDisplayTests(unittest.TestCase):
                 self.assertIsNone(sidebar.file_links(desktop, "reply", hovered=1))
                 self.assertEqual(bool(sidebar.file_links(desktop, "reply", hovered=0)), valid)
 
+    def test_x11_types_leading_exclusions_as_text(self):
+        desktop = sidebar.NativeWindow.__new__(sidebar.NativeWindow)
+        desktop.command = mock.Mock()
+        desktop.type("-scheme:https,typo", delay="28")
+        desktop.command.assert_called_once_with("xdotool", "type", "--clearmodifiers", "--delay",
+                                                "28", "--", "-scheme:https,typo")
+
     def test_aether_click_waits_for_the_correct_link_at_the_same_position(self):
         desktop = sidebar.NativeWindow.__new__(sidebar.NativeWindow)
         desktop.app, desktop.window, desktop.command = None, "55", mock.Mock()
