@@ -1,6 +1,7 @@
 //! Bounded, asynchronous project discovery for the native Vim9 quick picker.
 //! No recursive filesystem or process I/O runs on a frontend's render thread.
 
+use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
@@ -37,23 +38,49 @@ pub struct Vim9ProjectSnapshot {
     pub error: Option<String>,
 }
 
-// Skim's ignore_case accepts an ordered subsequence with ASCII case folding.
-// Check it without materializing either string as a character array.
-fn subsequence_matches(text: &str, query: &str) -> bool {
-    // An ASCII query cannot match a byte inside a multibyte scalar.
-    // A non-ASCII query still needs whole scalar comparisons.
-    if query.is_ascii() {
-        let mut bytes = text.bytes();
-        return query.len() <= text.len()
-            && query
-                .bytes()
-                .all(|needle| bytes.any(|b| b.eq_ignore_ascii_case(&needle)));
+impl Vim9ProjectFile {
+    fn filename(&self) -> &OsStr {
+        // Use the path, since a public snapshot can supply different display
+        // text. Indexed Unix paths end in a normal component. Let Path handle
+        // trailing separators, dot components and other platforms' rules.
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let path = self.path.as_os_str().as_bytes();
+            let start = memchr::memrchr(b'/', path).map_or(0, |i| i + 1);
+            let name = &path[start..];
+            if !matches!(name, b"" | b"." | b"..") {
+                return OsStr::from_bytes(name);
+            }
+        }
+        self.path.file_name().unwrap_or_default()
     }
-    let mut chars = text.chars();
-    query.len() <= text.len()
-        && query
-            .chars()
-            .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
+}
+
+fn filename_bonus(name: &OsStr, query: &str) -> (bool, bool) {
+    // ASCII case folding preserves UTF-8 length. At equal lengths the
+    // only possible subsequence is the entire name.
+    if name.len() <= query.len() {
+        let exact = name.eq_ignore_ascii_case(OsStr::new(query));
+        return (exact, exact);
+    }
+    let matched = if query.is_ascii() {
+        // Reject misses before decoding. An invalid filename must not
+        // receive a bonus even if all query bytes were present.
+        let mut bytes = name.as_encoded_bytes().iter();
+        query
+            .bytes()
+            .all(|needle| bytes.any(|b| b.eq_ignore_ascii_case(&needle)))
+            && name.to_str().is_some()
+    } else {
+        name.to_str().is_some_and(|text| {
+            let mut chars = text.chars();
+            query
+                .chars()
+                .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
+        })
+    };
+    (false, matched)
 }
 
 impl Vim9ProjectSnapshot {
@@ -87,18 +114,11 @@ impl Vim9ProjectSnapshot {
         for file in self.files.iter() {
             // Check the filename first only once every retained result
             // has a filename bonus. Otherwise reject path misses first.
-            let bonus = || {
-                let name = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-                let exact = name.eq_ignore_ascii_case(query);
-                (exact, exact || subsequence_matches(name, query))
-            };
+            let bonus = || filename_bonus(file.filename(), query);
             let checked = if cutoff.is_some_and(|worst| worst.1) {
                 // Only exact filenames can enter an all-exact shortlist.
                 // Compare the OS strings without decoding every filename.
-                let Some(name) = file.path.file_name() else {
-                    continue;
-                };
-                if !name.eq_ignore_ascii_case(std::ffi::OsStr::new(query)) {
+                if !file.filename().eq_ignore_ascii_case(OsStr::new(query)) {
                     continue;
                 }
                 Some((true, true))
@@ -532,12 +552,69 @@ mod tests {
                 "", "Ab", "aaa", "aaaa", "Rs", "数组", "é", "É", "\u{301}", "💻", "界b",
             ] {
                 assert_eq!(
-                    subsequence_matches(filename, query),
-                    matcher.fuzzy_match(filename, query).is_some(),
+                    filename_bonus(OsStr::new(filename), query),
+                    (
+                        filename.eq_ignore_ascii_case(query),
+                        matcher.fuzzy_match(filename, query).is_some()
+                    ),
                     "{filename:?} / {query:?}"
                 );
             }
         }
+    }
+
+    #[test]
+    fn filename_bonus_uses_path_components_even_when_display_text_differs() {
+        for path in [
+            "",
+            "/",
+            ".",
+            "..",
+            "src/.",
+            "src/..",
+            "./src//",
+            "README.md",
+            "dir/数据表.md",
+            "a/文档.md/.",
+            "data/.hidden",
+            "dir/name..",
+            "dir/a\\b",
+        ] {
+            let file = Vim9ProjectFile {
+                path: PathBuf::from(path),
+                relative: "another/display/name".into(),
+            };
+            assert_eq!(
+                file.filename(),
+                file.path.file_name().unwrap_or_default(),
+                "{path}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn undecodable_basename_gets_no_bonus_but_parent_bytes_do_not_matter() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let files = [
+            (b"/tmp/m\xffd".as_slice(), "md"),
+            (b"/\xff/main.md", "one/main.md"),
+            (b"/\xff/MD", "two/MD"),
+        ]
+        .map(|(path, display)| Vim9ProjectFile {
+            path: PathBuf::from(OsStr::from_bytes(path)),
+            relative: display.into(),
+        });
+        let snapshot = Vim9ProjectSnapshot {
+            files: Arc::new(files.to_vec()),
+            ..Default::default()
+        };
+        assert_eq!(
+            snapshot.matches("md", 3),
+            [files[2].clone(), files[1].clone(), files[0].clone()]
+        );
+        assert_eq!(snapshot.matches("md", 1), [files[2].clone()]);
     }
 
     #[test]
@@ -559,9 +636,9 @@ mod tests {
         // The first two entries fill the first batch when the cap is one.
         // The later path has the same bonus and a better match score.
         assert_eq!(snapshot.matches("版本.rs", 1), [files[4].clone()]);
-        assert!(subsequence_matches("图像Md", "md"));
+        assert!(filename_bonus(OsStr::new("图像Md"), "md").1);
         // Bytes 0xc3 and 0xa9 occur separately in this string.
-        assert!(!subsequence_matches("êΩ", "é"));
+        assert!(!filename_bonus(OsStr::new("êΩ"), "é").1);
     }
 
     #[test]
