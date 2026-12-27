@@ -316,6 +316,8 @@ def run(name, binary, out, args):
             marker, = sidebar.capture_colors(desktop, "grid", sidebar.MARKS[:1])
             desktop.click(610, 315)
             sent = probe(desktop, b"", "q")
+            if args.hold_test is not None:
+                return args.hold_test(desktop, name, args, sent)
             passed = []
             for index, case in enumerate(CASES):
                 trial(desktop, *case, marker=marker)
@@ -332,13 +334,17 @@ def run(name, binary, out, args):
             raise
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def main(*, hold_test=None, cases=(), description=__doc__):
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--pointer-client", type=Path, help="native-pointer for a private Wayland seat")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
-    parser.add_argument("--history", action="store_true", help="probe completed commands in Block mode")
+    parser.set_defaults(hold_test=hold_test, history=False)
+    if hold_test is None:
+        parser.add_argument("--history", action="store_true", help="probe completed commands in Block mode")
+    else:
+        parser.add_argument("--case", action="append", choices=cases, help="limit the held shortcuts (repeatable)")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
@@ -356,6 +362,9 @@ def main():
         if not args.pointer_client:
             parser.error("Wayland requires --pointer-client /path/to/native-pointer")
         args.pointer_client = args.pointer_client.resolve()
+        keyboard = args.pointer_client.with_name("native-keyboard")
+        if hold_test is not None and (not keyboard.is_file() or not os.access(keyboard, os.X_OK)):
+            parser.error("Wayland requires native-keyboard beside native-pointer")
     elif not os.environ.pop("JTERM_PRIVATE_QUICK_SELECT_TEST", ""):
         env = os.environ.copy()
         for key in ("WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS"):
@@ -373,7 +382,7 @@ def main():
     session = nullcontext()
     if args.backend == "wayland":
         import native_wayland_desktop
-        session = native_wayland_desktop.session(out, args.pointer_client)
+        session = native_wayland_desktop.session(out, args.pointer_client, repeat_probe=hold_test is not None)
     with session:
         return check_targets(targets, out, args)
 
