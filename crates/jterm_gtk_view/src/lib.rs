@@ -11,6 +11,7 @@ pub use jterm_protocol::terminal::Attachment;
 pub use jterm_protocol::terminal::RENDITION_CONCEALED;
 mod command;
 mod document;
+pub mod document_find;
 mod find;
 mod finished_output;
 mod history_checkpoint;
