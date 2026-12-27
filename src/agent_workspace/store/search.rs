@@ -1389,6 +1389,19 @@ mod tests {
             .iter()
             .any(|row| row.id.0 == "jterm:api:scale-9999"));
         assert!(!refreshed.iter().any(|row| row.id.0 == "jterm:api:scale-1"));
+        // Move the only pin across the refresh boundary. Numeric pages must
+        // keep the same order independently of the new pin.
+        store
+            .mutate_row(&refreshed[0].id, |row| row.pinned = false)
+            .unwrap();
+        let promoted = ConversationId("jterm:api:scale-1".into());
+        store
+            .mutate_row(&promoted, |row| row.pinned = true)
+            .unwrap();
+        let updated = store.rows().unwrap();
+        assert_eq!(updated[0].id, promoted);
+        assert!(!updated.iter().any(|row| row.id == refreshed[0].id));
+
         let mut before = None;
         let mut identities = std::collections::HashSet::new();
         loop {
@@ -1402,6 +1415,10 @@ mod tests {
             };
             assert_eq!(total, 10_000);
             for row in rows {
+                assert_eq!(
+                    row.id.0,
+                    format!("jterm:api:scale-{}", 9999 - identities.len())
+                );
                 assert!(identities.insert(row.id));
             }
             before = next_before;

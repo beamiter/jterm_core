@@ -92,6 +92,11 @@ impl Store {
                 template TEXT NOT NULL DEFAULT '', history_truncated INTEGER NOT NULL DEFAULT 0,
                 active_nonce TEXT, submitted_text TEXT, submitted_draft_revision INTEGER,
                 owner_pid INTEGER, owner_start TEXT);
+            -- The rowid suffix is numeric_id. Scanning backwards gives both
+            -- descending keys. Surface malformed legacy rows on refresh
+            -- without preventing the host from opening the database.
+            CREATE INDEX IF NOT EXISTS conversations_pinned ON conversations (
+                CASE WHEN json_valid(row_json) THEN COALESCE(json_extract(row_json,'$.pinned'),0) ELSE 2 END);
             CREATE TABLE IF NOT EXISTS messages (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                 conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -167,18 +172,15 @@ impl Store {
     }
 
     pub fn rows(&self) -> Result<Vec<WorkspaceRow>, String> {
-        // Keep large row and API snapshot payloads out of the pinned-first sort.
+        // Match conversations_pinned so the limit stops the index scan.
         let mut stmt = self
             .db
             .prepare_cached(
-                "WITH selected AS (
-                     SELECT numeric_id FROM conversations
-                     ORDER BY COALESCE(json_extract(row_json,'$.pinned'),0) DESC,numeric_id DESC
-                     LIMIT ?1
-                 )
-                 SELECT c.id,c.row_json,c.active_nonce,j.nonce,j.snapshot
-                 FROM selected s JOIN conversations c ON c.numeric_id=s.numeric_id
-                 LEFT JOIN api_jobs j ON j.id=c.id",
+                "SELECT c.id,c.row_json,c.active_nonce,j.nonce,j.snapshot
+                 FROM conversations c LEFT JOIN api_jobs j ON j.id=c.id
+                 ORDER BY CASE WHEN json_valid(c.row_json) THEN COALESCE(json_extract(c.row_json,'$.pinned'),0) ELSE 2 END DESC,
+                          c.numeric_id DESC
+                 LIMIT ?1",
             )
             .map_err(err)?;
         let mut records = stmt.query([MAX_ROWS as i64]).map_err(err)?;
@@ -209,23 +211,33 @@ impl Store {
     pub fn upsert_runtime_row(&self, row: &WorkspaceRow) -> Result<(), String> {
         let mut row = row.clone();
         if let Some(existing) = self.row(&row.id)? {
-            row.title = existing.title;
+            row.title.clone_from(&existing.title);
             row.archived = existing.archived;
             row.pinned = existing.pinned;
-            row.tags = existing.tags;
+            row.tags.clone_from(&existing.tags);
+            // A provider rescan can return thousands of unchanged sessions.
+            // Compare after preserving the user's local organization.
+            if row == existing {
+                return Ok(());
+            }
         }
         let json = serde_json::to_string(&row).map_err(err)?;
-        self.db.execute("INSERT INTO conversations(id,row_json) VALUES(?1,?2) ON CONFLICT(id) DO UPDATE SET row_json=excluded.row_json",params![row.id.0,json]).map_err(err)?;
+        self.db
+            .prepare_cached(
+                "INSERT INTO conversations(id,row_json) VALUES(?1,?2)
+                 ON CONFLICT(id) DO UPDATE SET row_json=excluded.row_json",
+            )
+            .map_err(err)?
+            .execute(params![row.id.0, json])
+            .map_err(err)?;
         Ok(())
     }
 
     pub(super) fn row(&self, id: &ConversationId) -> Result<Option<WorkspaceRow>, String> {
         self.db
-            .query_row(
-                "SELECT row_json FROM conversations WHERE id=?1",
-                [&id.0],
-                |r| r.get::<_, String>(0),
-            )
+            .prepare_cached("SELECT row_json FROM conversations WHERE id=?1")
+            .map_err(err)?
+            .query_row([&id.0], |r| r.get::<_, String>(0))
             .optional()
             .map_err(err)?
             .map(|s| serde_json::from_str(&s).map_err(err))
@@ -1184,6 +1196,47 @@ mod tests {
     }
 
     #[test]
+    fn reopening_indexes_existing_pins_without_locking_out_malformed_legacy_rows() {
+        let (mut s, paths) = store();
+        s.db.execute_batch(
+            "DROP INDEX conversations_pinned;
+             INSERT INTO conversations(id,row_json) VALUES('broken','{');",
+        )
+        .unwrap();
+        let pinned = create(&mut s).row.id;
+        s.command(WorkspaceCommand::Pin {
+            id: pinned.clone(),
+            pinned: true,
+        })
+        .unwrap();
+        let recent = create(&mut s).row.id;
+        drop(s);
+
+        let s = Store::open(&paths).unwrap();
+        assert!(s
+            .db
+            .prepare(
+                "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='conversations_pinned'"
+            )
+            .unwrap()
+            .exists([])
+            .unwrap());
+        // Refresh still reports corruption. A page of valid rows stays usable.
+        assert!(s.rows().is_err());
+        let WorkspaceReply::CatalogPage { rows, total, .. } = s.catalog_page(None, 1).unwrap()
+        else {
+            panic!("page")
+        };
+        assert_eq!(total, 3);
+        assert_eq!(rows[0].id, recent);
+        s.db.execute("DELETE FROM conversations WHERE id='broken'", [])
+            .unwrap();
+        assert_eq!(s.rows().unwrap()[0].id, pinned);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
     fn bundled_sqlite_is_patched_and_preserves_unsigned_row_decoding() {
         // RUSTSEC-2026-0459 is fixed by SQLite 3.54.0. Check the linked
         // runtime, not just Cargo's selected wrapper version.
@@ -1570,6 +1623,34 @@ mod tests {
         assert_eq!(other.title, "Provider title");
         assert!(!other.pinned);
         assert!(other.tags.is_empty());
+
+        s.advance_search_index().unwrap();
+        let writes = s.db.total_changes();
+        s.command(WorkspaceCommand::IndexSessions {
+            sessions: vec![a.clone(), b.clone()],
+        })
+        .unwrap();
+        assert_eq!(s.db.total_changes(), writes);
+
+        a.preview = "Changed provider evidence".into();
+        s.command(WorkspaceCommand::IndexSessions {
+            sessions: vec![a.clone(), b],
+        })
+        .unwrap();
+        let updated = s.row(&a.id).unwrap().unwrap();
+        assert_eq!(updated.preview, a.preview);
+        assert_eq!(updated.title, "Local alias");
+        assert!(updated.pinned);
+        assert_eq!(updated.tags, ["Review"]);
+        assert_eq!(
+            s.db.query_row(
+                "SELECT conversation_id FROM workspace_index_pending",
+                [],
+                |r| r.get::<_, String>(0)
+            )
+            .unwrap(),
+            a.id.0
+        );
         drop(s);
         std::fs::remove_dir_all(p.state).unwrap();
     }
