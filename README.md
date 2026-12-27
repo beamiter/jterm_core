@@ -92,6 +92,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   page and narrows the document scan to the remaining indexable terms.
   Use `body:` or `content:` to require a match in the indexed text.
   Excerpts center on matching phrases in the redacted text.
+  [Catalog pages](docs/benchmarks/search-media-20261227/round-5.md#workspace-catalog)
+  load conversation details and hosted API state together, avoiding extra
+  database calls for each row.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -195,11 +198,13 @@ v2 is selected only for a peer that has already advertised v2 support.
 - Workflow catalogs can refresh through a shared background worker with a
   bounded queue, coalesced requests and immutable last-good snapshots. Slow
   directories do not block the picker, and a failed refresh retains its data.
-  Picker searches bound dynamic-programming work for long queries and sort
-  only the displayed best matches. Extending a query rescores all previous
-  hits, including hidden rows that may enter the top results. Backspacing
-  or replacing the query considers the whole library again. Pasted text
-  stops at the 4 KiB query limit on a UTF-8 boundary.
+  [Workflow search](docs/benchmarks/search-media-20261227/round-5.md#workflow-picker)
+  gives the same ranking for typing and pasting. Returning to the previous
+  query restores its results immediately, including hidden matches that
+  can enter the top results on the next edit. Other extensions rescore
+  previous matches. Unrelated queries consider the full library. The picker
+  limits work for long queries and caps pasted text at a UTF-8 boundary
+  within 4 KiB.
 - Private atomic snapshots, command history, jsh execution journals, pane
   layouts, Git metadata, notifications, and host/Flatpak command routing.
   Command-history appends leave already-private file modes untouched while

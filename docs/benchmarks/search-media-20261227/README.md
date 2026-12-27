@@ -3,6 +3,8 @@
 The baseline is `5f88e232`. Round 1 ends at `12df061`, Round 2 at `f9da278`
 and Round 3 at `cd87647`. [Round 4](round-4.md) covers first searches,
 workspace revisions, command correction and APNG blending.
+[Round 5](round-5.md) compares viewport scrolling, workflow searches,
+catalog loading and GIF decoding against `755a3dc`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
