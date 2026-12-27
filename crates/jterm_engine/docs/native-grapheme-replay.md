@@ -35,6 +35,21 @@ still queries the host at the right edge, including a pending wrap. Keycap
 bases and emoji with reversible text presentation keep their original
 checkpoints.
 
+A host may independently allow fixed-width Han prefixes with
+`permits_grapheme_han_prefix`. The scanner examines up to 33 consecutive
+ideographs in the U+4E00 to U+9FFF range. It checks the incoming anchor,
+each host width and the entire physical cell range before advancing.
+The last scalar remains available for a width selector or combining mark
+in a future read. Each earlier glyph still has its ordinary graphic
+effects and each Frost scalar keeps its own raw capture. Only the creation
+and retirement of intermediate anchors are combined. Hosts that can change
+modes, rows or parser state during those callbacks must leave this off.
+
+The rich Frost scanner also borrows complete short rendition changes at
+Ground. It invalidates the previous anchor before dispatch. Split escape
+sequences, subparameters and malformed commands stay with the incremental
+parser.
+
 ## Reproduce
 
 Run from `crates/jterm_engine` on Linux. The example uses the same thread CPU
@@ -47,8 +62,11 @@ cargo test --locked --lib ascii_prefix
 cargo test --locked --lib scalar_boundaries
 cargo test --locked --lib fixed_scalar_anchors
 cargo test --locked --lib frost_still_checks_edge
+cargo test --locked --lib native_han_prefix
+cargo test --locked --lib rich_han_prefix
+cargo test --locked --lib rich_frost_sgr
 work=$(mktemp -d)
-git -C "$(git rev-parse --show-toplevel)" archive 7e4c70a8 crates/jterm_engine | tar -xf - -C "$work"
+git -C "$(git rev-parse --show-toplevel)" archive b08b4eb2 crates/jterm_engine | tar -xf - -C "$work"
 prior="$work/crates/jterm_engine"
 for build in prior current
 do
@@ -97,23 +115,24 @@ Other builds were running concurrently. The CSV also records elapsed time
 including scheduling delays. These values describe this run and set no
 machine-independent timing threshold.
 
-The scalar column opts out of grouping adjacent ASCII cells in the current
-engine. The prior column runs the same example against `7e4c70a8`, which
-already batches ASCII after Unicode text. Both prior and current columns
-opt in. The example compares final screen state in every run.
+The scalar column disables both optional text prefixes in the current
+engine. The prior column uses `b08b4eb2` with ASCII batching enabled.
+The current column enables both ASCII and Han prefixes. Both current
+columns include the short Frost rendition path. The example compares
+final screen state after every pair.
 
 | Fixture | Bytes | Ember scalar | Ember prior | Ember current | Frost scalar | Frost prior | Frost current |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| plain | 253,952 | 15.928 | 1.276 | 1.177 | 41.506 | 1.488 | 1.248 |
-| color | 1,089,536 | 20.766 | 9.436 | 8.207 | 49.631 | 15.913 | 12.808 |
-| split | 1,089,536 | 26.221 | 18.165 | 16.493 | 57.893 | 29.526 | 24.946 |
-| wrapped | 1,400,832 | 127.589 | 4.077 | 4.064 | 657.487 | 13.315 | 12.869 |
-| wide | 159,744 | 4.450 | 5.662 | 4.442 | 5.433 | 8.460 | 5.426 |
-| han | 303,104 | 8.270 | 10.740 | 8.277 | 10.325 | 16.362 | 10.342 |
-| wide-log | 532,480 | 22.820 | 19.677 | 16.363 | 46.394 | 30.155 | 21.777 |
-| path | 380,928 | 22.308 | 3.022 | 2.536 | 49.584 | 4.143 | 2.924 |
-| mixed | 192,512 | 10.900 | 5.995 | 5.680 | 15.451 | 9.544 | 8.459 |
-| edge | 688,128 | 36.342 | 3.056 | 3.070 | 50.295 | 5.790 | 5.710 |
+| plain | 253,952 | 16.495 | 1.173 | 1.153 | 41.579 | 1.265 | 1.265 |
+| color | 1,089,536 | 21.539 | 8.168 | 8.284 | 49.149 | 12.879 | 11.134 |
+| split | 1,089,536 | 26.893 | 16.296 | 16.438 | 59.067 | 25.007 | 25.206 |
+| wrapped | 1,400,832 | 141.855 | 4.044 | 3.967 | 656.401 | 12.880 | 12.827 |
+| wide | 159,744 | 4.425 | 4.437 | 3.085 | 5.459 | 5.436 | 3.650 |
+| han | 303,104 | 8.239 | 8.291 | 4.662 | 10.338 | 10.293 | 5.527 |
+| wide-log | 532,480 | 23.185 | 16.284 | 13.841 | 46.056 | 21.802 | 18.650 |
+| path | 380,928 | 22.774 | 2.513 | 2.059 | 49.232 | 2.970 | 2.347 |
+| mixed | 192,512 | 10.950 | 5.616 | 5.624 | 15.541 | 8.515 | 8.550 |
+| edge | 688,128 | 36.601 | 3.042 | 3.023 | 50.278 | 5.748 | 5.669 |
 
 `color` repeats the ten truecolor bars and path suffix from
 `scripts/native-pty-burst-smoke.py`. `split` sends the same bytes in

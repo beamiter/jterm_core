@@ -1009,7 +1009,38 @@ impl NativeGraphemeInput {
         screen: &ScreenState,
         prefix: &[u8],
     ) -> bool {
-        let count = prefix.len();
+        let Some(&first) = prefix.first() else {
+            return false;
+        };
+        self.retire_scalar_prefix(scope, screen, char::from(first), prefix.len(), prefix.len())
+    }
+
+    pub(crate) fn retire_han_prefix(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        heads: &[char],
+    ) -> bool {
+        let Some(&first) = heads.first() else {
+            return false;
+        };
+        debug_assert!(heads
+            .iter()
+            .all(|&ch| graphemes::is_fixed_wide_ideograph(ch)));
+        self.retire_scalar_prefix(scope, screen, first, heads.len(), 2 * heads.len())
+    }
+
+    // Only the first boundary may depend on the previous anchor. Both
+    // callers prove that no interior pair can form a grapheme cluster.
+    // Generation counts use scalars, ownership checks use physical cells.
+    fn retire_scalar_prefix(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        first: char,
+        count: usize,
+        width: usize,
+    ) -> bool {
         let grid = &screen.grid;
         let row = screen.cursor_row;
         let col = screen.cursor_col;
@@ -1019,7 +1050,7 @@ impl NativeGraphemeInput {
             || screen.horizontal_margin_mode()
             || !screen.ascii_graphics()
             || screen.single_shift_pending()
-            || count >= grid.cols().saturating_sub(col)
+            || width >= grid.cols().saturating_sub(col)
             || !grid.raw_row_id(row).is_some_and(|id| id.is_tracked())
             // A prior cluster is safe only when the complete annotation
             // prefix ends before this span. Keep overlapping annotations,
@@ -1029,7 +1060,7 @@ impl NativeGraphemeInput {
             || grid.row_annotations(row).is_some_and(|notes| notes.end() > col)
             || !grid.underline_colors(row).is_empty()
             || grid.native_wrap_margin_pending(row)
-            || grid[row][col..col + count].iter().any(|c| c.flags.wide() || c.flags.wide_continuation())
+            || grid[row][col..col + width].iter().any(|c| c.flags.wide() || c.flags.wide_continuation())
         {
             return false;
         }
@@ -1038,12 +1069,12 @@ impl NativeGraphemeInput {
                 return false;
             }
             if !matches!(anchor.text, AnchorText::Scalar(' '..='~')) {
-                // GB9b allows a Prepend character to extend into printable
-                // ASCII. Check the real leading byte before skipping a head.
+                // GB9b permits a Prepend character to join the first scalar.
+                // Test the actual head before skipping any anchors.
                 let mut bytes = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
                 if anchor
                     .text
-                    .extension(&mut self.scalars, char::from(prefix[0]), &mut bytes)
+                    .extension(&mut self.scalars, first, &mut bytes)
                     .is_some()
                 {
                     return false;

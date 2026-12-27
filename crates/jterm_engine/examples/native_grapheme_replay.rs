@@ -1,4 +1,4 @@
-//! Replay native grapheme feeds with and without the host's ASCII batching
+//! Replay native grapheme feeds with and without the host's text batching
 //! capability. Linux, no GUI or retained scrollback. Verify after each pair.
 #[path = "support/operation_clock.rs"]
 mod operation_clock;
@@ -84,6 +84,9 @@ impl NativeTerminalHost for Host {
         &mut self.vt
     }
     fn permits_grapheme_ascii_batch(&self) -> bool {
+        self.batch
+    }
+    fn permits_grapheme_han_prefix(&self) -> bool {
         self.batch
     }
     fn permits_frost_edge_growth(&self, _: RawRowId) -> bool {

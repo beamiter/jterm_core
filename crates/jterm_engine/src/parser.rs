@@ -792,6 +792,49 @@ impl Parser {
         self.ascii_batching = enabled;
     }
 
+    #[inline]
+    fn native_print_ready(&self, offset: usize, profile: ParserProfile) -> bool {
+        self.bounded
+            && self.profile == profile
+            && matches!(self.state, State::Ground)
+            && self.utf8.is_empty()
+            && !self.replacement_pending
+            && self.capture.is_none()
+            && (!self.frost() || self.feed_offset == offset)
+    }
+
+    /// Consume only complete three-byte Han ideographs at Ground. The
+    /// caller checks the available columns, host width and incoming anchor.
+    /// Always leave a final scalar for ordinary grapheme admission, even
+    /// when the next byte belongs to a later feed.
+    pub(crate) fn take_native_han_prefix(
+        &mut self,
+        input: &[u8],
+        offset: usize,
+        profile: ParserProfile,
+        chars: &mut [char],
+        accept: impl FnOnce(&[char]) -> bool,
+    ) -> usize {
+        if !self.native_print_ready(offset, profile) {
+            return 0;
+        }
+        let mut count = 0usize;
+        for (next, triple) in chars.iter_mut().zip(input.chunks_exact(3)) {
+            let Some((ch, 2)) = crate::graphemes::palette_graphic(triple) else {
+                break;
+            };
+            *next = ch;
+            count += 1;
+        }
+        if count < 3 || !accept(&chars[..count - 1]) {
+            return 0;
+        }
+        let bytes = 3 * (count - 1);
+        self.feed_start = false;
+        self.feed_offset += bytes;
+        bytes
+    }
+
     /// Consume exactly the token the ordinary scanner would emit. The host
     /// can replace the parser between any two native graphic effects.
     #[inline]
@@ -801,14 +844,7 @@ impl Parser {
         offset: usize,
         profile: ParserProfile,
     ) -> Option<NativePrint<'a>> {
-        if !self.bounded
-            || self.profile != profile
-            || !matches!(self.state, State::Ground)
-            || !self.utf8.is_empty()
-            || self.replacement_pending
-            || self.capture.is_some()
-            || (self.frost() && self.feed_offset != offset)
-        {
+        if !self.native_print_ready(offset, profile) {
             return None;
         }
         let (len, token) = match *input.first()? {
@@ -2805,6 +2841,71 @@ mod hot_path_parity {
             }
         }
         assert_eq!(first_carriage_return(b"\r\r\r\r\r\r\r\r"), Some(0));
+    }
+
+    #[test]
+    fn native_han_prefix_preserves_the_last_whole_scalar_and_capture_offset() {
+        if !crate::graphemes::is_fixed_wide_ideograph('界') {
+            return;
+        }
+        let limits = ParserLimits {
+            pending_bytes: 32,
+            kitty_recovery_bytes: 8,
+        };
+        let bytes = "春夏秋冬\u{fe0f}".as_bytes();
+        for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+            let mut parser = Parser::with_bounded_profile(limits, profile).unwrap();
+            parser.begin_feed();
+            let mut heads = [' '; 4];
+            for input in [
+                &bytes[..8],
+                b"\xe4\xb8\xff\xe4\xb8\xad\xe4\xb8\xad",
+                b"plain text",
+            ] {
+                assert_eq!(
+                    parser.take_native_han_prefix(input, 0, profile, &mut heads, |_| true),
+                    0
+                );
+            }
+            assert_eq!(
+                parser.take_native_han_prefix(bytes, 0, profile, &mut heads, |_| false),
+                0
+            );
+            let accepted = parser.take_native_han_prefix(bytes, 0, profile, &mut heads, |prefix| {
+                assert_eq!(prefix, ['春', '夏', '秋']);
+                true
+            });
+            assert_eq!(accepted, 9);
+            let step = parser.next(&bytes[accepted..]);
+            assert_eq!(step.event, Some(Event::Print('冬')));
+            assert_eq!(step.consumed, 3);
+            if profile == ParserProfile::FrostLegacyV1 {
+                let Some(CaptureStep {
+                    end:
+                        Some(CaptureEnd::Complete {
+                            token: Some(token),
+                            escape: false,
+                        }),
+                    ..
+                }) = step.capture
+                else {
+                    panic!("missing Frost scalar capture")
+                };
+                assert_eq!(token.input_range, 9..12);
+            }
+
+            // A partial UTF-8 scalar or escape owns its continuation first.
+            for carry in [b"\xe4\xb8", b"\x1b["] {
+                let mut parser = Parser::with_bounded_profile(limits, profile).unwrap();
+                parser.begin_feed();
+                let _ = parser.next(carry);
+                parser.begin_feed();
+                assert_eq!(
+                    parser.take_native_han_prefix(bytes, 0, profile, &mut heads, |_| true),
+                    0
+                );
+            }
+        }
     }
 
     #[test]

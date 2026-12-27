@@ -84,6 +84,13 @@ pub trait NativeTerminalHost {
     fn permits_grapheme_ascii_batch(&self) -> bool {
         false
     }
+    /// The host permits a fixed-width Han prefix in one physical row.
+    /// Individual graphic, takeover and capture effects are preserved.
+    /// Callbacks must not replace the parser or mutate the screen, modes
+    /// or pen during the span. Width queries must be pure.
+    fn permits_grapheme_han_prefix(&self) -> bool {
+        false
+    }
     /// Certify before the narrow print and at relocation that this row's
     /// provisional write has no host-side ownership to retract.
     fn permits_frost_edge_growth(&self, _row: crate::RawRowId) -> bool {
@@ -379,6 +386,117 @@ impl VtState {
         )
         .expect("terminal scanner must make progress");
     }
+    // Both rich lanes share the same live parser and anchor scope across
+    // the direct prefix and ordinary event handlers. A reset can replace the
+    // parser and advance the scope before the very next byte.
+    fn drive_rich<H: NativeTerminalHost>(
+        host: &mut H,
+        bytes: &[u8],
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+        mut prefix: impl FnMut(
+            &mut H,
+            &mut crate::native_graphemes::NativeGraphemeInput,
+            std::num::NonZeroU64,
+            &[u8],
+            usize,
+        ) -> usize,
+        mut dispatch: impl FnMut(
+            &mut H,
+            &mut crate::native_graphemes::NativeGraphemeInput,
+            &mut std::num::NonZeroU64,
+            &mut crate::native_graphemes::FeedReport,
+            FeedStep<'_>,
+        ),
+    ) -> crate::native_graphemes::FeedReport {
+        let mut state = (
+            host,
+            input,
+            scope,
+            crate::native_graphemes::FeedReport::default(),
+        );
+        drive_feed_with(
+            &mut state,
+            bytes,
+            FeedTail::DrainPending,
+            |(host, ..)| Self::parser_for_step(host.native_terminal()),
+            |(host, input, scope, report), bytes, offset| {
+                if report.scope_exhausted {
+                    return 0;
+                }
+                prefix(host, input, **scope, bytes, offset)
+            },
+            |(host, input, scope, report), step| {
+                dispatch(host, input, scope, report, step);
+                Ok::<_, std::convert::Infallible>(())
+            },
+        )
+        .expect("terminal scanner must make progress");
+        state.3
+    }
+
+    fn han_prefix<H: NativeTerminalHost>(
+        host: &mut H,
+        bytes: &[u8],
+        offset: usize,
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        profile: ParserProfile,
+        width: impl Fn(char) -> usize,
+    ) -> usize {
+        if !matches!(bytes.first(), Some(0xe4..=0xe9))
+            || bytes.len() < 9
+            || !host.permits_grapheme_han_prefix()
+        {
+            return 0;
+        }
+        let terminal = host.native_terminal();
+        let screen = &terminal.screen;
+        let room = screen.grid.cols().saturating_sub(screen.cursor_col);
+        if room < 5 || screen.pending_wrap || screen.insert_mode {
+            return 0;
+        }
+        // Bound the lookahead to 32 writes plus one boundary proof.
+        // Never retire the head at the physical right edge.
+        let mut chars = [' '; 33];
+        let limit = room.div_ceil(2).min(chars.len());
+        let count = terminal.parser.take_native_han_prefix(
+            bytes,
+            offset,
+            profile,
+            &mut chars[..limit],
+            |heads| {
+                heads.iter().all(|&ch| width(ch) == 2)
+                    && input.retire_han_prefix(scope, screen, heads)
+            },
+        );
+        if count == 0 {
+            return 0;
+        }
+        // Leave per-scalar effects and Frost capture boundaries intact.
+        // Only the intermediate anchor bookkeeping has been completed.
+        let auto = terminal.protocol.modes().contains(&7);
+        let frost = profile == ParserProfile::FrostLegacyV1;
+        let graphic = if frost {
+            GraphicProfile::FrostLegacy
+        } else {
+            GraphicProfile::Ember
+        };
+        for (&ch, triple) in chars.iter().zip(bytes[..count].chunks_exact(3)) {
+            let capture = frost && host.idle_capture_active();
+            Self::graphic(
+                host,
+                GraphicWrite::new_translated(graphic, ch, ch, auto, frost, |_| 2),
+            );
+            if !frost {
+                host.native_effect(NativeEffect::ObserveTakeover);
+            } else if capture && host.idle_capture_active() {
+                host.native_effect(NativeEffect::CaptureBytes(Cow::Borrowed(triple)));
+            }
+        }
+        count
+    }
+
     /// One parser event, including any number of ordinary cells. The caller
     /// still owns capture and takeover at the original event boundary. Never
     /// batch the tail: a later scalar can change the last cell's width.
@@ -457,17 +575,28 @@ impl VtState {
         input: &mut crate::native_graphemes::NativeGraphemeInput,
         scope: &mut std::num::NonZeroU64,
     ) -> crate::native_graphemes::FeedReport {
-        use crate::native_graphemes::{FeedReport, NativeGraphemeInput, WriteOutcome};
+        use crate::native_graphemes::{NativeGraphemeInput, WriteOutcome};
         assert_eq!(
             host.native_terminal().profile,
             VtProfile::Native(NativeProfile::Ember)
         );
-        let mut report = FeedReport::default();
-        Self::drive(
+        Self::drive_rich(
             host,
             bytes,
-            |host| host.native_terminal(),
-            |host, step| {
+            input,
+            scope,
+            |host, input, scope, bytes, offset| {
+                Self::han_prefix(
+                    host,
+                    bytes,
+                    offset,
+                    input,
+                    scope,
+                    ParserProfile::EmberV1,
+                    <H as EmberCsiHost>::graphic_width,
+                )
+            },
+            |host, input, scope, report, step| {
                 if step.abandoned_apc {
                     input.invalidate();
                     host.native_effect(NativeEffect::AbandonApc);
@@ -530,11 +659,8 @@ impl VtState {
                     }
                     host.native_terminal().parser.recycle_csi(event);
                 }
-                Ok::<_, std::convert::Infallible>(())
             },
         )
-        .expect("terminal scanner must make progress");
-        report
     }
 
     fn dispatch_ember<H: NativeTerminalHost + EmberCsiHost>(
@@ -699,6 +825,33 @@ impl VtState {
         }
         h.native_effect(NativeEffect::ObserveTakeover);
     }
+
+    fn frost_sgr_prefix<H: NativeTerminalHost + FrostCsiHost>(
+        host: &mut H,
+        bytes: &[u8],
+        offset: usize,
+        input: Option<&mut crate::native_graphemes::NativeGraphemeInput>,
+    ) -> usize {
+        let mut params = [0; 12];
+        let parser = Self::parser_for_step(host.native_terminal());
+        let Some((raw, count)) = parser.take_frost_sgr(bytes, offset, &mut params) else {
+            return 0;
+        };
+        // A complete, non-private SGR follows the scanner's escape
+        // ordering. A rich feed must also retire the current anchor.
+        let capturing = host.idle_capture_active();
+        let len = raw.len() + 3;
+        if let Some(input) = input {
+            input.invalidate();
+        }
+        crate::frost_csi::execute(host, &params[..count], raw, 'm', None, b"");
+        host.native_effect(NativeEffect::ObserveTakeover);
+        if capturing && host.idle_capture_active() {
+            host.native_effect(NativeEffect::CaptureBytes(Cow::Borrowed(&bytes[..len])));
+        }
+        len
+    }
+
     pub fn feed_frost<H: NativeTerminalHost + FrostCsiHost>(
         host: &mut H,
         input: &[u8],
@@ -719,21 +872,7 @@ impl VtState {
                 let Some(token) =
                     parser.take_native_print(bytes, offset, ParserProfile::FrostLegacyV1)
                 else {
-                    let mut params = [0; 12];
-                    let Some((raw, count)) = parser.take_frost_sgr(bytes, offset, &mut params)
-                    else {
-                        return 0;
-                    };
-                    // A borrowed SGR is one complete, non-private ESC token.
-                    // Preserve the scanner's capture and takeover order.
-                    let capturing = h.idle_capture_active();
-                    let len = raw.len() + 3;
-                    crate::frost_csi::execute(h, &params[..count], raw, 'm', None, b"");
-                    h.native_effect(NativeEffect::ObserveTakeover);
-                    if capturing && h.idle_capture_active() {
-                        h.native_effect(NativeEffect::CaptureBytes(Cow::Borrowed(&bytes[..len])));
-                    }
-                    return len;
+                    return Self::frost_sgr_prefix(h, bytes, offset, None);
                 };
                 let capturing = h.idle_capture_active();
                 let len = match token {
@@ -873,18 +1012,32 @@ impl VtState {
         scope: &mut std::num::NonZeroU64,
         placement: FrostGraphemePlacement,
     ) -> crate::native_graphemes::FeedReport {
-        use crate::native_graphemes::{FeedReport, NativeGraphemeInput, WriteOutcome};
-        let mut report = FeedReport::default();
+        use crate::native_graphemes::{NativeGraphemeInput, WriteOutcome};
         assert_eq!(
             host.native_terminal().profile,
             VtProfile::Native(NativeProfile::FrostLegacy)
         );
         let mut capture_active = false;
-        Self::drive(
+        Self::drive_rich(
             host,
             input,
-            |h| h.native_terminal(),
-            |h, step| {
+            rich,
+            scope,
+            |h, rich, scope, bytes, offset| {
+                if bytes.first() == Some(&0x1b) {
+                    return Self::frost_sgr_prefix(h, bytes, offset, Some(rich));
+                }
+                Self::han_prefix(
+                    h,
+                    bytes,
+                    offset,
+                    rich,
+                    scope,
+                    ParserProfile::FrostLegacyV1,
+                    <H as FrostCsiHost>::graphic_width,
+                )
+            },
+            |h, rich, scope, report, step| {
                 if step.abandoned_apc {
                     rich.invalidate();
                     h.native_effect(NativeEffect::AbandonApc);
@@ -959,12 +1112,10 @@ impl VtState {
                     }
                     capture_active = false;
                 }
-                Ok::<_, std::convert::Infallible>(())
             },
         )
-        .expect("terminal scanner must make progress");
-        report
     }
+
     pub(crate) fn dispatch_frost<H: NativeTerminalHost + FrostCsiHost>(
         h: &mut H,
         event: &Event<'_>,
@@ -1725,6 +1876,8 @@ mod tests {
         apply_wrap: bool,
         edge_queries: std::cell::Cell<usize>,
         ascii_batch: bool,
+        han_prefix: bool,
+        record_graphics: bool,
         alternate_scroll_tracking: bool,
         wheel_retires: usize,
     }
@@ -1756,6 +1909,8 @@ mod tests {
                 apply_wrap: false,
                 edge_queries: std::cell::Cell::new(0),
                 ascii_batch: false,
+                han_prefix: false,
+                record_graphics: false,
                 alternate_scroll_tracking: false,
                 wheel_retires: 0,
             }
@@ -1803,6 +1958,9 @@ mod tests {
         fn permits_grapheme_ascii_batch(&self) -> bool {
             self.ascii_batch
         }
+        fn permits_grapheme_han_prefix(&self) -> bool {
+            self.han_prefix
+        }
         fn permits_frost_edge_growth(&self, _: RawRowId) -> bool {
             self.edge_queries.set(self.edge_queries.get() + 1);
             self.apply_wrap
@@ -1814,6 +1972,21 @@ mod tests {
             growth.commit(self)
         }
         fn native_effect(&mut self, effect: NativeEffect<'_>) {
+            if self.record_graphics {
+                match &effect {
+                    NativeEffect::Graphic(GraphicStep::Wrap) => self.trace.push("wrap".into()),
+                    NativeEffect::Graphic(GraphicStep::ObserveIdle { columns, nonblank }) => {
+                        self.trace.push(format!("idle {columns:?} {nonblank}"))
+                    }
+                    NativeEffect::Graphic(GraphicStep::Written { columns, .. }) => self.trace.push(
+                        format!("written {columns:?} {:?}", self.vt.screen.last_printed_char),
+                    ),
+                    NativeEffect::CaptureBytes(bytes) => {
+                        self.trace.push(format!("capture {bytes:?}"))
+                    }
+                    _ => {}
+                }
+            }
             match effect {
                 NativeEffect::Reset => {
                     self.trace.push("reset".into());
@@ -3790,6 +3963,120 @@ mod tests {
         assert_eq!(screen.grid[1][0].character, 'g');
         assert_eq!(screen.grid[2][0].character, '界');
         assert_eq!((screen.cursor_row, screen.cursor_col), (2, 2));
+    }
+
+    #[test]
+    fn rich_han_prefix_preserves_scalar_effects_and_tail_at_every_cut() {
+        use crate::native_graphemes::NativeGraphemeInput;
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember_graphemes::<Host>,
+                NativeProfile::FrostLegacy => {
+                    VtState::feed_frost_graphemes_reversible_with_wrap::<Host>
+                }
+            };
+            for text in [
+                "春夏秋冬\u{fe0f}九\x1b[2b",
+                "\u{600}春夏秋冬\u{301}尾",
+                "e\u{301}汉字测试\u{fe0f}1\u{fe0f}\u{20e3}",
+                "路径\u{301}文件位置\r汉字测试",
+                "\x1b[38;2;1;2;3m跨行输出测试\x1b[0m👩🏽‍💻",
+                "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸",
+                "\x1b[?7l最后两列测试\x1b[?7h再写一行",
+                "\x1b[4h插入模式\x1b[4l普通模式",
+            ] {
+                for cols in [4, 5, 6, 9, 18] {
+                    let make = |allow| {
+                        let mut host = Host::rich(profile, cols, true);
+                        host.han_prefix = allow;
+                        host.record_graphics = true;
+                        (
+                            host,
+                            NativeGraphemeInput::default(),
+                            NativeGraphemeInput::fresh_scope().unwrap(),
+                        )
+                    };
+                    let bytes = text.as_bytes();
+                    for cut in 0..=bytes.len() {
+                        let (mut fast, mut fi, mut fs) = make(true);
+                        let (mut reference, mut ri, mut rs) = make(false);
+                        for chunk in [&bytes[..cut], b"", &bytes[cut..]] {
+                            let context = (profile, text, cols, cut);
+                            assert_eq!(
+                                feed(&mut fast, chunk, None, &mut fi, &mut fs),
+                                feed(&mut reference, chunk, None, &mut ri, &mut rs),
+                                "{context:?}"
+                            );
+                            assert_eq!(fast.trace, reference.trace, "{context:?}");
+                            assert_eq!(fast.raw, reference.raw, "{context:?}");
+                            assert_eq!(
+                                fast.edge_queries.get(),
+                                reference.edge_queries.get(),
+                                "{context:?}"
+                            );
+                            let (a, b) = (&fast.vt.screen, &reference.vt.screen);
+                            let state = |s: &ScreenState| {
+                                (
+                                    s.cursor_row,
+                                    s.cursor_col,
+                                    s.pending_wrap,
+                                    s.last_printed_char,
+                                )
+                            };
+                            assert_eq!(state(a), state(b), "{context:?}");
+                            assert_eq!(a.grid.row_wrapped, b.grid.row_wrapped, "{context:?}");
+                            for row in 0..a.grid.rows() {
+                                assert_eq!(a.grid[row], b.grid[row], "{context:?}");
+                                for column in 0..cols {
+                                    assert_eq!(
+                                        a.grid.cluster_text(row, column),
+                                        b.grid.cluster_text(row, column),
+                                        "{context:?}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rich_frost_sgr_retires_the_anchor_and_preserves_capture_at_every_cut() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        let bytes = "e\x1b[38;2;3;4;5m\u{301}冬".as_bytes();
+        for cut in 0..=bytes.len() {
+            let mut host = Host::rich(NativeProfile::FrostLegacy, 12, true);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            let mut rejected = 0;
+            for chunk in [&bytes[..cut], &bytes[cut..]] {
+                let report = VtState::feed_frost_graphemes_reversible_with_wrap(
+                    &mut host, chunk, None, &mut input, &mut scope,
+                );
+                rejected += report.unsupported;
+                assert_eq!(
+                    FeedReport {
+                        unsupported: 0,
+                        ..report
+                    },
+                    FeedReport::default()
+                );
+            }
+            assert_eq!(rejected, 1, "{cut}");
+            assert_eq!(host.raw, bytes, "{cut}");
+            assert_eq!(
+                host.trace
+                    .iter()
+                    .filter(|event| *event == "observe")
+                    .count(),
+                1,
+                "{cut}"
+            );
+            assert_eq!(host.vt.screen.grid.cluster_text(0, 0), None);
+            assert_eq!(host.vt.screen.grid[0][1].character, '冬');
+        }
     }
 
     #[test]
