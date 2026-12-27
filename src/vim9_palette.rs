@@ -2,7 +2,7 @@
 //! fuzzy matching are pure; activation rechecks the current editor state and
 //! produces the same typed commands used by the existing workbench controls.
 
-use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
+use crate::picker_query::PickerQuery;
 
 use super::{Vim9Command, Vim9Snapshot, Vim9WorkbenchAction};
 
@@ -478,7 +478,7 @@ pub fn vim9_palette_matches(query: &str, limit: usize) -> Vec<Vim9PaletteCommand
 
 fn matches_with_recent(query: &str, limit: usize, recent: &[String]) -> Vec<Vim9PaletteCommand> {
     let query = query.trim();
-    if query.chars().count() > 256 || query.contains(['\r', '\n', '\0']) {
+    if limit == 0 || query.chars().nth(256).is_some() || query.contains(['\r', '\n', '\0']) {
         return Vec::new();
     }
     let (prefix, rest) = query.split_once(char::is_whitespace).unwrap_or((query, ""));
@@ -492,7 +492,7 @@ fn matches_with_recent(query: &str, limit: usize, recent: &[String]) -> Vec<Vim9
             .find(|group| prefix.eq_ignore_ascii_case(group))
     };
     let query = if group.is_some() { rest.trim() } else { query };
-    let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
+    let scorer = (!query.is_empty()).then(|| PickerQuery::ignore_case(query));
     let mut ranked = COMMANDS
         .iter()
         .copied()
@@ -503,13 +503,13 @@ fn matches_with_recent(query: &str, limit: usize, recent: &[String]) -> Vec<Vim9
                     return None;
                 }
             }
-            let score = if query.is_empty() {
-                Some(0)
-            } else {
+            let score = if let Some(scorer) = &scorer {
                 std::iter::once(command.title())
                     .chain(command.aliases().iter().copied())
-                    .filter_map(|label| matcher.fuzzy_match(label, query))
+                    .filter_map(|label| scorer.score(label))
                     .max()
+            } else {
+                Some(0)
             }?;
             let recency = recent
                 .iter()

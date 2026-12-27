@@ -302,7 +302,10 @@ callback, snapshots share immutable file lists, and ranking is recalculated
 only when the query or index changes. Broad queries select the best candidates
 before sorting the displayed results (at most 256), retaining the same filename
 priority and deterministic order without sorting every matching path. The
-ranker checks that query characters occur in order before scoring a path.
+ranker checks up to eight query characters in order before scoring a path.
+It scores the whole query, even for a long paste. Quick Open and the command
+palette isolate scores that could depend on earlier matches, so a change in
+file discovery order cannot affect the score of a path.
 Once the displayed results all have filename matches, lower-priority
 directory-only matches can be skipped. See the [reproducible Quick Open and
 paint measurements](vim9-benchmark-integrity.md#cursor-movement-and-host-decode).

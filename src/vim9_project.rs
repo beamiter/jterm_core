@@ -9,9 +9,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::picker_query::PickerQuery;
 use crossbeam_channel::{bounded, SendTimeoutError, Sender};
-use fuzzy_matcher::skim::SkimMatcherV2;
-use fuzzy_matcher::FuzzyMatcher;
 use parking_lot::Mutex;
 
 const MAX_FILES: usize = 20_000;
@@ -63,7 +62,7 @@ impl Vim9ProjectSnapshot {
         if query.is_empty() {
             return self.files.iter().take(limit).cloned().collect();
         }
-        let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
+        let scorer = PickerQuery::ignore_case(query);
         type Hit<'a> = (&'a Vim9ProjectFile, bool, bool, i64);
         let compare = |a: &Hit<'_>, b: &Hit<'_>| {
             b.1.cmp(&a.1)
@@ -77,24 +76,26 @@ impl Vim9ProjectSnapshot {
         let mut ranked = Vec::new();
         let mut cutoff: Option<Hit<'_>> = None;
         for file in self.files.iter() {
-            if !subsequence_matches(&file.relative, query) {
-                continue;
-            }
-            // Both filename bonuses sort before the numeric score. Once
-            // every retained hit has a bonus, a lower category cannot win
-            // even with a perfect path score. Equal categories still compete.
-            let filename = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            let exact = filename.eq_ignore_ascii_case(query);
-            if !exact && cutoff.is_some_and(|worst| worst.1) {
-                continue;
-            }
-            let in_filename = exact || subsequence_matches(filename, query);
-            if !in_filename && cutoff.is_some_and(|worst| worst.2) {
-                continue;
-            }
-            let Some(score) = matcher.fuzzy_match(&file.relative, query) else {
+            // Check the filename first only once every retained result
+            // has a filename bonus. Otherwise reject path misses first.
+            let bonus = || {
+                let name = file.path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+                let exact = name.eq_ignore_ascii_case(query);
+                (exact, exact || subsequence_matches(name, query))
+            };
+            let checked = if let Some(worst) = cutoff.filter(|worst| worst.2) {
+                let category = bonus();
+                if category < (worst.1, worst.2) {
+                    continue;
+                }
+                Some(category)
+            } else {
+                None
+            };
+            let Some(score) = scorer.score(&file.relative) else {
                 continue;
             };
+            let (exact, in_filename) = checked.unwrap_or_else(bonus);
             let hit = (file, exact, in_filename, score);
             if cutoff
                 .as_ref()
@@ -416,6 +417,7 @@ fn indexed_file(root: &Path, bytes: &[u8]) -> Option<Vim9ProjectFile> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
     use std::fs;
 
     struct Scratch(PathBuf);
@@ -469,6 +471,28 @@ mod tests {
             indexed_file(root, b"./-literal $file").unwrap().relative,
             "-literal $file"
         );
+    }
+
+    #[test]
+    fn repeated_letters_cannot_make_a_tie_depend_on_discovery_order() {
+        // A shared Skim matrix gave the path immediately after "a-a-a"
+        // a higher score and could change the second visible result.
+        for paths in [
+            ["src/baaa.rs", "src/a-a-a.rs", "src/caaa.rs"],
+            ["src/caaa.rs", "src/a-a-a.rs", "src/baaa.rs"],
+        ] {
+            let snapshot = Vim9ProjectSnapshot {
+                files: Arc::new(
+                    paths
+                        .map(|path| indexed_file(Path::new("/project"), path.as_bytes()).unwrap())
+                        .into(),
+                ),
+                ..Default::default()
+            };
+            let matches = snapshot.matches("aaa", 2);
+            assert_eq!(matches[0].relative, "src/a-a-a.rs");
+            assert_eq!(matches[1].relative, "src/baaa.rs");
+        }
     }
 
     #[test]
@@ -540,12 +564,20 @@ mod tests {
         };
         // Score every path and basename with Skim independently of the
         // subsequence filter and the picker's current filename cutoff.
-        let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
-        for query in ["target.rs", "TgRs", "src/rs", "文档", "not-found"] {
+        for query in [
+            "target.rs",
+            "TgRs",
+            "src/rs",
+            "文档",
+            "not-found",
+            "srs",
+            "ttr",
+        ] {
             let mut scored = snapshot
                 .files
                 .iter()
                 .filter_map(|file| {
+                    let matcher = SkimMatcherV2::default().ignore_case().element_limit(4096);
                     let score = matcher.fuzzy_match(&file.relative, query)?;
                     let name = file.path.file_name().unwrap().to_str().unwrap();
                     let order = (

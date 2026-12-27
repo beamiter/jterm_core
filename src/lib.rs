@@ -63,6 +63,7 @@ pub mod output_compare;
 pub mod output_notice;
 pub mod pane_layout;
 pub mod parser;
+mod picker_query;
 pub mod process;
 pub mod pty_input;
 pub mod redact;

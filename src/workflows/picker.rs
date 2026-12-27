@@ -17,8 +17,7 @@
 //! standalone palette instead built as many as 1,024 GTK rows on the main
 //! thread. Both now share the same bounded state and drawn-row invariant.
 
-use fuzzy_matcher::skim::SkimMatcherV2;
-use fuzzy_matcher::FuzzyMatcher;
+use crate::picker_query::PickerQuery;
 
 use super::Workflow;
 use super::MAX_WORKFLOW_FIELD_BYTES;
@@ -85,74 +84,6 @@ fn append_query(query: &mut String, text: &str) {
                 break;
             }
             query.push(ch);
-        }
-    }
-}
-
-// Both Skim scorers require an ordered subsequence. Check it on borrowed
-// UTF-8 before asking Skim to expand a potentially large template to chars.
-// Smart case only folds ASCII, and only for a query without ASCII capitals.
-fn may_match(mut text: &str, query: &str, case_sensitive: bool) -> bool {
-    if query.len() > text.len() {
-        return false;
-    }
-    // A pasted template can contain thousands of characters. Limit the
-    // probe to a short prefix so a hit does not pay for a second full scan.
-    for ch in query.chars().take(8) {
-        let found = if !case_sensitive && ch.is_ascii_lowercase() {
-            let byte = ch as u8;
-            memchr::memchr2(byte, byte.to_ascii_uppercase(), text.as_bytes())
-        } else {
-            text.find(ch)
-        };
-        let Some(at) = found else {
-            return false;
-        };
-        text = &text[at + ch.len_utf8()..];
-    }
-    true
-}
-
-/// Prepare one nonempty query. Both the matrix budget and the case rule
-/// apply to the full strings, even when scoring only a prefix of an entry.
-fn query_scorer(query: &str) -> impl Fn(&str) -> Option<i64> + '_ {
-    let case_sensitive = query.bytes().any(|b| b.is_ascii_uppercase());
-    let last = query.chars().next_back().unwrap();
-    // Score-only Skim uses two rows. Scale the allowed width by the
-    // pattern length to bound the work as well as the allocation.
-    let columns = (MAX_PICKER_SCORE_CELLS / query.chars().count()).max(1);
-    let matcher = SkimMatcherV2::default().element_limit(2 * columns);
-
-    // Skim 0.3.7 reuses a bonus at positions matching the first character
-    // of the query. A later match of that character can inherit a bonus
-    // from another entry. Give such patterns a fresh matrix per match.
-    let mut chars = query.chars();
-    let first = chars.next().unwrap();
-    let repeats_first = chars.any(|ch| ch.eq_ignore_ascii_case(&first));
-
-    move |text| {
-        if !may_match(text, query, case_sensitive) {
-            return None;
-        }
-        // Include the initial empty column. Trimming a long candidate
-        // first could accidentally switch Skim's linear scorer to a matrix.
-        if text.len() >= columns && text.chars().count() >= columns {
-            return matcher.fuzzy_match(text, query);
-        }
-
-        // No alignment can finish beyond the last occurrence of the final
-        // character. Earlier scores depend only on preceding characters.
-        let end = if !case_sensitive && last.is_ascii_lowercase() {
-            let byte = last as u8;
-            memchr::memrchr2(byte, byte.to_ascii_uppercase(), text.as_bytes())
-        } else {
-            text.rfind(last)
-        }?;
-        let prefix = &text[..end + last.len_utf8()];
-        if repeats_first {
-            SkimMatcherV2::default().fuzzy_match(prefix, query)
-        } else {
-            matcher.fuzzy_match(prefix, query)
         }
     }
 }
@@ -293,7 +224,7 @@ impl WorkflowPicker {
                 .extend((0..self.entries.len()).take(self.policy.max_results));
             return;
         }
-        let score_entry = query_scorer(query);
+        let scorer = PickerQuery::smart_case(query, MAX_PICKER_SCORE_CELLS);
         let mut haystack = String::new();
         // Skim requires a complete subsequence before choosing either
         // scorer. Appending can only tighten smart case, so prior misses
@@ -307,7 +238,7 @@ impl WorkflowPicker {
                 continue;
             }
             self.write_haystack(workflow, &mut haystack);
-            if let Some(score) = score_entry(&haystack) {
+            if let Some(score) = scorer.score(&haystack) {
                 self.current.candidates[index] = true;
                 scored.push((score, index));
             }
@@ -397,6 +328,7 @@ impl WorkflowPicker {
 mod tests {
     use super::*;
     use crate::workflows::testing::workflow;
+    use fuzzy_matcher::{skim::SkimMatcherV2, FuzzyMatcher};
 
     const OVERLAY: PickerPolicy = PickerPolicy {
         max_results: 15,
@@ -563,7 +495,7 @@ mod tests {
             ("界🎯", "界-🎯"),
             ("é", "café"),
         ] {
-            let score = query_scorer(query);
+            let scorer = PickerQuery::smart_case(query, MAX_PICKER_SCORE_CELLS);
             let columns = MAX_PICKER_SCORE_CELLS / query.chars().count();
             for count in [columns, 0, columns - 1, columns + 1, 17] {
                 let text = format!(
@@ -573,7 +505,7 @@ mod tests {
                 let expected = SkimMatcherV2::default()
                     .element_limit(2 * columns)
                     .fuzzy_match(&text, query);
-                assert_eq!(score(&text), expected, "{query:?} at {count}");
+                assert_eq!(scorer.score(&text), expected, "{query:?} at {count}");
             }
         }
     }
