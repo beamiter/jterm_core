@@ -128,6 +128,8 @@ fn large_project_picker() {
         "main.rs",
         "commands",
         "src/cmd",
+        "module",
+        "runtime",
         "数据",
         "no-hit",
         "worker",
