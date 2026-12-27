@@ -24,6 +24,12 @@ column first on a single-row edit. A match at that column still requires
 the ordinary comparison. See the [status and scrolling measurements](../../docs/benchmarks/status-redraw-20261217/README.md)
 for the parser, capture and delta workloads.
 
+Hosted frame capture checks the grid's public wrap flags even on cursor-only
+updates. Only soft-wrapped rows need separate evidence of a synthetic gap or
+a resized edge. The captured cells already distinguish written spaces. Run
+`cargo run --release --locked --example frame_publication_baseline` to measure
+feed, capture and delta construction separately at two grid sizes.
+
 The standalone `terminal::Terminal` owns one parser, primary and alternate
 screens, modes, bounded physical history, normalized input encoding, and
 immutable frame publication. Aether's PTY forwards bytes and lifecycle events

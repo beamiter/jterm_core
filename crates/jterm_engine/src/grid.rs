@@ -1447,6 +1447,19 @@ impl TerminalGrid {
         if self.row_wrapped.get(row) != Some(&true) {
             return WrapMargin::Unknown;
         }
+        match self.wrapped_boundary(row) {
+            WrapMargin::Unknown if self[row].last().is_some_and(TerminalCell::is_written_space) => {
+                WrapMargin::WrittenSpace
+            }
+            margin => margin,
+        }
+    }
+
+    // A frame stores these two flags separately. Its cells already record
+    // whether a space was written, so capture need not read the last cell.
+    #[inline]
+    pub(crate) fn wrapped_boundary(&self, row: usize) -> WrapMargin {
+        debug_assert!(self.row_wrapped[row]);
         if self
             .resized_wrap_boundaries
             .get(row)
@@ -1455,8 +1468,6 @@ impl TerminalGrid {
             WrapMargin::Resized
         } else if self.synthetic_margin_gap(row).is_some() {
             WrapMargin::SyntheticGap
-        } else if self[row].last().is_some_and(TerminalCell::is_written_space) {
-            WrapMargin::WrittenSpace
         } else {
             WrapMargin::Unknown
         }

@@ -3251,8 +3251,16 @@ impl Terminal {
     fn live_wrap_provenance(&self) -> WrapProvenance {
         let grid = &self.vt.screen.grid;
         let mut provenance = WrapProvenance::default();
-        for row in 0..grid.rows() {
-            match grid.wrap_margin(row) {
+        // Legacy wrap flags are public and can change independently of
+        // paint revisions. Check the compact flag vector on every capture.
+        if !grid.row_wrapped.contains(&true) {
+            return provenance;
+        }
+        for (row, &wrapped) in grid.row_wrapped.iter().take(grid.rows()).enumerate() {
+            if !wrapped {
+                continue;
+            }
+            match grid.wrapped_boundary(row) {
                 WrapMargin::SyntheticGap => provenance.synthetic_gaps |= 1 << row,
                 WrapMargin::Resized => provenance.resized_boundaries |= 1 << row,
                 WrapMargin::Unknown | WrapMargin::WrittenSpace => {}
@@ -7962,6 +7970,48 @@ mod frame_certificate_regressions {
             .alt_grid
             .begin_capture_revision(terminal.revision);
     }
+
+    #[test]
+    fn frame_margins_follow_legacy_wrap_bits_and_metadata_only_changes() {
+        let mut t = Terminal::new(128, 8).unwrap();
+        t.track_printed_spaces();
+        t.feed(b"\x1b[1;8H ").unwrap();
+        let plain = t.frame().unwrap();
+        assert_eq!(plain.wrap_margin(0), WrapMargin::Unknown);
+
+        advance(&mut t);
+        let grid = &mut t.vt.screen.grid;
+        grid.row_wrapped[0] = true;
+        for row in [64, 127] {
+            grid.row_wrapped[row] = true;
+            grid.record_wrap_margin(row, 7, true);
+        }
+        grid.mark_resized_wrap_boundary(64);
+        let wrapped = t.frame().unwrap();
+        assert_eq!(wrapped.wrap_margin(0), WrapMargin::WrittenSpace);
+        assert_eq!(wrapped.wrap_margin(64), WrapMargin::Resized);
+        assert_eq!(wrapped.wrap_margin(127), WrapMargin::SyntheticGap);
+        assert_eq!(t.live_margin_gaps(), 1 << 127);
+        for row in 0..128 {
+            assert_eq!(wrapped.wrap_margin(row), t.vt.screen.grid.wrap_margin(row));
+        }
+
+        // No cell or wrap bit changes in this revision.
+        advance(&mut t);
+        t.vt.screen.grid.mark_resized_wrap_boundary(127);
+        let resized = t.frame().unwrap();
+        assert_eq!(resized.wrap_margin(127), WrapMargin::Resized);
+        assert_eq!(resized.synthetic_wrap_gaps(), 0);
+        assert_eq!(wrapped.wrap_margin(127), WrapMargin::SyntheticGap);
+        assert_eq!(wrapped.changed_row_indices(&resized).unwrap(), [127]);
+
+        advance(&mut t);
+        t.vt.screen.grid.row_wrapped.fill(false);
+        let unwrapped = t.frame().unwrap();
+        assert_eq!(unwrapped.wrap_provenance(), WrapProvenance::default());
+        assert_eq!(unwrapped.rows(), plain.rows());
+    }
+
     #[test]
     fn legacy_wrap_row_flat_and_metadata_mutations_keep_exact_frames() {
         let mut t = Terminal::new(3, 8).unwrap();
