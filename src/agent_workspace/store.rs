@@ -97,6 +97,10 @@ impl Store {
             -- without preventing the host from opening the database.
             CREATE INDEX IF NOT EXISTS conversations_pinned ON conversations (
                 CASE WHEN json_valid(row_json) THEN COALESCE(json_extract(row_json,'$.pinned'),0) ELSE 2 END);
+            -- Lease recovery checks every active request on each command.
+            -- Keep only rowids here, never copies of nonces or owner data.
+            CREATE INDEX IF NOT EXISTS conversations_active ON conversations(1)
+                WHERE active_nonce IS NOT NULL;
             CREATE TABLE IF NOT EXISTS messages (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
                 conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
@@ -567,7 +571,13 @@ impl Store {
     /// PID reuse is distinguished using the kernel process start time; live
     /// owners are never replaced merely because a heartbeat is old.
     pub fn reap_abandoned_requests(&self) -> Result<(), String> {
-        let mut stmt=self.db.prepare("SELECT id,active_nonce,owner_pid,owner_start FROM conversations WHERE active_nonce IS NOT NULL").map_err(err)?;
+        let mut stmt = self
+            .db
+            .prepare_cached(
+                "SELECT id,active_nonce,owner_pid,owner_start FROM conversations
+                 WHERE active_nonce IS NOT NULL",
+            )
+            .map_err(err)?;
         let rows = stmt
             .query_map([], |r| {
                 Ok((
@@ -1412,6 +1422,49 @@ mod tests {
         drop(s);
         std::fs::remove_dir_all(p.state).unwrap();
     }
+    #[test]
+    fn reopening_indexes_only_active_requests_and_keeps_live_owners() {
+        let (mut s, paths) = store();
+        s.db.execute_batch("DROP INDEX conversations_active")
+            .unwrap();
+        let idle = create(&mut s);
+        let live = create(&mut s);
+        let active = receipt(&mut s, &live);
+        let expired = create(&mut s);
+        let stale = receipt(&mut s, &expired);
+        s.db.execute(
+            "UPDATE conversations SET owner_start='expired' WHERE id=?1",
+            [&expired.row.id.0],
+        )
+        .unwrap();
+        drop(s);
+
+        let mut s = Store::open(&paths).unwrap();
+        let indexed = |s: &Store| {
+            s.db.query_row(
+                "SELECT count(*) FROM conversations INDEXED BY conversations_active
+             WHERE active_nonce IS NOT NULL",
+                [],
+                |row| row.get::<_, usize>(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(indexed(&s), 1);
+        assert_eq!(s.submission_text(&active).unwrap(), "question");
+        assert!(s.submission_text(&stale).is_err());
+        assert_eq!(s.load(&idle.row.id).unwrap().revision, idle.revision);
+        s.command(WorkspaceCommand::CancelSubmission {
+            receipt: active,
+            restore_draft: true,
+        })
+        .unwrap();
+        assert_eq!(indexed(&s), 0);
+        let _next = receipt(&mut s, &idle);
+        assert_eq!(indexed(&s), 1);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
     #[test]
     fn abandoned_owner_revokes_epoch_without_overwriting_newer_draft() {
         let (mut s, p) = store();

@@ -399,8 +399,22 @@ impl Store {
     }
 
     pub(in crate::agent_workspace) fn advance_search_index(&self) -> Result<(), String> {
+        // The host is the sole writer. Probe at most one batch plus a row
+        // before taking a write lock on each search and background poll.
+        let (pending, messages): (usize, bool) = self
+            .db
+            .prepare_cached(
+                "SELECT (SELECT count(*) FROM (SELECT 1 FROM workspace_index_pending LIMIT ?1)),
+                        EXISTS(SELECT 1 FROM workspace_message_pending)",
+            )
+            .map_err(err)?
+            .query_row([BACKFILL_BATCH + 1], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(err)?;
+        if pending == 0 && !messages {
+            return Ok(());
+        }
         self.db.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
-        let result = self.backfill_search();
+        let result = self.backfill_search(pending <= BACKFILL_BATCH);
         if result.is_ok() {
             self.db.execute_batch("COMMIT").map_err(err)?;
         } else {
@@ -409,9 +423,27 @@ impl Store {
         result
     }
 
-    fn backfill_search(&self) -> Result<(), String> {
-        let metadata: Vec<String> = self.db.prepare("SELECT p.conversation_id FROM workspace_index_pending p JOIN conversations c ON c.id=p.conversation_id ORDER BY c.numeric_id DESC LIMIT ?1").map_err(err)?
-            .query_map([BACKFILL_BATCH as i64], |r| r.get(0)).map_err(err)?.collect::<Result<_,_>>().map_err(err)?;
+    fn backfill_search(&self, fits_batch: bool) -> Result<(), String> {
+        // For a complete batch, probe only queued IDs and sort at most 64.
+        // Otherwise let SQLite walk the newest conversations until LIMIT.
+        // Always assign document IDs in the same newest-first order.
+        let sql = if fits_batch {
+            "SELECT p.conversation_id FROM workspace_index_pending p
+             CROSS JOIN conversations c ON c.id=p.conversation_id
+             ORDER BY c.numeric_id DESC LIMIT ?1"
+        } else {
+            "SELECT p.conversation_id FROM workspace_index_pending p
+             JOIN conversations c ON c.id=p.conversation_id
+             ORDER BY c.numeric_id DESC LIMIT ?1"
+        };
+        let metadata: Vec<String> = self
+            .db
+            .prepare_cached(sql)
+            .map_err(err)?
+            .query_map([BACKFILL_BATCH], |r| r.get(0))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
         for id in metadata {
             if let Some(row) = self.row(&ConversationId(id.clone()))? {
                 let text = format!(
@@ -444,8 +476,18 @@ impl Store {
                 .execute([id])
                 .map_err(err)?;
         }
-        let messages: Vec<(i64, String, String)> = self.db.prepare("SELECT m.sequence,m.conversation_id,m.body FROM workspace_message_pending p JOIN messages m ON m.sequence=p.sequence ORDER BY p.sequence LIMIT ?1").map_err(err)?
-            .query_map([BACKFILL_BATCH as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?.collect::<Result<_,_>>().map_err(err)?;
+        let messages: Vec<(i64, String, String)> = self
+            .db
+            .prepare_cached(
+                "SELECT p.sequence,m.conversation_id,m.body FROM workspace_message_pending p
+                 CROSS JOIN messages m ON m.sequence=p.sequence
+                 ORDER BY p.sequence LIMIT ?1",
+            )
+            .map_err(err)?
+            .query_map([BACKFILL_BATCH], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
         for (sequence, id, text) in messages {
             index_api_message(&self.db, &ConversationId(id), sequence, &text)?;
         }
@@ -896,6 +938,62 @@ mod tests {
         assert_eq!(bounded_text(input), ("中\t文\n☕".into(), false));
         let prefix = "a".repeat(WORKSPACE_TEXT_BYTES - 1);
         assert_eq!(bounded_text(&format!("{prefix}界")), (prefix, true));
+    }
+
+    #[test]
+    fn backfill_keeps_newest_first_order_across_the_batch_boundary() {
+        let (mut store, paths) = fixture();
+        let ids: Vec<_> = (0..BACKFILL_BATCH + 2)
+            .map(|n| chat(&mut store, &format!("Project {n}")).0)
+            .collect();
+        store.advance_search_index().unwrap();
+        assert_eq!(store.search_coverage().unwrap().pending_conversations, 2);
+        store.advance_search_index().unwrap();
+        assert_eq!(store.search_coverage().unwrap().pending_conversations, 0);
+        let indexed = store
+            .db
+            .prepare("SELECT conversation_id FROM workspace_text ORDER BY document_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(indexed.iter().eq(ids.iter().rev()));
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn idle_search_needs_no_write_lock_and_message_only_work_is_not_skipped() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "Archive");
+        store.advance_search_index().unwrap();
+        let request = WorkspaceSearchRequest {
+            query: "body:needle".into(),
+            limit: 10,
+            ..Default::default()
+        };
+        store.db.execute_batch("PRAGMA query_only=ON").unwrap();
+        assert!(store.search(&request).unwrap().hits.is_empty());
+        store.db.execute_batch("PRAGMA query_only=OFF").unwrap();
+        store
+            .db
+            .execute(
+                "INSERT INTO messages(conversation_id,role,body)
+                          VALUES(?1,'user','needle')",
+                [&id.0],
+            )
+            .unwrap();
+        let before = store.search_coverage().unwrap();
+        assert_eq!(before.pending_conversations, 0);
+        assert_eq!(before.pending_messages, 1);
+        let page = store.search(&request).unwrap();
+        assert_eq!(page.coverage.pending_messages, 0);
+        assert_eq!(page.hits.len(), 1);
+        assert_eq!(page.hits[0].row.id, id);
+        assert_eq!(page.hits[0].source, SearchSource::ApiMessage);
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
     }
 
     #[test]

@@ -76,10 +76,19 @@ when row JSON changes. Repeated provider scans skip writes for unchanged
 rows after applying local titles, archive flags, pins and tags. Paging
 continues to use numeric ID order regardless of pins.
 
+On upgrade, SQLite also scans conversations once to index only the row IDs
+with an active API submission. The host checks those requests against the
+owner process and kernel lease before reclaiming abandoned work. Idle
+conversations require no entries in this index.
+
 `Search` returns at most 100 hits, scans at most 4096 candidate records per
 page, and reports coverage and pending work. Background backfill processes up
-to 64 existing records per host iteration. Provider history remains explicitly
-indexed excerpts; coverage does not claim every source file has been read.
+to 64 conversation records and 64 messages in one transaction. Search and
+background polls skip the write transaction when both queues are empty.
+When the remaining conversation records fit in one batch, the host looks up
+only queued IDs and keeps the same newest-first order. Provider history
+remains explicitly indexed excerpts. Coverage does not claim every source
+file has been read.
 
 The first open of an existing workspace builds a partial index for coverage.
 It scans the document table once and stores one compact entry per provider
