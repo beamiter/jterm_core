@@ -8,6 +8,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import termios
 import time
 import unittest
 from unittest import mock
@@ -71,19 +72,31 @@ class QuickSelectTests(unittest.TestCase):
             self.assertIn(target, data)
             return bytes(data)
 
+        termios.tcsetwinsize(master, (38, 156))
         (self.out / "go").touch()
         start = read_until(b"48;2;67;233;143m")
+        self.assertIn(b";149H", start)
         for value in (quick.SECOND, quick.ARTIFACT, quick.OLD, quick.WINDOWS,
                       quick.LOCATION, quick.RANGE_URL, quick.GREP + ":let",
                       "net/config.ini:16:" + quick.GREP_ADDRESS):
             self.assertIn(value.encode(), start)
         self.assertNotIn(quick.NEW.encode(), start)
+        termios.tcsetwinsize(master, (38, 107))
+        smaller = read_until(b"48;2;67;233;143m")
+        self.assertIn(b";100H", smaller)
+        self.assertIn(quick.OLD.encode(), smaller)
+        self.assertNotIn(b"\x1b[?1049h", smaller)
         os.write(master, b"a\r\x1b")
         (self.out / "refresh").touch()
         update = read_until(b"48;2;232;113;28m")
         self.assertIn(quick.NEW.encode(), update)
         self.assertNotIn(b"a\r", update)
         self.assertNotIn(quick.LIVE.encode(), update)
+        termios.tcsetwinsize(master, (40, 135))
+        larger = read_until(b"48;2;232;113;28m")
+        self.assertIn(b";128H", larger)
+        self.assertIn(quick.NEW.encode(), larger)
+        self.assertNotIn(quick.OLD.encode(), larger)
         (self.out / "manual-refresh").touch()
         latest = read_until(b"48;2;67;233;143m")
         self.assertIn(quick.LIVE.encode(), latest)

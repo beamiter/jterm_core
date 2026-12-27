@@ -126,20 +126,28 @@ def fixture(out):
     tty.setraw(0)
     # Keep the redraw probe outside even a tall, centered picker. Use the
     # actual PTY width after resize so sidebar widths and font sizes can vary.
-    marker_col = max(1, os.get_terminal_size(1).columns - 7)
-    marker = f"\033[{REFRESH_ROW + 1};{marker_col}H"
     # Keep the two filtered paths on one line. The grid is scanned bottom-up.
-    screen = "\033[?1049h\033[2J\033[?25l\033[2;4H" + "\r\n".join(ROWS)
-    screen += f"\033[{REFRESH_ROW};4H{OLD}{marker}\033[48;2;67;233;143m     \033[0m"
+    screen = "\033[2J\033[?25l\033[2;4H" + "\r\n".join(ROWS)
     with (out / "received").open("xb", buffering=0) as stream:
-        os.write(1, screen.encode())
+        os.write(1, b"\033[?1049h")
+        previous = None
+        value, color = OLD, "67;233;143"
         updates = iter((("refresh", NEW, "232;113;28"), ("manual-refresh", LIVE, "67;233;143")))
         pending = next(updates)
         while True:
-            if pending and (out / pending[0]).exists():
+            # Wayland can finish allocating the sidebar after the parent
+            # window is ready. Repaint on the new PTY geometry so a shrink
+            # cannot clip the marker. Never re-enter the alternate screen.
+            size = os.get_terminal_size(1)
+            changed = pending and (out / pending[0]).exists()
+            if changed:
                 _, value, color = pending
-                os.write(1, f"\033[{REFRESH_ROW};4H\033[K{value}{marker}\033[48;2;{color}m     \033[0m".encode())
                 pending = next(updates, None)
+            if size != previous or changed:
+                marker = f"\033[{REFRESH_ROW + 1};{max(1, size.columns - 7)}H"
+                prefix = screen if size != previous else ""
+                os.write(1, f"{prefix}\033[{REFRESH_ROW};4H\033[K{value}{marker}\033[48;2;{color}m     \033[0m".encode())
+                previous = size
             if select.select([0], [], [], .05)[0]:
                 data = os.read(0, 4096)
                 if not data:
