@@ -3,6 +3,7 @@
 //! the session library's lexical directory-and-descendant semantics. No query
 //! performs filesystem I/O or changes runtime state.
 
+use super::search::DocumentText;
 use super::{ConversationKind, RuntimeState, WorkspaceAttention, WorkspaceFilter, WorkspaceRow};
 use crate::agent_sessions::SessionStatus;
 use crate::agent_task::{query as task_query, TaskStatus, TaskValidationStatus};
@@ -204,17 +205,37 @@ impl WorkspaceQuery {
     /// retain their meaning, including exclusions. An SQL/FTS candidate filter
     /// must not discard metadata-only terms before this residual predicate.
     pub fn matches_document(&self, row: &WorkspaceRow, body: &str) -> bool {
-        self.matches_text(row, &RowText::new(row), Some(&body.to_lowercase()))
+        self.matches_text(row, &RowText::new(row), Some(&DocumentText::new(body)))
     }
 
     /// Positive, unfielded terms only. Returned text is normalized but is not
     /// SQL syntax, FTS syntax, shell text or an authorization predicate.
     pub fn plain_terms(&self) -> Vec<&str> {
+        self.positive_terms(Field::Text).collect()
+    }
+
+    pub(super) fn body_terms(&self) -> impl Iterator<Item = &str> {
+        self.positive_terms(Field::Body)
+    }
+
+    fn positive_terms(&self, field: Field) -> impl Iterator<Item = &str> {
         self.terms
             .iter()
-            .filter(|term| term.field == Field::Text && !term.negated)
+            .filter(move |term| term.field == field && !term.negated)
             .flat_map(|term| term.values.iter().map(String::as_str))
-            .collect()
+    }
+
+    // Prefer an explicit body constraint over a free term that might have
+    // matched the conversation title. Never center a snippet on an exclusion.
+    pub(super) fn snippet_offset(&self, body: &DocumentText<'_>) -> usize {
+        [Field::Body, Field::Text]
+            .into_iter()
+            .find_map(|field| {
+                self.positive_terms(field)
+                    .filter_map(|term| body.lower().find(term))
+                    .min()
+            })
+            .unwrap_or(0)
     }
 
     pub fn includes_archived(&self) -> bool {
@@ -229,14 +250,19 @@ impl WorkspaceQuery {
         self.terms.is_empty()
     }
 
-    fn matches_text(&self, row: &WorkspaceRow, text: &RowText, body: Option<&str>) -> bool {
+    pub(super) fn matches_text(
+        &self,
+        row: &WorkspaceRow,
+        text: &RowText,
+        body: Option<&DocumentText<'_>>,
+    ) -> bool {
         self.terms.iter().all(|term| {
             let matched = term.values.iter().any(|value| match term.field {
                 Field::Text => {
                     text.fields().any(|field| field.contains(value.as_str()))
-                        || body.is_some_and(|body| body.contains(value.as_str()))
+                        || body.is_some_and(|body| body.lower().contains(value.as_str()))
                 }
-                Field::Body => body.is_some_and(|body| body.contains(value.as_str())),
+                Field::Body => body.is_some_and(|body| body.lower().contains(value.as_str())),
                 Field::Title => text.title.contains(value.as_str()),
                 Field::Project => match &term.absolute_project {
                     Some(path) => text
@@ -349,7 +375,7 @@ impl WorkspaceQuery {
     }
 }
 
-struct RowText {
+pub(super) struct RowText {
     id: String,
     native_id: Option<String>,
     title: String,
@@ -362,7 +388,7 @@ struct RowText {
 }
 
 impl RowText {
-    fn new(row: &WorkspaceRow) -> Self {
+    pub(super) fn new(row: &WorkspaceRow) -> Self {
         let native_id = row
             .id
             .0
@@ -426,19 +452,20 @@ impl WorkspaceSearchIndex {
     }
 
     pub fn query(&self, query: &WorkspaceQuery, sort: WorkspaceSort) -> Vec<usize> {
+        let rank = sort == WorkspaceSort::Relevance && !query.is_empty();
         let mut matches: Vec<_> = self
             .rows
             .iter()
             .zip(&self.text)
             .enumerate()
             .filter(|(_, (row, text))| query.matches_text(row, text, None))
-            .map(|(index, (_, text))| (index, query.score(text)))
+            .map(|(index, (_, text))| (index, if rank { query.score(text) } else { 0 }))
             .collect();
         matches.sort_by(|(ai, ar), (bi, br)| {
             let a = &self.rows[*ai];
             let b = &self.rows[*bi];
             let order = match sort {
-                WorkspaceSort::Relevance if !query.is_empty() => br.cmp(ar),
+                WorkspaceSort::Relevance if rank => br.cmp(ar),
                 WorkspaceSort::Relevance | WorkspaceSort::PinnedFirst => b.pinned.cmp(&a.pinned),
                 WorkspaceSort::NeedsAttention => {
                     b.attention().is_some().cmp(&a.attention().is_some())

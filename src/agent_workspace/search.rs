@@ -1,7 +1,8 @@
 //! Durable, read-only search evidence. Opening a hit never resumes a provider
 //! or enlarges the context submitted to a model.
-use super::{ConversationId, WorkspaceRow};
+use super::{ConversationId, WorkspaceQuery, WorkspaceRow};
 use serde::{Deserialize, Serialize};
+use std::cell::OnceCell;
 
 pub const WORKSPACE_SEARCH_LIMIT: usize = 100;
 pub const WORKSPACE_TEXT_BYTES: usize = 256 * 1024;
@@ -97,36 +98,116 @@ pub struct WorkspaceTextDocument {
     pub truncated: bool,
 }
 
-pub(crate) fn snippet(text: &str, query: &str) -> String {
-    let safe = crate::redact::redact_secrets(text);
-    let terms: Vec<_> = query
-        .split_whitespace()
-        .map(|s| s.trim_matches('"'))
-        .filter(|s| !s.is_empty() && !s.contains(':') && !s.starts_with('-'))
-        .collect();
-    let lower = safe.to_lowercase();
-    let found = terms
-        .iter()
-        .filter_map(|term| lower.find(&term.to_lowercase()))
-        .min()
-        .unwrap_or(0);
-    // Case folding can change byte length; map through char counts instead of
-    // slicing the original string at an offset from its lowercase copy.
-    let matched_chars = lower[..found].chars().count();
-    let start = matched_chars.saturating_sub(48);
-    let all: Vec<_> = safe.chars().collect();
-    let end = (start + 300).min(all.len());
-    let mut result = String::new();
-    if start > 0 {
-        result.push('…');
-    }
-    for ch in all.iter().skip(start).take(end.saturating_sub(start)) {
-        if !ch.is_control() || matches!(*ch, '\n' | '\t') {
-            result.push(*ch);
+/// One borrowed candidate. A metadata-only filter need not allocate a copy of
+/// the body; otherwise matching and snippet location share the lowercase text.
+pub(super) struct DocumentText<'a> {
+    text: &'a str,
+    lower: OnceCell<String>,
+}
+
+impl<'a> DocumentText<'a> {
+    pub(super) fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            lower: OnceCell::new(),
         }
     }
-    if end < all.len() {
-        result.push('…');
+
+    pub(super) fn lower(&self) -> &str {
+        self.lower.get_or_init(|| self.text.to_lowercase())
     }
-    result
+
+    pub(super) fn snippet(&self, query: &WorkspaceQuery) -> String {
+        let safe = jagent::redact_secrets_cow(self.text);
+        if std::ptr::eq(self.text, safe.as_ref()) {
+            self.excerpt(query)
+        } else {
+            DocumentText::new(&safe).excerpt(query)
+        }
+    }
+
+    fn excerpt(&self, query: &WorkspaceQuery) -> String {
+        let found = query.snippet_offset(self);
+        let center = self.original_offset(found);
+        let start = self.text[..center]
+            .char_indices()
+            .rev()
+            .nth(47)
+            .map_or(0, |(index, _)| index);
+        let mut result = String::new();
+        if start > 0 {
+            result.push('…');
+        }
+        let mut chars = self.text[start..].chars();
+        result.extend(
+            chars
+                .by_ref()
+                .take(300)
+                .filter(|ch| !ch.is_control() || matches!(*ch, '\n' | '\t')),
+        );
+        if chars.next().is_some() {
+            result.push('…');
+        }
+        result
+    }
+
+    // Lowercasing can expand a scalar (İ → i + combining dot). Even a match
+    // inside an expansion must map to a character boundary in the source.
+    fn original_offset(&self, mut folded: usize) -> usize {
+        if folded == 0 || self.text.is_ascii() {
+            return folded;
+        }
+        for (index, ch) in self.text.char_indices() {
+            let bytes = ch.to_lowercase().map(char::len_utf8).sum::<usize>();
+            if folded < bytes {
+                return index;
+            }
+            folded -= bytes;
+        }
+        self.text.len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn snippets_follow_parsed_phrases_and_original_unicode_offsets() {
+        let text = format!(
+            "title token 错误 {} 正确 错误 提示 {}",
+            "İ".repeat(400),
+            "尾".repeat(300)
+        );
+        let body = DocumentText::new(&text);
+        for query in [
+            r#"title content:"错误 提示" -body:else"#,
+            r#"body:"错误 提示" token"#,
+            r#""错误 提示" -else"#,
+        ] {
+            let snippet = body.snippet(&WorkspaceQuery::parse(query).unwrap());
+            assert!(snippet.starts_with('…') && snippet.ends_with('…'));
+            assert_eq!(snippet.chars().count(), 302);
+            assert_eq!(
+                snippet[..snippet.find("错误 提示").unwrap()]
+                    .chars()
+                    .count(),
+                49
+            );
+        }
+        assert_eq!(DocumentText::new("İ").original_offset(1), 0);
+    }
+
+    #[test]
+    fn snippets_keep_redaction_and_skip_lowercasing_for_metadata_queries() {
+        let query = WorkspaceQuery::parse("kind:cli -body:excluded").unwrap();
+        let body = DocumentText::new("visible\u{0007}\tline\n");
+        assert_eq!(body.snippet(&query), "visible\tline\n");
+        assert!(body.lower.get().is_none());
+
+        let text = "Authorization: Bearer ghp_abcdefghijklmnopqrstuvwxyzABCDEFGHIJ";
+        let body = DocumentText::new(text);
+        assert_eq!(body.snippet(&query), crate::redact::redact_secrets(text));
+        assert!(!body.snippet(&query).contains("ghp_"));
+    }
 }

@@ -68,6 +68,20 @@ page, and reports coverage and pending work. Background backfill processes up
 to 64 existing records per host iteration. Provider history remains explicitly
 indexed excerpts; coverage does not claim every source file has been read.
 
+For example, `project:compiler body:"failed to link" -body:retry` looks for
+the phrase in indexed text and excludes records that mention a retry. Search
+intersects usable trigrams from positive `body:` and `content:` terms before
+applying the page scan limit. Rust checks the complete query against each
+candidate. Short terms and Unicode case mappings that cannot be narrowed
+safely still use the bounded scan. Free words may match conversation metadata
+even while its index entry is pending.
+
+Excerpts prefer the first matching body phrase in the redacted document,
+then a positive free word. Case-insensitive matches map back to the original
+characters, including when lowercasing expands a character such as `İ`.
+The same conversation's projection can be reused across consecutive documents
+on one page. A new request reads fresh conversation state.
+
 Search hits carry conversation identity, event identity and revision.
 `ReadSearchDocument` reads that exact revision and refuses a stale anchor.
 Opening or searching evidence does not start a provider, send a message or
