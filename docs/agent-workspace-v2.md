@@ -85,10 +85,14 @@ conversations require no entries in this index.
 page, and reports coverage and pending work. Background backfill processes up
 to 64 conversation records and 64 messages in one transaction. Search and
 background polls skip the write transaction when both queues are empty.
-When the remaining conversation records fit in one batch, the host looks up
-only queued IDs and keeps the same newest-first order. Provider history
-remains explicitly indexed excerpts. Coverage does not claim every source
-file has been read.
+On open, the host builds a temporary table of numeric IDs from pending
+conversations only. This costs one temporary key per queued conversation
+and a lookup when a conversation enters or leaves the queue. Each batch
+reads those keys newest first, including newly queued work, then processes
+messages in sequence order. Queue edits and deletions update both tables in
+the same transaction. The on-disk queue keeps its existing format.
+Provider history remains explicitly indexed excerpts. Coverage does not
+claim every source file has been read.
 
 The first open of an existing workspace builds a partial index for coverage.
 It scans the document table once and stores one compact entry per provider

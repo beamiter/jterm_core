@@ -3,6 +3,7 @@ use super::*;
 use crate::agent_workspace::query::RowText;
 use crate::agent_workspace::search::*;
 use crate::agent_workspace::WorkspaceQuery;
+use rusqlite::{Transaction, TransactionBehavior};
 
 const BACKFILL_BATCH: usize = 64;
 const SEARCH_SCAN_LIMIT: usize = 4096;
@@ -175,6 +176,29 @@ pub(super) fn migrate(db: &Connection, old_version: i64) -> Result<(), String> {
         )
         .map_err(err)?;
     }
+    // The durable queue is keyed by conversation ID for search membership
+    // and compatibility with older hosts. Keep only its numeric sort keys
+    // on this writer connection. Reconstruct from pending rows on reopen.
+    // CROSS JOIN prevents a catalog scan when there is nothing pending.
+    db.execute_batch(
+        "CREATE TEMP TABLE workspace_metadata_order (numeric_id INTEGER PRIMARY KEY);
+         INSERT INTO workspace_metadata_order
+             SELECT c.numeric_id FROM workspace_index_pending p
+             CROSS JOIN conversations c ON c.id=p.conversation_id;
+         CREATE TEMP TRIGGER queue_metadata AFTER INSERT ON main.workspace_index_pending BEGIN
+             INSERT INTO workspace_metadata_order
+                 SELECT numeric_id FROM conversations WHERE id=new.conversation_id;
+         END;
+         CREATE TEMP TRIGGER dequeue_metadata AFTER DELETE ON main.workspace_index_pending BEGIN
+             DELETE FROM workspace_metadata_order
+                 WHERE numeric_id=(SELECT numeric_id FROM conversations WHERE id=old.conversation_id);
+         END;
+         -- During a cascading delete the parent is already gone.
+         CREATE TEMP TRIGGER forget_metadata AFTER DELETE ON main.conversations BEGIN
+             DELETE FROM workspace_metadata_order WHERE numeric_id=old.numeric_id;
+         END;",
+    )
+    .map_err(err)?;
     Ok(())
 }
 
@@ -399,77 +423,71 @@ impl Store {
     }
 
     pub(in crate::agent_workspace) fn advance_search_index(&self) -> Result<(), String> {
-        // The host is the sole writer. Probe at most one batch plus a row
-        // before taking a write lock on each search and background poll.
-        let (pending, messages): (usize, bool) = self
+        // The host is the sole writer. Skip the write transaction when
+        // neither queue has work for this search or background poll.
+        let pending: bool = self
             .db
             .prepare_cached(
-                "SELECT (SELECT count(*) FROM (SELECT 1 FROM workspace_index_pending LIMIT ?1)),
-                        EXISTS(SELECT 1 FROM workspace_message_pending)",
+                "SELECT EXISTS(SELECT 1 FROM workspace_metadata_order)
+                     OR EXISTS(SELECT 1 FROM workspace_message_pending)",
             )
             .map_err(err)?
-            .query_row([BACKFILL_BATCH + 1], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row([], |r| r.get(0))
             .map_err(err)?;
-        if pending == 0 && !messages {
+        if !pending {
             return Ok(());
         }
-        self.db.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
-        let result = self.backfill_search(pending <= BACKFILL_BATCH);
-        if result.is_ok() {
-            self.db.execute_batch("COMMIT").map_err(err)?;
-        } else {
-            let _ = self.db.execute_batch("ROLLBACK");
-        }
-        result
+        // SQLite can leave a failed COMMIT open. The transaction guard
+        // restores both queues on drop without masking the original error.
+        let tx =
+            Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate).map_err(err)?;
+        self.backfill_search()?;
+        tx.commit().map_err(err)
     }
 
-    fn backfill_search(&self, fits_batch: bool) -> Result<(), String> {
-        // For a complete batch, probe only queued IDs and sort at most 64.
-        // Otherwise let SQLite walk the newest conversations until LIMIT.
-        // Always assign document IDs in the same newest-first order.
-        let sql = if fits_batch {
-            "SELECT p.conversation_id FROM workspace_index_pending p
-             CROSS JOIN conversations c ON c.id=p.conversation_id
-             ORDER BY c.numeric_id DESC LIMIT ?1"
-        } else {
-            "SELECT p.conversation_id FROM workspace_index_pending p
-             JOIN conversations c ON c.id=p.conversation_id
-             ORDER BY c.numeric_id DESC LIMIT ?1"
-        };
-        let metadata: Vec<String> = self
+    fn backfill_search(&self) -> Result<(), String> {
+        // Walk only pending keys, in the same newest-first order used
+        // to assign document IDs even when new work arrives mid-backfill.
+        let mut stmt = self
             .db
-            .prepare_cached(sql)
-            .map_err(err)?
-            .query_map([BACKFILL_BATCH], |r| r.get(0))
-            .map_err(err)?
-            .collect::<Result<_, _>>()
+            .prepare_cached(
+                "SELECT c.id,c.row_json FROM workspace_metadata_order p
+                 CROSS JOIN conversations c ON c.numeric_id=p.numeric_id
+                 ORDER BY p.numeric_id DESC LIMIT ?1",
+            )
             .map_err(err)?;
-        for id in metadata {
-            if let Some(row) = self.row(&ConversationId(id.clone()))? {
-                let text = format!(
-                    "{}\n{}\n{}\n{}\n{}\n{}\n{}",
-                    row.title,
-                    row.id.0,
-                    row.provider,
-                    row.cwd,
-                    row.facts.branch.as_deref().unwrap_or(""),
-                    row.tags.join(" "),
-                    row.preview
-                );
-                let (text, truncated) = bounded_text(&text);
-                put_document(
-                    &self.db,
-                    &WorkspaceTextDocument {
-                        conversation: row.id,
-                        event_id: "metadata".into(),
-                        revision: format!("{}:{}", revision(&text), u8::from(truncated)),
-                        source: SearchSource::Metadata,
-                        message_sequence: None,
-                        text,
-                        truncated,
-                    },
-                )?;
-            }
+        let mut pending = stmt.query([BACKFILL_BATCH]).map_err(err)?;
+        let mut indexed = Vec::new();
+        while let Some(record) = pending.next().map_err(err)? {
+            let row = Self::stored_row(record)?;
+            indexed.push(row.id.0.clone());
+            let text = format!(
+                "{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                row.title,
+                row.id.0,
+                row.provider,
+                row.cwd,
+                row.facts.branch.as_deref().unwrap_or(""),
+                row.tags.join(" "),
+                row.preview
+            );
+            let (text, truncated) = bounded_text(&text);
+            put_document(
+                &self.db,
+                &WorkspaceTextDocument {
+                    conversation: row.id,
+                    event_id: "metadata".into(),
+                    revision: format!("{}:{}", revision(&text), u8::from(truncated)),
+                    source: SearchSource::Metadata,
+                    message_sequence: None,
+                    text,
+                    truncated,
+                },
+            )?;
+        }
+        // Deleting a queue entry changes the temporary index scanned above.
+        // Wait for the cursor to finish before retiring any keys.
+        for id in indexed {
             self.db
                 .prepare_cached("DELETE FROM workspace_index_pending WHERE conversation_id=?1")
                 .map_err(err)?
@@ -533,14 +551,19 @@ impl Store {
         })
     }
 
-    pub(super) fn catalog_row(record: &rusqlite::Row<'_>) -> Result<WorkspaceRow, String> {
-        // Both catalog queries select the stored ID and row JSON first.
+    fn stored_row(record: &rusqlite::Row<'_>) -> Result<WorkspaceRow, String> {
+        // All catalog projections select the stored ID and row JSON first.
         let id = record.get_ref(0).map_err(err)?.as_str().map_err(err)?;
         let json = record.get_ref(1).map_err(err)?.as_str().map_err(err)?;
-        let mut row: WorkspaceRow = serde_json::from_str(json).map_err(err)?;
+        let row: WorkspaceRow = serde_json::from_str(json).map_err(err)?;
         if row.id.0 != id {
             return Err("Catalog row belongs to another workspace conversation".into());
         }
+        Ok(row)
+    }
+
+    pub(super) fn catalog_row(record: &rusqlite::Row<'_>) -> Result<WorkspaceRow, String> {
+        let mut row = Self::stored_row(record)?;
         if row.kind == ConversationKind::Api {
             Self::apply_api_state(&mut row, record)?;
         }
@@ -760,16 +783,12 @@ impl Store {
                 return Err("History imports need an existing conversation, an external: event identity, bounded text and read-only provenance".into());
             }
         }
-        self.db.execute_batch("BEGIN IMMEDIATE").map_err(err)?;
-        let result = documents
-            .iter()
-            .try_for_each(|document| put_document(&self.db, document));
-        if result.is_ok() {
-            self.db.execute_batch("COMMIT").map_err(err)?;
-        } else {
-            let _ = self.db.execute_batch("ROLLBACK");
+        let tx =
+            Transaction::new_unchecked(&self.db, TransactionBehavior::Immediate).map_err(err)?;
+        for document in &documents {
+            put_document(&tx, document)?;
         }
-        result
+        tx.commit().map_err(err)
     }
 }
 
@@ -959,6 +978,172 @@ mod tests {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         assert!(indexed.iter().eq(ids.iter().rev()));
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn legacy_pending_ids_rebuild_in_numeric_order_and_admit_new_work_between_batches() {
+        let (mut store, paths) = fixture();
+        let ids: Vec<_> = (0..=BACKFILL_BATCH)
+            .map(|n| chat(&mut store, &format!("Legacy {n}")).0)
+            .collect();
+        drop(store);
+
+        // An older writer knows only the string-keyed queue. Its insertion
+        // order can be unrelated to the catalog's stable numeric IDs.
+        let legacy = Connection::open(paths.state.join("workspace.sqlite3")).unwrap();
+        legacy
+            .execute_batch(
+                "DELETE FROM workspace_index_pending;
+             INSERT INTO workspace_index_pending
+                 SELECT id FROM conversations ORDER BY numeric_id DESC;",
+            )
+            .unwrap();
+        drop(legacy);
+
+        let mut store = Store::open(&paths).unwrap();
+        store.advance_search_index().unwrap();
+        assert_eq!(store.search_coverage().unwrap().pending_conversations, 1);
+        let newest = chat(&mut store, "New arrival");
+        store.advance_search_index().unwrap();
+        let indexed = store
+            .db
+            .prepare("SELECT conversation_id FROM workspace_text ORDER BY document_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let mut expected: Vec<_> = ids.into_iter().rev().collect();
+        expected.insert(BACKFILL_BATCH, newest.0);
+        assert_eq!(indexed, expected);
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn pending_order_tracks_edits_cascades_and_atomic_message_rollback() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "Original title");
+        store.advance_search_index().unwrap();
+        let pending_keys = || {
+            store
+                .db
+                .query_row(
+                    "SELECT count(*) FROM temp.workspace_metadata_order",
+                    [],
+                    |r| r.get::<_, usize>(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(pending_keys(), 0);
+        for title in ["First edit", "Second edit"] {
+            store
+                .mutate_row(&id, |row| row.title = title.into())
+                .unwrap();
+        }
+        let mut doomed = store.row(&id).unwrap().unwrap();
+        doomed.id = ConversationId("jterm:api:doomed".into());
+        store.upsert_runtime_row(&doomed).unwrap();
+        assert_eq!(pending_keys(), 2);
+        store
+            .db
+            .execute("DELETE FROM conversations WHERE id=?1", [&doomed.id.0])
+            .unwrap();
+        assert_eq!(pending_keys(), 1);
+
+        store
+            .db
+            .execute(
+                "INSERT INTO messages(conversation_id,role,body)
+                          VALUES(?1,'user','first'),(?1,'assistant','second')",
+                [&id.0],
+            )
+            .unwrap();
+        store
+            .db
+            .execute_batch(
+                "CREATE TEMP TRIGGER fail_message BEFORE INSERT ON workspace_text
+             WHEN new.message_sequence IS NOT NULL BEGIN SELECT RAISE(ABORT,'fail'); END;",
+            )
+            .unwrap();
+        let before = store.search_coverage().unwrap();
+        assert!(store.advance_search_index().is_err());
+        assert_eq!(store.search_coverage().unwrap(), before);
+        assert_eq!(pending_keys(), 1);
+        store.db.execute_batch("DROP TRIGGER fail_message").unwrap();
+        store.advance_search_index().unwrap();
+        assert_eq!(pending_keys(), 0);
+        let bodies = store
+            .db
+            .prepare("SELECT body FROM workspace_text ORDER BY document_id")
+            .unwrap()
+            .query_map([], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(bodies[0].contains("Second edit"));
+        assert_eq!(&bodies[1..], &["first", "second"]);
+        drop(store);
+        let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn failed_commit_restores_durable_and_temporary_queues_for_retry() {
+        let (mut store, paths) = fixture();
+        let older = chat(&mut store, "First");
+        let newer = chat(&mut store, "Second");
+        let expected = [newer.0.clone(), older.0.clone()];
+        let ids = |sql: &str| {
+            store
+                .db
+                .prepare(sql)
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let durable = "SELECT p.conversation_id FROM workspace_index_pending p
+                       JOIN conversations c ON c.id=p.conversation_id ORDER BY c.numeric_id DESC";
+        let temporary = "SELECT c.id FROM temp.workspace_metadata_order p
+                         JOIN conversations c ON c.numeric_id=p.numeric_id ORDER BY p.numeric_id DESC";
+        let indexed = "SELECT conversation_id FROM workspace_text ORDER BY document_id";
+        store
+            .db
+            .execute_batch(
+                "CREATE TEMP TABLE allowed (id INTEGER PRIMARY KEY);
+             CREATE TEMP TABLE deferred_check (
+                 id INTEGER REFERENCES allowed(id) DEFERRABLE INITIALLY DEFERRED);
+             CREATE TEMP TRIGGER fail_index_commit AFTER INSERT ON main.workspace_text BEGIN
+                 INSERT INTO deferred_check VALUES(1);
+             END;",
+            )
+            .unwrap();
+        // Only COMMIT checks this constraint, after the batch has been dequeued.
+        let error = store.advance_search_index().unwrap_err();
+        assert!(error.contains("FOREIGN KEY constraint failed"), "{error}");
+        assert!(store.db.is_autocommit());
+        assert_eq!(ids(durable), expected);
+        assert_eq!(ids(temporary), expected);
+        assert!(ids(indexed).is_empty());
+        let record = document(&older, "pending", "1", "external");
+        let error = store.index_external_text(vec![record.clone()]).unwrap_err();
+        assert!(error.contains("FOREIGN KEY constraint failed"), "{error}");
+        assert!(store.db.is_autocommit());
+        assert!(ids(indexed).is_empty());
+
+        store
+            .db
+            .execute_batch("DROP TRIGGER fail_index_commit")
+            .unwrap();
+        store.advance_search_index().unwrap();
+        assert!(ids(durable).is_empty());
+        assert!(ids(temporary).is_empty());
+        assert_eq!(ids(indexed), expected);
+        store.index_external_text(vec![record]).unwrap();
+        assert_eq!(store.search_coverage().unwrap().external_documents, 1);
         drop(store);
         let _ = std::fs::remove_dir_all(paths.state);
     }
