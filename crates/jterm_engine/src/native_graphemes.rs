@@ -975,6 +975,58 @@ impl NativeGraphemeInput {
                 .presentation_can_change(translated, scalar_width)
     }
 
+    /// Printable ASCII always breaks after another printable ASCII scalar.
+    /// The caller leaves the final byte for the normal scalar transaction so
+    /// a later combining mark, keycap or presentation selector can still use
+    /// its exact pre-write checkpoint, even across a feed boundary.
+    pub(crate) fn retire_ascii_prefix(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &ScreenState,
+        count: usize,
+    ) -> bool {
+        let grid = &screen.grid;
+        let row = screen.cursor_row;
+        let col = screen.cursor_col;
+        if count == 0
+            || screen.pending_wrap
+            || screen.insert_mode
+            || screen.horizontal_margin_mode()
+            || !screen.ascii_graphics()
+            || screen.single_shift_pending()
+            || count >= grid.cols().saturating_sub(col)
+            || !grid.raw_row_id(row).is_some_and(|id| id.is_tracked())
+            // Frost's legacy run writer discards a whole row's sidecars,
+            // even those outside the span. Keep those rows and ambiguous
+            // wrap boundaries on the scalar path.
+            || grid.row_wrapped[row]
+            || grid.has_print_checkpoint_metadata(row)
+            || !grid.underline_colors(row).is_empty()
+            || grid.native_wrap_margin_pending(row)
+            || grid[row][col..col + count].iter().any(|c| c.flags.wide() || c.flags.wide_continuation())
+        {
+            return false;
+        }
+        if let Some(anchor) = &self.active {
+            if !matches!(anchor.text, AnchorText::Scalar(' '..='~')) || !anchor.valid(scope, screen)
+            {
+                return false;
+            }
+        }
+        // Every skipped write observes a fresh scalar, then its successor
+        // retires that anchor. Include a possible incoming anchor too.
+        let steps = 2 * count as u64 + u64::from(self.active.is_some());
+        let Some(next) = self.generation.checked_add(steps) else {
+            return false;
+        };
+        if next >= u64::MAX - 1 {
+            return false;
+        }
+        self.invalidate();
+        self.generation = next;
+        true
+    }
+
     pub fn invalidate(&mut self) {
         self.active = None;
         self.provisional = None;
@@ -1497,6 +1549,28 @@ mod tests {
         assert_eq!(s.grid[0], cells[..]);
         assert_eq!(s.cursor_col, cursor);
     }
+    #[test]
+    fn ascii_prefix_retires_each_generation_and_rejects_stale_heads() {
+        let mut s = screen();
+        let mut input = NativeGraphemeInput::default();
+        assert!(input.retire_ascii_prefix(scope(), &s, 3));
+        assert_eq!(input.generation, 6);
+        let write = write(&mut s, '1', GraphicProfile::Ember);
+        input.observe_written(scope(), &s, &write).unwrap();
+        let extension = extension(&mut input, &s, '\u{301}');
+        assert!(!input.retire_ascii_prefix(NonZeroU64::new(2).unwrap(), &s, 2));
+        assert_eq!(input.generation, 7);
+        assert!(input.retire_ascii_prefix(scope(), &s, 2));
+        assert_eq!(input.generation, 12);
+        assert_eq!(
+            input.commit_unchanged(scope(), &mut s, &extension),
+            Err(AdmissionError::StaleAnchor)
+        );
+        input.generation = u64::MAX - 4;
+        assert!(!input.retire_ascii_prefix(scope(), &s, 3));
+        assert_eq!(input.generation, u64::MAX - 4);
+    }
+
     #[test]
     fn exhausted_generation_never_reuses_an_old_plan_token() {
         let mut s = screen();

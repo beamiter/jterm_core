@@ -78,6 +78,12 @@ pub trait NativeTerminalHost {
     fn idle_capture_active(&self) -> bool {
         false
     }
+    /// Can consume a single row's contiguous printable ASCII writes as one
+    /// mutation with ordinary one-column widths. The host must not require
+    /// per-cell observations or change the pen, screen, or modes mid-write.
+    fn permits_grapheme_ascii_batch(&self) -> bool {
+        false
+    }
     /// Certify before the narrow print and at relocation that this row's
     /// provisional write has no host-side ownership to retract.
     fn permits_frost_edge_growth(&self, _row: crate::RawRowId) -> bool {
@@ -373,9 +379,50 @@ impl VtState {
         )
         .expect("terminal scanner must make progress");
     }
-    /// Consume bytes through the opt-in Ember grapheme scanner. Process ASCII
-    /// one scalar at a time so cluster admission is independent of feed cuts.
-    /// Control sequences use the ordinary Ember dispatcher.
+    /// One parser event, including any number of ordinary cells. The caller
+    /// still owns capture and takeover at the original event boundary. Never
+    /// batch the tail: a later scalar can change the last cell's width.
+    fn grapheme_ascii<H: NativeTerminalHost>(
+        host: &mut H,
+        bytes: &[u8],
+        input: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: std::num::NonZeroU64,
+        batch: fn(&mut H, &[u8]),
+        mut scalar: impl FnMut(&mut H, &mut crate::native_graphemes::NativeGraphemeInput, char),
+    ) {
+        let mut bytes = bytes;
+        while bytes.len() >= 3 && host.permits_grapheme_ascii_batch() {
+            let terminal = host.native_terminal();
+            let screen = &terminal.screen;
+            let room = screen.grid.cols().saturating_sub(screen.cursor_col);
+            if screen.pending_wrap || room <= 2 {
+                // Reach the next row with the ordinary scalar wrap and
+                // history callbacks. No progress is possible in DECAWM-off
+                // overwrite mode or on a grid too narrow to batch.
+                if !terminal.protocol.modes().contains(&7) || screen.grid.cols() < 4 {
+                    break;
+                }
+            } else {
+                let count = bytes.len().min(room) - 1;
+                if !input.retire_ascii_prefix(scope, screen, count) {
+                    break;
+                }
+                let (prefix, tail) = bytes.split_at(count);
+                batch(host, prefix);
+                bytes = tail;
+            }
+            // Keep each right edge, wrap departure and final byte exact.
+            scalar(host, input, char::from(bytes[0]));
+            bytes = &bytes[1..];
+        }
+        for &byte in bytes {
+            scalar(host, input, char::from(byte));
+        }
+    }
+
+    /// Consume bytes through the opt-in Ember grapheme scanner. Control
+    /// sequences use the ordinary Ember dispatcher. ASCII runs preserve the
+    /// final head and its checkpoint independently of feed cuts.
     pub fn feed_ember_graphemes<H: NativeTerminalHost + EmberCsiHost>(
         host: &mut H,
         bytes: &[u8],
@@ -403,11 +450,7 @@ impl VtState {
                     host.native_terminal().screen.current_hyperlink = HyperlinkId::NONE;
                 }
                 if let Some(event) = step.event {
-                    let mut write = |host: &mut H, ch: char| {
-                        if report.scope_exhausted {
-                            report.unsupported = report.unsupported.saturating_add(1);
-                            return;
-                        }
+                    let mut write = |host: &mut H, input: &mut NativeGraphemeInput, ch: char| {
                         match Self::write_ember_grapheme(host, input, *scope, ch) {
                             Ok(WriteOutcome::NeedsPlacement(_)) => {
                                 report.needs_placement = report.needs_placement.saturating_add(1);
@@ -418,12 +461,25 @@ impl VtState {
                     };
                     match &event {
                         Event::Print(ch) => {
-                            write(host, *ch);
+                            if report.scope_exhausted {
+                                report.unsupported = report.unsupported.saturating_add(1);
+                            } else {
+                                write(host, input, *ch);
+                            }
                             host.native_effect(NativeEffect::ObserveTakeover);
                         }
                         Event::Ascii(text) => {
-                            for &ch in *text {
-                                write(host, char::from(ch));
+                            if report.scope_exhausted {
+                                report.unsupported = report.unsupported.saturating_add(text.len());
+                            } else {
+                                Self::grapheme_ascii(
+                                    host,
+                                    text,
+                                    input,
+                                    *scope,
+                                    Self::ascii_ember,
+                                    write,
+                                );
                             }
                             host.native_effect(NativeEffect::ObserveTakeover);
                         }
@@ -814,26 +870,37 @@ impl VtState {
                     capture_active = h.idle_capture_active();
                 }
                 if let Some(event) = step.event {
+                    let mut write = |h: &mut H, rich: &mut NativeGraphemeInput, ch: char| {
+                        match Self::write_frost_grapheme_policy(
+                            h, rich, *scope, ch, true, placement,
+                        ) {
+                            Ok(WriteOutcome::NeedsPlacement(_)) => report.needs_placement += 1,
+                            Err(_) => report.unsupported += 1,
+                            _ => {}
+                        }
+                    };
                     match &event {
-                        Event::Boundary => {},
-                        Event::Print(ch) => match Self::write_frost_grapheme_policy(h,rich,*scope,*ch,true,placement) {
-                            Ok(WriteOutcome::NeedsPlacement(_))=>report.needs_placement+=1,
-                            Err(_)=>report.unsupported+=1,
-                            _=>{},
-                        },
-                        Event::Ascii(bytes) => for &byte in *bytes {
-                            match Self::write_frost_grapheme_policy(h,rich,*scope,char::from(byte),true,placement) {
-                                Ok(WriteOutcome::NeedsPlacement(_))=>report.needs_placement+=1,
-                                Err(_)=>report.unsupported+=1,
-                                _=>{},
-                            }
-                        },
-                        other=>{
+                        Event::Boundary => {}
+                        Event::Print(ch) => write(h, rich, *ch),
+                        Event::Ascii(bytes) => {
+                            Self::grapheme_ascii(h, bytes, rich, *scope, Self::ascii_frost, write);
+                        }
+                        other => {
                             rich.invalidate();
-                            if matches!(other,Event::Escape {intermediates,final_byte:b'c'} if intermediates.is_empty()) {
-                                if let Some(fresh)=NativeGraphemeInput::fresh_scope() {*scope=fresh;} else {report.scope_exhausted=true;}
+                            if matches!(other, Event::Escape { intermediates, final_byte: b'c' }
+                                if intermediates.is_empty())
+                            {
+                                if let Some(fresh) = NativeGraphemeInput::fresh_scope() {
+                                    *scope = fresh;
+                                } else {
+                                    report.scope_exhausted = true;
+                                }
                             }
-                            Self::dispatch_frost(h,other,stream_start.map(|start|start+step.end_offset as u64));
+                            Self::dispatch_frost(
+                                h,
+                                other,
+                                stream_start.map(|start| start + step.end_offset as u64),
+                            );
                         }
                     }
                     h.native_terminal().parser.recycle_csi(event);
@@ -1587,6 +1654,7 @@ mod tests {
         erased_rows: Vec<(usize, char)>,
         dirty_rows: Vec<usize>,
         apply_wrap: bool,
+        ascii_batch: bool,
         alternate_scroll_tracking: bool,
         wheel_retires: usize,
     }
@@ -1616,9 +1684,25 @@ mod tests {
                 erased_rows: vec![],
                 dirty_rows: vec![],
                 apply_wrap: false,
+                ascii_batch: false,
                 alternate_scroll_tracking: false,
                 wheel_retires: 0,
             }
+        }
+
+        fn rich(profile: NativeProfile, cols: usize, batch: bool) -> Self {
+            let mut screen = match profile {
+                NativeProfile::Ember => ScreenState::new(3, cols),
+                NativeProfile::FrostLegacy => ScreenState::new_frost_legacy(3, cols),
+            };
+            for (row, id) in screen.grid.row_ids_mut().iter_mut().enumerate() {
+                *id = RawRowId::new(row as u64 + 1);
+            }
+            let mut host = Host::with_screen(profile, screen);
+            host.apply_wrap = true;
+            host.ascii_batch = batch;
+            host.vt.protocol.modes_mut().insert(7);
+            host
         }
 
         fn move_vertical(&mut self, motion: VerticalMotion) {
@@ -1644,6 +1728,18 @@ mod tests {
         }
         fn idle_capture_active(&self) -> bool {
             true
+        }
+        fn permits_grapheme_ascii_batch(&self) -> bool {
+            self.ascii_batch
+        }
+        fn permits_frost_edge_growth(&self, _: RawRowId) -> bool {
+            self.apply_wrap
+        }
+        fn commit_frost_edge_growth(
+            &mut self,
+            growth: FrostEdgeGrowth<'_>,
+        ) -> Result<bool, crate::native_graphemes::AdmissionError> {
+            growth.commit(self)
         }
         fn native_effect(&mut self, effect: NativeEffect<'_>) {
             match effect {
@@ -1842,8 +1938,8 @@ mod tests {
         fn color_scheme_report(&self) -> u8 {
             1
         }
-        fn graphic_width(_: char) -> usize {
-            1
+        fn graphic_width(ch: char) -> usize {
+            unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0)
         }
         fn allocate_row_id(next: &mut u64) -> RawRowId {
             let id = RawRowId::new(*next);
@@ -1898,8 +1994,8 @@ mod tests {
         fn background_is_dark(&self) -> bool {
             true
         }
-        fn graphic_width(_: char) -> usize {
-            1
+        fn graphic_width(ch: char) -> usize {
+            unicode_width::UnicodeWidthChar::width(ch).unwrap_or(0)
         }
     }
     #[test]
@@ -3477,6 +3573,136 @@ mod tests {
         assert_eq!(host.trace.iter().filter(|s| *s == "reset").count(), 1);
         assert!(host.vt.parser.snapshot().pending_escape.is_empty());
     }
+    #[test]
+    fn rich_ascii_keeps_a_last_column_keycap_across_a_scroll_and_split_utf8() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember_graphemes::<Host>,
+                NativeProfile::FrostLegacy => {
+                    VtState::feed_frost_graphemes_reversible_with_wrap::<Host>
+                }
+            };
+            let mut host = Host::rich(profile, 5, true);
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            assert_eq!(
+                feed(&mut host, b"ABCDEFGHIJabcd1", None, &mut input, &mut scope),
+                FeedReport::default()
+            );
+            assert!(host.vt.screen.pending_wrap);
+            assert!(host.trace.iter().filter(|e| *e == "ascii").count() >= 3);
+            for byte in "\u{fe0f}\u{20e3}".as_bytes().chunks(1) {
+                assert_eq!(
+                    feed(&mut host, byte, None, &mut input, &mut scope),
+                    FeedReport::default()
+                );
+            }
+            let s = &host.vt.screen;
+            assert_eq!((s.cursor_row, s.cursor_col, s.pending_wrap), (2, 2, false));
+            assert_eq!(s.grid[1][4].character, ' ');
+            assert!(s.grid.row_wrapped[1]);
+            assert_eq!(s.grid.cluster_text(2, 0), Some("1\u{fe0f}\u{20e3}"));
+            assert!(s.grid[2][1].flags.wide_continuation());
+            assert_eq!(s.last_printed_char, Some('1'));
+        }
+    }
+
+    #[test]
+    fn rich_ascii_matches_scalar_anchors_wraps_and_capture_at_every_cut() {
+        use crate::native_graphemes::NativeGraphemeInput;
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember_graphemes::<Host>,
+                NativeProfile::FrostLegacy => {
+                    VtState::feed_frost_graphemes_reversible_with_wrap::<Host>
+                }
+            };
+            let mut observed_batch = false;
+            for stream in [
+                "abcd1\u{fe0f}\u{20e3}x",
+                "abcd#\u{20e3}\u{fe0e}y",
+                "abcd*\u{fe0f}\u{20e3}Z\u{301}",
+                "abcdE\u{301}\u{302}\x1b[2b",
+                "abcd👩🏽\u{200d}💻tail",
+                "ab界\rprntZ\u{301}",
+                "e\u{301}\x1b[3Gabcde",
+                "abcd 界\x1b[Hxyz",
+                "\x1b[?7labcd5\u{fe0f}\u{20e3}X",
+                "\x1b[4hABCD1\u{fe0f}!",
+                "\x1b(0qqqqx\x1b(Babcd\x1b[6n",
+                "\x1b(A###A#\x1b(Babcd\x1b[6n",
+                "\x1b[38;2;3;4;5m abcde  0123\x1b[0m",
+            ] {
+                for cols in [5, 6, 12] {
+                    let make = |batch| {
+                        let host = Host::rich(profile, cols, batch);
+                        (
+                            host,
+                            NativeGraphemeInput::default(),
+                            NativeGraphemeInput::fresh_scope().unwrap(),
+                        )
+                    };
+                    let bytes = stream.as_bytes();
+                    for cut in 0..=bytes.len() {
+                        let (mut fast, mut fi, mut fs) = make(true);
+                        let (mut reference, mut ri, mut rs) = make(false);
+                        for chunk in [&bytes[..cut], b"", &bytes[cut..]] {
+                            let context = (profile, stream, cols, cut);
+                            assert_eq!(
+                                feed(&mut fast, chunk, None, &mut fi, &mut fs),
+                                feed(&mut reference, chunk, None, &mut ri, &mut rs),
+                                "{context:?}"
+                            );
+                            observed_batch |= fast.trace.iter().any(|e| e == "ascii");
+                            for trace in [&mut fast.trace, &mut reference.trace] {
+                                trace.retain(|e| e != "ascii" && e != "graphic");
+                            }
+                            assert_eq!(fast.trace, reference.trace, "{context:?}");
+                            assert_eq!(fast.raw, reference.raw, "{context:?}");
+                            assert_eq!(fast.replies, reference.replies, "{context:?}");
+                            let (a, b) = (&fast.vt.screen, &reference.vt.screen);
+                            let state = |s: &ScreenState| {
+                                (
+                                    s.cursor_row,
+                                    s.cursor_col,
+                                    s.pending_wrap,
+                                    s.last_printed_char,
+                                    s.current_fg,
+                                    s.current_bg,
+                                    s.current_flags,
+                                    s.current_hyperlink,
+                                )
+                            };
+                            assert_eq!(state(a), state(b), "{context:?}");
+                            assert_eq!(a.grid.row_wrapped, b.grid.row_wrapped, "{context:?}");
+                            for row in 0..a.grid.rows() {
+                                assert_eq!(a.grid[row], b.grid[row], "{context:?}");
+                                assert_eq!(
+                                    a.grid.wrap_margin(row),
+                                    b.grid.wrap_margin(row),
+                                    "{context:?}"
+                                );
+                                assert_eq!(
+                                    a.grid.underline_colors(row),
+                                    b.grid.underline_colors(row)
+                                );
+                                for col in 0..cols {
+                                    assert_eq!(
+                                        a.grid.cluster_text(row, col),
+                                        b.grid.cluster_text(row, col),
+                                        "{context:?}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert!(observed_batch, "{profile:?} never batched");
+        }
+    }
+
     #[test]
     fn direct_print_and_sgr_preserve_native_effects_and_capture_at_every_cut() {
         // For these valid commands the legacy scanner emits the same
