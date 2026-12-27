@@ -68,13 +68,23 @@ page, and reports coverage and pending work. Background backfill processes up
 to 64 existing records per host iteration. Provider history remains explicitly
 indexed excerpts; coverage does not claim every source file has been read.
 
-For example, `project:compiler body:"failed to link" -body:retry` looks for
-the phrase in indexed text and excludes records that mention a retry. Search
-intersects usable trigrams from positive `body:` and `content:` terms before
-applying the page scan limit. Rust checks the complete query against each
-candidate. Short terms and Unicode case mappings that cannot be narrowed
-safely still use the bounded scan. Free words may match conversation metadata
-even while its index entry is pending.
+For example, `compiler "failed to link" -body:retry` can match `compiler` in
+the conversation title and the phrase in a message. Both terms must match,
+and the message must omit `retry`. Use `body:"failed to link"` to require
+the phrase in indexed text.
+
+Before the page scan, FTS5 intersects usable fragments from positive `body:`
+and `content:` terms. It also checks up to four distinct fragments from
+positive free terms, preferring longer fragments. Each may match the document
+or its conversation metadata. Rust checks all query terms against each
+candidate, including exclusions, short terms and Unicode matches that the
+trigram index cannot narrow safely.
+
+Set `WorkspaceSearchRequest.conversation` to restrict results to one
+conversation. Keep the same scope and query when passing `next_before` as
+`before`, even after a page with no hits. The cursor limits document IDs.
+Newer metadata still applies to older messages, and pending metadata is
+checked against the current conversation row.
 
 Excerpts prefer the first matching body phrase in the redacted document,
 then a positive free word. Case-insensitive matches map back to the original
