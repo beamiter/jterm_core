@@ -180,6 +180,47 @@ fn kept_bands_survive_clipping_clears_and_temporary_overlays() {
 }
 
 #[test]
+fn partial_clears_preserve_sparse_edges_and_discard_only_whole_bands() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    // At height 131 a band spans three rows and the last spans two.
+    // The first clear crosses both band boundaries. Rows 3 and 128
+    // must still survive the subsequent clears and restores.
+    let patches = [
+        (0, 0, 7, 131, Keep),
+        (0, 4, 9, 124, Background),
+        (2, 2, 3, 65, Background),
+        (0, 3, 7, 1, Previous),
+        (0, 127, 7, 6, Previous),
+        (1, 40, 2, 2, Keep),
+        (0, 39, 7, 3, Background),
+        (0, 130, 7, 5, Background),
+        (0, 133, 7, 2, Background),
+        (0, 129, 7, 4, Background),
+        (2, 3, 3, 1, Keep),
+    ];
+    let frames: Vec<_> = patches
+        .into_iter()
+        .enumerate()
+        .map(|(n, (left, top, width, height, dispose))| Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            interlaced: n % 2 == 0,
+            transparent: (n > 0).then_some(1),
+            buffer: (0..width * height)
+                .map(|i| (i % 2) as u8)
+                .collect::<Vec<_>>()
+                .into(),
+            ..Frame::default()
+        })
+        .collect();
+    assert_pixels_match_image(7, 131, &frames);
+}
+
+#[test]
 fn excess_frames_and_oversized_patches_reject_the_whole_gif() {
     let pixel = Frame {
         width: 1,

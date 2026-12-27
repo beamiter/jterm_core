@@ -130,19 +130,23 @@ the budget. The example reports peak RSS on Linux. Use `keep` in place
 of `background` to measure a clip that needs its earlier pixels.
 
 The decoder tracks rows touched by `Keep` patches in up to 64 horizontal
-bands. When there is no pending clear and at most half the bands may
-contain pixels, the decoder copies only those bands into the next patch
-canvas. The others stay transparent. Use `bands` for patches alternating
-between two distant strips, or `keep` for patches spread across the canvas.
-Both clips retain the same 32 MiB.
+bands. If at most half the bands may contain pixels, the decoder can
+copy just those bands into the next patch canvas. A pending `Background`
+clear then needs to erase only the copied pixels. A full-width clear
+also removes any completely covered bands from subsequent copies.
+Use `bands` for patches alternating between two distant strips, `keep`
+for patches spread across the canvas, or `sprite` for moving patches
+that clear after display over a small persistent image.
 
 If a GIF `Background` clear spans every column and at least half the
 rows after clipping, the decoder copies only the surviving rows above
 and below it. Use `restore` to clear 504 of 512 rows, or `half` to clear
 the middle 256. Both fixtures start with a full frame, display the
 patch to be cleared, then show 14 temporary `Previous` overlays. Each
-overlay restores the same cleared region. All 16 canvases count toward
-the 32 MiB budget even when the OS can share untouched zero pages.
+overlay restores the same cleared region. The `after` fixture follows
+the same 504-row clear with 14 kept patches in two distant strips.
+All 16 canvases count toward the 32 MiB budget even when the OS can
+share untouched zero pages.
 
 ```sh
 cargo run --locked --release --example gif_disposal -- encode background patches.gif

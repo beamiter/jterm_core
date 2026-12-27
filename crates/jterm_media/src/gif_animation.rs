@@ -23,26 +23,6 @@ impl Rect {
             && self.height >= height as usize
     }
 
-    // Background disposal clears the clipped rectangle. When it spans
-    // every column, the surviving pixels form two contiguous slices.
-    fn cleared_canvas(self, previous: &[u8], width: usize, height: usize) -> Vec<u8> {
-        // For small clears, keep the single contiguous canvas copy.
-        let rows = self.height.min(height.saturating_sub(self.top));
-        if self.left == 0 && self.width >= width && rows * 2 >= height {
-            let start = self.top * width * 4;
-            let end = start + rows * width * 4;
-            let mut pixels = vec![0; previous.len()];
-            pixels[..start].copy_from_slice(&previous[..start]);
-            pixels[end..].copy_from_slice(&previous[end..]);
-            return pixels;
-        }
-        let mut pixels = previous.to_vec();
-        for row in self.scanlines(width, height, false).flatten() {
-            pixels[row].fill(0);
-        }
-        pixels
-    }
-
     // fill_buffer yields indices in file order. GIF interlace consists of
     // four passes whose row offsets are relative to the encoded patch.
     // Keep one output slot for every encoded row, including clipped rows.
@@ -91,17 +71,53 @@ impl Rect {
 // Kept patches often touch just a few bands of rows. Start from
 // transparent black and copy those bands, or use one contiguous copy
 // once the patches may have touched more than half the bands.
-fn copy_canvas(previous: &[u8], occupied: &[bool], band_bytes: usize) -> Vec<u8> {
-    if occupied.iter().filter(|&&used| used).count() * 2 > occupied.len() {
-        return previous.to_vec();
+fn copy_canvas(
+    previous: &[u8],
+    occupied: &[bool],
+    band_rows: usize,
+    width: usize,
+    clear: Option<Rect>,
+) -> Vec<u8> {
+    let stride = width * 4;
+    let height = previous.len() / stride;
+    // A full-width clear can cut through both edge bands. For large
+    // clears, copy the two surviving slices directly.
+    if let Some(rect) = clear {
+        let rows = rect.height.min(height.saturating_sub(rect.top));
+        if rect.left == 0 && rect.width >= width && rows * 2 >= height {
+            let start = rect.top * stride;
+            let end = start + rows * stride;
+            let mut pixels = vec![0; previous.len()];
+            pixels[..start].copy_from_slice(&previous[..start]);
+            pixels[end..].copy_from_slice(&previous[end..]);
+            return pixels;
+        }
     }
-    let mut pixels = vec![0; previous.len()];
-    let bands = pixels
-        .chunks_mut(band_bytes)
-        .zip(previous.chunks(band_bytes));
-    for ((dst, src), &used) in bands.zip(occupied) {
-        if used {
-            dst.copy_from_slice(src);
+    let sparse = occupied.iter().filter(|&&used| used).count() * 2 <= occupied.len();
+    let mut pixels = if sparse {
+        let mut pixels = vec![0; previous.len()];
+        let band_bytes = band_rows * stride;
+        let bands = pixels
+            .chunks_mut(band_bytes)
+            .zip(previous.chunks(band_bytes));
+        for ((dst, src), &used) in bands.zip(occupied) {
+            if used {
+                dst.copy_from_slice(src);
+            }
+        }
+        pixels
+    } else {
+        previous.to_vec()
+    };
+    if let Some(rect) = clear {
+        // The flags describe the canvas *after* disposal. Untouched
+        // bands are already zero on a sparse copy. A contiguous copy
+        // includes the pending patch and needs the entire clipped clear.
+        let lines = rect.scanlines(width, height, false);
+        for (y, row) in (rect.top..height).zip(lines.flatten()) {
+            if !sparse || occupied[y / band_rows] {
+                pixels[row].fill(0);
+            }
         }
     }
     pixels
@@ -220,11 +236,8 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels.into_flattened()
         } else {
             let mut rgba = match base {
-                Some((index, Some(clear))) => {
-                    clear.cleared_canvas(&frames[index].0, w as usize, h as usize)
-                }
-                Some((index, None)) => {
-                    copy_canvas(&frames[index].0, occupied, band_rows * w as usize * 4)
+                Some((index, clear)) => {
+                    copy_canvas(&frames[index].0, occupied, band_rows, w as usize, clear)
                 }
                 None => vec![0; w as usize * h as usize * 4],
             };
@@ -258,9 +271,24 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                 occupied.fill(false);
                 None
             }
-            // A partial clear can only remove pixels from the prior
-            // canvas. Keep the conservative flags through both disposals.
-            DisposalMethod::Background => Some((frames.len(), Some(rect))),
+            DisposalMethod::Background => {
+                // Only a full-width clear can empty a band. Keep both
+                // partial edges marked, including a short final band
+                // unless the clear reaches the bottom of the canvas.
+                if rect.left == 0 && rect.width >= w as usize && rect.top < h as usize {
+                    let first = rect.top.div_ceil(band_rows);
+                    let bottom = rect.top + rect.height;
+                    let end = if bottom >= h as usize {
+                        occupied.len()
+                    } else {
+                        bottom / band_rows
+                    };
+                    if first < end {
+                        occupied[first..end].fill(false);
+                    }
+                }
+                Some((frames.len(), Some(rect)))
+            }
             DisposalMethod::Previous => base,
         };
         frames.push((rgba, delay));
