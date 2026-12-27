@@ -221,6 +221,21 @@ impl Harness {
         assert!(result.status.success(), "{:?}", result.stderr);
         serde_json::from_slice(&result.stdout).unwrap()
     }
+    fn detached_pair(&self) -> Vec<LiveTerminalSession> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let sessions = self.live_sessions();
+            if sessions.len() == 2
+                && sessions
+                    .iter()
+                    .all(|row| row.state == RuntimeState::Running)
+            {
+                break sessions;
+            }
+            assert!(Instant::now() < deadline, "both terminals must detach");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
     fn native_device(&self) -> Command {
         // The optional runner may transport these exact commands over a
         // separate authenticated SSH connection to the owning OS account.
@@ -235,14 +250,10 @@ impl Harness {
         }
     }
     fn runtime(&self) -> RuntimeSnapshot {
-        match request(
-            &self.client(),
-            WorkspaceCommand::Runtime {
-                id: session_id(&self.session).unwrap(),
-            },
-        )
-        .unwrap()
-        {
+        self.runtime_for(&session_id(&self.session).unwrap())
+    }
+    fn runtime_for(&self, id: &ConversationId) -> RuntimeSnapshot {
+        match request(&self.client(), WorkspaceCommand::Runtime { id: id.clone() }).unwrap() {
             WorkspaceReply::Runtime { snapshot } => snapshot,
             _ => panic!("expected runtime"),
         }
@@ -513,11 +524,13 @@ fn five_frontends_filter_and_transfer_one_live_terminal_without_restarting_it() 
     transfer_between_five_frontends(Some("coDeX persistent"));
 }
 
+const FRONTENDS: [&str; 5] = ["anvil", "forge", "ember", "frost", "aether"];
+
 fn transfer_between_five_frontends(filter: Option<&str>) {
     // Steps of +1, +2, -2 and -1 around the ring exercise every directed
     // pair. One more traversal lets the fifth binary also own the host.
     transfer_between_frontends(
-        ["anvil", "forge", "ember", "frost", "aether"],
+        FRONTENDS,
         [
             [0, 1, 2, 3, 4],
             [1, 3, 0, 2, 4],
@@ -529,11 +542,7 @@ fn transfer_between_five_frontends(filter: Option<&str>) {
     );
 }
 
-fn transfer_between_frontends<const N: usize>(
-    frontends: [&str; N],
-    routes: [[usize; N]; N],
-    filter: Option<&str>,
-) {
+fn frontend_directory<const N: usize>(frontends: [&str; N]) -> PathBuf {
     let bin = PathBuf::from(std::env::var_os("JTERM_TEST_FRONTENDS").unwrap())
         .canonicalize()
         .unwrap();
@@ -546,6 +555,15 @@ fn transfer_between_frontends<const N: usize>(
         N
     );
 
+    bin
+}
+
+fn transfer_between_frontends<const N: usize>(
+    frontends: [&str; N],
+    routes: [[usize; N]; N],
+    filter: Option<&str>,
+) {
+    let bin = frontend_directory(frontends);
     let mut handoffs = std::collections::HashSet::new();
     for (host, order) in routes.into_iter().enumerate() {
         assert_eq!(order[0], host);
@@ -746,6 +764,107 @@ fn live_picker_transfers_the_reviewed_runtime_and_discards_menu_typeahead() {
 }
 
 #[test]
+fn two_open_pickers_keep_duplicate_titles_on_distinct_live_processes() {
+    pick_detached_pair(&[host_executable(), host_executable()]);
+}
+
+#[test]
+#[ignore = "requires five Linux frontends with paged pickers in JTERM_TEST_FRONTENDS"]
+fn five_frontends_keep_both_paged_terminals_on_their_original_processes() {
+    let bin = frontend_directory(FRONTENDS);
+    pick_detached_pair(&FRONTENDS.map(|app| bin.join(app)));
+}
+
+fn pick_detached_pair(frontends: &[PathBuf]) {
+    let h = Harness::with_host(frontends[0].clone());
+    let other = h.other_profile(&h.session.title);
+    for session in [&h.session, &other] {
+        let mut writer = h.attach_session(session);
+        writer.wait_for("READY");
+        writer.input(&[0x1d]);
+        assert_eq!(writer.wait_exit(), 0);
+    }
+    let rows = h.detached_pair();
+    assert_eq!(rows[0].title, rows[1].title);
+    assert_ne!(rows[0].id, rows[1].id);
+    let originals: Vec<_> = rows.iter().map(|row| h.runtime_for(&row.id)).collect();
+    assert_ne!(originals[0].pid, originals[1].pid);
+    let mut replies = originals
+        .iter()
+        .map(|r| format!("READY {}", r.pid))
+        .collect::<Vec<_>>();
+    for (hop, app) in frontends.iter().enumerate() {
+        let open = || {
+            let mut command = Command::new(app);
+            command
+                .args(["--jterm-reattach", "--pick", "--filter", "codex persistent"])
+                .env("JTERM_WORKSPACE_STATE_DIR", &h.state);
+            let mut menu = Terminal::spawn_at_size(command, 38, 3);
+            menu.wait_for("> ");
+            assert!(
+                String::from_utf8_lossy(&menu.output).contains("1-1/2"),
+                "{app:?}"
+            );
+            menu
+        };
+        // Open both menus before attaching either writer. The other menu
+        // must not renumber the remaining session after the first claim.
+        let mut menus = [open(), open()];
+        for (slot, (menu, original)) in menus.iter_mut().zip(&originals).enumerate() {
+            if slot == 1 {
+                menu.input(b"n");
+                menu.wait_for("2-2/2");
+            }
+            menu.wait_for(&original.epoch[..8]);
+            menu.input(format!("{}\r", slot + 1).as_bytes());
+            menu.wait_for(&replies[slot]);
+            let current = h.runtime_for(&original.id);
+            assert_eq!(current.state, RuntimeState::Attached);
+            assert_eq!(current.pid, original.pid);
+            assert_eq!(current.process_start, original.process_start);
+            assert_eq!(current.epoch, original.epoch);
+        }
+        for (slot, menu) in menus.iter_mut().enumerate() {
+            let marker = format!("pair-{hop}-{slot}");
+            replies[slot] = format!("REPLY:{marker}");
+            menu.input(format!("{marker}\n").as_bytes());
+        }
+        for (slot, menu) in menus.iter_mut().enumerate() {
+            menu.wait_for(&replies[slot]);
+            assert!(!String::from_utf8_lossy(&menu.output).contains(&replies[1 - slot]));
+            menu.input(&[0x1d]);
+            assert_eq!(menu.wait_exit(), 0);
+        }
+        let detached = h.detached_pair();
+        for (row, original) in detached.iter().zip(&originals) {
+            assert_eq!(row.id, original.id);
+            assert_eq!(row.epoch, original.epoch);
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        2
+    );
+    for original in &originals {
+        request(
+            &h.client(),
+            WorkspaceCommand::Stop {
+                id: original.id.clone(),
+            },
+        )
+        .unwrap();
+    }
+    let deadline = Instant::now() + Duration::from_secs(8);
+    for original in &originals {
+        while h.runtime_for(&original.id).state.is_live() {
+            assert!(Instant::now() < deadline, "runtime did not stop");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!process_live(original.pid));
+    }
+}
+
+#[test]
 fn small_picker_keeps_numbers_stable_and_only_accepts_the_visible_page() {
     let h = Harness::new();
     let other = h.other_profile("第二个项目 ÜBER 这是一个超过一行的长标题");
@@ -755,19 +874,7 @@ fn small_picker_keeps_numbers_stable_and_only_accepts_the_visible_page() {
         writer.input(&[0x1d]);
         assert_eq!(writer.wait_exit(), 0);
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let detached = loop {
-        let sessions = h.live_sessions();
-        if sessions.len() == 2
-            && sessions
-                .iter()
-                .all(|row| row.state == RuntimeState::Running)
-        {
-            break sessions;
-        }
-        assert!(Instant::now() < deadline, "both terminals must detach");
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let detached = h.detached_pair();
     let mut command = Command::new(host_executable());
     command
         .args(["--jterm-reattach", "--pick", "--filter", "codex"])
@@ -832,19 +939,7 @@ fn filtered_picker_numbers_only_the_matching_profile_without_selecting_it_automa
         writer.input(&[0x1d]);
         assert_eq!(writer.wait_exit(), 0);
     }
-    let deadline = Instant::now() + Duration::from_secs(5);
-    let sessions = loop {
-        let sessions = h.live_sessions();
-        if sessions.len() == 2
-            && sessions
-                .iter()
-                .all(|row| row.state == RuntimeState::Running)
-        {
-            break sessions;
-        }
-        assert!(Instant::now() < deadline, "both terminals must detach");
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let sessions = h.detached_pair();
     let other_id = session_id(&other).unwrap();
     let selected = sessions.iter().find(|row| row.id == other_id).unwrap();
     let query = "CODEX 项目 ÜBER";
