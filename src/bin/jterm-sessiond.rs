@@ -227,8 +227,12 @@ fn main() {
         std::process::exit(code);
     }
     eprintln!("jterm-sessiond: use --jterm-session-host, or launch a session from a jterm Agent Workspace sidebar");
-    eprintln!("List running Workspace terminals with --jterm-live-sessions [--table]");
-    eprintln!("Continue with --jterm-reattach RUNTIME_EPOCH or --jterm-reattach --pick");
+    eprintln!(
+        "List running Workspace terminals with --jterm-live-sessions [--table] [--filter TEXT]"
+    );
+    eprintln!(
+        "Continue with --jterm-reattach RUNTIME_EPOCH or --jterm-reattach --pick [--filter TEXT]"
+    );
     eprintln!("For local jsh execution facts, use --shell-events SESSION_ID");
     eprintln!("For a continuous local feed, use --watch-shell-events SESSION_ID");
     std::process::exit(2);

@@ -394,6 +394,22 @@ identifies the row on screen. Only the complete epoch works with the
 direct command. Scripts can continue reading JSON with the original
 `--jterm-live-sessions` flag.
 
+For a long list, add the same filter to either command. For example, to
+continue a detached Codex terminal whose title includes “release”, run
+
+```sh
+jterm-sessiond --jterm-live-sessions --table --filter "codex release"
+jterm-sessiond --jterm-reattach --pick --filter "codex release"
+```
+
+Each space-separated word must occur in the provider, title or runtime
+epoch. Words are literal and compared in lowercase. Filtering happens on
+the client and leaves the order of the matching rows intact. It does not
+read terminal output. A filtered JSON list with no matches is `[]`.
+The picker numbers only the matching detached rows, starting at 1.
+Even a single match needs confirmation. A short epoch can narrow the
+list, while direct attachment still requires the complete epoch.
+
 The picker remembers the conversation and exact runtime shown in each row.
 If another view attaches or the process restarts while the menu is open,
 the choice fails. It never falls back to another terminal, starts a host

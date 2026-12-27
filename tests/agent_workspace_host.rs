@@ -179,8 +179,25 @@ impl Harness {
     fn client(&self) -> WorkspaceClient {
         WorkspaceClient::for_state_dir(&self.state)
     }
+    fn other_profile(&self, title: &str) -> AgentSession {
+        let first = &self.session;
+        let second_source = self
+            .root
+            .join("other-profile/.codex/sessions/2026/11/01")
+            .join(first.source.file_name().unwrap());
+        std::fs::create_dir_all(second_source.parent().unwrap()).unwrap();
+        std::fs::copy(&first.source, &second_source).unwrap();
+        AgentSession {
+            source: second_source,
+            title: title.into(),
+            ..first.clone()
+        }
+    }
     fn attach(&self) -> Terminal {
-        let launch = managed_launch(&self.session).unwrap();
+        self.attach_session(&self.session)
+    }
+    fn attach_session(&self, session: &AgentSession) -> Terminal {
+        let launch = managed_launch(session).unwrap();
         let mut command = Command::new(host_executable());
         command
             .args(launch.args)
@@ -375,17 +392,7 @@ fn process_live(pid: u32) -> bool {
 fn workspace_cli_controller_keeps_duplicate_provider_ids_source_qualified() {
     let harness = Harness::new();
     let first = &harness.session;
-    let second_source = harness
-        .root
-        .join("other-profile/.codex/sessions/2026/11/01")
-        .join(first.source.file_name().unwrap());
-    std::fs::create_dir_all(second_source.parent().unwrap()).unwrap();
-    std::fs::copy(&first.source, &second_source).unwrap();
-    let second = AgentSession {
-        source: second_source,
-        title: "Same provider ID in a second profile".into(),
-        ..first.clone()
-    };
+    let second = harness.other_profile("Same provider ID in a second profile");
     let catalog = SessionCatalog {
         sessions: vec![first.clone(), second.clone()],
         ..SessionCatalog::default()
@@ -487,12 +494,23 @@ fn four_frontends_transfer_one_live_terminal_without_restarting_it() {
     transfer_between_frontends(
         ["anvil", "forge", "ember", "frost"],
         [[0, 1, 2, 3], [1, 0, 3, 2], [2, 0, 1, 3], [3, 1, 0, 2]],
+        None,
     );
 }
 
 #[test]
 #[ignore = "requires five built Linux frontends in JTERM_TEST_FRONTENDS"]
 fn five_frontends_transfer_one_live_terminal_without_restarting_it() {
+    transfer_between_five_frontends(None);
+}
+
+#[test]
+#[ignore = "requires five Linux frontends with --filter in JTERM_TEST_FRONTENDS"]
+fn five_frontends_filter_and_transfer_one_live_terminal_without_restarting_it() {
+    transfer_between_five_frontends(Some("coDeX persistent"));
+}
+
+fn transfer_between_five_frontends(filter: Option<&str>) {
     // Steps of +1, +2, -2 and -1 around the ring exercise every directed
     // pair. One more traversal lets the fifth binary also own the host.
     transfer_between_frontends(
@@ -504,10 +522,15 @@ fn five_frontends_transfer_one_live_terminal_without_restarting_it() {
             [3, 2, 1, 0, 4],
             [4, 0, 2, 3, 1],
         ],
+        filter,
     );
 }
 
-fn transfer_between_frontends<const N: usize>(frontends: [&str; N], routes: [[usize; N]; N]) {
+fn transfer_between_frontends<const N: usize>(
+    frontends: [&str; N],
+    routes: [[usize; N]; N],
+    filter: Option<&str>,
+) {
     let bin = PathBuf::from(std::env::var_os("JTERM_TEST_FRONTENDS").unwrap())
         .canonicalize()
         .unwrap();
@@ -570,18 +593,21 @@ fn transfer_between_frontends<const N: usize>(frontends: [&str; N], routes: [[us
             assert_eq!(live[0].epoch, original.epoch);
             assert_eq!(live[0].id, original.id);
             assert_eq!(live[0].state, RuntimeState::Running);
-            // The final handoff returns to the host. Exercise each frontend's
-            // interactive picker once, in addition to exact-epoch attachment.
-            writer = if N == 5 && index + 1 == N {
+            // In the unfiltered route the last hop returns to the host
+            // by picker. The filtered route uses a picker at every hop.
+            writer = if filter.is_some() || (N == 5 && index + 1 == N) {
+                let options = filter.map(|text| ["--filter", text]);
                 let table = command(next)
                     .args(["--jterm-live-sessions", "--table"])
+                    .args(options.into_iter().flatten())
                     .output()
                     .unwrap();
                 assert!(table.status.success(), "{next}: {:?}", table.stderr);
                 let text = String::from_utf8(table.stdout).unwrap();
                 assert!(text.contains(&original.epoch) && text.contains("detached"));
                 let mut cmd = command(next);
-                cmd.args(["--jterm-reattach", "--pick"]);
+                cmd.args(["--jterm-reattach", "--pick"])
+                    .args(options.into_iter().flatten());
                 let mut menu = Terminal::spawn(cmd);
                 menu.wait_for("Choose a terminal");
                 menu.input(b"1\r");
@@ -655,7 +681,14 @@ fn live_picker_transfers_the_reviewed_runtime_and_discards_menu_typeahead() {
         assert_eq!(menu.wait_exit(), 0);
         assert_eq!(h.runtime().state, RuntimeState::Running);
     }
-    let mut stale = pick();
+    // A replacement with the same matching title must not be chosen by
+    // running the filter again after the user presses Enter.
+    let mut stale = Terminal::spawn(command(&[
+        "--jterm-reattach",
+        "--pick",
+        "--filter",
+        "persistent",
+    ]));
     stale.wait_for("Choose a terminal");
     let mut concurrent = pick();
     concurrent.wait_for("Choose a terminal");
@@ -710,6 +743,110 @@ fn live_picker_transfers_the_reviewed_runtime_and_discards_menu_typeahead() {
 }
 
 #[test]
+fn filtered_picker_numbers_only_the_matching_profile_without_selecting_it_automatically() {
+    let h = Harness::new();
+    let other = h.other_profile("第二个项目 Über");
+    let command = |args: &[&str]| {
+        let mut cmd = Command::new(host_executable());
+        cmd.args(args).env("JTERM_WORKSPACE_STATE_DIR", &h.state);
+        cmd
+    };
+    for session in [&h.session, &other] {
+        let mut writer = h.attach_session(session);
+        writer.wait_for("READY");
+        writer.input(b"transcript-only-marker\n");
+        writer.wait_for("REPLY:transcript-only-marker");
+        writer.input(&[0x1d]);
+        assert_eq!(writer.wait_exit(), 0);
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let sessions = loop {
+        let sessions = h.live_sessions();
+        if sessions.len() == 2
+            && sessions
+                .iter()
+                .all(|row| row.state == RuntimeState::Running)
+        {
+            break sessions;
+        }
+        assert!(Instant::now() < deadline, "both terminals must detach");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let other_id = session_id(&other).unwrap();
+    let selected = sessions.iter().find(|row| row.id == other_id).unwrap();
+    let query = "CODEX 项目 ÜBER";
+    let json = command(&["--jterm-live-sessions", "--filter", query])
+        .output()
+        .unwrap();
+    assert!(json.status.success());
+    let rows: Vec<LiveTerminalSession> = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].id, other_id);
+    assert_eq!(rows[0].epoch, selected.epoch);
+    let table = command(&[
+        "--jterm-live-sessions",
+        "--filter",
+        &selected.epoch[..8],
+        "--table",
+    ])
+    .output()
+    .unwrap();
+    assert!(table.status.success());
+    let output = String::from_utf8(table.stdout).unwrap();
+    assert!(output.contains(&selected.epoch) && output.contains(&other.title));
+    assert!(!output.contains(&h.session.title));
+    let missing = "transcript-only-marker";
+    let empty = command(&["--jterm-live-sessions", "--filter", missing])
+        .output()
+        .unwrap();
+    assert!(empty.status.success());
+    assert_eq!(empty.stdout, b"[]\n");
+    let message = command(&["--jterm-live-sessions", "--table", "--filter", missing])
+        .output()
+        .unwrap();
+    assert!(message.status.success());
+    assert_eq!(
+        message.stdout,
+        b"No live Workspace terminals match the filter.\n"
+    );
+    let mut unmatched = Terminal::spawn(command(&[
+        "--jterm-reattach",
+        "--pick",
+        "--filter",
+        missing,
+    ]));
+    unmatched.wait_for("No detached Workspace terminals match");
+    assert_ne!(unmatched.wait_exit(), 0);
+    let mut menu = Terminal::spawn(command(&["--jterm-reattach", "--pick", "--filter", query]));
+    menu.wait_for("Choose a terminal");
+    let prompt = String::from_utf8_lossy(&menu.output);
+    assert!(prompt.contains(&other.title));
+    assert!(!prompt.contains(&h.session.title));
+    menu.input(b"2\r");
+    menu.wait_for("Invalid selection");
+    assert!(h
+        .live_sessions()
+        .iter()
+        .all(|row| row.state == RuntimeState::Running));
+    menu.input(b"1\r");
+    menu.wait_for("REPLY:transcript-only-marker");
+    menu.input(b"filtered-choice\n");
+    menu.wait_for("REPLY:filtered-choice");
+    assert!(h.live_sessions().iter().any(|row| row.id == other_id
+        && row.epoch == selected.epoch
+        && row.state == RuntimeState::Attached));
+    assert_eq!(h.runtime().state, RuntimeState::Running);
+    assert_eq!(
+        std::fs::read_to_string(&h.trace).unwrap().lines().count(),
+        2
+    );
+    for row in sessions {
+        request(&h.client(), WorkspaceCommand::Stop { id: row.id }).unwrap();
+    }
+    menu.wait_exit();
+}
+
+#[test]
 fn live_picker_and_table_do_not_create_state_or_accept_ambiguous_arguments() {
     let h = Harness::new();
     let absent = h.root.join("missing");
@@ -717,6 +854,26 @@ fn live_picker_and_table_do_not_create_state_or_accept_ambiguous_arguments() {
         (vec!["--jterm-live-sessions", "--table"], 1),
         (vec!["--jterm-live-sessions", "--table", "extra"], 2),
         (vec!["--jterm-live-sessions", "--pick"], 2),
+        (vec!["--jterm-live-sessions", "--filter", "x"], 1),
+        (vec!["--jterm-live-sessions", "--filter"], 2),
+        (vec!["--jterm-live-sessions", "--filter", "--table"], 2),
+        (vec!["--jterm-live-sessions", "--table", "--table"], 2),
+        (
+            vec!["--jterm-live-sessions", "--filter", "x", "--filter", "y"],
+            2,
+        ),
+        (vec!["--jterm-live-sessions", "--filter", "  "], 2),
+        (vec!["--jterm-reattach", "--pick", "--table"], 2),
+        (vec!["--jterm-reattach", "--pick", "--filter", ""], 2),
+        (
+            vec![
+                "--jterm-reattach",
+                "5bcc3c68-2097-46ec-90e4-c33bd8bf7301",
+                "--filter",
+                "x",
+            ],
+            2,
+        ),
         (vec!["--jterm-reattach", "--pick", "extra"], 2),
         (vec!["--jterm-reattach", "--table"], 2),
         (vec!["--jterm-reattach", "12345678"], 2),

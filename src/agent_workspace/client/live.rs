@@ -3,37 +3,88 @@
 use super::{command_request, connect, Paths, RawTerminal, WorkspaceCommand, WorkspaceReply};
 use crate::agent_workspace::{ConversationId, LiveTerminalSession, RuntimeState};
 use crate::review_input::safe_inline_display;
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use uuid::Uuid;
 
-pub(super) enum Target {
-    Exact(Uuid),
-    Pick,
+#[derive(Default)]
+pub(super) struct Listing {
+    table: bool,
+    terms: Vec<String>,
 }
 
-impl Target {
-    pub(super) fn parse(text: &str) -> Option<Self> {
-        match text {
-            "--pick" => Some(Self::Pick),
-            _ => Uuid::parse_str(text).ok().map(Self::Exact),
+impl Listing {
+    pub(super) fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
+        let mut listing = Self::default();
+        while let Some(flag) = args.next() {
+            if flag == "--table" && !listing.table {
+                listing.table = true;
+            } else if flag == "--filter" && listing.terms.is_empty() {
+                let text = args.next()?.into_string().ok()?;
+                if text.trim().is_empty() || text.trim_start().starts_with("--") {
+                    return None;
+                }
+                listing.terms = text.split_whitespace().map(str::to_lowercase).collect();
+            } else {
+                return None;
+            }
         }
+        Some(listing)
+    }
+
+    fn matches(&self, row: &LiveTerminalSession) -> bool {
+        if self.terms.is_empty() {
+            return true;
+        }
+        // Only search the public identifying fields. Do not query scrollback,
+        // tags, workspace paths or the internal conversation identity.
+        let fields = [
+            row.provider.to_lowercase(),
+            row.title.to_lowercase(),
+            row.epoch.to_lowercase(),
+        ];
+        self.terms
+            .iter()
+            .all(|term| fields.iter().any(|field| field.contains(term)))
     }
 }
 
-fn snapshot() -> Result<Vec<LiveTerminalSession>, String> {
+pub(super) enum Target {
+    Exact(Uuid),
+    Pick(Listing),
+}
+
+impl Target {
+    pub(super) fn parse(mut args: impl Iterator<Item = OsString>) -> Option<Self> {
+        let arg = args.next()?;
+        if arg == "--pick" {
+            let listing = Listing::parse(args)?;
+            return (!listing.table).then_some(Self::Pick(listing));
+        }
+        let epoch = Uuid::parse_str(arg.to_str()?).ok()?;
+        args.next().is_none().then_some(Self::Exact(epoch))
+    }
+}
+
+fn snapshot(listing: &Listing) -> Result<Vec<LiveTerminalSession>, String> {
     let stream = connect(&Paths::locate()?, false, None)?;
-    let WorkspaceReply::LiveTerminals { sessions } =
+    let WorkspaceReply::LiveTerminals { mut sessions } =
         command_request(stream, WorkspaceCommand::ListLiveTerminals)?
     else {
         return Err("Session host did not return live terminals".into());
     };
+    sessions.retain(|row| listing.matches(row));
     Ok(sessions)
 }
 
-pub(super) fn print(table: bool) -> Result<(), String> {
-    let sessions = snapshot()?;
+pub(super) fn print(listing: Listing) -> Result<(), String> {
+    let sessions = snapshot(&listing)?;
     let mut output = io::stdout().lock();
-    if table {
+    if listing.table {
+        if sessions.is_empty() && !listing.terms.is_empty() {
+            return writeln!(output, "No live Workspace terminals match the filter.")
+                .map_err(|error| error.to_string());
+        }
         write_table(&sessions, &mut output).map_err(|error| error.to_string())
     } else {
         serde_json::to_writer_pretty(&mut output, &sessions).map_err(|error| error.to_string())?;
@@ -74,8 +125,8 @@ fn write_table(sessions: &[LiveTerminalSession], mut output: impl Write) -> io::
     Ok(())
 }
 
-pub(super) fn pick() -> Result<Option<(Uuid, ConversationId)>, String> {
-    let sessions = snapshot()?;
+pub(super) fn pick(listing: Listing) -> Result<Option<(Uuid, ConversationId)>, String> {
+    let sessions = snapshot(&listing)?;
     // Only the rows shown can be selected. A new list or a restarted process
     // must not redirect a number to a different PTY after the prompt appears.
     let rows = sessions
@@ -85,6 +136,9 @@ pub(super) fn pick() -> Result<Option<(Uuid, ConversationId)>, String> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| "Session host returned an invalid runtime epoch")?;
     if rows.is_empty() {
+        if !listing.terms.is_empty() {
+            return Err("No detached Workspace terminals match the filter.".into());
+        }
         return Err(
             "No detached Workspace terminals. Press Ctrl+] in the attached view to detach.".into(),
         );
@@ -184,6 +238,36 @@ mod tests {
         assert!(!text.contains("private-identity"));
         assert!(!text.contains(['\t', '\r', '\x1b', '\u{202e}', '\u{2066}']));
         assert!(text.len() < 400);
+    }
+
+    #[test]
+    fn filter_intersects_literal_words_across_public_fields_only() {
+        let mut sample = row("Über 项目 [a].*");
+        sample.provider = "Codex".into();
+        sample.epoch = "a83867ab-851b-441c-af35-3e2f332a9272".into();
+        let matches = |s: &str| {
+            Listing::parse(["--filter".into(), s.into()].into_iter())
+                .unwrap()
+                .matches(&sample)
+        };
+        for term in [
+            "ÜBER  项目",
+            "a83867AB CODEX",
+            "coD\t项目\u{3000}über",
+            "[a].*",
+            "a9272 Üb 项",
+        ] {
+            assert!(matches(term), "{term}");
+        }
+        for term in [
+            "private-identity",
+            "detached",
+            "CODEX wrong",
+            "Ü.er",
+            "codex.*",
+        ] {
+            assert!(!matches(term), "{term}");
+        }
     }
 
     #[test]

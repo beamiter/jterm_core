@@ -378,15 +378,11 @@ pub fn run_embedded_if_requested() -> Option<i32> {
         return Some(0);
     }
     if flag == LIVE_SESSIONS_FLAG {
-        let table = match args.next() {
-            None => false,
-            Some(flag) if flag == "--table" && args.next().is_none() => true,
-            _ => {
-                eprintln!("Usage: {LIVE_SESSIONS_FLAG} [--table]");
-                return Some(2);
-            }
+        let Some(listing) = live::Listing::parse(args) else {
+            eprintln!("Usage: {LIVE_SESSIONS_FLAG} [--table] [--filter TEXT]");
+            return Some(2);
         };
-        return Some(match live::print(table) {
+        return Some(match live::print(listing) {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("Could not list live Workspace terminals: {error}");
@@ -395,11 +391,8 @@ pub fn run_embedded_if_requested() -> Option<i32> {
         });
     }
     if flag == REATTACH_FLAG {
-        let target = args
-            .next()
-            .and_then(|value| live::Target::parse(value.to_str()?));
-        let Some(target) = target.filter(|_| args.next().is_none()) else {
-            eprintln!("Usage: {REATTACH_FLAG} RUNTIME_EPOCH | --pick");
+        let Some(target) = live::Target::parse(args) else {
+            eprintln!("Usage: {REATTACH_FLAG} RUNTIME_EPOCH | --pick [--filter TEXT]");
             return Some(2);
         };
         return Some(match reattach_terminal(target) {
@@ -657,8 +650,8 @@ fn reattach_terminal(target: live::Target) -> Result<i32, String> {
     }
     let (epoch, conversation) = match target {
         live::Target::Exact(epoch) => (epoch, None),
-        live::Target::Pick => {
-            let Some((epoch, id)) = live::pick()? else {
+        live::Target::Pick(listing) => {
+            let Some((epoch, id)) = live::pick(listing)? else {
                 return Ok(0);
             };
             (epoch, Some(id))
