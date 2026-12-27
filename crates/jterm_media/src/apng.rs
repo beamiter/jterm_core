@@ -15,9 +15,16 @@ fn open(bytes: &[u8], budget: usize) -> Option<(Reader<'_>, usize)> {
         },
     );
     decoder.set_ignore_text_chunk(false);
-    let size = decoder.read_header_info().ok()?.size();
-    let limit = frame_limit(size, budget)?;
-    decoder.set_transformations(png::Transformations::EXPAND);
+    let header = decoder.read_header_info().ok()?;
+    let limit = frame_limit(header.size(), budget)?;
+    // The palette lookup can write RGBA directly, even without a tRNS
+    // chunk. This avoids expanding an entire packed RGB image in place.
+    let transform = if header.color_type == ColorType::Indexed {
+        png::Transformations::ALPHA
+    } else {
+        png::Transformations::EXPAND
+    };
+    decoder.set_transformations(transform);
     Some((decoder.read_info().ok()?, limit))
 }
 
@@ -236,6 +243,13 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     {
         return None;
     }
+    // An opaque palette still has three meaningful channels for the
+    // original scratch charge and can replace pixels without blending.
+    let packed = if reader.info().color_type == ColorType::Indexed && reader.info().trns.is_none() {
+        ColorType::Rgb
+    } else {
+        color
+    };
     let mut limits = image_limits();
     // Preserve image's scratch admission, even though
     // we no longer allocate two persistent disposal canvases.
@@ -245,7 +259,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // Keep the original admission charge for packed frame data even
     // when the patch is now converted and composited one row at a time.
     limits
-        .reserve_usize(w as usize * h as usize * color.samples())
+        .reserve_usize(w as usize * h as usize * packed.samples())
         .ok()?;
     let mut first = reader.info().frame_control().copied();
     if first.is_none() {
@@ -277,7 +291,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             .clone()
             .reserve_buffer(fw, fh, image::ColorType::Rgba8)
             .ok()?;
-        if matches!(color, ColorType::Rgb | ColorType::Grayscale) {
+        if matches!(packed, ColorType::Rgb | ColorType::Grayscale) {
             frame.blend_op = BlendOp::Source;
         }
         // Full replacements need neither a copy nor the preceding disposal.

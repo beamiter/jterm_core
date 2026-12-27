@@ -135,7 +135,13 @@ cargo run --locked --release --example gif_disposal -- measure patches.gif
 ```
 
 PNG stills and APNG frames accept eight- and 16-bit channels after palette
-and grayscale expansion, including interlaced patches. The decoder rounds
+and grayscale expansion, including interlaced patches. Indexed PNG and
+APNG inputs expand palette entries directly to RGBA, using opaque alpha
+for entries without a transparency value. This avoids an extra conversion
+of the whole RGB image when the palette has no transparency. Run
+`cargo run --locked --release --example png_palette` to compare 1-, 2-,
+4- and 8-bit indices and check retained byte counts and pixel hashes.
+The decoder rounds
 16-bit samples to eight bits one row at a time before compositing. A separate
 APNG poster is validated without retaining its pixels in the animation.
 APNG patches decode one row at a time. Each Adam7 pass writes its samples

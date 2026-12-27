@@ -109,6 +109,49 @@ fn png_expands_indexed_transparency_and_subbyte_grayscale() {
 }
 
 #[test]
+fn indexed_png_expands_opaque_and_partial_alpha_palettes_with_row_padding() {
+    use png::BitDepth::{Eight, Four, One, Two};
+    for depth in [One, Two, Four, Eight] {
+        let bits = depth as usize;
+        let stride = (13 * bits).div_ceil(8);
+        let colors: Vec<_> = (0..1 << bits)
+            .map(|i| [i as u8, (i * 29) as u8, 255 - i as u8])
+            .collect();
+        for alpha in [false, true] {
+            let mut packed = vec![0u8; stride * 3];
+            let mut expected = Vec::new();
+            for y in 0..3 {
+                for x in 0..13 {
+                    let i = (x * 17 + y) % colors.len();
+                    let shift = 8 - bits - x * bits % 8;
+                    packed[y * stride + x * bits / 8] |= (i as u8) << shift;
+                    expected.extend(colors[i]);
+                    expected.push(if alpha && i == 0 { 37 } else { 255 });
+                }
+            }
+            let mut bytes = Vec::new();
+            let mut encoder = png::Encoder::new(&mut bytes, 13, 3);
+            encoder.set_color(png::ColorType::Indexed);
+            encoder.set_depth(depth);
+            encoder.set_palette(colors.as_flattened());
+            if alpha {
+                encoder.set_trns(&[37]);
+            }
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&packed)
+                .unwrap();
+            let budget = expected.len();
+            assert_eq!(decode(&bytes, budget).unwrap().rgba(), expected);
+            assert_eq!(decode_kitty_png(&bytes, 13, 3).unwrap(), expected);
+            assert!(decode(&bytes, budget - 1).is_none());
+            assert!(decode(&bytes[..bytes.len() - 1], budget).is_none());
+        }
+    }
+}
+
+#[test]
 fn truncated_png_and_mismatched_kitty_dimensions_are_rejected() {
     let bytes = encoded(ImageFormat::Png, ColorType::Rgb8, 57, 3);
     assert!(decode_kitty_png(&bytes, 3, 57).is_none());

@@ -107,6 +107,41 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
 }
 
 #[test]
+fn indexed_animation_distinguishes_opaque_and_transparent_overlays() {
+    for alpha in [false, true] {
+        let mut bytes = Vec::new();
+        let mut encoder = Encoder::new(&mut bytes, 3, 1);
+        encoder.set_color(ColorType::Indexed);
+        encoder.set_depth(BitDepth::Two);
+        encoder.set_palette(&[1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        if alpha {
+            encoder.set_trns(&[255, 0]);
+        }
+        encoder.set_animated(3, 1).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.write_image_data(&[0]).unwrap();
+        writer.set_frame_dimension(2, 1).unwrap();
+        writer.set_frame_position(1, 0).unwrap();
+        writer.set_blend_op(BlendOp::Over).unwrap();
+        writer.write_image_data(&[0b0110_0000]).unwrap();
+        writer.set_blend_op(BlendOp::Source).unwrap();
+        writer.write_image_data(&[0b0110_0000]).unwrap();
+        writer.finish().unwrap();
+
+        let a = [1, 2, 3, 255];
+        let b = [4, 5, 6, if alpha { 0 } else { 255 }];
+        let c = [7, 8, 9, 255];
+        let expected = [[a, a, a], [a, if alpha { a } else { b }, c], [a, b, c]];
+        let raster = decode(&bytes, 36).unwrap();
+        assert_eq!(raster.frame_count(), 3);
+        assert!(decode(&bytes, 35).is_none());
+        for ((rgba, _), frame) in raster.frames().zip(expected) {
+            assert_eq!(rgba, frame.as_flattened());
+        }
+    }
+}
+
+#[test]
 fn adam7_alpha_patches_match_the_same_animation_in_scanline_order() {
     // Same samples and controls as animation(), packed in Adam7 order
     // with no row filters. GA16 rounds at the same boundaries as write_pixels.
