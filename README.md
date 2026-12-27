@@ -102,7 +102,8 @@ v2 is selected only for a peer that has already advertised v2 support.
   are empty, [background checks](docs/benchmarks/search-media-20261227/round-7.md#workspace-polling)
   skip the write transaction. During [index backfill](docs/benchmarks/search-media-20261227/round-8.md#workspace-backfill),
   the host tracks pending numeric IDs so each batch can skip completed rows.
-  Recovery checks only active API requests.
+  Recovery checks only active API requests. Opening a [long API chat](docs/benchmarks/search-media-20261227/round-9.md#long-api-chats)
+  checks for older messages without counting the whole transcript.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -133,7 +134,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   keeps ties in the same order across project rescans, including queries
   with repeated letters. Quick Open, the command palette and workflows score
   [one- and two-character queries](docs/benchmarks/search-media-20261227/round-8.md#short-picker-queries)
-  without allocating a matrix. See [the Vim9 IDE guide](docs/vim9-ide.md) and
+  without allocating a matrix. For [ASCII queries of 3 to 16 characters](docs/benchmarks/search-media-20261227/round-9.md#picker-ranking),
+  they update only the prefixes that can match each character in a path
+  or command. See [the Vim9 IDE guide](docs/vim9-ide.md) and
   [cursor movement and frame decoding measurements](docs/vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
 - Split-pane navigation uses actual pane rectangles across the family: nearest
   adjacent edge, perpendicular overlap, then center alignment and stable
