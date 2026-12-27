@@ -3,13 +3,28 @@ use jterm_media::{decode, InlineRaster, MAX_MEDIA_FRAMES};
 use png::{BitDepth, BlendOp, ColorType, DisposeOp, Encoder};
 use std::{io::Cursor, num::NonZeroU32, time::Duration};
 
+fn write_pixels(writer: &mut png::Writer<impl std::io::Write>, depth: BitDepth, pixels: Vec<u8>) {
+    // Place 16-bit samples on the rounding boundary, e.g. 129 -> 1.
+    let pixels = if depth == BitDepth::Sixteen {
+        pixels
+            .into_iter()
+            .flat_map(|v| (u16::from(v) * 257).saturating_sub(128).to_be_bytes())
+            .collect()
+    } else {
+        pixels
+    };
+    writer.write_image_data(&pixels).unwrap();
+}
+
 fn animation(color: ColorType, depth: BitDepth, poster: bool, plays: u32) -> Vec<u8> {
     use BlendOp::{Over, Source};
     use DisposeOp::{Background, None, Previous};
 
     let frames = [
         ((0, 0, 9, 5), None, Source),
-        ((1, 0, 4, 4), Background, Over),
+        // image 0.25 saves the pre-clear pixels on Background. Keep the
+        // following restores disjoint here and check overlap independently.
+        ((1, 0, 4, 1), Background, Over),
         ((0, 1, 5, 3), Previous, Source),
         ((3, 3, 6, 2), Previous, Over),
         ((2, 2, 1, 1), None, Over),
@@ -25,20 +40,8 @@ fn animation(color: ColorType, depth: BitDepth, poster: bool, plays: u32) -> Vec
     encoder.set_animated(frames.len() as u32, plays).unwrap();
     encoder.set_sep_def_img(poster).unwrap();
     let mut writer = encoder.write_header().unwrap();
-    let write = |writer: &mut png::Writer<_>, pixels: Vec<u8>| {
-        // Place 16-bit samples on the rounding boundary, e.g. 129 -> 1.
-        let pixels = if depth == BitDepth::Sixteen {
-            pixels
-                .into_iter()
-                .flat_map(|v| (u16::from(v) * 257).saturating_sub(128).to_be_bytes())
-                .collect()
-        } else {
-            pixels
-        };
-        writer.write_image_data(&pixels).unwrap();
-    };
     if poster {
-        write(&mut writer, vec![233; 45 * color.samples()]);
+        write_pixels(&mut writer, depth, vec![233; 45 * color.samples()]);
     }
     for (i, ((x, y, w, h), dispose, blend)) in frames.into_iter().enumerate() {
         writer.reset_frame_position().unwrap();
@@ -60,7 +63,7 @@ fn animation(color: ColorType, depth: BitDepth, poster: bool, plays: u32) -> Vec
                 *pixel.last_mut().unwrap() = [0, 1, 127, 254, 255][j % 5];
             }
         }
-        write(&mut writer, pixels);
+        write_pixels(&mut writer, depth, pixels);
     }
     drop(writer);
     bytes
@@ -97,6 +100,79 @@ fn frames_match_image_including_alpha_rounding_restores_and_separate_posters() {
                 assert!(decode(&bytes[..bytes.len() / 2], budget).is_none());
             }
         }
+    }
+}
+
+#[test]
+fn previous_restores_the_canvas_after_background_disposal() {
+    use BlendOp::{Over, Source};
+    use DisposeOp::{Background, None, Previous};
+
+    let a = [10, 20, 30, 255];
+    let b = [40, 50, 60, 255];
+    let c = [70, 80, 90, 255];
+    let clear = [0; 4];
+    let transparent = [77, 88, 99, 0];
+    for (full, depth) in [
+        (false, BitDepth::Eight),
+        (true, BitDepth::Eight),
+        (false, BitDepth::Sixteen),
+        (true, BitDepth::Sixteen),
+    ] {
+        let mut bytes = Vec::new();
+        let mut encoder = Encoder::new(&mut bytes, 5, 1);
+        encoder.set_color(ColorType::Rgba);
+        encoder.set_depth(depth);
+        encoder.set_animated(6, 1).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        let (left, patch) = if full {
+            (0, vec![b; 5])
+        } else {
+            (1, vec![b; 2])
+        };
+        for (x, pixels, dispose, blend) in [
+            (0, vec![a; 5], None, Source),
+            (left, patch, Background, Source),
+            (0, vec![c; 3], Previous, Source),
+            (2, vec![c; 2], Previous, Over),
+            (
+                0,
+                vec![transparent, transparent, transparent, transparent, b],
+                Previous,
+                Over,
+            ),
+            (4, vec![c], None, Source),
+        ] {
+            writer.reset_frame_position().unwrap();
+            writer.set_frame_dimension(pixels.len() as u32, 1).unwrap();
+            writer.set_frame_position(x, 0).unwrap();
+            writer.set_dispose_op(dispose).unwrap();
+            writer.set_blend_op(blend).unwrap();
+            write_pixels(&mut writer, depth, pixels.into_flattened());
+        }
+        drop(writer);
+        // The second frame has already cleared its rectangle before any
+        // temporary overlay. Restoring it must never bring back b.
+        let edge = if full { clear } else { a };
+        let expected = [
+            [a; 5],
+            if full { [b; 5] } else { [a, b, b, a, a] },
+            [c, c, c, edge, edge],
+            [edge, clear, c, c, edge],
+            [edge, clear, clear, edge, b],
+            [edge, clear, clear, edge, c],
+        ];
+        let budget = 5 * 4 * expected.len();
+        let raster = decode(&bytes, budget).unwrap();
+        assert_eq!(raster.frame_count(), expected.len());
+        for (i, (pixels, _)) in raster.frames().enumerate() {
+            assert_eq!(
+                pixels,
+                expected[i].as_flattened(),
+                "{depth:?} full={full} frame={i}"
+            );
+        }
+        assert!(decode(&bytes, budget - 1).is_none());
     }
 }
 

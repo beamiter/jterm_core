@@ -123,6 +123,8 @@ PNG stills and APNG frames accept eight- and 16-bit channels after palette
 and grayscale expansion, including interlaced patches. The decoder rounds
 16-bit samples to eight bits one row at a time before compositing. A separate
 APNG poster is validated without retaining its pixels in the animation.
+Temporary APNG overlays using `Previous` restore the canvas as it stood
+after any earlier `Background` clear, even across overlapping patches.
 The JPEG decoder borrows the compressed file and writes YCbCr and grayscale
 images directly into the final RGBA buffer.
 

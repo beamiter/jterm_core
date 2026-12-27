@@ -116,21 +116,6 @@ fn rows(frame: FrameControl, width: u32) -> impl Iterator<Item = Range<usize>> {
     })
 }
 
-fn dispose(base: &mut [u8], width: u32, previous: FrameControl, saved: Option<&[u8]>) {
-    let restore = match previous.dispose_op {
-        DisposeOp::None => return,
-        DisposeOp::Background => None,
-        DisposeOp::Previous => saved,
-    };
-    for row in rows(previous, width) {
-        if let Some(source) = restore {
-            base[row.clone()].copy_from_slice(&source[row]);
-        } else {
-            base[row].fill(0);
-        }
-    }
-}
-
 fn paint(base: &mut [u8], width: u32, frame: FrameControl, pixels: &[u8]) {
     for (row, source) in rows(frame, width).zip(pixels.chunks_exact(frame.width as usize * 4)) {
         let target = &mut base[row];
@@ -150,17 +135,13 @@ fn paint(base: &mut [u8], width: u32, frame: FrameControl, pixels: &[u8]) {
     }
 }
 
-// A full Over frame following a kept canvas can use its decoded pixels
-// as the result. Only translucent pixels need the preceding frame.
-fn over_kept_canvas(pixels: &mut [u8], previous: &[u8]) {
-    for (front, &back) in pixels
-        .as_chunks_mut::<4>()
-        .0
-        .iter_mut()
-        .zip(previous.as_chunks::<4>().0)
-    {
+// Composite a full Over frame in place. Read the retained canvas (or
+// transparent black) only where a pixel isn't opaque.
+fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>) {
+    let previous = previous.map(|rgba| rgba.as_chunks::<4>().0);
+    for (index, front) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if front[3] != 255 {
-            let mut background = Rgba(back);
+            let mut background = Rgba(previous.map_or([0; 4], |rgba| rgba[index]));
             background.blend(Rgba::from_slice(front));
             *front = background.0;
         }
@@ -198,8 +179,9 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
     let canvas = w as usize * h as usize * 4;
     let mut frames: Vec<(Vec<u8>, Duration)> = Vec::with_capacity(count);
-    let mut last: Option<FrameControl> = None;
-    let mut saved: Option<usize> = None;
+    // The canvas before the next frame is blank or a retained frame with
+    // one pending Background clear. Previous restores that entire state.
+    let mut base: Option<(usize, Option<FrameControl>)> = None;
     let mut scratch = Vec::new();
     for index in 0..count {
         let mut frame = match first.take() {
@@ -226,30 +208,30 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         let full = (fw, fh) == (w, h);
         let pixels = if full && frame.blend_op == BlendOp::Source {
             std::mem::take(&mut scratch)
-        } else if full && last.is_some_and(|f| f.dispose_op == DisposeOp::None) {
-            over_kept_canvas(&mut scratch, &frames.last()?.0);
+        } else if full && !matches!(base, Some((_, Some(_)))) {
+            over_canvas(&mut scratch, base.map(|(i, _)| frames[i].0.as_slice()));
             std::mem::take(&mut scratch)
         } else {
-            let mut base = frames
-                .last()
-                .map_or_else(|| vec![0; canvas], |(rgba, _)| rgba.clone());
-            if let Some(previous) = last {
-                dispose(
-                    &mut base,
-                    w,
-                    previous,
-                    saved.map(|i| frames[i].0.as_slice()),
-                );
-            }
-            paint(&mut base, w, frame, &scratch);
-            base
+            let mut pixels = if let Some((i, clear)) = base {
+                let mut pixels = frames[i].0.clone();
+                if let Some(clear) = clear {
+                    for row in rows(clear, w) {
+                        pixels[row].fill(0);
+                    }
+                }
+                pixels
+            } else {
+                vec![0; canvas]
+            };
+            paint(&mut pixels, w, frame, &scratch);
+            pixels
         };
-        // Match image's saved canvas: None and Background save the displayed
-        // frame before disposal. Consecutive Previous frames reuse that save.
-        if frame.dispose_op != DisposeOp::Previous {
-            saved = Some(index);
-        }
-        last = Some(frame);
+        base = match frame.dispose_op {
+            DisposeOp::None => Some((index, None)),
+            DisposeOp::Background if full => None,
+            DisposeOp::Background => Some((index, Some(frame))),
+            DisposeOp::Previous => base,
+        };
         let denom = if frame.delay_den == 0 {
             100
         } else {
