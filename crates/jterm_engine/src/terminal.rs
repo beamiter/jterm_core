@@ -3242,6 +3242,17 @@ impl Terminal {
         self.history_end - self.history_rows() as u64..self.history_end
     }
 
+    /// The revision a raw [`Self::history_page`] would carry, without decoding
+    /// rows or building copy text. A theme or palette change can advance it
+    /// even when the retained text stays the same.
+    ///
+    /// When reusing a painted page, also check the terminal instance, the
+    /// [`Self::history_extent`], the requested range and the rendering options.
+    /// Lowering the history limit can evict rows without changing this value.
+    pub fn history_paint_revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Bits identify live rows whose final physical cell was skipped when a
     /// wide glyph wrapped early. Read alongside the matching paint frame.
     pub fn live_margin_gaps(&self) -> u128 {
@@ -8005,6 +8016,54 @@ mod frame_certificate_regressions {
             .screen
             .alt_grid
             .begin_capture_revision(terminal.revision);
+    }
+
+    #[test]
+    fn history_paint_revision_tracks_raw_pages_and_needs_the_extent() {
+        let mut t = Terminal::new(2, 16).unwrap();
+        let check = |t: &Terminal| {
+            let revision = t.history_paint_revision();
+            assert_eq!(t.history_page(0, 3).unwrap().revision, revision);
+            revision
+        };
+        let initial = check(&t);
+        t.feed(b"\x1b[31mred\r\ngreen\r\nblue\r\n").unwrap();
+        let text = check(&t);
+        assert!(text > initial);
+        let extent = t.history_extent();
+        t.set_color_defaults(TerminalDefaultColors::default());
+        let theme = check(&t);
+        assert!(theme > text);
+        t.feed(b"\x1b]4;1;#102030\x07").unwrap();
+        let palette = check(&t);
+        assert!(palette > theme);
+        t.resize(2, 20).unwrap();
+        let resized = check(&t);
+        assert!(resized > palette);
+        assert_eq!(t.history_extent(), extent);
+        t.set_history_row_limit(1);
+        assert_eq!(check(&t), resized);
+        assert_ne!(t.history_extent(), extent);
+        t.feed(b"\x1b[3J").unwrap();
+        assert!(check(&t) > resized);
+        assert!(t.history_extent().is_empty());
+    }
+
+    #[test]
+    fn exhausted_history_paint_revision_does_not_wrap_or_reuse_a_page() {
+        let mut t = Terminal::new(2, 16).unwrap();
+        t.feed(b"retained\r\n\r\n").unwrap();
+        t.begin_revision(u64::MAX);
+        let extent = t.history_extent();
+        assert!(t.feed(b"more\r\n").is_err());
+        assert!(t.resize(2, 20).is_err());
+        t.set_color_defaults(TerminalDefaultColors::default());
+        assert!(t.paint_colors().is_none());
+        assert_eq!(t.history_paint_revision(), u64::MAX);
+        assert_eq!(t.history_extent(), extent);
+        let page = t.history_page(0, 1).unwrap();
+        assert_eq!(page.revision, u64::MAX);
+        assert_eq!(page.text, "retained");
     }
 
     #[test]
