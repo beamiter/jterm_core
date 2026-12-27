@@ -39,7 +39,9 @@ for the effects of query order and repeated searches.
 The optional [inline media guide and runnable example](crates/jterm_media/README.md)
 cover Kitty graphics, DEC SIXEL and OSC 1337 images, animated GIF, 8- and 16-bit APNG,
 WebP and short VP8 WebM/IVF clips. Use the `inline-media` Cargo feature
-for the shared in-process decoders. On Linux, `inline-media-ffmpeg` adds
+for the shared in-process decoders. [Lossless WebP stills](docs/benchmarks/search-media-20261227/round-8.md#lossless-webp)
+in simple VP8L containers preserve the pixels' alpha values even when the
+header says the image is opaque. On Linux, `inline-media-ffmpeg` adds
 H.264, AV1, VP9 and stereo audio, with hardware acceleration where available.
 Views own playback time, font fallback and painting. Device audio requires
 `JTERM_MEDIA_AUDIO=1` in the frontend environment.
@@ -98,7 +100,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   lets refresh stop after 4,096 conversations. Provider scans preserve local
   edits and skip writes for unchanged sessions. When both search queues
   are empty, [background checks](docs/benchmarks/search-media-20261227/round-7.md#workspace-polling)
-  skip the write transaction. Recovery checks only active API requests.
+  skip the write transaction. During [index backfill](docs/benchmarks/search-media-20261227/round-8.md#workspace-backfill),
+  the host tracks pending numeric IDs so each batch can skip completed rows.
+  Recovery checks only active API requests.
 
 - Read-only Codex and Claude CLI session discovery, bounded previews and search,
   separately evidenced live process IDs, and exact-UUID resume plans for native
@@ -127,7 +131,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   runtime preserves the user's vimrc and plugins; PTY input and editing remain
   owned by Vim. [Quick Open](docs/benchmarks/search-media-20261227/round-7.md#quick-open)
   keeps ties in the same order across project rescans, including queries
-  with repeated letters. See [the Vim9 IDE guide](docs/vim9-ide.md) and
+  with repeated letters. Quick Open, the command palette and workflows score
+  [one- and two-character queries](docs/benchmarks/search-media-20261227/round-8.md#short-picker-queries)
+  without allocating a matrix. See [the Vim9 IDE guide](docs/vim9-ide.md) and
   [cursor movement and frame decoding measurements](docs/vim9-benchmark-integrity.md#cursor-movement-and-host-decode).
 - Split-pane navigation uses actual pane rectangles across the family: nearest
   adjacent edge, perpendicular overlap, then center alignment and stable
