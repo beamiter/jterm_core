@@ -74,7 +74,8 @@ fn main() {
         let queries: &[&str] = match bytes {
             0 => &["zz", "备份", "dply", "ops", "build", "a", "aa", "os"],
             1024 => &[
-                "zone", "备份", "zzt", "DATA", "ops", "data", "a", "aa", "da",
+                "zone", "备份", "zzt", "DATA", "ops", "data", "a", "aa", "da", "at", "ad", "tt",
+                "dd", "dt",
             ],
             _ => &["zone", "tools"],
         };

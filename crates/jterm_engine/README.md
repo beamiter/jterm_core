@@ -471,6 +471,24 @@ the actual row edits even if the caller reorders them. Removing an edit
 that supplies metadata is invalid. Omitting an undecorated replacement
 leaves the original row and its decorations intact.
 
+When a full redraw follows a single-row edit, a receiver can instead
+reuse its private decoration tables. This moves the work of copying
+entries into the redraw so the next single edit can avoid detaching
+two shared tables. A retained snapshot still prevents in-place changes.
+Consecutive full redraws return to sharing tables.
+
+Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --alternating`
+to measure this sequence. Each repetition covers one full redraw and
+one single-row edit, so `changed_rows` counts the viewport height plus
+one. The first single-row edit warms up the receiver before timing.
+
+The `actual_frame_replay` example accepts `--receiver` before `verify`
+or `time` to replay captured output through the live receiver. The
+default still applies each delta to an immutable snapshot. Both modes
+retain the initial frame and check reconstruction after every packet.
+See the [recorded inputs](../../docs/benchmarks/recorded-frame-replay-20261227/README.md#inputs-and-reproducibility)
+and [receiver measurements](../../docs/benchmarks/search-media-20261227/round-14.md#recorded-terminal-output).
+
 Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --receiver`
 from this crate to compare allocation counts with and without a retained
 snapshot. The measured loop starts after one warmup delta and excludes frame

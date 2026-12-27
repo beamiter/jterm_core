@@ -278,11 +278,21 @@ fn patch_row_metadata<T: ?Sized>(
     edited: &[(usize, Row)],
     changes: &MetadataChanges<Arc<T>>,
     row_count: usize,
+    after_single: bool,
 ) {
     let fallback;
     let patches = match changes {
         MetadataChanges::Sparse(patches) => patches,
         MetadataChanges::Full(rows) if rows.len() == row_count && edited.len() == row_count => {
+            // In alternating workloads a single edit has often made the
+            // table private. Keep it private for the next edit. Consecutive
+            // full redraws still share the producer's immutable tables.
+            if after_single {
+                if let Some(target) = table.as_mut().and_then(Arc::get_mut) {
+                    target.clone_from_slice(rows);
+                    return;
+                }
+            }
             *table = Some(rows.clone());
             return;
         }
@@ -1326,11 +1336,16 @@ impl CellFrame {
     /// Budget checks precede scratch/copy allocation; rejection leaves the original intact.
     pub fn apply(&self, delta: &Delta, limits: Limits) -> Result<Self, Error> {
         let mut frame = self.clone();
-        frame.apply_delta(delta, limits)?;
+        frame.apply_delta(delta, limits, false)?;
         Ok(frame)
     }
 
-    fn apply_delta(&mut self, delta: &Delta, limits: Limits) -> Result<(), Error> {
+    fn apply_delta(
+        &mut self,
+        delta: &Delta,
+        limits: Limits,
+        after_single: bool,
+    ) -> Result<(), Error> {
         if delta.base != self.stamp() {
             return Err(Error::Base);
         }
@@ -1459,12 +1474,14 @@ impl CellFrame {
                 &delta.rows,
                 &delta.underline_colors,
                 self.rows.len(),
+                after_single,
             );
             patch_row_metadata(
                 &mut self.annotations,
                 &delta.rows,
                 &delta.annotations,
                 self.rows.len(),
+                after_single,
             );
         }
         self.hyperlinks = if links_survive {
@@ -1521,12 +1538,15 @@ impl CellFrame {
 pub struct Receiver {
     epoch: Option<PublicationEpoch>,
     frame: Option<CellFrame>,
+    // Allocation hint only. Rejected updates leave it unchanged.
+    after_single: bool,
 }
 impl Receiver {
     pub fn new(epoch: u64) -> Self {
         Self {
             epoch: PublicationEpoch::from_raw(epoch),
             frame: None,
+            after_single: false,
         }
     }
     pub fn frame(&self) -> Option<&CellFrame> {
@@ -1549,13 +1569,16 @@ impl Receiver {
             return Err(Error::Layout);
         }
         self.frame = Some(frame);
+        self.after_single = false;
         Ok(())
     }
     pub fn delta(&mut self, delta: &Delta, limits: Limits) -> Result<(), Error> {
         self.frame
             .as_mut()
             .ok_or(Error::Base)?
-            .apply_delta(delta, limits)
+            .apply_delta(delta, limits, self.after_single)?;
+        self.after_single = delta.rows.len() == 1;
+        Ok(())
     }
 }
 

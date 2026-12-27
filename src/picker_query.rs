@@ -394,7 +394,28 @@ fn short_score(
     };
     let mut best = None;
     let mut previous = None;
-    if let Some(second) = second {
+    if second == Some(first) {
+        // Identical pattern characters share both the comparison and the
+        // reward at each position. A folded pair like "aA" can have two
+        // different case penalties. Extend before recording the new start.
+        let mut prefix = PrefixScore::EMPTY;
+        for (pos, ch) in text.chars().enumerate() {
+            if key(ch) == first_key {
+                let here = pos as i32;
+                let bonus = boundary_bonus(&config, previous, ch);
+                let points = reward(ch, first);
+                if prefix.end >= 0 {
+                    let score = prefix.extend(here, bonus, &config) + points;
+                    if score == cap {
+                        return Some(i64::from(score));
+                    }
+                    best = best.max(Some(score));
+                }
+                prefix.record(here, points + config.gap_extension + bonus, &config);
+            }
+            previous = Some(ch);
+        }
+    } else if let Some(second) = second {
         let second_key = key(second);
         let mut prefix = PrefixScore::EMPTY;
         for (pos, ch) in text.chars().enumerate() {
@@ -609,6 +630,42 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_pair_scores_keep_case_boundaries_and_unicode_gaps() {
+        let data = "data".repeat(256);
+        let gap = "x".repeat(1024);
+        let texts = [
+            format!("📁/{data}🧰"),
+            format!("é{data}"),
+            format!("A{gap}a"),
+            format!("a{gap}🧰a"),
+            format!("a{gap}"),
+            "x-Aa/aA/aa".to_owned(),
+            "rr--A-at".to_owned(),
+            format!("é{gap}é"),
+            "🧰é/🧰🧰".to_owned(),
+            "A".to_owned(),
+        ];
+        for pattern in ["aa", "AA", "Aa", "aA", "tt", "dd", "rr", "--", "éé", "🧰🧰"] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            for text in &texts {
+                let full = SkimMatcherV2::default().ignore_case().element_limit(4096);
+                assert_eq!(
+                    vim.score(text),
+                    full.fuzzy_match(text, pattern),
+                    "{pattern} {text}"
+                );
+                let full = SkimMatcherV2::default().smart_case().element_limit(65536);
+                assert_eq!(
+                    workflow.score(text),
+                    full.fuzzy_match(text, pattern),
+                    "{pattern} {text}"
+                );
             }
         }
     }

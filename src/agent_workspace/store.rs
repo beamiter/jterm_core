@@ -688,7 +688,7 @@ impl Store {
     }
 
     pub fn load(&self, id: &ConversationId) -> Result<StoredChat, String> {
-        self.load_with_history(id, None).map(|(chat, _, _)| chat)
+        self.load_with_history(id, None, None).map(|(chat, _)| chat)
     }
 
     // SaveChat checks overlap against the original pairs. Snapshot validation
@@ -697,7 +697,8 @@ impl Store {
         &self,
         id: &ConversationId,
         validated: Option<(&str, &ConversationSnapshot)>,
-    ) -> Result<(StoredChat, Vec<Turn>, u64), String> {
+        original: Option<&mut Vec<Turn>>,
+    ) -> Result<(StoredChat, u64), String> {
         // Read the draft, submission identity and live job together. Decode
         // JSON directly from SQLite while the statement owns the row.
         let mut stmt = self
@@ -777,11 +778,17 @@ impl Store {
         // The database retains it until completion/cleanup; later edits have
         // their own revision and remain visible even if their text is equal.
         let view_draft = if pending_draft { "" } else { draft };
-        let chat = ChatSnapshot::from_completed_history(
+        let history = if let Some(original) = original {
+            *original = turns;
+            std::borrow::Cow::Borrowed(original.as_slice())
+        } else {
+            std::borrow::Cow::Owned(turns)
+        };
+        let chat = ChatSnapshot::from_history(
             numeric,
             &row.title,
             row.archived,
-            &turns,
+            history,
             context,
             view_draft,
         )
@@ -828,7 +835,7 @@ impl Store {
             has_older,
             read_position,
         };
-        Ok((stored, turns, numeric))
+        Ok((stored, numeric))
     }
 
     fn history(
@@ -917,7 +924,7 @@ impl Store {
         id: &ConversationId,
         validated: Option<(&str, &ConversationSnapshot)>,
     ) -> Result<WorkspaceReply, String> {
-        let (chat, _, _) = self.load_with_history(id, validated)?;
+        let (chat, _) = self.load_with_history(id, validated, None)?;
         tx.commit().map_err(err)?;
         Ok(WorkspaceReply::Chat { chat })
     }
@@ -934,13 +941,13 @@ impl Store {
         }
         let chat = &incoming.chats()[0];
         let validated = Some((json, &incoming));
+        let mut old_turns = Vec::new();
         let (
             StoredChat {
                 mut row, revision, ..
             },
-            old_turns,
             expected_numeric,
-        ) = self.load_with_history(id, validated)?;
+        ) = self.load_with_history(id, validated, Some(&mut old_turns))?;
         if chat.id() != expected_numeric {
             return Err("SaveChat snapshot belongs to a different conversation".into());
         }
