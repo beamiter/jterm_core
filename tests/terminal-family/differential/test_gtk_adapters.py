@@ -124,6 +124,24 @@ class CopyProjection(unittest.TestCase):
         case["selection"] = {"start": [0, 0], "end": [0, 6]}
         self.assertEqual(adapter.run_case(self.binary, self.receipt, case)["text"], "界e\u0301   ")
 
+    def test_reviewed_selection_formatting_preserves_projection_and_exact_receipt(self):
+        source = adapter.git(adapter.ROOT, "show", "HEAD:" + adapter.SOURCE_PATH)
+        item = adapter.braced_item(source, "\nfn selected_text(")
+        before = ".and_then(|(frame, gaps)| RowSource::Live(frame, index, *gaps).linear_colored_erase_end())"
+        after = (".and_then(|(frame, gaps)| {\n"
+                 "                RowSource::Live(frame, index, *gaps).linear_colored_erase_end()\n"
+                 "            })")
+        if before in item:
+            old_item, new_item = item, item.replace(before, after)
+        else:
+            self.assertIn(after, item)
+            old_item, new_item = item.replace(after, before), item
+        self.assertEqual({adapter.digest(old_item), adapter.digest(new_item)},
+                         adapter.REVIEWED_LIVE_SELECTION_SHA256)
+        self.assertEqual(adapter.row_projection_source(source.replace(item, old_item)),
+                         adapter.row_projection_source(source.replace(item, new_item)))
+        self.assertEqual(self.receipt["live_selection_sha256"], adapter.digest(item))
+
     def test_unreviewed_selection_shape_blocks_projection(self):
         source = adapter.git(adapter.ROOT, "show", "HEAD:" + adapter.SOURCE_PATH)
         self.assertIsNotNone(adapter.row_projection_source(source))

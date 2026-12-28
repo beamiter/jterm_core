@@ -253,13 +253,15 @@ jobs:
           workspaces: crates/jterm_engine
       - run: cargo test --manifest-path crates/jterm_engine/Cargo.toml --locked --all-targets
       - run: python3 crates/jterm_engine/scripts/check_boundary.py --engine-only
+      - name: Install receipt test prerequisites
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil
       - name: Run exact shared terminal acceptance probes
         shell: bash
         run: |
-          python3 scripts/test-terminal-family-evidence.py
-          python3 scripts/test-native-pty-parallel-smoke.py
+          /usr/bin/python3 -B scripts/test-terminal-family-evidence.py
+          /usr/bin/python3 -B scripts/test-native-pty-parallel-smoke.py
           evidence="$RUNNER_TEMP/terminal-family-evidence"
-          python3 scripts/terminal-family-evidence.py --offline --expected-core "$GITHUB_SHA" --output "$evidence"
+          /usr/bin/python3 -B scripts/terminal-family-evidence.py --offline --expected-core "$GITHUB_SHA" --output "$evidence"
           {
             echo '### Shared terminal engine acceptance (not frontend parity)'
             echo '```json'
