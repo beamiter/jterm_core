@@ -91,6 +91,10 @@ Ordinary loads and post-write replies reuse the validated SQLite window's
 turns. For borrowed histories, snapshot construction checks the role sequence
 before selecting the newest complete pairs that fit both the turn and byte
 limits. Only the retained texts are copied.
+Saving and starting a submission still check the stored row, template,
+messages and job state. They skip building a display snapshot and checking
+for an older page before the write. A save builds the reply from the
+post-write window before committing the transaction.
 During a save, the host reuses the validated input to restore block context
 only when the stored template matches it byte for byte. It validates any
 different template separately and still reads the message window from SQLite.

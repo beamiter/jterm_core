@@ -29,6 +29,22 @@ pub(super) struct Store {
     trace_native_draft_commit: bool,
 }
 
+// The raw window is authoritative for overlap checks. Keep the draft and
+// block context borrowed while SQLite and the decoded template are alive.
+struct ChatWindow<'a> {
+    row: WorkspaceRow,
+    revision: u64,
+    numeric: u64,
+    turns: Vec<Turn>,
+    draft: &'a str,
+    context: Option<&'a crate::ai::BlockContext>,
+    truncated: bool,
+    draft_revision: u64,
+    epoch: u64,
+    api_job: Option<super::api::ApiSnapshot>,
+    read_position: Option<ReadPosition>,
+}
+
 fn workspace_schema_version(path: &Path) -> Result<i64, String> {
     // The caller holds the writer lease. Inspect the live SQLite view, including
     // any committed WAL frames, before opening a writable SQLite connection.
@@ -688,17 +704,15 @@ impl Store {
     }
 
     pub fn load(&self, id: &ConversationId) -> Result<StoredChat, String> {
-        self.load_with_history(id, None, None).map(|(chat, _)| chat)
+        self.load_validated(id, None)
     }
 
-    // SaveChat checks overlap against the original pairs. Snapshot validation
-    // can omit malformed or oversized turns, so keep that window separately.
-    fn load_with_history(
+    fn with_chat_window<T>(
         &self,
         id: &ConversationId,
         validated: Option<(&str, &ConversationSnapshot)>,
-        original: Option<&mut Vec<Turn>>,
-    ) -> Result<(StoredChat, u64), String> {
+        use_window: impl FnOnce(ChatWindow<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
         // Read the draft, submission identity and live job together. Decode
         // JSON directly from SQLite while the statement owns the row.
         let mut stmt = self
@@ -778,36 +792,6 @@ impl Store {
         // The database retains it until completion/cleanup; later edits have
         // their own revision and remain visible even if their text is equal.
         let view_draft = if pending_draft { "" } else { draft };
-        let history = if let Some(original) = original {
-            *original = turns;
-            std::borrow::Cow::Borrowed(original.as_slice())
-        } else {
-            std::borrow::Cow::Owned(turns)
-        };
-        let chat = ChatSnapshot::from_history(
-            numeric,
-            &row.title,
-            row.archived,
-            history,
-            context,
-            view_draft,
-        )
-        .with_history_truncated(truncated);
-        // Count only far enough to detect one more message than the final
-        // window represents. The conversation/sequence index covers this
-        // probe even when byte limits or incomplete pairs shorten the page.
-        let has_older = chat.history_truncated()
-            || self
-                .db
-                .prepare_cached(
-                    "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?1
-                                   LIMIT 1 OFFSET ?2)",
-                )
-                .map_err(err)?
-                .query_row(params![id.0, chat.turns().len()], |r| r.get::<_, bool>(0))
-                .map_err(err)?;
-        let snapshot_json =
-            ConversationSnapshot::chat_json(chat).ok_or("Invalid stored conversation")?;
         let read_position = self
             .db
             .prepare_cached(
@@ -824,18 +808,63 @@ impl Store {
             })
             .optional()
             .map_err(err)?;
-        let stored = StoredChat {
-            background_api_supported: true,
-            api_job: api_job.map(Box::new),
+        use_window(ChatWindow {
             row,
             revision: record.get(2).map_err(err)?,
+            numeric,
+            turns,
+            draft: view_draft,
+            context,
+            truncated,
             draft_revision,
             epoch,
-            snapshot_json,
-            has_older,
+            api_job,
             read_position,
-        };
-        Ok((stored, numeric))
+        })
+    }
+
+    fn load_validated(
+        &self,
+        id: &ConversationId,
+        validated: Option<(&str, &ConversationSnapshot)>,
+    ) -> Result<StoredChat, String> {
+        self.with_chat_window(id, validated, |window| {
+            let chat = ChatSnapshot::from_history(
+                window.numeric,
+                &window.row.title,
+                window.row.archived,
+                std::borrow::Cow::Owned(window.turns),
+                window.context,
+                window.draft,
+            )
+            .with_history_truncated(window.truncated);
+            // Count only far enough to detect one more message than the final
+            // window represents. The conversation/sequence index covers this
+            // probe even when byte limits or incomplete pairs shorten the page.
+            let has_older = chat.history_truncated()
+                || self
+                    .db
+                    .prepare_cached(
+                        "SELECT EXISTS(SELECT 1 FROM messages WHERE conversation_id=?1
+                                   LIMIT 1 OFFSET ?2)",
+                    )
+                    .map_err(err)?
+                    .query_row(params![id.0, chat.turns().len()], |r| r.get::<_, bool>(0))
+                    .map_err(err)?;
+            let snapshot_json =
+                ConversationSnapshot::chat_json(chat).ok_or("Invalid stored conversation")?;
+            Ok(StoredChat {
+                background_api_supported: true,
+                api_job: window.api_job.map(Box::new),
+                row: window.row,
+                revision: window.revision,
+                draft_revision: window.draft_revision,
+                epoch: window.epoch,
+                snapshot_json,
+                has_older,
+                read_position: window.read_position,
+            })
+        })
     }
 
     fn history(
@@ -924,7 +953,7 @@ impl Store {
         id: &ConversationId,
         validated: Option<(&str, &ConversationSnapshot)>,
     ) -> Result<WorkspaceReply, String> {
-        let (chat, _) = self.load_with_history(id, validated, None)?;
+        let chat = self.load_validated(id, validated)?;
         tx.commit().map_err(err)?;
         Ok(WorkspaceReply::Chat { chat })
     }
@@ -941,13 +970,12 @@ impl Store {
         }
         let chat = &incoming.chats()[0];
         let validated = Some((json, &incoming));
-        let mut old_turns = Vec::new();
-        let (
-            StoredChat {
-                mut row, revision, ..
-            },
-            expected_numeric,
-        ) = self.load_with_history(id, validated, Some(&mut old_turns))?;
+        // Validate the existing row and template before any write. Only the
+        // post-write window needs a display snapshot and older-page probe.
+        let (mut row, revision, expected_numeric, old_turns) =
+            self.with_chat_window(id, validated, |window| {
+                Ok((window.row, window.revision, window.numeric, window.turns))
+            })?;
         if chat.id() != expected_numeric {
             return Err("SaveChat snapshot belongs to a different conversation".into());
         }
@@ -1002,20 +1030,22 @@ impl Store {
         if text.trim().is_empty() {
             return Err("Message cannot be empty".into());
         }
-        let current = self.load(id)?;
-        if current.row.archived {
-            return Err("Unarchive this conversation before sending".into());
-        }
-        if current.revision != revision || current.draft_revision != draft_revision {
-            return Err(
-                "Submission revision conflict: the exact draft has not been acknowledged".into(),
-            );
-        }
+        let (mut row, epoch) = self.with_chat_window(id, None, |window| {
+            if window.row.archived {
+                return Err("Unarchive this conversation before sending".into());
+            }
+            if window.revision != revision || window.draft_revision != draft_revision {
+                return Err(
+                    "Submission revision conflict: the exact draft has not been acknowledged"
+                        .into(),
+                );
+            }
+            Ok((window.row, window.epoch))
+        })?;
         let nonce = uuid::Uuid::new_v4().to_string();
         if !process_matches(owner.0, &owner.1) {
             return Err("Submitting frontend exited before the request was accepted".into());
         }
-        let mut row = current.row;
         if row.title == crate::ai::DEFAULT_CHAT_TITLE {
             row.title = ChatSnapshot::from_completed_history(1, text, false, &[], None, "")
                 .title()
@@ -1031,7 +1061,7 @@ impl Store {
         Ok(WorkspaceReply::Submission {
             receipt: SubmissionReceipt {
                 id: id.clone(),
-                epoch: current.epoch + 1,
+                epoch: epoch + 1,
                 nonce,
                 draft_revision,
             },
@@ -1689,6 +1719,47 @@ mod tests {
         let current = s.load(id).unwrap();
         assert_eq!(current.revision, initial.revision + 2);
         assert_eq!(current.draft_revision, initial.draft_revision + 1);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn save_and_submission_reject_an_unreadable_existing_template_before_mutation() {
+        let (mut s, paths) = store();
+        let initial = create(&mut s);
+        let id = &initial.row.id;
+        s.db.execute("UPDATE conversations SET template='{' WHERE id=?1", [&id.0])
+            .unwrap();
+        let error = s.load(id).unwrap_err();
+        assert_eq!(
+            s.save(id, initial.revision, &initial.snapshot_json)
+                .unwrap_err(),
+            error
+        );
+        assert_eq!(
+            s.command(WorkspaceCommand::BeginSubmission {
+                id: id.clone(),
+                expected_revision: initial.revision,
+                draft_revision: initial.draft_revision,
+                text: "question".into(),
+            })
+            .unwrap_err(),
+            error
+        );
+        let unchanged: bool =
+            s.db.query_row(
+                "SELECT template='{' AND active_nonce IS NULL AND revision=?2
+                    AND draft_revision=?3 AND epoch=?4 FROM conversations WHERE id=?1",
+                params![
+                    id.0,
+                    initial.revision,
+                    initial.draft_revision,
+                    initial.epoch
+                ],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(unchanged);
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
     }
