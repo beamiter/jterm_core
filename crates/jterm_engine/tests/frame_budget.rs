@@ -530,3 +530,92 @@ fn alternating_redraws_reuse_only_private_decoration_tables() {
         previous = next;
     }
 }
+
+#[test]
+fn scrolling_after_a_single_edit_moves_only_matching_decorations() {
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 8,
+        max_cells: 96,
+    };
+    let mut terminal = Terminal::new(12, 8).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    for row in 1..=12 {
+        terminal
+            .feed(format!("\x1b[{row};1H\x1b[4;58;5;{row}m{row:x}\u{301}\x1b[m").as_bytes())
+            .unwrap();
+    }
+    let mut previous = terminal.frame().unwrap();
+    let mut receiver = Receiver::new(previous.stamp().epoch);
+    receiver.full(previous.clone()).unwrap();
+
+    // First detach both decoration tables. The second scroll also changes
+    // a middle decoration so a partial prefix match cannot prove a shift.
+    for (index, input) in [
+        "\x1b[12;1H\x1b[4;58;5;31mx\u{308}\x1b[m",
+        "\r\n\x1b[4;58;5;32my\u{301}\x1b[m",
+        "\x1b[12;1H\x1b[4;58;5;33mz\u{302}\x1b[m",
+        "\r\n\x1b[6;1H\x1b[4;58;5;34mX\u{308}\x1b[m",
+    ]
+    .iter()
+    .enumerate()
+    {
+        terminal.feed(input.as_bytes()).unwrap();
+        let next = terminal.frame().unwrap();
+        let mut delta = previous.delta_to(&next).unwrap();
+        assert_eq!(delta.rows.len(), if index % 2 == 0 { 1 } else { 12 });
+        if index == 3 {
+            delta.rows.reverse();
+        }
+        let (result, allocations) = measured(|| receiver.delta(&delta, limits));
+        result.unwrap();
+        if index % 2 == 1 {
+            assert_eq!(allocations, 0);
+        }
+        assert_eq!(receiver.frame(), Some(&next));
+        previous = next;
+    }
+}
+
+#[test]
+fn ordered_full_height_edits_need_no_scratch_index() {
+    let limits = Limits {
+        max_rows: 257,
+        max_cols: 4,
+        max_cells: 257 * 4,
+    };
+    let initial = base();
+    let frame = CellFrame::new(
+        initial.stamp(),
+        4,
+        vec![initial.rows()[0].clone(); 257].into(),
+        initial.cursor(),
+        limits,
+    )
+    .unwrap();
+    let mut replacement = frame.rows()[0].clone();
+    Arc::make_mut(&mut replacement.cells)[0].character = 'x';
+    let mut delta = Delta::new(
+        frame.stamp(),
+        Stamp {
+            revision: 2,
+            ..frame.stamp()
+        },
+        frame.cursor(),
+        (0..257).map(|index| (index, replacement.clone())).collect(),
+    );
+    let (updated, allocations) = measured(|| frame.apply(&delta, limits));
+    assert_eq!(allocations, 1, "only the published row table");
+    assert!(updated
+        .unwrap()
+        .rows()
+        .iter()
+        .all(|row| row == &replacement));
+
+    // An incorrect final index must still report the duplicate before
+    // considering a malformed cursor.
+    delta.rows[256].0 = 0;
+    delta.cursor.row = 257;
+    assert_eq!(frame.apply(&delta, limits), Err(Error::Duplicate));
+}

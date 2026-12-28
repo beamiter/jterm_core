@@ -289,7 +289,20 @@ fn patch_row_metadata<T: ?Sized>(
             // full redraws still share the producer's immutable tables.
             if after_single {
                 if let Some(target) = table.as_mut().and_then(Arc::get_mut) {
-                    target.clone_from_slice(rows);
+                    // A one-line scroll often preserves every decoration
+                    // except the newly exposed last row. Move the private
+                    // entries instead of dropping and cloning each Arc.
+                    let last = row_count - 1;
+                    if target[1..]
+                        .iter()
+                        .zip(&rows[..last])
+                        .all(|(before, after)| same_shared_table(before, after))
+                    {
+                        target.rotate_left(1);
+                        target[last] = rows[last].clone();
+                    } else {
+                        target.clone_from_slice(rows);
+                    }
                     return;
                 }
             }
@@ -1366,6 +1379,7 @@ impl CellFrame {
         // A single patch cannot be a duplicate. Keep it directly instead
         // of initializing an index the height of the whole viewport.
         let mut edited = SmallVec::<[Option<&Row>; 128]>::new();
+        let mut ordered = false;
         let single = match delta.rows.as_slice() {
             [] => None,
             [(index, row)] => {
@@ -1373,6 +1387,18 @@ impl CellFrame {
                     return Err(Error::Bounds);
                 }
                 Some((*index, row))
+            }
+            // A complete in-order replacement is already indexed. Check
+            // every row, including its width. Fall back to the usual
+            // validation order on any mismatch to preserve error precedence.
+            patches
+                if patches.len() == self.rows.len()
+                    && patches.iter().enumerate().all(|(slot, (index, row))| {
+                        slot == *index && row.cells.len() == self.cols
+                    }) =>
+            {
+                ordered = true;
+                None
             }
             patches => {
                 edited.resize(self.rows.len(), None);
@@ -1389,6 +1415,7 @@ impl CellFrame {
         };
         let patch_at = |index: usize| match single {
             Some((at, row)) => (index == at).then_some(row),
+            None if ordered => delta.rows.get(index).map(|(_, row)| row),
             None => edited.get(index).copied().flatten(),
         };
         if delta.cursor.row >= self.rows.len() || delta.cursor.col >= self.cols {
@@ -1459,6 +1486,8 @@ impl CellFrame {
                     .chain(&self.rows[index + 1..])
                     .cloned()
                     .collect();
+            } else if ordered {
+                self.rows = delta.rows.iter().map(|(_, row)| row.clone()).collect();
             } else {
                 self.rows = self
                     .rows

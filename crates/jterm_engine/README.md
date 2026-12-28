@@ -445,9 +445,11 @@ verify this distinction; original expected fixtures remain unchanged.
 `frame` provides validated immutable raw-cell snapshots with shared rows, complete-row exact-base deltas, and an epoch-bound atomic receiver. It preserves cell/style/hyperlink identifiers and pending-wrap as data; it does not normalize glyphs, resolve URLs/colors, own graphics, or implement history projection. Physical cursor coordinates remain in bounds. Full frames handle layout/screen changes; checked epochs/revisions prevent delayed data from silently replacing newer paint.
 
 A single row patch is checked directly, including its underline and
-grapheme metadata. Only multi-row edits need an index for duplicate
-detection and lookup. This avoids allocating scratch space for one
-edit even on a public frame taller than 128 rows.
+grapheme metadata. A complete replacement in row order can use the
+patch list itself as the index after checking every position and row
+width. Both cases avoid allocating a scratch index even on public
+frames taller than 128 rows. Other multi-row edits use a separate
+index for lookup and duplicate detection.
 
 After validation, `Receiver::delta` reuses uniquely owned row, underline color
 and grapheme annotation tables. A retained frame keeps its original tables.
@@ -475,7 +477,10 @@ When a full redraw follows a single-row edit, a receiver can instead
 reuse its private decoration tables. This moves the work of copying
 entries into the redraw so the next single edit can avoid detaching
 two shared tables. A retained snapshot still prevents in-place changes.
-Consecutive full redraws return to sharing tables.
+When the decoration entries shift up by one row, the receiver checks
+each shared reference against the corresponding incoming entry. If
+all match, it rotates the private table and copies only the new last
+entry. Consecutive full redraws return to sharing tables.
 
 Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --alternating`
 to measure this sequence. Each repetition covers one full redraw and
