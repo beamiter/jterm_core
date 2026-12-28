@@ -18,6 +18,7 @@
 //! thread. Both now share the same bounded state and drawn-row invariant.
 
 use crate::picker_query::PickerQuery;
+use std::{cmp::Reverse, collections::BinaryHeap};
 
 use super::Workflow;
 use super::MAX_WORKFLOW_FIELD_BYTES;
@@ -232,29 +233,35 @@ impl WorkflowPicker {
         let extends_previous =
             !self.previous.query.is_empty() && query.starts_with(&self.previous.query);
         self.current.candidates.resize(self.entries.len(), false);
-        let mut scored = Vec::new();
+        // The heap root is the worst visible hit. Among equal scores
+        // later library entries rank last, so a tie cannot enter a full heap.
+        let mut scored = BinaryHeap::new();
+        let mut cutoff = i64::MIN;
         for (index, workflow) in self.entries.iter().enumerate() {
             if extends_previous && !self.previous.candidates[index] {
                 continue;
             }
             self.write_haystack(workflow, &mut haystack);
-            if let Some(score) = scorer.score(&haystack) {
+            if let Some(score) = scorer.score_with_cutoff(&haystack, cutoff) {
                 self.current.candidates[index] = true;
-                scored.push((score, index));
+                if score <= cutoff {
+                    continue;
+                }
+                let hit = (Reverse(score), index);
+                if scored.len() < self.policy.max_results {
+                    scored.push(hit);
+                } else {
+                    *scored.peek_mut().expect("nonzero result cap") = hit;
+                }
+                if scored.len() == self.policy.max_results {
+                    let &(Reverse(worst), _) = scored.peek().expect("nonzero result cap");
+                    cutoff = worst;
+                }
             }
         }
-        // Index is the stable tie-breaker from the original full stable sort.
-        // Partition before sorting so hidden matches do not add sorting work.
-        let compare =
-            |a: &(i64, usize), b: &(i64, usize)| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1));
-        if scored.len() > self.policy.max_results {
-            scored.select_nth_unstable_by(self.policy.max_results, compare);
-            scored.truncate(self.policy.max_results);
-        }
-        scored.sort_unstable_by(compare);
         self.current
             .visible
-            .extend(scored.into_iter().map(|(_, index)| index));
+            .extend(scored.into_sorted_vec().into_iter().map(|(_, index)| index));
     }
 
     /// Name, description and tags — plus the command template when the policy
@@ -508,6 +515,31 @@ mod tests {
                 assert_eq!(scorer.score(&text), expected, "{query:?} at {count}");
             }
         }
+    }
+
+    #[test]
+    fn a_full_shortlist_retains_hidden_hits_and_admits_late_column_one_matches() {
+        let entries = vec![
+            described("first", "ops", &[]),
+            described("second", "ops", &[]),
+            described("third", "ops界", &[]),
+            described("fourth", "op", &[]),
+            described("ops", "", &[]),
+            described("ops-extra", "", &[]),
+        ];
+        let mut picker = WorkflowPicker::new(entries, PickerPolicy::new(2, false));
+        picker.set_query("ops");
+        assert_eq!(names(&picker), ["ops", "ops-extra"]);
+        assert_eq!(
+            picker.current.candidates,
+            [true, true, true, false, true, true]
+        );
+        picker.push_query_text("界");
+        assert_eq!(names(&picker), ["third"]);
+        assert!(picker.backspace());
+        assert_eq!(names(&picker), ["ops", "ops-extra"]);
+        picker.push_query_text("-");
+        assert_eq!(names(&picker), ["ops-extra"]);
     }
 
     #[test]

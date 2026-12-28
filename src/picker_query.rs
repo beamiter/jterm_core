@@ -81,6 +81,12 @@ impl<'a> PickerQuery<'a> {
     }
 
     pub(crate) fn score(&self, text: &str) -> Option<i64> {
+        self.score_with_cutoff(text, i64::MIN)
+    }
+
+    /// Preserve every hit and miss, but only scores strictly above the
+    /// cutoff need to be exact. Use this when a tie cannot displace a row.
+    pub(crate) fn score_with_cutoff(&self, text: &str, cutoff: i64) -> Option<i64> {
         if self.pattern.len() > text.len() {
             return None;
         }
@@ -110,6 +116,23 @@ impl<'a> PickerQuery<'a> {
                 || boundary_bonus(&config, text[..start].chars().next_back(), first)
                     == config.bonus_head)
         {
+            return Some(i64::from(cap));
+        }
+        // The workflow picker still needs hidden hits for later keystrokes.
+        // If even the best word-head score cannot enter its shortlist,
+        // test the entire subsequence. The linear scorer has a different
+        // ceiling, so only skip scoring when the original width fits.
+        if cutoff >= i64::from(cap)
+            && text.len() < self.columns
+            && matches!(
+                self.matrix,
+                MatrixScoring::Single | MatrixScoring::Pair | MatrixScoring::Indexed(_)
+            )
+        {
+            let mut rest = &candidate[first.len_utf8()..];
+            for ch in chars {
+                rest = &rest[self.find(rest, ch)? + ch.len_utf8()..];
+            }
             return Some(i64::from(cap));
         }
         match &self.matrix {
@@ -629,6 +652,41 @@ mod tests {
                             "{pattern} {width}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn cutoff_preserves_hits_and_every_score_that_can_enter_the_list() {
+        for (pattern, text) in [
+            ("a", "menu Alpha"),
+            ("aA", "menu aA"),
+            ("ab", "A/B"),
+            ("ab", "a中b"),
+            ("ab", "ab"),
+            ("a-a", "x/a-_/aa"),
+            ("abca", "x aB/c/a"),
+            ("🎯界", "x 🎯e界"),
+            ("éé", "é"),
+            ("abc界🧰🎯xyz", "x abc界🧰🎯xy"),
+            ("abcdefghijklmnop", "x abcdefghijklmnop"),
+            ("abcdefghijklmnopq", "x abcdefghijklmnopq"),
+        ] {
+            for columns in [text.chars().count(), text.len() + 1, 32768] {
+                let query = PickerQuery::smart_case(pattern, columns * pattern.chars().count());
+                let exact = SkimMatcherV2::default()
+                    .smart_case()
+                    .element_limit(2 * columns)
+                    .fuzzy_match(text, pattern);
+                let score = exact.unwrap_or_default();
+                for cutoff in [i64::MIN, score - 1, score, score + 1, i64::MAX] {
+                    let clamped = |s: i64| s.max(cutoff);
+                    assert_eq!(
+                        query.score_with_cutoff(text, cutoff).map(clamped),
+                        exact.map(clamped),
+                        "{pattern:?} {text:?} {columns} {cutoff}"
+                    );
                 }
             }
         }
