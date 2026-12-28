@@ -226,10 +226,11 @@ v2 is selected only for a peer that has already advertised v2 support.
   gives the same ranking for typing and pasting. Equal scores keep library
   order even when the query repeats a letter. Returning to the previous
   query restores its results immediately, including hidden matches that
-  can enter the top results on the next edit. Other extensions rescore
-  previous matches. Unrelated queries consider the full library. The picker
-  limits work for long queries and caps pasted text at a UTF-8 boundary
-  within 4 KiB.
+  can enter the top results on the next edit. A [bounded shortlist](docs/benchmarks/search-media-20261227/round-15.md#workflow-ranking)
+  lets the picker skip detailed scoring when a hit cannot outrank the
+  last visible row. Extensions consider previous matches and unrelated
+  queries consider the full library. The picker limits work for long
+  queries and caps pasted text at a UTF-8 boundary within 4 KiB.
 - Private atomic snapshots, command history, jsh execution journals, pane
   layouts, Git metadata, notifications, and host/Flatpak command routing.
   Command-history appends leave already-private file modes untouched while
