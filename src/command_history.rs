@@ -741,13 +741,19 @@ struct PendingBytes {
 
 impl PendingBytes {
     fn reserve(used: &'static AtomicUsize, bytes: usize) -> io::Result<Self> {
-        used.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-            current
+        // Keep the retry and memory ordering of fetch_update without using
+        // the replacement try_update API, which requires Rust 1.95.
+        let mut current = used.load(Ordering::Relaxed);
+        loop {
+            let total = current
                 .checked_add(bytes)
                 .filter(|total| *total <= WRITER_QUEUE_BYTES)
-        })
-        .map_err(|_| queue_full())?;
-        Ok(Self { used, bytes })
+                .ok_or_else(queue_full)?;
+            match used.compare_exchange_weak(current, total, Ordering::Relaxed, Ordering::Relaxed) {
+                Ok(_) => return Ok(Self { used, bytes }),
+                Err(observed) => current = observed,
+            }
+        }
     }
 }
 
@@ -2263,6 +2269,56 @@ mod tests {
             sender.try_send(reserve(WRITER_QUEUE_BYTES).unwrap()),
             Err(mpsc::TrySendError::Disconnected(_))
         ));
+        assert_eq!(USED.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn concurrent_writer_reservations_never_exceed_the_byte_limit() {
+        use std::sync::Barrier;
+        static USED: AtomicUsize = AtomicUsize::new(0);
+        let threads = 16;
+        let chunk = WRITER_QUEUE_BYTES / 4;
+        let start = Barrier::new(threads + 1);
+        // The returned permits remain alive in the join results, so every
+        // producer competes for the same four slots without an early drop.
+        let results = std::thread::scope(|scope| {
+            let handles = (0..threads)
+                .map(|_| {
+                    let start = &start;
+                    scope.spawn(move || {
+                        start.wait();
+                        PendingBytes::reserve(&USED, chunk)
+                    })
+                })
+                .collect::<Vec<_>>();
+            start.wait();
+            handles
+                .into_iter()
+                .map(|handle| handle.join().unwrap())
+                .collect::<Vec<_>>()
+        });
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 4);
+        assert!(results
+            .iter()
+            .filter_map(|result| result.as_ref().err())
+            .all(|error| error.kind() == io::ErrorKind::WouldBlock));
+        assert_eq!(USED.load(Ordering::Relaxed), WRITER_QUEUE_BYTES);
+        assert_eq!(
+            PendingBytes::reserve(&USED, 1).err().unwrap().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        assert_eq!(
+            PendingBytes::reserve(&USED, usize::MAX)
+                .err()
+                .unwrap()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
+        drop(PendingBytes::reserve(&USED, 0).unwrap());
+        assert_eq!(USED.load(Ordering::Relaxed), WRITER_QUEUE_BYTES);
+        drop(results);
+        assert_eq!(USED.load(Ordering::Relaxed), 0);
+        drop(PendingBytes::reserve(&USED, WRITER_QUEUE_BYTES).unwrap());
         assert_eq!(USED.load(Ordering::Relaxed), 0);
     }
 
