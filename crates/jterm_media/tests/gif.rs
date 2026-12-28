@@ -140,11 +140,10 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
 }
 
 #[test]
-fn kept_bands_survive_clipping_clears_and_temporary_overlays() {
+fn kept_rows_survive_clipping_clears_and_temporary_overlays() {
     use DisposalMethod::{Any, Background, Keep, Previous};
 
-    // At height 131 each band holds three rows, except the last which
-    // holds two. Keep patches across a boundary and in the last band.
+    // Keep patches near both edges and clip the bottom two rows.
     let patches = [
         (0, 2, 3, 2, Keep),
         (4, 129, 5, 4, Any),
@@ -180,12 +179,11 @@ fn kept_bands_survive_clipping_clears_and_temporary_overlays() {
 }
 
 #[test]
-fn partial_clears_preserve_sparse_edges_and_discard_only_whole_bands() {
+fn partial_clears_preserve_sparse_edges_and_discard_only_whole_rows() {
     use DisposalMethod::{Background, Keep, Previous};
 
-    // At height 131 a band spans three rows and the last spans two.
-    // The first clear crosses both band boundaries. Rows 3 and 128
-    // must still survive the subsequent clears and restores.
+    // Rows 3 and 128 border the first clear. Both must survive the
+    // subsequent partial clears and restores.
     let patches = [
         (0, 0, 7, 131, Keep),
         (0, 4, 9, 124, Background),
@@ -218,6 +216,43 @@ fn partial_clears_preserve_sparse_edges_and_discard_only_whole_bands() {
         })
         .collect();
     assert_pixels_match_image(7, 131, &frames);
+}
+
+#[test]
+fn single_row_clears_survive_changes_between_sparse_and_dense_copies() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    // Fill alternate rows, reaching the sparse threshold exactly. Join
+    // two runs, then clear a single row to split them again. A partial
+    // clear must leave the surrounding pixels in the same row intact.
+    let patches = [
+        (0, 0, 7, Keep),
+        (0, 2, 7, Keep),
+        (0, 4, 7, Keep),
+        (0, 6, 7, Keep),
+        (0, 8, 7, Keep),
+        (0, 3, 7, Keep),
+        (0, 3, 9, Background),
+        (1, 9, 4, Previous),
+        (2, 4, 3, Background),
+        (0, 0, 1, Previous),
+        (0, 3, 7, Keep),
+        (0, 9, 7, Keep),
+        (0, 3, 7, Background),
+        (0, 10, 7, Background),
+        (3, 5, 3, Previous),
+    ];
+    let frames = patches.map(|(left, top, width, dispose)| Frame {
+        left,
+        top,
+        width,
+        height: 1,
+        dispose,
+        interlaced: true,
+        buffer: vec![1; width as usize].into(),
+        ..Frame::default()
+    });
+    assert_pixels_match_image(7, 10, &frames);
 }
 
 #[test]

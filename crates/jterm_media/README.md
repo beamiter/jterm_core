@@ -129,22 +129,25 @@ copying the preceding canvas. For the 16 moving patches below, this avoids
 the budget. The example reports peak RSS on Linux. Use `keep` in place
 of `background` to measure a clip that needs its earlier pixels.
 
-The decoder tracks rows touched by `Keep` patches in up to 64 horizontal
-bands. If at most half the bands may contain pixels, the decoder can
-copy just those bands into the next patch canvas. A pending `Background`
-clear then needs to erase only the copied pixels. A full-width clear
-also removes any completely covered bands from subsequent copies.
-Use `bands` for patches alternating between two distant strips, `keep`
-for patches spread across the canvas, or `sprite` for moving patches
-that clear after display over a small persistent image.
+The decoder tracks rows touched by kept GIF patches with one byte per
+row in the index scratch allocation, at most 4 KiB extra. If at most
+half the rows may contain pixels after disposal, it copies contiguous
+runs of those rows into the next canvas. Otherwise it copies the whole
+canvas. Full-width clears remove the covered rows from the set, even
+when the patch is just one row high. Partial clears erase only the
+covered pixels in each copied row.
 
-If a GIF `Background` clear spans every column and at least half the
-rows after clipping, the decoder copies only the surviving rows above
-and below it. Use `restore` to clear 504 of 512 rows, or `half` to clear
-the middle 256. Both fixtures start with a full frame, display the
-patch to be cleared, then show 14 temporary `Previous` overlays. Each
-overlay restores the same cleared region. The `after` fixture follows
-the same 504-row clear with 14 kept patches in two distant strips.
+Use `lines` for scattered 32 × 1 patches, `bands` for patches alternating
+between two distant strips, `keep` for patches spread across the canvas,
+or `sprite` for moving patches that clear over a small persistent image.
+
+Use `restore` to clear 504 of 512 rows, or `half` to clear the middle
+256. Both fixtures start with a full frame, display the patch to be
+cleared, then show 14 temporary `Previous` overlays. Each overlay
+restores the same cleared region. The `sparse-half` fixture replaces
+the first full frame with a 42 × 24 patch. Only 24 rows can survive
+the clear, so the decoder skips the other 488. The `after` fixture
+follows the 504-row clear with 14 kept patches in two distant strips.
 All 16 canvases count toward the 32 MiB budget even when the OS can
 share untouched zero pages.
 
