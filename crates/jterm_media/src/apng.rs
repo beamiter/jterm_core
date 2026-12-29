@@ -163,7 +163,7 @@ fn over(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
     }
 }
 
-// Normalize each possible byte once for both translucent blend paths.
+// Single pixels use the same normalized values as the correction table.
 const UNIT: [f32; 256] = {
     let mut values = [0.0; 256];
     let mut i = 0;
@@ -175,11 +175,15 @@ const UNIT: [f32; 256] = {
 };
 
 // Keep channel unpacking out of the transparent and opaque paths.
-// Preserve image::Pixel::blend's f32 operation order. Using a reciprocal
-// can change the low bit.
 #[inline(never)]
 fn translucent_over(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
-    let unit = |x: u8| UNIT[x as usize];
+    blend(bg, fg, |x| UNIT[x as usize])
+}
+
+// Preserve image::Pixel::blend's f32 operation order. Using a reciprocal
+// can change the low bit.
+#[inline]
+fn blend(bg: [u8; 4], fg: [u8; 4], unit: impl Fn(u8) -> f32) -> [u8; 4] {
     let front = unit(fg[3]);
     let back = unit(bg[3]);
     // The foreground is translucent, so alpha is positive.
@@ -346,10 +350,25 @@ fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32, frame: Fr
 fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
     let pixels = pixels.as_chunks_mut::<4>().0;
     if let Some(previous) = previous {
-        for (front, &back) in pixels.iter_mut().zip(previous.as_chunks::<4>().0) {
-            if front[3] != 255 {
-                *front = over(back, *front);
+        // Eight translucent pixels can run the same operations without
+        // per-pixel branches. Direct conversion lets the compiler
+        // vectorize normalization without gathering from the lookup table.
+        const BLOCK: usize = 8;
+        let (fronts, tail) = pixels.as_chunks_mut::<BLOCK>();
+        let (backs, prev_tail) = previous.as_chunks::<4>().0.as_chunks::<BLOCK>();
+        for (front, back) in fronts.iter_mut().zip(backs) {
+            if front.iter().all(|px| !matches!(px[3], 0 | 255)) {
+                for (fg, bg) in front.iter_mut().zip(back) {
+                    *fg = blend(*bg, *fg, |x| f32::from(x) / 255.0);
+                }
+            } else {
+                for (fg, bg) in front.iter_mut().zip(back) {
+                    *fg = over(*bg, *fg);
+                }
             }
+        }
+        for (fg, bg) in tail.iter_mut().zip(prev_tail) {
+            *fg = over(*bg, *fg);
         }
     } else {
         // Over transparent black, the f32 multiply/divide round trip can
@@ -621,6 +640,43 @@ mod tests {
                 .collect();
             over_pixels(pixels.as_flattened_mut(), None);
             assert_eq!(pixels, expected, "foreground alpha {a}");
+        }
+    }
+
+    #[test]
+    fn translucent_blocks_match_image_across_alpha_pairs_and_mixed_edges() {
+        for back in 0..=u8::MAX {
+            let mut pixels = Vec::new();
+            let mut previous = Vec::new();
+            let mut expected = Vec::new();
+            let mut push = |fg: [u8; 4], bg: [u8; 4]| {
+                let mut pixel = Rgba(bg);
+                pixel.blend(&Rgba(fg));
+                pixels.push(fg);
+                previous.push(bg);
+                expected.push(pixel.0);
+            };
+            // Each pair of alpha bytes occurs in a full block.
+            for front in 0..=u8::MAX {
+                for i in 0u8..8 {
+                    push(
+                        [front.wrapping_mul(7), 255, i * 36, front],
+                        [back.wrapping_add(i), 0, 255 - i, back],
+                    );
+                }
+            }
+            // Move both alpha endpoints through every lane, then leave
+            // a short final block. Transparent pixels keep hidden RGB.
+            for i in 0..31 {
+                let alpha = if i % 8 == back % 8 {
+                    (i / 8 % 2) * 255
+                } else {
+                    145
+                };
+                push([2, 77, 203, alpha], [i, 47, 53, back]);
+            }
+            over_pixels(pixels.as_flattened_mut(), Some(previous.as_flattened()));
+            assert_eq!(pixels, expected, "background alpha {back}");
         }
     }
 

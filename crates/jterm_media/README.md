@@ -204,8 +204,11 @@ RGBA8 from the decoder and use at most one extra RGBA row for other
 formats. This avoids a 16,711,744-byte temporary image for a 2044 × 2044
 patch on a 2048 × 2048 canvas. The retained frame budget is unchanged.
 For `Over`, transparent pixels keep the background and opaque pixels
-replace it. Partial alpha uses a 1 KiB table of normalized byte values
-and preserves the floating-point operation order of `image::Pixel::blend`.
+replace it. When blending retained rows, a block of eight translucent
+foreground pixels can normalize channels together by dividing by 255.
+Mixed blocks, short tails and individual pixels use a 1 KiB table of
+normalized values for partial alpha. Both paths preserve the floating-point
+operation order of `image::Pixel::blend` and need no extra row buffer.
 Use `over` in the example below for the large patch or `dense` for 64
 full 512 × 256 frames with varying alpha. Both retain 32 MiB. To check
 both input depths, generate the `dense` fixture with `rgba8` and `rgba16`.
