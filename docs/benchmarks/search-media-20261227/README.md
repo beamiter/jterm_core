@@ -54,6 +54,9 @@ against `9dfa560`. It also covers concealed continuation cells.
 [Round 26](round-26.md) compares browser viewport serialization,
 two-character file searches, APNG overlays on cleared backgrounds,
 repeated log keys and named foregrounds against `88bbb74`.
+[Round 27](round-27.md) compares terminal scroll updates, Unicode
+file searches, narrow GIF patches on wide canvases and SQLite chat
+windows against `2e47571`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
