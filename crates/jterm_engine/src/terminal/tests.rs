@@ -2340,6 +2340,37 @@ fn styled_wide_keeps_observed_offsets_and_overlong_labels_on_the_streaming_path(
 }
 
 #[test]
+fn short_sgr_pairs_match_ordinary_pen_updates() {
+    let now = Instant::now();
+    let mut fast = batch_terminal(3, 16, true, 16);
+    let mut scalar = batch_terminal(3, 16, true, 16);
+    for style in 0..=9 {
+        for second in 0..=99 {
+            // A second field such as 38 or 58 may be an incomplete color
+            // group. The first field still applies. Keep the leading zero.
+            let command = format!("\x1b[{style};{second:02}m");
+            let initial = b"\x1b[0;4;37;46;58;5;123m";
+            for terminal in [&mut fast, &mut scalar] {
+                terminal.feed_at(initial, now).unwrap();
+            }
+            assert_eq!(
+                fast.dispatch_hosted_text(command.as_bytes(), 0, None),
+                command.len(),
+                "{command:?}"
+            );
+            ordinary_feed(&mut scalar, command.as_bytes(), now);
+            assert_eq!(fast.vt.screen.current_fg, scalar.vt.screen.current_fg);
+            assert_eq!(fast.vt.screen.current_bg, scalar.vt.screen.current_bg);
+            assert_eq!(fast.vt.screen.current_flags, scalar.vt.screen.current_flags);
+            assert_eq!(
+                fast.underline_pen.as_ref().unwrap().current,
+                scalar.underline_pen.as_ref().unwrap().current
+            );
+        }
+    }
+}
+
+#[test]
 fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
     let stream = b"\x1b[1\"q\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=one;command=probe\x07\
         \x1b[1;4;38;2;0;122;51;48;2;11;0;17mA\x1b[58;2;23;45;67;21mB\

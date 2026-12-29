@@ -2365,6 +2365,16 @@ fn parse_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
     if body.first() == Some(&b'm') {
         return Some((0, 0));
     }
+    // Two explicit fields such as a style and a palette index fit
+    // this common shape. Preserve the general parser for other widths.
+    if let [a @ b'0'..=b'9', b';', b @ b'0'..=b'9', c @ b'0'..=b'9', b'm', ..] = body {
+        let [first, second, ..] = params else {
+            return None;
+        };
+        *first = u16::from(a - b'0');
+        *second = 10 * u16::from(b - b'0') + u16::from(c - b'0');
+        return Some((4, 2));
+    }
     // The explicit RGB forms allow a leading bold command before the
     // selector. Other spellings use the ordinary field parser below.
     let (color, bold) = match body {

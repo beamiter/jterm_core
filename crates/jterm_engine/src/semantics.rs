@@ -1748,6 +1748,21 @@ pub(crate) fn apply_hosted_short_sgr(
             return;
         }
     }
+    // A style followed by a named foreground is common in prompts and
+    // build status labels. Neither field can consume another operand.
+    if let [style @ 1..=3, color @ (30..=37 | 90..=97)] = params {
+        match style {
+            1 => screen.current_flags.set_bold(true),
+            2 => screen.current_flags.set_dim(true),
+            _ => screen.current_flags.set_italic(true),
+        }
+        screen.current_fg = if *color < 90 {
+            ANSI_COLORS[usize::from(*color - 30)]
+        } else {
+            ANSI_BRIGHT_COLORS[usize::from(*color - 90)]
+        };
+        return;
+    }
     let rgb = match params {
         [plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, false)),
         [1, plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, true)),
