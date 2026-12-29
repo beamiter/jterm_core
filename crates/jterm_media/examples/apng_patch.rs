@@ -1,16 +1,15 @@
 //! Run `apng_patch encode over rgba8 patch.png`, then in a fresh process
 //! `apng_patch measure patch.png` so encoding does not affect peak RSS.
 use png::{BitDepth, BlendOp, ColorType, Compression, DisposeOp, Encoder, Filter};
-use std::{
-    fs,
-    hash::{DefaultHasher, Hash, Hasher},
-};
+use std::fs;
+
+mod support;
 
 const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|clear-strips|clear-varied|clear-opaque|clear-shift|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
     std::process::exit(2);
 }
 
@@ -21,7 +20,8 @@ fn encode(mode: &str, format: &str, path: &str) {
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
         "dense" | "strips" | "varied" | "backdrop" | "opaque" => (512, 256, 64),
-        "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" => (1024, 512, 16),
+        "clear-strips" | "clear-varied" | "clear-opaque" | "clear-shift" | "patch-strips"
+        | "patch-varied" | "patch-backdrop" | "patch-opaque" => (1024, 512, 16),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
@@ -44,6 +44,11 @@ fn encode(mode: &str, format: &str, path: &str) {
             ("sprite", 1) => ((64, 82, 42, 24), Source, None),
             ("bands", _) => ((n * 59, 450 * (n % 2), 32, 24), Over, None),
             (_, 0) => ((0, 0, width, height), Source, None),
+            _ if mode.starts_with("clear-") => {
+                // Shift by one column to leave part of the backdrop visible.
+                let shift = if mode == "clear-shift" { n % 2 } else { 0 };
+                ((32 + shift, 32, width - 64, height - 64), Over, Background)
+            }
             _ if mode.starts_with("patch-") => ((32, 32, width - 64, height - 64), Over, Previous),
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
             ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
@@ -76,7 +81,7 @@ fn encode(mode: &str, format: &str, path: &str) {
         let mut data = row.repeat(h as usize);
         let pixel_bytes = stride / w as usize;
         for (y, row) in data.chunks_exact_mut(stride).enumerate() {
-            match mode.strip_prefix("patch-").unwrap_or(mode) {
+            match mode.split_once('-').map_or(mode, |(_, suffix)| suffix) {
                 "strips" => row.rotate_left(y / 8 * pixel_bytes),
                 "varied" => row.rotate_left(y * pixel_bytes),
                 "backdrop" if n == 0 => row.rotate_left(y * pixel_bytes),
@@ -93,35 +98,18 @@ fn encode(mode: &str, format: &str, path: &str) {
     writer.finish().unwrap();
 }
 
-fn measure(path: &str) {
-    let bytes = fs::read(path).unwrap();
-    let raster = jterm_media::decode(&bytes, BUDGET).unwrap();
-    assert!(matches!(
-        (raster.width(), raster.height(), raster.frame_count()),
-        (SIDE, SIDE, 2) | (1024, 512, 16) | (512, 256, 64)
-    ));
-    assert_eq!(raster.retained_bytes(), BUDGET);
-    // Compare hashes using the same Rust toolchain.
-    let mut hash = DefaultHasher::new();
-    for (rgba, _) in raster.frames() {
-        rgba.hash(&mut hash);
-    }
-    // Leave the field empty when Linux process accounting is unavailable.
-    let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
-    let peak = status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))
-        .and_then(|value| value.split_whitespace().next())
-        .unwrap_or_default();
-    println!("compressed_bytes,retained_bytes,peak_rss_kib,rgba_hash");
-    println!("{},{BUDGET},{peak},{:016x}", bytes.len(), hash.finish());
-}
-
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
         [cmd, mode, format, path] if cmd == "encode" => encode(mode, format, path),
-        [cmd, path] if cmd == "measure" => measure(path),
+        [cmd, path] if cmd == "measure" || cmd == "time" => {
+            support::measure(path, BUDGET, cmd == "time", |raster| {
+                assert!(matches!(
+                    (raster.width(), raster.height(), raster.frame_count()),
+                    (SIDE, SIDE, 2) | (1024, 512, 16) | (512, 256, 64)
+                ));
+            });
+        }
         _ => usage(),
     }
 }

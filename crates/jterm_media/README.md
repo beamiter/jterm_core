@@ -241,6 +241,28 @@ canvas. The next 15 frames all use `Previous` to restore the initial
 background. For example, use `patch-strips` to compare eight-row runs
 with `patch-varied`, where the foreground changes every row.
 
+If a pending `Background` clear contains the entire next `Over` patch,
+the decoder can also combine repeated rows using transparent black as
+the background. The retained frame still contains the old pixels, so
+the comparison ignores them. A patch that crosses any edge of the clear
+keeps the per-pixel blend over the restored canvas.
+
+Use `clear-strips`, `clear-varied` or `clear-opaque` to clear the same
+960 × 448 rectangle after each overlay. In `clear-shift` the rows repeat
+and the rectangle moves one column between frames.
+
+Like `gif_disposal`, `apng_patch measure` checks the exact 32 MiB charge
+and hashes only RGBA pixels. Use `time` to also check rejection one byte
+below budget, include frame delays in the hash and report mean times
+for two in-memory decodes and releases after warm-up. Both commands
+sample Linux peak RSS before any timed decodes.
+
+```sh
+cargo run --locked --release --example apng_patch -- encode clear-strips rgba8 clear.png
+cargo run --locked --release --example apng_patch -- measure clear.png
+cargo run --locked --release --example apng_patch -- time clear.png
+```
+
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
 
