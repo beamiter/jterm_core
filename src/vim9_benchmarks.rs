@@ -142,6 +142,8 @@ fn distinct_prefix_project_picker() {
             "rs",
             ".rs",
             ".RS",
+            ".md",
+            ".py",
             "w1",
         ],
     );
@@ -160,6 +162,7 @@ fn large_project_picker() {
             ".rs",
             "md",
             ".md",
+            ".py",
             "ww",
             "main.rs",
             "commands",

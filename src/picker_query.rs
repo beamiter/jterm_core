@@ -4,6 +4,14 @@ use fuzzy_matcher::{
     FuzzyMatcher,
 };
 
+pub(crate) fn find_ascii_ignore_case(text: &[u8], byte: u8) -> Option<usize> {
+    if byte.is_ascii_alphabetic() {
+        memchr::memchr2(byte.to_ascii_lowercase(), byte.to_ascii_uppercase(), text)
+    } else {
+        memchr::memchr(byte, text)
+    }
+}
+
 enum MatrixScoring {
     Single,
     Pair,
@@ -65,10 +73,10 @@ impl<'a> PickerQuery<'a> {
     }
 
     fn find_ascii(&self, text: &[u8], byte: u8) -> Option<usize> {
-        if !self.case_sensitive && byte.is_ascii_alphabetic() {
-            memchr::memchr2(byte.to_ascii_lowercase(), byte.to_ascii_uppercase(), text)
-        } else {
+        if self.case_sensitive {
             memchr::memchr(byte, text)
+        } else {
+            find_ascii_ignore_case(text, byte)
         }
     }
 
@@ -274,13 +282,17 @@ impl<'a> PickerQuery<'a> {
         // the ceiling. Never apply this shortcut to the linear scorer.
         let config = SkimScoreConfig::default();
         let cap = self.cap(start == 0);
-        if self.bounded_matrix(text)
-            && candidate.starts_with(self.pattern)
-            && (start == 0
-                || boundary_bonus(&config, text[..start].chars().next_back(), first)
-                    == config.bonus_head)
-        {
-            return Some(i64::from(cap));
+        if self.bounded_matrix(text) && candidate.starts_with(self.pattern) {
+            if start == 0 {
+                return Some(i64::from(cap));
+            }
+            let bonus = boundary_bonus(&config, text[..start].chars().next_back(), first);
+            // If the first possible match consumes the entire suffix,
+            // there is just one alignment. It earns the literal word
+            // score with its actual boundary, even inside a word.
+            if bonus == config.bonus_head || candidate.len() == self.pattern.len() {
+                return Some(i64::from(cap - config.bonus_head + bonus));
+            }
         }
         // The workflow picker still needs hidden hits for later keystrokes.
         // If even the best word-head score cannot enter its shortlist,
@@ -1051,6 +1063,31 @@ mod tests {
                             "{pattern}, {len}, {suffix}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn literal_tails_use_their_actual_boundary_and_original_width() {
+        for pattern in [".rs", "md", "S", "aAa", "表.rs", "🙂", "abcdefghijklmnop"] {
+            let scorer = PickerQuery::ignore_case(pattern);
+            for prefix in ["", "x", "-", "A", "/", "界", "🧰"] {
+                let cases = [
+                    format!("{prefix}{pattern}"),
+                    format!("{prefix}{}", pattern.to_ascii_uppercase()),
+                    // A later word head can beat the literal inside a word.
+                    format!("{prefix}{pattern}/{pattern}"),
+                    format!("{}{prefix}{pattern}", "x".repeat(2048)),
+                ];
+                let mut project_score = scorer.project_scores();
+                for text in &cases {
+                    let expected = SkimMatcherV2::default()
+                        .ignore_case()
+                        .element_limit(4096)
+                        .fuzzy_match(text, pattern);
+                    assert_eq!(scorer.score(text), expected, "{pattern} {text}");
+                    assert_eq!(project_score(text, true), expected, "{pattern} {text}");
                 }
             }
         }

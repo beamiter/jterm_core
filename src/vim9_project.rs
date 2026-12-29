@@ -98,9 +98,12 @@ fn filename_bonus(query: &str) -> impl Fn(&OsStr) -> FilenameBonus + '_ {
             let suffix = bytes[spare..].eq_ignore_ascii_case(query.as_bytes());
             (suffix
                 || query.bytes().all(|needle| {
-                    let Some(skip) = bytes[..=spare]
-                        .iter()
-                        .position(|b| b.eq_ignore_ascii_case(&needle))
+                    if bytes[0] == needle {
+                        bytes = &bytes[1..];
+                        return true;
+                    }
+                    let Some(skip) =
+                        crate::picker_query::find_ascii_ignore_case(&bytes[..=spare], needle)
                     else {
                         return false;
                     };
@@ -721,6 +724,43 @@ mod tests {
         {
             use std::os::unix::ffi::OsStrExt;
             assert_eq!(classify(OsStr::from_bytes(b"\xff.rs")), FilenameBonus::None);
+        }
+    }
+
+    #[test]
+    fn ascii_filename_probes_fold_letters_but_keep_punctuation_exact() {
+        for (pattern, hits, misses) in [
+            (
+                "a@b",
+                ["a@b.txt", "长A@-B!", "x.a.@.b"],
+                ["a`b.txt", "ab@x", "a@"],
+            ),
+            (
+                ".rs",
+                [".rS.txt", "汉.R-s!", "a.r.s"],
+                ["_rs.txt", ".sr", "r.s"],
+            ),
+            (
+                "[a]",
+                ["[a].txt", "a[A]x", "[.a.]"],
+                ["{a}.txt", "a[]", "[a"],
+            ),
+        ] {
+            let classify = filename_bonus(pattern);
+            for name in hits {
+                assert_eq!(
+                    classify(OsStr::new(name)),
+                    FilenameBonus::Subsequence,
+                    "{pattern} {name}"
+                );
+            }
+            for name in misses {
+                assert_eq!(
+                    classify(OsStr::new(name)),
+                    FilenameBonus::None,
+                    "{pattern} {name}"
+                );
+            }
         }
     }
 
