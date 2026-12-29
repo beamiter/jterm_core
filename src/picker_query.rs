@@ -274,8 +274,7 @@ impl<'a> PickerQuery<'a> {
         // the ceiling. Never apply this shortcut to the linear scorer.
         let config = SkimScoreConfig::default();
         let cap = self.cap(start == 0);
-        if matches!(self.matrix, MatrixScoring::Indexed(_))
-            && text.len() < self.columns
+        if self.bounded_matrix(text)
             && candidate.starts_with(self.pattern)
             && (start == 0
                 || boundary_bonus(&config, text[..start].chars().next_back(), first)
@@ -336,25 +335,36 @@ impl<'a> PickerQuery<'a> {
             return self.matcher.fuzzy_match(text, self.pattern);
         }
 
-        // Matrix scores have no leading gap penalty. Keep the character
-        // immediately before the first possible match for the boundary
+        let last = self.last;
+        let end = if last.is_ascii() && text.as_bytes().last() == Some(&(last as u8)) {
+            text.len()
+        } else {
+            // With more than one letter the last match must be strictly
+            // after the first, even if both letters are identical.
+            let from = if matches!(self.matrix, MatrixScoring::Single) {
+                start
+            } else {
+                start + first.len_utf8()
+            };
+            let tail = &text[from..];
+            let offset = if !self.case_sensitive && last.is_ascii_alphabetic() {
+                memchr::memrchr2(
+                    last.to_ascii_lowercase() as u8,
+                    last.to_ascii_uppercase() as u8,
+                    tail.as_bytes(),
+                )
+            } else {
+                tail.rfind(last)
+            }?;
+            from + offset + last.len_utf8()
+        };
+        // Retain the first possible match's predecessor for the boundary
         // bonus and to preserve the special treatment of column one.
         let start = text[..start]
             .char_indices()
             .next_back()
             .map_or(0, |(i, _)| i);
-        let text = &text[start..];
-        let last = self.last;
-        let end = if !self.case_sensitive && last.is_ascii_alphabetic() {
-            memchr::memrchr2(
-                last.to_ascii_lowercase() as u8,
-                last.to_ascii_uppercase() as u8,
-                text.as_bytes(),
-            )
-        } else {
-            text.rfind(last)
-        }?;
-        let window = &text[..end + last.len_utf8()];
+        let window = &text[start..end];
         match self.matrix {
             MatrixScoring::Single => short_score(window, first, None, self.case_sensitive, cap),
             MatrixScoring::Pair => short_score(window, first, Some(last), self.case_sensitive, cap),
@@ -567,20 +577,41 @@ fn short_score(
     case_sensitive: bool,
     cap: i32,
 ) -> Option<i64> {
-    // A pair of ASCII letters can only match those letters' upper and
-    // lower case bytes. Setting bit 5 also aliases punctuation (e.g. @
-    // and `), so keep other needles on the ordinary comparison path.
     // Byte positions count as scalar positions only on an ASCII window.
     if !case_sensitive
         && first.is_ascii_alphabetic()
-        && second.is_some_and(|x| x.is_ascii_alphabetic())
+        && second.is_none_or(|ch| ch.is_ascii_alphabetic())
         && text.is_ascii()
     {
-        return short_score_iter(text.bytes().map(char::from), first, second, cap, |ch| {
-            char::from(ch as u8 | 0x20)
+        if second.is_some_and(|ch| ch != first) {
+            // Bit 5 folds ASCII letters, but also aliases punctuation
+            // such as @ and `. Use it only for a pair of letters.
+            return short_score_iter(
+                with_predecessors(text.bytes().map(char::from)),
+                first,
+                second,
+                cap,
+                |ch| char::from(ch as u8 | 0x20),
+            );
+        }
+        // For a single or repeated letter, both cases fit one search.
+        // Keep each hit's original column and immediate predecessor.
+        let needle = first as u8;
+        let bytes = text.as_bytes();
+        let positions = memchr::memchr2_iter(
+            needle.to_ascii_lowercase(),
+            needle.to_ascii_uppercase(),
+            bytes,
+        );
+        let hits = positions.map(|i| {
+            let previous = i.checked_sub(1).map(|p| char::from(bytes[p]));
+            (i, previous, char::from(bytes[i]))
         });
+        // Every yielded byte already matches the needle, including
+        // uppercase spellings which retain their own case penalty.
+        return short_score_iter(hits, first, second, cap, |_| first);
     }
-    short_score_iter(text.chars(), first, second, cap, |ch| {
+    short_score_iter(with_predecessors(text.chars()), first, second, cap, |ch| {
         if case_sensitive {
             ch
         } else {
@@ -589,8 +620,18 @@ fn short_score(
     })
 }
 
-fn short_score_iter(
+// A skipped character can still define the next match's word boundary.
+fn with_predecessors(
     chars: impl Iterator<Item = char>,
+) -> impl Iterator<Item = (usize, Option<char>, char)> {
+    let mut previous = None;
+    chars
+        .enumerate()
+        .map(move |(i, ch)| (i, previous.replace(ch), ch))
+}
+
+fn short_score_iter(
+    chars: impl Iterator<Item = (usize, Option<char>, char)>,
     first: char,
     second: Option<char>,
     cap: i32,
@@ -607,13 +648,12 @@ fn short_score_iter(
             }
     };
     let mut best = None;
-    let mut previous = None;
     if second == Some(first) {
         // Identical pattern characters share both the comparison and the
         // reward at each position. A folded pair like "aA" can have two
         // different case penalties. Extend before recording the new start.
         let mut prefix = PrefixScore::EMPTY;
-        for (pos, ch) in chars.enumerate() {
+        for (pos, previous, ch) in chars {
             if key(ch) == first_key {
                 let here = pos as i32;
                 let bonus = boundary_bonus(&config, previous, ch);
@@ -627,16 +667,13 @@ fn short_score_iter(
                 }
                 prefix.record(here, points + config.gap_extension + bonus, &config);
             }
-            previous = Some(ch);
         }
     } else if let Some(second) = second {
         let second_key = key(second);
         let mut prefix = PrefixScore::EMPTY;
-        for (pos, ch) in chars.enumerate() {
+        for (pos, previous, ch) in chars {
             let folded = key(ch);
-            // A miss can still define the next character's word boundary.
             if folded != first_key && folded != second_key {
-                previous = Some(ch);
                 continue;
             }
             let here = pos as i32;
@@ -656,10 +693,9 @@ fn short_score_iter(
                     &config,
                 );
             }
-            previous = Some(ch);
         }
     } else {
-        for ch in chars {
+        for (_, previous, ch) in chars {
             if key(ch) == first_key {
                 best = best.max(Some(
                     reward(ch, first)
@@ -671,7 +707,6 @@ fn short_score_iter(
                     break;
                 }
             }
-            previous = Some(ch);
         }
     }
     best.map(i64::from)
@@ -1165,6 +1200,45 @@ mod tests {
                         "{pattern:?} {text:?} {columns} {cutoff}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn sparse_letter_hits_keep_original_gap_and_boundary_scores() {
+        for pattern in ["w", "W", "ww", "WW", "wW", "rs", "界界"] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let smart = PickerQuery::smart_case(pattern, 65536);
+            let mut paths = Vec::new();
+            for n in [0, 1, 7, 15, 16, 31, 32, 63, 127, 255, 2040, 2048] {
+                let gap = "x".repeat(n);
+                for text in [
+                    format!("aW{gap}w/W"),
+                    format!("w{gap}_W-W"),
+                    format!("{gap}W"),
+                    format!("{gap}/ww"),
+                    format!("w{gap}界ww"),
+                    format!("w{gap}/Rs.rs"),
+                    format!("界{gap}界"),
+                ] {
+                    let expected = SkimMatcherV2::default()
+                        .ignore_case()
+                        .element_limit(4096)
+                        .fuzzy_match(&text, pattern);
+                    assert_eq!(vim.score(&text), expected, "{pattern} {n}");
+                    assert_eq!(
+                        smart.score(&text),
+                        SkimMatcherV2::default()
+                            .element_limit(2 * (65536 / pattern.chars().count()))
+                            .fuzzy_match(&text, pattern),
+                        "{pattern} {n}"
+                    );
+                    paths.push((text, expected));
+                }
+            }
+            let mut project = vim.project_scores();
+            for (text, expected) in &paths {
+                assert_eq!(project(text, true), *expected, "{pattern} {text}");
             }
         }
     }
