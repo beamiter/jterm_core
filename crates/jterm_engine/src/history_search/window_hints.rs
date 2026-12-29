@@ -368,6 +368,18 @@ impl Entry {
         let mut flags = [0u8; 256];
         let mut trigrams = [0u8; FILTER_BITS];
         self.coverage = Coverage::Full;
+        // If the first row repeats byte-for-byte, its bytes and two
+        // bytes of overlap cover every trigram, including the joins.
+        let width = usize::from(self.widths.0[0]);
+        if text[width..] == text[..text.len() - width] {
+            let prefix = &text[..width + MIN_QUERY - 1];
+            Self::mark_trigrams(&mut trigrams, prefix);
+            self.bits = Self::pack_bytes(&trigrams);
+            if INCLUDE_BYTES {
+                self.index_short_bytes(prefix);
+            }
+            return;
+        }
         // Widths are exact u8 counts here. Compact offsets let distinct
         // row lengths reuse separate slots when their suffix hashes collide.
         const _: () = assert!(SEARCH_ROWS * u8::MAX as usize <= u16::MAX as usize);

@@ -1268,6 +1268,36 @@ fn suffix_reuse_preserves_every_three_byte_word() {
 }
 
 #[test]
+fn periodic_rows_include_the_join_and_keep_non_periodic_tails() {
+    for width in 1..=u8::MAX {
+        let n = usize::from(width);
+        let row: Vec<u8> = (0..width).map(|b| b.wrapping_mul(47)).collect();
+        let mut text = row.repeat(SEARCH_ROWS);
+        let mut entry = Entry {
+            widths: RowWidths([width; SEARCH_ROWS]),
+            ..Entry::default()
+        };
+        for tweak in [None, Some(n - 1), Some(n), Some(text.len() - 1)] {
+            if let Some(i) = tweak {
+                text[i] ^= 1;
+            }
+            entry.index_rows::<false>(&text);
+            assert_eq!(entry.bits, scalar_trigrams(&text));
+            entry.index_short_bytes(&text);
+            let mut both = Entry {
+                widths: entry.widths,
+                ..Entry::default()
+            };
+            both.index_rows::<true>(&text);
+            assert_eq!(entry.bits, both.bits);
+            if let Some(i) = tweak {
+                text[i] ^= 1;
+            }
+        }
+    }
+}
+
+#[test]
 fn uncertain_widths_cannot_shift_the_search_window() {
     let hints = WindowHints::default();
     let miss = "not present here";
