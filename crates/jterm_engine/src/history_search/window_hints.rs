@@ -443,6 +443,7 @@ impl Entry {
         required: &QueryBytes,
         newer: &[u8],
         adjacent: Option<&Self>,
+        wraps: impl FnOnce() -> bool,
     ) -> bool {
         let missing = self.missing_literal(query, required)
             && adjacent.is_none_or(|b| {
@@ -460,8 +461,11 @@ impl Entry {
         }
         // Queries cannot contain a line break. At a soft boundary a match
         // can still use any nonempty prefix of the following window.
+        // A shifted end falls inside the second entry. Check its actual
+        // wrap flag only when a suffix could continue into the newer rows.
         (self.hard_end && adjacent.is_none())
             || !(1..=newer.len().min(query.len() - 1)).any(|len| query.ends_with(&newer[..len]))
+            || (adjacent.is_some() && !wraps())
     }
 }
 
@@ -483,9 +487,9 @@ impl WindowHints {
         end: u64,
         following: bool,
         cap: usize,
-        query: &str,
-        required: &QueryBytes,
+        (query, required): (&str, &QueryBytes),
         newer: &str,
+        wraps: impl FnOnce() -> bool,
     ) -> Option<usize> {
         let entries = self.0.try_lock().ok()?;
         let lookup = |end: u64| {
@@ -525,7 +529,7 @@ impl WindowHints {
             return None;
         }
         entry
-            .excludes_literal(query.as_bytes(), required, newer.as_bytes(), second)
+            .excludes_literal(query.as_bytes(), required, newer.as_bytes(), second, wraps)
             .then_some(bytes)
     }
 

@@ -497,6 +497,55 @@ fn log_series(smoke: bool, shared_prefix: bool) {
     assert_eq!(process_history_usage().retained_bytes, 0);
 }
 
+// A timestamped log starts each new line with '2'. A query ending in '2'
+// or '202' could straddle that boundary only if the line was soft-wrapped.
+// Compare the same probes with and without one new row between searches.
+fn rolling_log_series(smoke: bool) {
+    let rows = if smoke { 512 } else { 32_000 };
+    query_header();
+    for (corpus, append) in [("stable", false), ("rolling", true)] {
+        let mut t = Terminal::new(1, 120).unwrap();
+        t.set_history_row_limit(rows);
+        let feed = |t: &mut Terminal, i: usize| {
+            let id = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            t.feed(
+                format!(
+                    "2026-12-29T04:00:00Z INFO row={i:07} status=200 worker=1 trace={id:016x}\r\n"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        };
+        for i in 1..=rows {
+            feed(&mut t, i);
+        }
+        for (index, query) in [
+            "missing record",
+            "status=502",
+            "errno=2",
+            "status=202",
+            "request id=2",
+            "version=2",
+            "retry=2",
+            "status=503",
+            "errno=3",
+            "request id=3",
+            "row=0000132",
+            "status=200",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if append && index > 0 {
+                feed(&mut t, rows + index);
+            }
+            assert_eq!(t.history_rows(), rows);
+            time_query(&t, corpus, index, query);
+        }
+    }
+    assert_eq!(process_history_usage().retained_bytes, 0);
+}
+
 fn stream_line(corpus: &str, i: usize, rng: &mut u64) -> String {
     let label = format!("row={i:07} ");
     let row = match corpus {
@@ -862,6 +911,10 @@ fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
     if std::env::args().any(|argument| argument == "--retained-text") {
         retained_text(smoke);
+        return;
+    }
+    if std::env::args().any(|argument| argument == "--rolling-log-series") {
+        rolling_log_series(smoke);
         return;
     }
     let shared_prefix = std::env::args().any(|argument| argument == "--log-prefix-series");

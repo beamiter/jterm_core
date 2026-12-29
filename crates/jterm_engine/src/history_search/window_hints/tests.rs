@@ -9,7 +9,7 @@ impl Entry {
     }
 
     fn excludes(&self, query: &[u8], newer: &[u8], adjacent: Option<&Self>) -> bool {
-        self.excludes_literal(query, &QueryBytes::new(query), newer, adjacent)
+        self.excludes_literal(query, &QueryBytes::new(query), newer, adjacent, || true)
     }
 }
 
@@ -26,9 +26,9 @@ impl WindowHints {
             end,
             following,
             cap,
-            query,
-            &QueryBytes::new(query.as_bytes()),
+            (query, &QueryBytes::new(query.as_bytes())),
             newer,
+            || true,
         )
     }
 }
@@ -798,6 +798,64 @@ fn search_hints_do_not_reuse_evicted_or_cleared_coordinates() {
         .feed(b"abcdefghijklmno\r\n".repeat(128).as_slice())
         .unwrap();
     assert_eq!(compare(&terminal, "abcdefghijklmno", 8192), 128);
+}
+
+#[test]
+fn shifted_window_checks_its_actual_end_before_skipping_a_matching_prefix() {
+    for shift in [1, 21, SEARCH_ROWS - 1] {
+        for soft in [false, true] {
+            let mut t = Terminal::new(1, 16).unwrap();
+            t.set_history_row_limit(4 * SEARCH_ROWS);
+            // The shifted window ends inside a formerly indexed window.
+            // Only that boundary can be soft. Both cached ends are hard.
+            let boundary = 3 * SEARCH_ROWS + shift;
+            for i in 1..=4 * SEARCH_ROWS {
+                t.feed(b"2026 status=200!").unwrap();
+                if !soft || i != boundary {
+                    t.feed(b"\r\n").unwrap();
+                }
+            }
+            seed(&t);
+            t.feed(&b"2026 status=200!\r\n".repeat(shift)).unwrap();
+            assert_eq!(t.history_rows(), 4 * SEARCH_ROWS);
+            let query = "missing=2";
+            let mut cursor = HistorySearch::new(query.into(), 8192).unwrap();
+            assert!(matches!(
+                cursor.step(&t).unwrap(),
+                HistorySearchProgress::More
+            ));
+            let end = t.history_rows() - SEARCH_ROWS;
+            let (_, page) = t
+                .history_search_text(end - SEARCH_ROWS..end, true, 8192)
+                .unwrap();
+            assert!(cursor.newer_prefix.starts_with('2'));
+            let expected_bytes = page.len() + cursor.newer_prefix.len();
+            // No query suffix matches the following prefix. Even for a
+            // shifted window the cached evidence alone must suffice.
+            assert_eq!(
+                t.history_hints().excluded_window_bytes(
+                    t.history_extent().start + end as u64,
+                    true,
+                    8192,
+                    ("missing=3", &QueryBytes::new(b"missing=3")),
+                    &cursor.newer_prefix,
+                    || panic!("unnecessary archive lookup"),
+                ),
+                Some(page.len())
+            );
+            let skip = cursor.skip_absent(&t, t.history_extent().start, end, 8192);
+            if soft {
+                assert!(skip.is_none());
+            } else {
+                let (_, work) = skip.expect("a hard line break rules out the crossing");
+                assert_eq!(work.rows, SEARCH_ROWS);
+                assert_eq!(work.scan_bytes, expected_bytes);
+                assert_eq!(cursor.newer_prefix, &page[..query.len() - 1]);
+            }
+            assert_eq!(compare(&t, query, 8192), 0);
+            assert_eq!(compare(&t, "!2026", 8192), usize::from(soft));
+        }
+    }
 }
 
 #[test]

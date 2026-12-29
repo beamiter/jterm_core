@@ -557,6 +557,12 @@ impl Terminal {
         Ok(())
     }
 
+    /// A literal without control characters can span this boundary only
+    /// when the physical row continues on the next line.
+    pub(crate) fn history_row_wraps(&self, row: usize) -> bool {
+        self.history[row].is_wrapped
+    }
+
     /// Read an archive window without decoding its paint resources. Preserve
     /// the boundary to a following row when search will append a newer prefix.
     pub(crate) fn history_search_text_into(

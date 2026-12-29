@@ -357,9 +357,9 @@ impl HistorySearch {
             absolute_start + end as u64,
             following,
             max_bytes,
-            &self.query,
-            &self.query_bytes,
+            (&self.query, &self.query_bytes),
             &self.newer_prefix,
+            || terminal.history_row_wraps(end - 1),
         )?;
         let take = self.query.len() - 1;
         let revision = terminal.format_search_window::<true>(
