@@ -130,6 +130,83 @@ struct Term {
     negated: bool,
 }
 
+impl Term {
+    fn matches(&self, row: &WorkspaceRow, text: &RowText, body: Option<&DocumentText<'_>>) -> bool {
+        self.values.iter().any(|value| match self.field {
+            Field::Text => {
+                text.contains(value)
+                    || body.is_some_and(|body| body.lower().contains(value.as_str()))
+            }
+            Field::Body => body.is_some_and(|body| body.lower().contains(value.as_str())),
+            Field::Title => text.title.contains(value.as_str()),
+            Field::Project => match &self.absolute_project {
+                Some(path) => text
+                    .directory
+                    .as_ref()
+                    .is_some_and(|directory| directory.starts_with(path)),
+                None => text.cwd.contains(value.as_str()),
+            },
+            Field::Branch => text.branch.contains(value.as_str()),
+            Field::Id => text.id.contains(value.as_str()),
+            Field::Provider => {
+                text.provider == *value || (value == "open-code" && text.provider == "opencode")
+            }
+            Field::Kind => match value.as_str() {
+                "api" | "chat" => row.kind == ConversationKind::Api,
+                "cli" | "terminal" => row.kind == ConversationKind::Cli,
+                "task" | "native" => row.kind == ConversationKind::Task,
+                _ => false,
+            },
+            Field::Tag => text.tags.iter().any(|tag| tag == value),
+            Field::Status => matches_status(row, value),
+            Field::Runtime => {
+                runtime_state(value) == Some(row.runtime)
+                    || (row.facts.task_runtime.is_some()
+                        && task_query::runtime(value) == row.facts.task_runtime)
+            }
+            Field::Validation => {
+                row.facts.validation_status.is_some()
+                    && task_query::validation(value) == row.facts.validation_status
+            }
+            Field::Attention => {
+                if value == "none" {
+                    row.attention().is_none()
+                } else {
+                    attention(value).is_some_and(|value| row.attention() == Some(value))
+                }
+            }
+            Field::Is => match value.as_str() {
+                "live" | "running" => row.runtime.is_live(),
+                "pinned" => row.pinned,
+                "archived" => row.archived,
+                "attention" | "needs-you" => row.attention().is_some(),
+                "interrupted" => row.facts.interrupted,
+                "preparing" => row.facts.preparing || row.runtime == RuntimeState::Starting,
+                "agent-stream" => row.facts.agent_stream,
+                "validation-running" => {
+                    row.facts.validation_status == Some(TaskValidationStatus::Running)
+                }
+                "not-started" => row.facts.task_status == Some(TaskStatus::Created),
+                "review" => row.facts.task_status == Some(TaskStatus::ReadyForReview),
+                "finished" => {
+                    matches!(
+                        row.facts.task_status,
+                        Some(TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled)
+                    ) || matches!(
+                        row.facts.api_state,
+                        Some(
+                            super::ApiState::Completed
+                                | super::ApiState::Cancelled
+                                | super::ApiState::Failed
+                        )
+                    ) || row.runtime == RuntimeState::Exited
+                }
+                _ => false,
+            },
+        })
+    }
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct WorkspaceQuery {
     terms: Vec<Term>,
@@ -250,89 +327,33 @@ impl WorkspaceQuery {
         self.terms.is_empty()
     }
 
+    /// Resolve predicates that are constant across one conversation. A free
+    /// term absent from metadata is now a body constraint, even when negated.
+    /// Keep the original query for excerpt priorities.
+    pub(super) fn for_conversation(&self, row: &WorkspaceRow, text: &RowText) -> Option<Self> {
+        let mut terms = Vec::new();
+        for term in &self.terms {
+            let in_metadata = term.matches(row, text, None);
+            if term.field == Field::Body || (term.field == Field::Text && !in_metadata) {
+                let mut body = term.clone();
+                body.field = Field::Body;
+                terms.push(body);
+            } else if in_metadata == term.negated {
+                return None;
+            }
+        }
+        Some(Self { terms })
+    }
+
     pub(super) fn matches_text(
         &self,
         row: &WorkspaceRow,
         text: &RowText,
         body: Option<&DocumentText<'_>>,
     ) -> bool {
-        self.terms.iter().all(|term| {
-            let matched = term.values.iter().any(|value| match term.field {
-                Field::Text => {
-                    text.contains(value)
-                        || body.is_some_and(|body| body.lower().contains(value.as_str()))
-                }
-                Field::Body => body.is_some_and(|body| body.lower().contains(value.as_str())),
-                Field::Title => text.title.contains(value.as_str()),
-                Field::Project => match &term.absolute_project {
-                    Some(path) => text
-                        .directory
-                        .as_ref()
-                        .is_some_and(|directory| directory.starts_with(path)),
-                    None => text.cwd.contains(value.as_str()),
-                },
-                Field::Branch => text.branch.contains(value.as_str()),
-                Field::Id => text.id.contains(value.as_str()),
-                Field::Provider => {
-                    text.provider == *value || (value == "open-code" && text.provider == "opencode")
-                }
-                Field::Kind => match value.as_str() {
-                    "api" | "chat" => row.kind == ConversationKind::Api,
-                    "cli" | "terminal" => row.kind == ConversationKind::Cli,
-                    "task" | "native" => row.kind == ConversationKind::Task,
-                    _ => false,
-                },
-                Field::Tag => text.tags.iter().any(|tag| tag == value),
-                Field::Status => matches_status(row, value),
-                Field::Runtime => {
-                    runtime_state(value) == Some(row.runtime)
-                        || (row.facts.task_runtime.is_some()
-                            && task_query::runtime(value) == row.facts.task_runtime)
-                }
-                Field::Validation => {
-                    row.facts.validation_status.is_some()
-                        && task_query::validation(value) == row.facts.validation_status
-                }
-                Field::Attention => {
-                    if value == "none" {
-                        row.attention().is_none()
-                    } else {
-                        attention(value).is_some_and(|value| row.attention() == Some(value))
-                    }
-                }
-                Field::Is => match value.as_str() {
-                    "live" | "running" => row.runtime.is_live(),
-                    "pinned" => row.pinned,
-                    "archived" => row.archived,
-                    "attention" | "needs-you" => row.attention().is_some(),
-                    "interrupted" => row.facts.interrupted,
-                    "preparing" => row.facts.preparing || row.runtime == RuntimeState::Starting,
-                    "agent-stream" => row.facts.agent_stream,
-                    "validation-running" => {
-                        row.facts.validation_status == Some(TaskValidationStatus::Running)
-                    }
-                    "not-started" => row.facts.task_status == Some(TaskStatus::Created),
-                    "review" => row.facts.task_status == Some(TaskStatus::ReadyForReview),
-                    "finished" => {
-                        matches!(
-                            row.facts.task_status,
-                            Some(
-                                TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Cancelled
-                            )
-                        ) || matches!(
-                            row.facts.api_state,
-                            Some(
-                                super::ApiState::Completed
-                                    | super::ApiState::Cancelled
-                                    | super::ApiState::Failed
-                            )
-                        ) || row.runtime == RuntimeState::Exited
-                    }
-                    _ => false,
-                },
-            });
-            matched != term.negated
-        })
+        self.terms
+            .iter()
+            .all(|term| term.matches(row, text, body) != term.negated)
     }
 
     fn score(&self, text: &RowText) -> u64 {
@@ -642,6 +663,51 @@ mod tests {
         assert!(WorkspaceQuery::parse("body:零复制")
             .unwrap()
             .matches_document(&value, "零复制"));
+    }
+
+    #[test]
+    fn conversation_filter_matches_full_predicate_for_mixed_terms() {
+        let row = row("one", "Renderer redesign", "/work/repo");
+        let text = RowText::new(&row);
+        let clauses = [
+            "",
+            "renderer",
+            "中文",
+            "-renderer",
+            "-panic",
+            "body:renderer",
+            "-body:renderer",
+            "content:零复制",
+            "provider:codex,claude",
+            "project:/work",
+            "project:/other",
+            "-tag:review",
+            "status:waiting",
+            "is:live",
+            "-is:live",
+            "branch:sidebar",
+            "title:redesign",
+            "kind:cli",
+            "skİ",
+            r#""two words""#,
+        ];
+        for left in clauses {
+            for right in clauses {
+                let query = WorkspaceQuery::parse(&format!("{left} {right}")).unwrap();
+                let residual = query.for_conversation(&row, &text);
+                for body in ["", "Renderer", "零复制 panic", "SKİ two words", "中文"] {
+                    let actual = residual.as_ref().is_some_and(|filter| {
+                        assert!(filter.terms.iter().all(|term| term.field == Field::Body));
+                        filter.matches_text(&row, &text, Some(&DocumentText::new(body)))
+                    });
+                    assert_eq!(
+                        actual,
+                        query.matches_document(&row, body),
+                        "{left} {right}: {body}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

@@ -142,10 +142,18 @@ against each candidate, including exclusions, short terms and Unicode matches
 that the trigram index cannot narrow safely.
 
 Set `WorkspaceSearchRequest.conversation` to restrict results to one
-conversation. Each page checks free terms against that conversation's current
-metadata, even if indexing is pending. All remaining usable fragments join the
-body search in a single FTS5 query within the conversation's document ID range.
-The exact conversation ID is still checked for interleaved documents.
+conversation. Each page evaluates metadata filters and free terms once
+against that conversation's current state, even if indexing is pending.
+A failed title filter or an excluded word in the title rules out the whole
+conversation. In that case the page returns coverage with no continuation
+cursor. Free terms absent from metadata become body constraints, including
+exclusions. Positive indexable fragments share a single FTS5 query within
+the conversation's document ID range. The scan checks the exact conversation
+ID for interleaved documents without loading the same row JSON again.
+
+Both scoped and cross-conversation searches reject stored rows whose embedded
+identity disagrees with their catalog key. This keeps evidence attached to
+the conversation that owns the document.
 
 Keep the same scope and query when passing `next_before` as `before`, even
 after a page with no hits. The cursor limits document IDs. Newer metadata

@@ -35,29 +35,25 @@ fn fts_phrase(term: &str) -> Option<String> {
 
 // Positive body terms must occur in this document. Free terms may each
 // occur in the document or its metadata, including across different fields.
-fn candidate_sql(query: &WorkspaceQuery, scope: Option<&RowText>) -> (String, Vec<String>) {
+fn candidate_sql(query: &WorkspaceQuery, scoped: bool) -> (String, Vec<String>) {
     let mut bindings = Vec::new();
     let mut body: Vec<_> = query.body_terms().filter_map(fts_phrase).collect();
-    // In one conversation the same projected metadata applies to every
-    // document, even when its FTS backfill is pending. Remaining free terms
-    // must occur in the body. Use a single MATCH without global IN sets.
-    let mut plain = Vec::new();
-    for term in query.plain_terms() {
-        if scope.is_some_and(|text| text.contains(term)) {
-            continue;
-        }
-        if let Some(phrase) = fts_phrase(term).filter(|phrase| !body.contains(phrase)) {
-            if scope.is_some() {
-                body.push(phrase);
-            } else {
-                plain.push(phrase);
-            }
-        }
-    }
+    body.sort_unstable();
+    body.dedup();
+    let mut plain: Vec<_> = query
+        .plain_terms()
+        .into_iter()
+        .filter_map(fts_phrase)
+        .filter(|phrase| !body.contains(phrase))
+        .collect();
     let mut sql = String::from(
         "SELECT d.document_id,d.event_id,d.revision,d.source,d.message_sequence,
-                d.body,d.truncated,c.row_json,d.conversation_id FROM ",
+                d.body,d.truncated",
     );
+    if !scoped {
+        sql.push_str(",c.row_json,d.conversation_id");
+    }
+    sql.push_str(" FROM ");
     if body.is_empty() {
         sql.push_str("workspace_text d");
     } else {
@@ -67,9 +63,10 @@ fn candidate_sql(query: &WorkspaceQuery, scope: Option<&RowText>) -> (String, Ve
             "workspace_text_fts CROSS JOIN workspace_text d ON d.document_id=workspace_text_fts.rowid",
         );
     }
-    sql.push_str(" JOIN conversations c ON c.id=d.conversation_id");
-    if scope.is_some() {
-        sql.push_str(" AND d.conversation_id=?2");
+    // A scoped scan already has the projected row. Do not copy its JSON
+    // through SQLite once per candidate.
+    if !scoped {
+        sql.push_str(" JOIN conversations c ON c.id=d.conversation_id");
     }
     let order = if body.is_empty() {
         sql.push_str(" WHERE d.document_id<?1");
@@ -77,7 +74,7 @@ fn candidate_sql(query: &WorkspaceQuery, scope: Option<&RowText>) -> (String, Ve
     } else {
         bindings.push(body.join(" AND "));
         sql.push_str(" WHERE workspace_text_fts MATCH ?4");
-        if scope.is_some() {
+        if scoped {
             // Use workspace_text_conversation to skip unrelated prefixes
             // and tails. Interleaved rows still require the exact ID check.
             sql.push_str(
@@ -92,6 +89,9 @@ fn candidate_sql(query: &WorkspaceQuery, scope: Option<&RowText>) -> (String, Ve
         " ORDER BY workspace_text_fts.rowid DESC LIMIT ?3"
     };
 
+    if scoped {
+        sql.push_str(" AND d.conversation_id=?2");
+    }
     if !plain.is_empty() {
         // Prefer longer fragments as a selectivity heuristic. Never push
         // the page cursor into the metadata lookup: a newer metadata record
@@ -555,6 +555,10 @@ impl Store {
         // All catalog projections select the stored ID and row JSON first.
         let id = record.get_ref(0).map_err(err)?.as_str().map_err(err)?;
         let json = record.get_ref(1).map_err(err)?.as_str().map_err(err)?;
+        Self::decode_row(id, json)
+    }
+
+    pub(super) fn decode_row(id: &str, json: &str) -> Result<WorkspaceRow, String> {
         let row: WorkspaceRow = serde_json::from_str(json).map_err(err)?;
         if row.id.0 != id {
             return Err("Catalog row belongs to another workspace conversation".into());
@@ -643,21 +647,30 @@ impl Store {
             let text = RowText::new(&row);
             Ok((row, text))
         };
-        // Reuse a projection across one run of documents on this page.
-        // For a scoped query also use it to plan the candidate scan.
-        let mut cached = if let Some(id) = &request.conversation {
+        let include_archived = request.include_archived || query.includes_archived();
+        let empty_page = || {
+            Ok(WorkspaceSearchPage {
+                coverage: self.search_coverage()?,
+                ..Default::default()
+            })
+        };
+        let scope = if let Some(id) = &request.conversation {
             let Some(row) = self.row(id)? else {
-                return Ok(WorkspaceSearchPage {
-                    hits: Vec::new(),
-                    next_before: None,
-                    coverage: self.search_coverage()?,
-                });
+                return empty_page();
             };
-            Some(hydrate(row)?)
+            let (row, text) = hydrate(row)?;
+            if row.archived && !include_archived {
+                return empty_page();
+            }
+            let Some(residual) = query.for_conversation(&row, &text) else {
+                return empty_page();
+            };
+            Some((row, text, residual))
         } else {
             None
         };
-        let (sql, fts) = candidate_sql(&query, cached.as_ref().map(|(_, text)| text));
+        let filter = scope.as_ref().map_or(&query, |(_, _, residual)| residual);
+        let (sql, fts) = candidate_sql(filter, scope.is_some());
         let mut statement = self.db.prepare_cached(&sql).map_err(err)?;
         statement.raw_bind_parameter(1, cursor).map_err(err)?;
         if let Some(id) = &request.conversation {
@@ -676,7 +689,7 @@ impl Store {
         let mut last_scanned = None;
         let mut next_before = None;
         let mut scanned = 0;
-        let include_archived = request.include_archived || query.includes_archived();
+        let mut cached: Option<(WorkspaceRow, RowText)> = None;
         while let Some(value) = values.next().map_err(err)? {
             if scanned >= SEARCH_SCAN_LIMIT || hits.len() >= limit {
                 next_before = last_scanned;
@@ -686,20 +699,25 @@ impl Store {
             last_scanned = Some(document_id as u64);
             scanned += 1;
             let column = |index: usize| value.get_ref(index).map_err(err)?.as_str().map_err(err);
-            let id = column(8)?;
-            let (row, text) = match &cached {
-                Some((row, text)) if row.id.0 == id => (row, text),
-                _ => {
-                    let row = serde_json::from_str(column(7)?).map_err(err)?;
-                    let (row, text) = cached.insert(hydrate(row)?);
-                    (&*row, &*text)
+            let (row, text) = if let Some((row, text, _)) = &scope {
+                (row, text)
+            } else {
+                let id = column(8)?;
+                let (row, text) = match &cached {
+                    Some((row, text)) if row.id.0 == id => (row, text),
+                    _ => {
+                        let row = Self::decode_row(id, column(7)?)?;
+                        let (row, text) = cached.insert(hydrate(row)?);
+                        (&*row, &*text)
+                    }
+                };
+                if row.archived && !include_archived {
+                    continue;
                 }
+                (row, text)
             };
-            if row.archived && !include_archived {
-                continue;
-            }
             let body = DocumentText::new(column(5)?);
-            if !query.matches_text(row, text, Some(&body)) {
+            if !filter.matches_text(row, text, Some(&body)) {
                 continue;
             }
             let sequence: Option<i64> = value.get(4).map_err(err)?;
@@ -1306,8 +1324,124 @@ mod tests {
             assert_eq!(next.hits[0].anchor.event_id, "external:old");
             assert!(next.next_before.is_none());
         }
+        for query in [
+            "title:missing body:needle",
+            "-orchard",
+            "kind:cli",
+            "is:live",
+        ] {
+            let page = store
+                .search(&WorkspaceSearchRequest {
+                    conversation: Some(id.clone()),
+                    query: query.into(),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert!(page.hits.is_empty());
+            // No later document can change this metadata decision.
+            assert_eq!(page.next_before, None, "{query}");
+            assert_eq!(page.coverage.conversations, 2);
+        }
         drop(store);
         let _ = std::fs::remove_dir_all(paths.state);
+    }
+
+    #[test]
+    fn scoped_snippets_keep_the_original_free_and_body_priorities() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "orchard");
+        let text = format!("orchard {} plum {} pear", "a".repeat(400), "b".repeat(400));
+        store
+            .index_external_text(vec![document(&id, "fruit", "1", &text)])
+            .unwrap();
+        for (query, expected) in [
+            ("orchard plum", "orchard"),
+            ("orchard plum body:pear", "pear"),
+        ] {
+            let page = store
+                .search(&WorkspaceSearchRequest {
+                    query: query.into(),
+                    conversation: Some(id.clone()),
+                    ..Default::default()
+                })
+                .unwrap();
+            assert_eq!(page.hits.len(), 1);
+            assert!(page.hits[0].snippet.contains(expected));
+        }
+        drop(store);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn search_rejects_documents_attributed_to_another_stored_identity() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "original");
+        let other = chat(&mut store, "other");
+        store.advance_search_index().unwrap();
+        // Corrupt only the embedded identity so metadata backfill is idle.
+        store
+            .db
+            .execute(
+                "UPDATE conversations SET row_json=json_set(row_json,'$.id',?2) WHERE id=?1",
+                params![id.0, other.0],
+            )
+            .unwrap();
+        for conversation in [None, Some(id)] {
+            let result = store.search(&WorkspaceSearchRequest {
+                query: "body:original".into(),
+                conversation,
+                ..Default::default()
+            });
+            assert!(result
+                .unwrap_err()
+                .contains("another workspace conversation"));
+        }
+        drop(store);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    #[ignore = "SQLite scoped document search over one full scan page"]
+    fn scoped_search_benchmark() {
+        let (mut store, paths) = fixture();
+        let id = chat(&mut store, "orchard graphics compiler");
+        store.advance_search_index().unwrap();
+        store.db.execute(
+            r#"WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<?1)
+               INSERT INTO workspace_text(conversation_id,event_id,revision,source,body)
+               SELECT ?2,'external:'||i,'1','"ImportedHistory"',printf('build log for package %08d',i)
+               FROM n"#,
+            params![SEARCH_SCAN_LIMIT, id.0],
+        ).unwrap();
+        for (query, expected) in [
+            ("orchard graphics compiler kind:api zz", 0),
+            ("title:missing body:build", 0),
+            ("-orchard", 0),
+            ("body:zz", 0),
+            ("body:package", 100),
+            ("body:missing", 0),
+        ] {
+            let request = WorkspaceSearchRequest {
+                conversation: Some(id.clone()),
+                limit: 100,
+                query: query.into(),
+                ..Default::default()
+            };
+            let mut times = Vec::new();
+            for round in 0..=21 {
+                let start = std::time::Instant::now();
+                let page = store.search(&request).unwrap();
+                let elapsed = start.elapsed();
+                assert_eq!(page.hits.len(), expected);
+                if round > 0 {
+                    times.push(elapsed.as_nanos());
+                }
+            }
+            times.sort_unstable();
+            println!("{query}: median {} ns", times[times.len() / 2]);
+        }
+        drop(store);
+        std::fs::remove_dir_all(paths.state).unwrap();
     }
 
     #[test]
@@ -1427,10 +1561,10 @@ mod tests {
         let terms: Vec<_> = (0..64).map(|i| format!("word{i:02}")).collect();
         let query = terms.join(" ");
         let parsed = WorkspaceQuery::parse(&query).unwrap();
-        let (_, bindings) = candidate_sql(&parsed, None);
+        let (_, bindings) = candidate_sql(&parsed, false);
         assert_eq!(bindings.len(), FREE_PHRASE_LIMIT);
         let duplicate = WorkspaceQuery::parse("word word body:word body:phrase").unwrap();
-        assert_eq!(candidate_sql(&duplicate, None).1.len(), 1);
+        assert_eq!(candidate_sql(&duplicate, false).1.len(), 1);
         store
             .index_external_text(vec![
                 document(&id, "full", "1", &query),

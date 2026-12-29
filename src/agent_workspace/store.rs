@@ -260,7 +260,7 @@ impl Store {
             .query_row([&id.0], |r| r.get::<_, String>(0))
             .optional()
             .map_err(err)?
-            .map(|s| serde_json::from_str(&s).map_err(err))
+            .map(|s| Self::decode_row(&id.0, &s))
             .transpose()
     }
 
