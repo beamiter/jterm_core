@@ -58,3 +58,46 @@ pub(super) unsafe fn collect(text: &[u8]) -> [u64; super::BYTE_WORDS] {
         seen
     }
 }
+
+/// # Safety
+/// The CPU must support AVX2.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
+    let mut bits = [0; super::FIELD_BYTES];
+    if text.len() < 7 {
+        return bits;
+    }
+    let mut mark = |i: usize| {
+        let (index, bit) = super::field_position(&text[i..i + 7]);
+        bits[usize::from(index)] |= bit;
+    };
+    // Only complete words are eligible. Offset zero in this middle
+    // slice is the separator of the seven-byte word starting at zero.
+    let mut offset = 0;
+    let mut blocks = text[3..text.len() - 3].chunks_exact(32);
+    for block in blocks.by_ref() {
+        // SAFETY: Each complete chunk contains exactly 32 readable bytes.
+        let bytes = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
+        let mask = _mm256_or_si256(
+            _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'=' as i8)),
+            _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b':' as i8)),
+        );
+        let mut fields = _mm256_movemask_epi8(mask) as u32;
+        // Long runs of punctuation are expensive to hash and unlikely
+        // to help. Discard any partial index so every probe still passes.
+        if fields.count_ones() > 8 {
+            return [u8::MAX; super::FIELD_BYTES];
+        }
+        while fields != 0 {
+            mark(offset + fields.trailing_zeros() as usize);
+            fields &= fields - 1;
+        }
+        offset += 32;
+    }
+    for (i, &byte) in blocks.remainder().iter().enumerate() {
+        if matches!(byte, b'=' | b':') {
+            mark(offset + i);
+        }
+    }
+    bits
+}

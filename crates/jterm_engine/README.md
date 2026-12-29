@@ -156,6 +156,11 @@ queries. Appends can move a search boundary inside a cached window.
 If a query ends with the first bytes of the next row, the engine
 checks the actual wrap flag before decoding the window.
 A hard line break rules out a match spanning those rows.
+On x86-64 with AVX2, large uniform windows can also store a
+[field index](../../docs/benchmarks/search-media-20261227/round-18.md#log-fields)
+in the unused part of the row width table. It checks three bytes on
+either side of `=` and `:`. This adds work on the first search and
+can reduce later scans for values such as `status=502`.
 
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement

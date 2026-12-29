@@ -14,6 +14,11 @@ const WORDS: usize = 16;
 const BYTE_WORDS: usize = 256 / u64::BITS as usize;
 const FILTER_BITS: usize = WORDS * u64::BITS as usize;
 const SUFFIX_BYTES: usize = 16;
+// Uniform rows need two tag bytes and a byte set. The remaining 30
+// bytes can store fifteen independent 16-bit sets for key/value pairs.
+const FIELD_START: usize = 2 + 8 * BYTE_WORDS;
+const FIELD_BYTES: usize = SEARCH_ROWS - FIELD_START;
+const _: () = assert!(FIELD_BYTES >= 2 && FIELD_BYTES & 1 == 0 && FIELD_BYTES <= u8::MAX as usize);
 // Full coverage includes one Han scalar or a three-letter query. For
 // sampled windows keep four-byte words to avoid saturating the filter.
 pub(super) const MIN_QUERY: usize = 3;
@@ -22,7 +27,10 @@ pub(super) const INDEXED_ROWS: usize = SEARCH_ROWS * SLOTS;
 
 // A shared log prefix can be much longer than eight bytes. Check the whole
 // literal without walking it again for each window or retaining it in the index.
-pub(super) struct QueryBytes([u64; BYTE_WORDS]);
+pub(super) struct QueryBytes {
+    bits: [u64; BYTE_WORDS],
+    field: Option<(u8, u8)>,
+}
 
 impl QueryBytes {
     pub(super) fn new(query: &[u8]) -> Self {
@@ -30,12 +38,32 @@ impl QueryBytes {
         for &byte in query {
             required[usize::from(byte / 64)] |= 1u64 << (byte % 64);
         }
-        Self(required)
+        // Probe one field per window, even when the query contains many.
+        let field = query
+            .windows(7)
+            .find(|word| matches!(word[3], b'=' | b':'))
+            .map(field_position);
+        Self {
+            bits: required,
+            field,
+        }
     }
 
     fn non_ascii(&self) -> bool {
-        self.0[2] | self.0[3] != 0
+        self.bits[2] | self.bits[3] != 0
     }
+}
+
+// Disjoint four-byte samples can miss a differing last byte. Also index
+// three bytes on either side of ':' and '=' at every alignment. Hash the
+// key suffix first so diverse values fill only their own bucket. Aliases
+// can only trigger a regular scan, including inside UTF-8 sequences.
+fn field_position(word: &[u8]) -> (u8, u8) {
+    let key = u32::from_le_bytes(word[..4].try_into().unwrap());
+    let value = u32::from_le_bytes(word[3..].try_into().unwrap());
+    let bucket = Entry::word_index(key) * (FIELD_BYTES / 2) / FILTER_BITS;
+    let bit = Entry::word_index(value) * 16 / FILTER_BITS;
+    ((2 * bucket + bit / 8) as u8, 1 << (bit % 8))
 }
 
 // A shifted range may straddle adjacent visits. Count the exact bytes
@@ -72,26 +100,42 @@ impl RowWidths {
     }
 
     fn store_if_uniform(&mut self, collect: impl FnOnce() -> [u64; BYTE_WORDS]) -> bool {
-        const _: () = assert!(SEARCH_ROWS >= 2 + BYTE_WORDS * 8);
         if !self.shiftable() || !self.0.iter().all(|&n| n == self.0[0]) {
             return false;
         }
         self.0[1] = 0;
-        for (dst, word) in self.0[2..].chunks_exact_mut(8).zip(collect()) {
+        // Without a field index every possible field must stay eligible.
+        self.0[FIELD_START..].fill(u8::MAX);
+        for (dst, word) in self.0[2..FIELD_START].chunks_exact_mut(8).zip(collect()) {
             dst.copy_from_slice(&word.to_le_bytes());
         }
         true
     }
 
-    fn missing_byte(&self, required: &QueryBytes) -> bool {
-        self.packed()
-            && self.0[2..]
-                .chunks_exact(8)
-                .zip(required.0)
-                .any(|(bytes, mask)| {
-                    let seen = u64::from_le_bytes(bytes.try_into().unwrap());
-                    mask & !seen != 0
-                })
+    // Both separators are in the first word of the packed byte set.
+    // Skip the second pass entirely on plain text without either byte.
+    #[cfg(target_arch = "x86_64")]
+    fn has_separator(&self) -> bool {
+        let seen = u64::from_le_bytes(self.0[2..10].try_into().unwrap());
+        seen & ((1 << b'=') | (1 << b':')) != 0
+    }
+
+    fn missing_byte_or_field(&self, required: &QueryBytes) -> bool {
+        if !self.packed() {
+            return false;
+        }
+        if let Some((index, bit)) = required.field {
+            if self.0[FIELD_START + usize::from(index)] & bit == 0 {
+                return true;
+            }
+        }
+        self.0[2..FIELD_START]
+            .chunks_exact(8)
+            .zip(required.bits)
+            .any(|(bytes, mask)| {
+                let seen = u64::from_le_bytes(bytes.try_into().unwrap());
+                mask & !seen != 0
+            })
     }
 
     fn prefix(&self, count: usize) -> usize {
@@ -404,14 +448,14 @@ impl Entry {
         if self.coverage == Coverage::SampledAscii && required.non_ascii() {
             return true;
         }
-        if self.widths.missing_byte(required) {
+        if self.widths.missing_byte_or_field(required) {
             return true;
         }
         if self.coverage.has_bytes()
             && self
                 .bits
                 .iter()
-                .zip(required.0)
+                .zip(required.bits)
                 .any(|(&seen, mask)| mask & !seen != 0)
         {
             return true;
@@ -595,6 +639,17 @@ impl WindowHints {
                     entry
                         .widths
                         .store_if_uniform(|| Entry::collect_bytes(text.as_bytes()));
+                }
+                #[cfg(target_arch = "x86_64")]
+                if entry.widths.packed()
+                    && text.len() >= FILTER_BITS * SAMPLE_BYTES
+                    && entry.widths.has_separator()
+                    && is_x86_feature_detected!("avx2")
+                {
+                    // SAFETY: the host supports AVX2, and the window has
+                    // enough bytes for complete seven-byte fields.
+                    let fields = unsafe { byte_set_avx2::field_words(text.as_bytes()) };
+                    entry.widths.0[FIELD_START..].copy_from_slice(&fields);
                 }
                 *slot = entry;
             }

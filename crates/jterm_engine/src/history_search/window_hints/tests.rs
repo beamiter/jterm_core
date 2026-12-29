@@ -279,6 +279,91 @@ fn uniform_windows_keep_the_full_word_index_and_shifted_byte_charges() {
 }
 
 #[test]
+fn packed_fields_are_optional_and_cannot_rule_out_soft_wraps() {
+    let mut entry = Entry {
+        widths: RowWidths([80; SEARCH_ROWS]),
+        bits: [u64::MAX; WORDS],
+        coverage: Coverage::Full,
+        ..Entry::default()
+    };
+    assert!(entry.widths.store_if_uniform(|| [u64::MAX; BYTE_WORDS]));
+    // Without a field index, every possible word passes.
+    assert!(!entry.missing(b"abc=123"));
+    assert!(!entry.missing("名:值".as_bytes()));
+    entry.widths.0[FIELD_START..].fill(0);
+    assert!(entry.missing(b"abc=123"));
+    assert!(entry.missing("名:值".as_bytes()));
+    for query in ["ab=123", "abc=12", "abc+123"] {
+        assert!(!entry.missing(query.as_bytes()));
+    }
+    assert!(!entry.excludes(b"abc=123", b"123", None));
+    assert!(entry.excludes(b"abc=123", b"456", None));
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn field_words_match_scalar_at_every_lane_and_tail() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    let text: Vec<_> = (0..160)
+        .map(|i| match i % 11 {
+            0 => b'=',
+            5 => b':',
+            _ => 128 + (i % 127) as u8,
+        })
+        .collect();
+    for start in 0..32 {
+        for len in 0..=128 {
+            let text = &text[start..start + len];
+            let mut expected = [0; FIELD_BYTES];
+            for word in text.windows(7) {
+                if matches!(word[3], b'=' | b':') {
+                    let (index, bit) = field_position(word);
+                    expected[usize::from(index)] |= bit;
+                }
+            }
+            // SAFETY: the host supports AVX2.
+            let actual = unsafe { byte_set_avx2::field_words(text) };
+            assert_eq!(actual, expected, "offset {start}, len {len}");
+        }
+    }
+    // A dense block after a sparse one must discard the partial index.
+    let dense = [b"abc=123 ".repeat(5), vec![b':'; 64]].concat();
+    // SAFETY: the host supports AVX2.
+    let actual = unsafe { byte_set_avx2::field_words(&dense) };
+    assert_eq!(actual, [u8::MAX; FIELD_BYTES]);
+}
+
+#[test]
+fn packed_fields_preserve_every_match_across_upgrades_and_refinement() {
+    let text: String = (0..SEARCH_ROWS)
+        .map(|i| format!("request_key=123 region:WST user={i:048x}\n"))
+        .collect();
+    let widths = RowWidths([(text.len() / SEARCH_ROWS) as u8; SEARCH_ROWS]);
+    let end = SEARCH_ROWS as u64;
+    for short_first in [false, true] {
+        let hints = WindowHints::default();
+        let (page, slot) = WindowHints::slot(end);
+        if short_first {
+            hints.remember(end, true, &text, widths, 1);
+        }
+        for _ in 0..2 {
+            hints.remember(end, true, &text, widths, 16);
+            let entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+            assert!(entry.widths.packed());
+            #[cfg(target_arch = "x86_64")]
+            if is_x86_feature_detected!("avx2") {
+                assert!(entry.widths.0[FIELD_START..].iter().any(|&b| b != u8::MAX));
+            }
+            for query in text.as_bytes().windows(20) {
+                assert!(!entry.missing(query));
+            }
+        }
+    }
+}
+
+#[test]
 fn incomplete_or_variable_widths_cannot_alias_the_packed_table() {
     let text = "a".repeat(64 * SEARCH_ROWS);
     for row in 0..SEARCH_ROWS {
