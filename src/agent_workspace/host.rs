@@ -190,7 +190,9 @@ pub(super) enum Control {
         cols: u16,
         rows: u16,
         generation: Option<u32>,
-        project: Option<super::project_working_set::ProjectAttachmentAdmission>,
+        // Only a project attach needs this record. Keep it out of
+        // every slot in the shared input and viewport queue.
+        project: Option<Box<super::project_working_set::ProjectAttachmentAdmission>>,
         ack: Sender<Result<(), String>>,
     },
     Input {
@@ -971,7 +973,7 @@ fn attach_with_project(
             cols,
             rows,
             generation,
-            project,
+            project: project.map(Box::new),
             ack,
         })
         .is_err()
