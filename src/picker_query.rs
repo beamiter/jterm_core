@@ -276,12 +276,12 @@ impl<'a> PickerQuery<'a> {
                 // suffix (e.g. worker_19999) never enter the matrix.
                 let mut tail = &candidate.as_bytes()[1..];
                 for &byte in &self.pattern.as_bytes()[1..] {
-                    let offset = if tail.first() == Some(&byte) {
-                        0
+                    let (&next, rest) = tail.split_first()?;
+                    tail = if next == byte {
+                        rest
                     } else {
-                        self.find_ascii(tail, byte)?
+                        &tail[self.find_ascii(tail, byte)? + 1..]
                     };
-                    tail = &tail[offset + 1..];
                 }
             }
             _ => {
