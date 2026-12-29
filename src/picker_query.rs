@@ -222,8 +222,8 @@ impl<'a> PickerQuery<'a> {
         if self.pattern.len() > text.len() {
             return None;
         }
-        // Reject obvious misses on borrowed UTF-8. Limit the probe so a
-        // long pasted pattern does not require a second complete scan.
+        // Reject obvious misses on borrowed UTF-8. Keep the probe bounded
+        // even for long pasted patterns.
         let mut chars = self.pattern.chars();
         let first = chars.next()?;
         let start = self.find(text, first)?;
@@ -271,9 +271,11 @@ impl<'a> PickerQuery<'a> {
                     && candidate.len() <= 128 => {}
             // Only an ASCII pattern has one byte per indexed scalar.
             MatrixScoring::Indexed(positions) if positions.len == self.pattern.len() => {
-                // ASCII bytes cannot occur inside multibyte characters.
+                // An indexed ASCII pattern has at most 16 bytes. Check all
+                // of them before scoring so common prefixes with a missing
+                // suffix (e.g. worker_19999) never enter the matrix.
                 let mut tail = &candidate.as_bytes()[1..];
-                for &byte in self.pattern.as_bytes()[1..].iter().take(7) {
+                for &byte in &self.pattern.as_bytes()[1..] {
                     let offset = if tail.first() == Some(&byte) {
                         0
                     } else {
@@ -906,6 +908,37 @@ mod tests {
                     workflow.score(input),
                     full.fuzzy_match(input, pattern),
                     "{pattern} {input}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn indexed_ascii_suffixes_agree_with_skim_after_shared_prefixes() {
+        for len in 8..=MAX_INDEXED_CHARS + 1 {
+            let pattern = &"worker_19A9999.rs"[..len];
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            let suffix = &pattern[8..];
+            for path in [
+                format!("worker_1界{suffix}"),
+                format!("WORKER_1/{}", suffix.to_ascii_lowercase()),
+                format!("worker_1/{}", suffix.replace('9', "x")),
+                format!("worker_1/worker_1-{suffix}"),
+            ] {
+                let expected = SkimMatcherV2::default()
+                    .ignore_case()
+                    .fuzzy_match(&path, pattern);
+                assert_eq!(vim.score(&path), expected, "{pattern} {path}");
+                assert_eq!(
+                    vim.project_scores()(&path, true),
+                    expected,
+                    "{pattern} {path}"
+                );
+                assert_eq!(
+                    workflow.score(&path),
+                    SkimMatcherV2::default().fuzzy_match(&path, pattern),
+                    "{pattern} {path}"
                 );
             }
         }

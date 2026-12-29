@@ -124,7 +124,19 @@ fn distinct_prefix_project_picker() {
     let files = large_project_files(|index| format!("workspace_{index:05}/module"));
     measure_picker(
         files,
-        &["worke", "worker", "WoRkEr", "worker_19999", "workspace/mod"],
+        &[
+            "worke",
+            "worker",
+            "WoRkEr",
+            "worker_19999",
+            "workspace/mod",
+            "worker_99999",
+            "worker_19999.rs",
+            "workspace_00004/",
+            "workspace_0000x",
+            "module/worker_",
+            "workspace_0000400",
+        ],
     );
 }
 
