@@ -1441,12 +1441,62 @@ fn cjk_ascii_keeps_a_trailing_keycap_base_and_declines_the_margin() {
 }
 
 #[test]
+fn cjk_ascii_batches_keep_the_final_anchor_and_stop_before_the_margin() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    let mut t = Terminal::new(2, 40).unwrap();
+    t.enable_grapheme_clusters();
+    let accepted = "文 a東京 xy한국 𠀀𰀀 !";
+    let rest = format!("{accepted}7\u{fe0f}\u{20e3}");
+    assert_eq!(
+        t.try_print_following_cjk('中', &rest, 3, None),
+        accepted.len()
+    );
+    assert_eq!(t.vt.screen.cursor_col, 24);
+    assert_eq!(t.vt.screen.last_printed_char, Some('!'));
+    t.feed("\u{301}7".as_bytes()).unwrap();
+    t.feed("\u{fe0f}\u{20e3}".as_bytes()).unwrap();
+    let frame = t.frame().unwrap();
+    assert_eq!(frame.cluster_text(0, 23), Some("!\u{301}"));
+    assert_eq!(frame.cluster_text(0, 24), Some("7\u{fe0f}\u{20e3}"));
+
+    let mut t = Terminal::new(2, 13).unwrap();
+    assert_eq!(
+        t.try_print_following_cjk('中', "文 abc東京 ", 3, None),
+        "文 abc".len()
+    );
+    assert_eq!(t.vt.screen.last_printed_char, Some('c'));
+}
+
+#[test]
+fn cjk_ascii_batches_resume_at_group_and_glyph_capacity() {
+    let now = Instant::now();
+    for word in ["中文 ", "中文한 ", "中文𠀀𰀀 "] {
+        let run = format!("🙂語 {}e\u{301}\x1b[b\x1b[6n\r\n", word.repeat(19));
+        for cut in [1, 7, 32, 127, 128, 129, run.len()] {
+            let setup = || batch_terminal(3, 200, true, 16);
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in run.as_bytes().chunks(cut) {
+                let reply = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), reply.bytes);
+                assert_batch_state(&fast, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
 fn cjk_ascii_matches_scalar_at_all_input_cuts() {
     let now = Instant::now();
     let text = concat!(
+        "构建 ok 所用时间 33ms 退出码 success\x1b[2b\x1b[6n\r\n",
+        "中文 東京 𠀀𰀀 한글가\u{11a8} かなか\u{3099}\r\n",
+        "旧旧旧旧旧旧旧旧\r中文 ab東京 cd韓国 e\u{301}\x1b[b\r\n",
         "\x1b[1;38;2;12;34;56m中文 e\u{301} \x1b[b\x1b[6n\r\n",
         "端口 22 状态 A1\u{fe0f}\u{20e3} 한국 ok!\r\n",
-        "\x1b]8;;https://example.test/path\x07\x1b[1\"q🙂𠀀한 #\u{fe0f}\u{20e3}\x1b[2b\r\n",
+        "\x1b]8;;https://example.test/path\x07\x1b[1\"q🙂𠀀한 ab 東京 ok 中文 #\u{fe0f}\u{20e3}\x1b[2b\r\n",
         "\x1b]8;;\x07\x1b[0\"q\x1b[4;58;5;11m更新 success\x1b[0m\r\n",
         "界界界界界\r\x1b[C東京 abc\x1b[6n\r\n",
         "\x1b(0東京 qqq\x1b(B\x1b[4h東京 label\x1b[4l\r\n",

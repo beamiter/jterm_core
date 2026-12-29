@@ -5677,6 +5677,22 @@ impl Terminal {
         consumed
     }
 
+    // Each admitted glyph occupies two columns, but its UTF-8 encoding
+    // can span three or four bytes. Return both counts separately.
+    fn collect_cjk(dst: &mut [char], text: &str) -> (usize, usize) {
+        let mut used = 0;
+        let mut count = 0;
+        for (slot, ch) in dst.iter_mut().zip(text.chars()) {
+            if ch.is_ascii() || !graphemes::is_fixed_wide_cjk(ch) {
+                break;
+            }
+            *slot = ch;
+            used += ch.len_utf8();
+            count += 1;
+        }
+        (count, used)
+    }
+
     #[inline(never)]
     fn try_print_following_cjk(
         &mut self,
@@ -5697,18 +5713,8 @@ impl Terminal {
         }
         // The parser bounds its UTF-8 span. Process at most one row per write.
         let mut glyphs = [first; 43];
-        let mut count = 1;
-        // The extended ideograph blocks mix three- and four-byte scalars.
-        // The number of columns is fixed, the source byte stride is not.
-        let mut consumed = 0;
-        for (slot, ch) in glyphs[1..room.min(43)].iter_mut().zip(rest.chars()) {
-            if !graphemes::is_fixed_wide_cjk(ch) {
-                break;
-            }
-            *slot = ch;
-            consumed += ch.len_utf8();
-            count += 1;
-        }
+        let (extra, consumed) = Self::collect_cjk(&mut glyphs[1..room.min(43)], rest);
+        let count = 1 + extra;
         if count < 2 {
             return 0;
         }
@@ -5723,12 +5729,77 @@ impl Terminal {
             if graphemes::ascii_may_grow(tail[len - 1]) {
                 len -= 1;
             }
+            if len != 0 && matches!(tail.get(len), Some(0xe3..=0xed | 0xef..=0xf0)) {
+                let batch = self.try_print_cjk_ascii_batch(
+                    &mut glyphs,
+                    count,
+                    &rest[consumed..],
+                    len,
+                    limit,
+                );
+                if batch != 0 {
+                    return consumed + batch;
+                }
+            }
             if len != 0 && self.place_wide_ascii(&glyphs[..count], &tail[..len], limit) {
                 return consumed + len;
             }
         }
         self.commit_fixed_run::<2>(&glyphs[..count], limit, first_end, source_base);
         consumed
+    }
+
+    // Reuse the first run's scratch space for subsequent CJK words.
+    // An ASCII suffix always breaks before the next admitted glyph.
+    #[inline(never)]
+    fn try_print_cjk_ascii_batch(
+        &mut self,
+        glyphs: &mut [char],
+        count: usize,
+        rest: &str,
+        len: usize,
+        limit: usize,
+    ) -> usize {
+        const MAX_GROUPS: usize = 16;
+        let (first, mut available) = glyphs.split_at_mut(count);
+        let mut groups = smallvec::SmallVec::<[(&[char], &[u8]); MAX_GROUPS]>::new();
+        groups.push((first, &rest.as_bytes()[..len]));
+        let room = limit - self.vt.screen.cursor_col;
+        let mut width = 2 * count + len;
+        let mut at = len;
+        while groups.len() < MAX_GROUPS && width + 3 < room {
+            let (wide, consumed) = Self::collect_cjk(available, &rest[at..]);
+            if wide == 0 {
+                break;
+            }
+            let start = at + consumed;
+            let tail = &rest.as_bytes()[start..];
+            let mut n = crate::parser::printable_ascii_prefix(tail);
+            if n != 0 && graphemes::ascii_may_grow(tail[n - 1]) {
+                n -= 1;
+            }
+            if n == 0 || width + 2 * wide + n >= room {
+                break;
+            }
+            let (head, vacant) = available.split_at_mut(wide);
+            groups.push((head, &tail[..n]));
+            available = vacant;
+            at = start + n;
+            width += 2 * wide + n;
+        }
+        if groups.len() < 2 {
+            return 0;
+        }
+        if self.place_wide_ascii_runs(
+            groups.iter().copied(),
+            width,
+            rest.as_bytes()[at - 1],
+            limit,
+        ) {
+            at
+        } else {
+            0
+        }
     }
 
     #[inline(never)]
