@@ -79,6 +79,19 @@ fn copy_canvas(previous: &[u8], occupied: &[u8], width: usize, clear: Option<Rec
     let height = occupied.len();
     let copied = super::sparse_canvas(previous, occupied, stride);
     let sparse = copied.is_some();
+    // On a dense canvas, skip large clears instead of copying pixels
+    // only to erase them. Test the visible extent after clipping.
+    if let Some(rect) = clear.filter(|rect| {
+        !sparse
+            && rect.width.min(width.saturating_sub(rect.left)) * 2 >= width
+            && rect.rows(height).len() * 4 >= height
+    }) {
+        // Disposal is in canvas order. Stop at the first clipped row.
+        let rows = rect
+            .scanlines(width, height, false)
+            .map_while(std::convert::identity);
+        return super::copy_around(previous, rows);
+    }
     let mut pixels = copied.unwrap_or_else(|| previous.to_vec());
     if let Some(rect) = clear {
         if rect.left == 0 && rect.width >= width {

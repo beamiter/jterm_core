@@ -92,6 +92,19 @@ fn sparse_canvas(previous: &[u8], occupied: &[u8], stride: usize) -> Option<Vec<
     Some(pixels)
 }
 
+// Copy the intervals between ordered, nonoverlapping RGBA row ranges.
+// Leave the skipped rectangle zeroed for a clear or a full replacement.
+fn copy_around(previous: &[u8], skip: impl Iterator<Item = std::ops::Range<usize>>) -> Vec<u8> {
+    let mut pixels = vec![0; previous.len()];
+    let mut start = 0;
+    for row in skip {
+        pixels[start..row.start].copy_from_slice(&previous[start..row.start]);
+        start = row.end;
+    }
+    pixels[start..].copy_from_slice(&previous[start..]);
+    pixels
+}
+
 fn jpeg(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // Borrow the compressed file. Older zune versions select the YCbCr
     // converter while parsing the headers, so request RGBA up front.

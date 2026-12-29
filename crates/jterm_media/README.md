@@ -132,10 +132,14 @@ of `background` to measure a clip that needs its earlier pixels.
 The decoder tracks rows touched by kept GIF patches with one byte per
 row in the index scratch allocation, at most 4 KiB extra. If at most
 half the rows may contain pixels after disposal, it copies contiguous
-runs of those rows into the next canvas. Otherwise it copies the whole
-canvas. Full-width clears remove the covered rows from the set, even
-when the patch is just one row high. Partial clears erase only the
-covered pixels in each copied row.
+runs of those rows into the next canvas. Full-width clears remove the
+covered rows from the set, even when the patch is just one row high.
+
+On denser canvases the decoder skips copying pixels inside a pending
+`Background` clear if its visible rectangle spans at least half the width
+and a quarter of the height. It copies the surrounding pixels into a
+zeroed canvas, allowing untouched pages to remain shared. For smaller
+clears it copies the canvas and erases the covered pixels.
 
 Use `lines` for scattered 32 × 1 patches, `bands` for patches alternating
 between two distant strips, `keep` for patches spread across the canvas,
@@ -150,6 +154,13 @@ the clear, so the decoder skips the other 488. The `after` fixture
 follows the 504-row clear with 14 kept patches in two distant strips.
 All 16 canvases count toward the 32 MiB budget even when the OS can
 share untouched zero pages.
+
+Use `quarter` to clear a full-width band of 128 rows, `strip` to clear
+one row, `half-width` for the middle 512 columns over 504 rows or `inset`
+to leave a thin border. On a 4096 × 128 canvas, `wide-inset` clears a
+4064 × 120 rectangle, `wide-half-width` clears 2048 × 120 pixels and
+`wide-clipped` leaves only the first column. Each of these fixtures
+restores the cleared background before 14 temporary overlays.
 
 ```sh
 cargo run --locked --release --example gif_disposal -- encode background patches.gif

@@ -143,14 +143,7 @@ fn restore_canvas(
     // Split the copy only when it skips at least as many pixels as it
     // preserves on each affected row. Narrow cuts favor a contiguous copy.
     if let Some(skip) = skip.filter(|rect| rect.width * 2 >= width) {
-        let mut pixels = vec![0; previous.len()];
-        let mut start = 0;
-        for row in rows(skip, width) {
-            pixels[start..row.start].copy_from_slice(&previous[start..row.start]);
-            start = row.end;
-        }
-        pixels[start..].copy_from_slice(&previous[start..]);
-        return pixels;
+        return super::copy_around(previous, rows(skip, width));
     }
     let mut pixels = previous.to_vec();
     if let Some(clear) = clear {

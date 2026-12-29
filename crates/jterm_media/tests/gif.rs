@@ -113,6 +113,16 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
         (0, 9, 7, 8),
         (1, 1, 7, 7),
         (0, 5, 7, 8),
+        // The dense copy strategy uses the visible rectangle. A
+        // 7 × 8 canvas requires at least 4 columns and 2 rows.
+        (1, 1, 4, 2),
+        (2, 1, 3, 2),
+        (0, 1, 7, 2),
+        (1, 1, 5, 6),
+        (3, 6, 8, 9),
+        (4, 6, 8, 9),
+        (3, 7, 8, 9),
+        (8, 1, 8, 7),
     ] {
         let frames = [
             ((0, 0, 7, 8), Keep),
