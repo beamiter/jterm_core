@@ -77,22 +77,9 @@ impl Rect {
 fn copy_canvas(previous: &[u8], occupied: &[u8], width: usize, clear: Option<Rect>) -> Vec<u8> {
     let stride = width * 4;
     let height = occupied.len();
-    let rows: usize = occupied.iter().map(|&used| usize::from(used)).sum();
-    let sparse = rows * 2 <= height;
-    let mut pixels = if sparse {
-        let mut pixels = vec![0; previous.len()];
-        let mut start = 0;
-        for run in occupied.chunk_by(|a, b| a == b) {
-            let end = start + run.len() * stride;
-            if run[0] != 0 {
-                pixels[start..end].copy_from_slice(&previous[start..end]);
-            }
-            start = end;
-        }
-        pixels
-    } else {
-        previous.to_vec()
-    };
+    let copied = super::sparse_canvas(previous, occupied, stride);
+    let sparse = copied.is_some();
+    let mut pixels = copied.unwrap_or_else(|| previous.to_vec());
     if let Some(rect) = clear {
         if rect.left == 0 && rect.width >= width {
             // A full-width clear is already reflected by the row flags.

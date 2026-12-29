@@ -180,17 +180,24 @@ full 512 × 256 frames with varying alpha. Both retain 32 MiB.
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
 
-Clearing a patch on an empty APNG canvas leaves it empty. Otherwise the
-decoder can skip copying pixels covered by a pending clear or a replacement
-`Source` patch at least half as wide as the canvas. Narrow patches keep
-the contiguous copy. Use `blank` to measure small overlays on an empty
-canvas or `restore` for temporary overlays after a wide clear. The controls
-`tiny` and `slice` both keep the initial background. All four clips retain
-16 frames of 1024 × 512 pixels, charged at 32 MiB. Peak RSS on Linux
-depends on how many zero-filled pages the allocator and OS materialize.
+Clearing a patch on an empty APNG canvas leaves it empty. For other
+canvases, the decoder tracks which rows may contain pixels after disposal,
+using one byte per row (up to 4 KiB). Like GIF, it copies only occupied
+rows when at least half are blank. A `Source` patch marks its rows even
+when its alpha is zero, preserving hidden RGB. On denser canvases the
+decoder can skip pixels covered by a pending clear or a replacement
+`Source` patch at least half as wide as the canvas.
+
+Use `sprite` to measure moving APNG overlays on a persistent 42 × 24 patch,
+or `bands` for kept patches alternating between two distant strips. Try
+`blank` for overlays on an empty canvas or `restore` for temporary overlays
+after a wide clear. The controls `tiny` and `slice` both keep the initial
+background. All six clips retain 16 frames of 1024 × 512 pixels, charged
+at 32 MiB. Peak RSS on Linux depends on how many zero-filled pages the
+allocator and OS materialize.
 
 ```sh
-cargo run --locked --release --example apng_patch -- encode restore rgba8 patch.png
+cargo run --locked --release --example apng_patch -- encode sprite rgba8 patch.png
 cargo run --locked --release --example apng_patch -- measure patch.png
 ```
 

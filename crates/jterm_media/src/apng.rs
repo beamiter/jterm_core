@@ -106,9 +106,13 @@ fn read_pixels(reader: &mut Reader<'_>) -> Option<Vec<u8>> {
     Some(pixels)
 }
 
+fn row_indices(frame: FrameControl) -> Range<usize> {
+    frame.y_offset as usize..(frame.y_offset + frame.height) as usize
+}
+
 fn rows(frame: FrameControl, width: u32) -> impl Iterator<Item = Range<usize>> {
-    (frame.y_offset..frame.y_offset + frame.height).map(move |y| {
-        let start = (y * width + frame.x_offset) as usize * 4;
+    row_indices(frame).map(move |y| {
+        let start = (y * width as usize + frame.x_offset as usize) * 4;
         start..start + frame.width as usize * 4
     })
 }
@@ -117,10 +121,22 @@ fn rows(frame: FrameControl, width: u32) -> impl Iterator<Item = Range<usize>> {
 // clear, Source replaces every channel in its rectangle, even at zero alpha.
 fn restore_canvas(
     previous: &[u8],
+    occupied: &[u8],
     width: u32,
     clear: Option<FrameControl>,
     frame: FrameControl,
 ) -> Vec<u8> {
+    if let Some(mut pixels) = super::sparse_canvas(previous, occupied, width as usize * 4) {
+        // Full-width clears have already removed their rows from the set.
+        if let Some(rect) = clear.filter(|rect| rect.width < width) {
+            for (&used, row) in occupied[row_indices(rect)].iter().zip(rows(rect, width)) {
+                if used != 0 {
+                    pixels[row].fill(0);
+                }
+            }
+        }
+        return pixels;
+    }
     let skip = clear.or((frame.blend_op == BlendOp::Source).then_some(frame));
     // Split the copy only when it skips at least as many pixels as it
     // preserves on each affected row. Narrow cuts favor a contiguous copy.
@@ -306,6 +322,9 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // The canvas before the next frame is blank or a retained frame with
     // one pending Background clear. Previous restores that entire state.
     let mut base: Option<(usize, Option<FrameControl>)> = None;
+    // Track possible nonzero bytes, including hidden RGB under zero alpha.
+    // Previous keeps both this map and the pending disposal unchanged.
+    let mut occupied = vec![0; h as usize];
     let mut scratch = Vec::new();
     for index in 0..count {
         let mut frame = match first.take() {
@@ -338,7 +357,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels
         } else {
             let mut pixels = if let Some((i, clear)) = base {
-                restore_canvas(&frames[i].0, w, clear, frame)
+                restore_canvas(&frames[i].0, &occupied, w, clear, frame)
             } else {
                 vec![0; canvas]
             };
@@ -346,10 +365,21 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels
         };
         base = match frame.dispose_op {
-            DisposeOp::None => Some((index, None)),
+            DisposeOp::None => {
+                occupied[row_indices(frame)].fill(1);
+                Some((index, None))
+            }
             // Clearing a patch on a blank canvas leaves it blank.
-            DisposeOp::Background if full || base.is_none() => None,
-            DisposeOp::Background => Some((index, Some(frame))),
+            DisposeOp::Background if full || base.is_none() => {
+                occupied.fill(0);
+                None
+            }
+            DisposeOp::Background => {
+                if fw == w {
+                    occupied[row_indices(frame)].fill(0);
+                }
+                Some((index, Some(frame)))
+            }
             DisposeOp::Previous => base,
         };
         let denom = if frame.delay_den == 0 {

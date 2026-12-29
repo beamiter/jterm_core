@@ -302,6 +302,68 @@ fn wide_replacements_and_clears_preserve_the_surrounding_pixels() {
 }
 
 #[test]
+fn sparse_rows_survive_partial_clears_and_repeated_temporary_overlays() {
+    use BlendOp::{Over, Source};
+    use DisposeOp::{Background, None, Previous};
+
+    let opaque = [20, 30, 40, 255];
+    let hidden = [10, 20, 30, 0];
+    let frames = [
+        ((0, 0, 6, 8), opaque, Source, Background),
+        ((0, 0, 6, 2), hidden, Source, None),
+        ((0, 6, 6, 2), opaque, Source, None),
+        ((1, 1, 4, 6), opaque, Over, Background),
+        ((0, 0, 6, 8), hidden, Over, Previous),
+        ((0, 0, 3, 4), opaque, Source, Previous),
+        ((5, 4, 1, 1), opaque, Over, None), // Five occupied rows.
+        ((0, 4, 6, 3), hidden, Source, Background),
+        ((2, 0, 2, 8), hidden, Over, Previous),
+        ((5, 1, 1, 1), opaque, Source, None),
+    ];
+    let mut bytes = Vec::new();
+    let mut encoder = Encoder::new(&mut bytes, 6, 8);
+    encoder.set_color(ColorType::Rgba);
+    encoder.set_animated(frames.len() as u32, 1).unwrap();
+    let mut writer = encoder.write_header().unwrap();
+    let mut canvas = [[0; 4]; 6 * 8];
+    let mut expected = Vec::new();
+    for ((x, y, w, h), color, blend, dispose) in frames {
+        writer.reset_frame_position().unwrap();
+        writer.set_frame_dimension(w, h).unwrap();
+        writer.set_frame_position(x, y).unwrap();
+        writer.set_blend_op(blend).unwrap();
+        writer.set_dispose_op(dispose).unwrap();
+        writer
+            .write_image_data(&color.repeat((w * h) as usize))
+            .unwrap();
+
+        // Reference composition keeps an independent copy before each patch.
+        let before = canvas;
+        let indices =
+            (y..y + h).flat_map(|row| (x..x + w).map(move |col| (row * 6 + col) as usize));
+        if blend == Source || color[3] == 255 {
+            for i in indices.clone() {
+                canvas[i] = color;
+            }
+        }
+        expected.push(canvas);
+        match dispose {
+            None => {}
+            Background => indices.for_each(|i| canvas[i] = [0; 4]),
+            Previous => canvas = before,
+        }
+    }
+    writer.finish().unwrap();
+    let budget = 6 * 8 * 4 * frames.len();
+    assert!(decode(&bytes, budget - 1).is_none());
+    let raster = decode(&bytes, budget).unwrap();
+    assert_eq!(raster.retained_bytes(), budget);
+    for (i, (pixels, _)) in raster.frames().enumerate() {
+        assert_eq!(pixels, expected[i].as_flattened(), "frame {i}");
+    }
+}
+
+#[test]
 fn adam7_patches_use_their_own_row_stride_and_canvas_offsets() {
     // Three RGB frames encoded in Adam7 pass order, with no row filters.
     // The patches span multiple passes and are narrower than the 7x6 canvas.

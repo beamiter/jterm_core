@@ -72,6 +72,26 @@ fn frame_limit((width, height): (u32, u32), budget: usize) -> Option<usize> {
     (limit > 0).then_some(limit.min(MAX_MEDIA_FRAMES))
 }
 
+// GIF and APNG retain complete frames. When at least half the rows are
+// known to be blank after disposal, leave those zero pages untouched.
+// The caller still needs to clear partial rows in each copied run.
+fn sparse_canvas(previous: &[u8], occupied: &[u8], stride: usize) -> Option<Vec<u8>> {
+    let rows: usize = occupied.iter().map(|&used| usize::from(used)).sum();
+    if rows * 2 > occupied.len() {
+        return None;
+    }
+    let mut pixels = vec![0; previous.len()];
+    let mut start = 0;
+    for run in occupied.chunk_by(|a, b| a == b) {
+        let end = start + run.len() * stride;
+        if run[0] != 0 {
+            pixels[start..end].copy_from_slice(&previous[start..end]);
+        }
+        start = end;
+    }
+    Some(pixels)
+}
+
 fn jpeg(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // Borrow the compressed file. Older zune versions select the YCbCr
     // converter while parsing the headers, so request RGBA up front.

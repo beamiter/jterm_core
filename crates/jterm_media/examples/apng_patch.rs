@@ -10,7 +10,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|blank|restore|tiny|slice rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
     std::process::exit(2);
 }
 
@@ -21,7 +21,7 @@ fn encode(mode: &str, format: &str, path: &str) {
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
         "dense" => (512, 256, 64),
-        "blank" | "restore" | "tiny" | "slice" => (1024, 512, 16),
+        "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
     let (color, depth) = match format {
@@ -39,7 +39,9 @@ fn encode(mode: &str, format: &str, path: &str) {
     let mut writer = encoder.write_header().unwrap();
     for n in 0..count {
         let ((x, y, w, h), blend, dispose) = match (mode, n) {
-            ("blank", 0) => ((0, 0, width, height), Source, Background),
+            ("blank" | "sprite" | "bands", 0) => ((0, 0, width, height), Source, Background),
+            ("sprite", 1) => ((64, 82, 42, 24), Source, None),
+            ("bands", _) => ((n * 59, 450 * (n % 2), 32, 24), Over, None),
             (_, 0) => ((0, 0, width, height), Source, None),
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
             ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
