@@ -1,11 +1,12 @@
 //! Thin pipe adapter for the existing Workspace viewport lease and encoder.
-use jterm_core::agent_workspace::{
+use super::protocol::{read_frame_bounded, write_frame_bounded};
+use super::{
     ProjectTerminalTarget, WorkspaceViewportAttachment, WorkspaceViewportOperation as Operation,
     WorkspaceViewportReply,
 };
 use jterm_protocol::terminal::WireFrame;
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Write};
 use std::path::Path;
 use uuid::Uuid;
 
@@ -92,64 +93,58 @@ impl Request {
     }
 }
 
-fn message(output: &mut impl Write, value: &impl Serialize) -> Result<(), ()> {
-    let encoded = serde_json::to_vec(value).map_err(|_| ())?;
-    if encoded.len() + 1 > MAX_RESPONSE {
-        return Err(());
-    }
-    output
-        .write_all(&encoded)
-        .and_then(|_| output.write_all(b"\n"))
-        .and_then(|_| output.flush())
-        .map_err(|_| ())
+// Serialize directly from the wire cells. Building a JSON value tree
+// first would allocate a map and owned strings for every cell.
+#[derive(Serialize)]
+struct Attached<'a> {
+    schema: &'static str,
+    kind: &'static str,
+    frame: &'a WireFrame,
 }
 
-pub(super) fn run(
+#[derive(Serialize)]
+struct Reply<'a> {
+    schema: &'static str,
+    request_id: u32,
+    result: &'a WorkspaceViewportReply,
+}
+
+const UNAVAILABLE: &str = "Browser terminal unavailable or request rejected";
+
+/// Relay a browser view of an existing runtime without starting a host.
+pub fn run_browser_terminal(
     state: &Path,
     epoch: Uuid,
     rows: u16,
     cols: u16,
     input: impl BufRead,
     output: impl Write,
-) -> Result<(), ()> {
+) -> Result<(), &'static str> {
     let generation = (Uuid::new_v4().as_u128() as u32).max(1);
     let (attachment, _, frame) =
         WorkspaceViewportAttachment::reattach_existing(state, epoch, rows, cols, generation)
-            .map_err(|_| ())?;
-    run_attachment(attachment, frame, input, output)
+            .map_err(|_| UNAVAILABLE)?;
+    run_attachment(attachment, frame, input, output).map_err(|_| UNAVAILABLE)
 }
 
-pub(super) fn run_project(
+/// Relay an existing terminal selected by a reviewed project target.
+pub fn run_browser_project_terminal(
     state: &Path,
     rows: u16,
     cols: u16,
     mut input: impl BufRead,
     output: impl Write,
-) -> Result<(), ()> {
-    let line = read_line(&mut input)?.ok_or(())?;
-    let target: ProjectTerminalTarget = serde_json::from_slice(&line).map_err(|_| ())?;
-    target.validate().map_err(|_| ())?;
+) -> Result<(), &'static str> {
+    let target: ProjectTerminalTarget = read_frame_bounded(&mut input, MAX_REQUEST)
+        .map_err(|_| UNAVAILABLE)?
+        .ok_or(UNAVAILABLE)?;
+    target.validate().map_err(|_| UNAVAILABLE)?;
     let generation = (Uuid::new_v4().as_u128() as u32).max(1);
     let (attachment, _, frame) = WorkspaceViewportAttachment::reattach_project_existing(
         state, &target, rows, cols, generation,
     )
-    .map_err(|_| ())?;
-    run_attachment(attachment, frame, input, output)
-}
-
-fn read_line(input: &mut impl BufRead) -> Result<Option<Vec<u8>>, ()> {
-    let mut line = Vec::new();
-    let count = input
-        .take((MAX_REQUEST + 1) as u64)
-        .read_until(b'\n', &mut line)
-        .map_err(|_| ())?;
-    if count == 0 {
-        return Ok(None);
-    }
-    if line.len() > MAX_REQUEST || !line.ends_with(b"\n") {
-        return Err(());
-    }
-    Ok(Some(line))
+    .map_err(|_| UNAVAILABLE)?;
+    run_attachment(attachment, frame, input, output).map_err(|_| UNAVAILABLE)
 }
 
 fn run_attachment(
@@ -158,16 +153,24 @@ fn run_attachment(
     mut input: impl BufRead,
     mut output: impl Write,
 ) -> Result<(), ()> {
-    message(
+    write_frame_bounded(
         &mut output,
-        &serde_json::json!({"schema":SCHEMA,"kind":"attached","frame":frame}),
-    )?;
+        &Attached {
+            schema: SCHEMA,
+            kind: "attached",
+            frame: &frame,
+        },
+        MAX_RESPONSE,
+    )
+    .map_err(|_| ())?;
+    drop(frame);
     let mut previous = 0;
     loop {
-        let Some(line) = read_line(&mut input)? else {
+        let Some(request) =
+            read_frame_bounded::<Request>(&mut input, MAX_REQUEST).map_err(|_| ())?
+        else {
             return Ok(());
         };
-        let request: Request = serde_json::from_slice(&line).map_err(|_| ())?;
         let (request_id, operation) = request.into_operation()?;
         if request_id <= previous {
             return Err(());
@@ -176,15 +179,21 @@ fn run_attachment(
         let detach = matches!(operation, Operation::Detach);
         let mut result = attachment.execute(operation).map_err(|_| ())?;
         if let WorkspaceViewportReply::Polled { update } = &mut result {
-            update.status = jterm_core::review_input::safe_inline_display(
-                &jterm_core::redact::redact_secrets(&update.status),
+            update.status = crate::review_input::safe_inline_display(
+                &crate::redact::redact_secrets(&update.status),
                 256,
             );
         }
-        message(
+        write_frame_bounded(
             &mut output,
-            &serde_json::json!({"schema":SCHEMA,"request_id":request_id,"result":result}),
-        )?;
+            &Reply {
+                schema: SCHEMA,
+                request_id,
+                result: &result,
+            },
+            MAX_RESPONSE,
+        )
+        .map_err(|_| ())?;
         if detach {
             return Ok(());
         }
@@ -209,15 +218,49 @@ mod tests {
         }
     }
     #[test]
-    fn output_is_one_bounded_json_line() {
+    fn browser_frames_keep_the_json_contract_and_newline_budget() {
+        let mut terminal = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
+        terminal.enable_grapheme_clusters();
+        terminal.feed("e\u{301}界".as_bytes()).unwrap();
+        let frame =
+            jterm_protocol::engine_projection::from_engine(&terminal.frame().unwrap(), "pane", 1)
+                .unwrap();
+        let attached = Attached {
+            schema: SCHEMA,
+            kind: "attached",
+            frame: &frame,
+        };
         let mut output = Vec::new();
-        message(
-            &mut output,
-            &serde_json::json!({"schema":SCHEMA,"request_id":1,"result":{"kind":"receipt"}}),
-        )
-        .unwrap();
-        assert_eq!(output.iter().filter(|b| **b == b'\n').count(), 1);
-        assert!(serde_json::from_slice::<serde_json::Value>(&output).is_ok());
+        write_frame_bounded(&mut output, &attached, MAX_RESPONSE).unwrap();
+        let expected = serde_json::json!({"schema":SCHEMA,"kind":"attached","frame":frame});
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output).unwrap(),
+            expected
+        );
+        let size = output.len();
+        output.clear();
+        assert!(write_frame_bounded(&mut output, &attached, size - 1).is_err());
+        assert!(output.is_empty());
+        write_frame_bounded(&mut output, &attached, size).unwrap();
+
+        let result = WorkspaceViewportReply::Receipt;
+        let reply = Reply {
+            schema: SCHEMA,
+            request_id: 1,
+            result: &result,
+        };
+        write_frame_bounded(&mut output, &reply, MAX_RESPONSE).unwrap();
+        assert_eq!(output.iter().filter(|b| **b == b'\n').count(), 2);
+        let mut input = output.as_slice();
+        assert_eq!(
+            read_frame_bounded::<serde_json::Value>(&mut input, size).unwrap(),
+            Some(expected)
+        );
+        assert_eq!(
+            read_frame_bounded::<serde_json::Value>(&mut input, size).unwrap(),
+            Some(serde_json::json!({"schema":SCHEMA,"request_id":1,"result":{"kind":"receipt"}}))
+        );
+        assert!(input.is_empty());
     }
 
     #[test]
@@ -237,12 +280,17 @@ mod tests {
             let mut input = serde_json::to_vec(&value).unwrap();
             input.push(b'\n');
             let mut output = Vec::new();
-            assert!(run_project(&state, 24, 80, input.as_slice(), &mut output).is_err());
+            assert!(
+                run_browser_project_terminal(&state, 24, 80, input.as_slice(), &mut output)
+                    .is_err()
+            );
             assert!(output.is_empty());
             assert!(!state.exists());
         }
         let partial = serde_json::to_vec(&target).unwrap();
-        assert!(run_project(&state, 24, 80, partial.as_slice(), Vec::new()).is_err());
+        assert!(
+            run_browser_project_terminal(&state, 24, 80, partial.as_slice(), Vec::new()).is_err()
+        );
         assert!(!state.exists());
     }
 }

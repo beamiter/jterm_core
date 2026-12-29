@@ -1,13 +1,14 @@
 //! Restricted existing-native-task pipe projection; the host owns every decision fence.
 use super::client::{command_request_with_timeouts, connect};
 use super::ownership::Paths;
+use super::protocol::{read_frame_bounded, write_frame_bounded};
 use super::{
     NativeControlLease, NativeFollowUpText, NativeSnapshot, ProjectNativeTarget, WorkspaceCommand,
     WorkspaceReply,
 };
 use crate::agent_task::{ApprovalId, CodexAppServerApproval, CodexAppServerApprovalKind};
 use serde::{Deserialize, Serialize};
-use std::io::{BufRead, Read, Write};
+use std::io::{BufRead, Write};
 use std::path::Path;
 use std::time::Duration;
 use uuid::Uuid;
@@ -326,15 +327,7 @@ fn revision(value: &str) -> Result<u64, ()> {
     (parsed.to_string() == value).then_some(parsed).ok_or(())
 }
 fn write(output: &mut impl Write, value: &impl Serialize) -> Result<(), ()> {
-    let line = serde_json::to_vec(value).map_err(|_| ())?;
-    if line.len() + 1 > MAX_RESPONSE {
-        return Err(());
-    }
-    output
-        .write_all(&line)
-        .and_then(|_| output.write_all(b"\n"))
-        .and_then(|_| output.flush())
-        .map_err(|_| ())
+    write_frame_bounded(output, value, MAX_RESPONSE).map_err(|_| ())
 }
 
 /// Pipe access to one exact already-running native epoch. No launch-capable actions are accepted.
@@ -355,15 +348,9 @@ pub fn run_browser_project_native(
     mut output: impl Write,
 ) -> Result<(), String> {
     let result = (|| {
-        let mut line = Vec::new();
-        let length = (&mut input)
-            .take((32 * 1024 + 1) as u64)
-            .read_until(b'\n', &mut line)
-            .map_err(|_| ())?;
-        if length == 0 || line.len() > 32 * 1024 || !line.ends_with(b"\n") {
-            return Err(());
-        }
-        let target: ProjectNativeTarget = serde_json::from_slice(&line).map_err(|_| ())?;
+        let target: ProjectNativeTarget = read_frame_bounded(&mut input, 32 * 1024)
+            .map_err(|_| ())?
+            .ok_or(())?;
         target.validate().map_err(|_| ())?;
         let epoch = Uuid::parse_str(target.epoch()).map_err(|_| ())?;
         let paths = Paths::existing(state.to_path_buf()).map_err(|_| ())?;
@@ -458,18 +445,10 @@ fn relay_attachment(
     )?;
     let mut previous = 0;
     loop {
-        let mut line = Vec::new();
-        let length = (&mut *input)
-            .take((MAX_REQUEST + 1) as u64)
-            .read_until(b'\n', &mut line)
-            .map_err(|_| ())?;
-        if length == 0 {
+        let Some(operation) = read_frame_bounded::<Request>(input, MAX_REQUEST).map_err(|_| ())?
+        else {
             return attachment.detach();
-        }
-        if line.len() > MAX_REQUEST || !line.ends_with(b"\n") {
-            return Err(());
-        }
-        let operation: Request = serde_json::from_slice(&line).map_err(|_| ())?;
+        };
         let id = operation.id();
         if id == 0 || id <= previous {
             return Err(());

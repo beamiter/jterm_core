@@ -561,7 +561,15 @@ pub(super) fn encode_frame(
 }
 
 pub(super) fn write_frame(writer: &mut impl Write, value: &impl Serialize) -> Result<(), String> {
-    let bytes = encode_frame(value, MAX_FRAME_BYTES, FRAME_TOO_LARGE)?;
+    write_frame_bounded(writer, value, MAX_FRAME_BYTES)
+}
+
+pub(super) fn write_frame_bounded(
+    writer: &mut impl Write,
+    value: &impl Serialize,
+    limit: usize,
+) -> Result<(), String> {
+    let bytes = encode_frame(value, limit, FRAME_TOO_LARGE)?;
     writer
         .write_all(&bytes)
         .and_then(|_| writer.flush())
@@ -594,7 +602,11 @@ pub(super) fn read_frame_bounded<T: serde::de::DeserializeOwned>(
 ) -> Result<Option<T>, String> {
     let mut bytes = Vec::new();
     loop {
-        let buf = reader.fill_buf().map_err(|e| e.to_string())?;
+        let buf = match reader.fill_buf() {
+            Ok(buf) => buf,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.to_string()),
+        };
         if buf.is_empty() {
             return if bytes.is_empty() {
                 Ok(None)
@@ -653,6 +665,29 @@ mod tests {
             assert_eq!(read_frame_bounded::<u8>(&mut reader, 3).unwrap(), Some(42));
             assert_eq!(read_frame::<u8>(&mut reader).unwrap(), None);
         }
+    }
+
+    #[test]
+    fn bounded_frames_retry_interrupted_fragments_and_stage_the_whole_reply() {
+        struct Fragments(&'static [u8], bool);
+        impl std::io::Read for Fragments {
+            fn read(&mut self, output: &mut [u8]) -> std::io::Result<usize> {
+                self.1 = !self.1;
+                if self.1 {
+                    return Err(std::io::ErrorKind::Interrupted.into());
+                }
+                self.0.read(&mut output[..1])
+            }
+        }
+        let mut input = std::io::BufReader::new(Fragments(b"12\n3\n", false));
+        assert_eq!(read_frame_bounded::<u8>(&mut input, 3).unwrap(), Some(12));
+        assert_eq!(read_frame_bounded::<u8>(&mut input, 2).unwrap(), Some(3));
+        assert_eq!(read_frame_bounded::<u8>(&mut input, 2).unwrap(), None);
+
+        let mut output = Vec::new();
+        write_frame_bounded(&mut output, &12, 3).unwrap();
+        assert!(write_frame_bounded(&mut output, &"a\nb", 6).is_err());
+        assert_eq!(output, b"12\n");
     }
 
     #[test]

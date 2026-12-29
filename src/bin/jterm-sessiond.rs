@@ -9,8 +9,6 @@ mod browser_catalog;
 mod browser_mission;
 #[path = "jterm-sessiond/browser_project.rs"]
 mod browser_project;
-#[path = "jterm-sessiond/browser_terminal.rs"]
-mod browser_terminal;
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
@@ -102,7 +100,7 @@ fn main() {
             eprintln!("Usage: jterm-sessiond --jterm-browser-project-terminal ABSOLUTE_STATE_DIR ROWS COLS");
             std::process::exit(2);
         };
-        if browser_terminal::run_project(
+        if jterm_core::agent_workspace::run_browser_project_terminal(
             &state,
             rows,
             cols,
@@ -159,7 +157,7 @@ fn main() {
             eprintln!("Usage: jterm-sessiond --jterm-browser-terminal ABSOLUTE_STATE_DIR RUNTIME_EPOCH ROWS COLS");
             std::process::exit(2);
         };
-        if browser_terminal::run(
+        if jterm_core::agent_workspace::run_browser_terminal(
             &state,
             epoch,
             rows,

@@ -65,6 +65,7 @@ mod actions;
 mod api;
 mod api_host;
 mod archived_failure;
+mod browser_terminal;
 mod cargo_validation;
 mod cli_catalog;
 mod client;
@@ -114,6 +115,7 @@ pub use api::{
     ApiState, HostedApiClient,
 };
 pub use archived_failure::{review_archived_failure, ArchivedFailureReview};
+pub use browser_terminal::{run_browser_project_terminal, run_browser_terminal};
 pub use cli_catalog::WorkspaceCliCatalogIndex;
 pub use client::{
     managed_launch, managed_session_running, owned_terminal_launch, run_embedded_if_requested,

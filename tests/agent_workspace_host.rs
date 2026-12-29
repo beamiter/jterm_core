@@ -5414,7 +5414,8 @@ fn browser_terminal_invalid_requests_and_unacknowledged_input_release_only_the_v
         "{\"request_id\":1,\"operation\":\"text\",\"text\":\"must-not-write\"}\n".into(),
         "{\"request_id\":1,\"operation\":\"poll\",\"runtime_epoch\":\"other\"}\n".into(),
         "{\"request_id\":1,\"operation\":\"resize\",\"rows\":0,\"cols\":80}\n".into(),
-        "x".repeat(32 * 1024 + 1) + "\n",
+        // Keep stdin open. Even a single LF would now exceed the budget.
+        "x".repeat(32 * 1024),
     ];
     for line in requests {
         let mut relay = BrowserRelay::open(&h, &original.epoch);
