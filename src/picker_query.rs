@@ -404,15 +404,43 @@ fn matcher(case_sensitive: bool) -> SkimMatcherV2 {
 }
 
 fn boundary_bonus(config: &SkimScoreConfig, previous: Option<char>, ch: char) -> i32 {
-    // Skim 0.3.7 distinguishes hard separators, other ASCII
-    // punctuation, and transitions into ASCII capitals.
-    match previous {
-        None => config.bonus_head * config.bonus_first_char_multiplier,
-        Some('\0' | ' ' | '/' | '\\' | '|' | '(' | ')' | '[' | ']' | '{' | '}') => {
-            config.bonus_head
+    // Skim 0.3.7 distinguishes word heads, punctuation and transitions
+    // into ASCII capitals. Only the preceding ASCII character determines
+    // the class. Non-ASCII predecessors behave like lowercase letters.
+    #[derive(Clone, Copy)]
+    enum Boundary {
+        Head,
+        Break,
+        Upper,
+        Other,
+    }
+    const ASCII: [Boundary; 128] = {
+        let mut table = [Boundary::Other; 128];
+        let mut i = 0;
+        while i < table.len() {
+            table[i] = match i as u8 {
+                0 | b' ' | b'/' | b'\\' | b'|' | b'(' | b')' | b'[' | b']' | b'{' | b'}' => {
+                    Boundary::Head
+                }
+                c if c.is_ascii_punctuation() => Boundary::Break,
+                c if c.is_ascii_uppercase() => Boundary::Upper,
+                _ => Boundary::Other,
+            };
+            i += 1;
         }
-        Some(c) if c.is_ascii_punctuation() => config.bonus_break,
-        Some(c) if !c.is_ascii_uppercase() && ch.is_ascii_uppercase() => config.bonus_camel,
+        table
+    };
+    let Some(previous) = previous else {
+        return config.bonus_head * config.bonus_first_char_multiplier;
+    };
+    match ASCII
+        .get(previous as usize)
+        .copied()
+        .unwrap_or(Boundary::Other)
+    {
+        Boundary::Head => config.bonus_head,
+        Boundary::Break => config.bonus_break,
+        Boundary::Other if ch.is_ascii_uppercase() => config.bonus_camel,
         _ => 0,
     }
 }
@@ -1198,6 +1226,38 @@ mod tests {
                         query.score_with_cutoff(text, cutoff).map(clamped),
                         exact.map(clamped),
                         "{pattern:?} {text:?} {columns} {cutoff}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn boundary_classes_preserve_breaks_case_and_non_ascii_predecessors() {
+        // Some predecessors also match the pattern. Compare the full
+        // score so the highest-scoring occurrence still wins.
+        for prior in (0..=127)
+            .map(char::from)
+            .chain(['é', '界', '🙂', '\u{100}', '\u{17c}'])
+        {
+            for tail in ["r", "S", "rS", "rs", "frame.rs", "aBc", "界a"] {
+                let text = format!("x{prior}{tail}");
+                for pattern in [tail.to_owned(), tail.to_ascii_uppercase()] {
+                    let ignore = SkimMatcherV2::default()
+                        .ignore_case()
+                        .fuzzy_match(&text, &pattern);
+                    let smart = SkimMatcherV2::default()
+                        .smart_case()
+                        .fuzzy_match(&text, &pattern);
+                    assert_eq!(
+                        PickerQuery::ignore_case(&pattern).score(&text),
+                        ignore,
+                        "{pattern} {text:?}"
+                    );
+                    assert_eq!(
+                        PickerQuery::smart_case(&pattern, 65536).score(&text),
+                        smart,
+                        "{pattern} {text:?}"
                     );
                 }
             }

@@ -92,20 +92,23 @@ fn filename_bonus(query: &str) -> impl Fn(&OsStr) -> FilenameBonus + '_ {
             // Reject misses before decoding. An invalid filename must not
             // receive a bonus even if all query bytes were present.
             let mut bytes = name.as_encoded_bytes();
-            // Only surplus bytes can be skipped. Consume that allowance
-            // as we match, leaving one byte for each remaining letter.
+            // Extension queries often match the suffix directly. Otherwise
+            // spend the surplus bytes as we skip to each matching letter.
             let mut spare = bytes.len() - query.len();
-            query.bytes().all(|needle| {
-                let Some(skip) = bytes[..=spare]
-                    .iter()
-                    .position(|b| b.eq_ignore_ascii_case(&needle))
-                else {
-                    return false;
-                };
-                spare -= skip;
-                bytes = &bytes[skip + 1..];
-                true
-            }) && (name.as_encoded_bytes().is_ascii() || name.to_str().is_some())
+            let suffix = bytes[spare..].eq_ignore_ascii_case(query.as_bytes());
+            (suffix
+                || query.bytes().all(|needle| {
+                    let Some(skip) = bytes[..=spare]
+                        .iter()
+                        .position(|b| b.eq_ignore_ascii_case(&needle))
+                    else {
+                        return false;
+                    };
+                    spare -= skip;
+                    bytes = &bytes[skip + 1..];
+                    true
+                }))
+                && (name.as_encoded_bytes().is_ascii() || name.to_str().is_some())
         };
         if matched {
             FilenameBonus::Subsequence
@@ -699,6 +702,25 @@ mod tests {
             for (name, expected) in cases {
                 assert_eq!(bonus(OsStr::new(name)), expected, "{query:?} in {name:?}");
             }
+        }
+    }
+
+    #[test]
+    fn filename_suffix_shortcut_preserves_subsequences_and_rejects_invalid_names() {
+        let classify = filename_bonus("rS");
+        for name in ["lib.rs", "界.RS", "tools.rS", "reports", "r-s.md"] {
+            assert_eq!(
+                classify(OsStr::new(name)),
+                FilenameBonus::Subsequence,
+                "{name}"
+            );
+        }
+        assert_eq!(classify(OsStr::new("rs")), FilenameBonus::Exact);
+        assert_eq!(classify(OsStr::new("sr")), FilenameBonus::None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            assert_eq!(classify(OsStr::from_bytes(b"\xff.rs")), FilenameBonus::None);
         }
     }
 

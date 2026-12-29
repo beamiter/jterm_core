@@ -140,6 +140,8 @@ fn distinct_prefix_project_picker() {
             "wK",
             "ww",
             "rs",
+            ".rs",
+            ".RS",
             "w1",
         ],
     );
@@ -154,7 +156,10 @@ fn large_project_picker() {
         &[
             "a",
             "rs",
+            "RS",
+            ".rs",
             "md",
+            ".md",
             "ww",
             "main.rs",
             "commands",
