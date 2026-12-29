@@ -251,6 +251,40 @@ fn kept_pixels_repopulate_cleared_bands_after_temporary_overlays() {
     }
 }
 
+#[test]
+fn temporary_overlays_preserve_both_sides_of_a_sparse_clear() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    for w in [511u16, 512, 513, 1024, 2048, 4095, 4096] {
+        let band = w.div_ceil(8);
+        let left = 2 * band;
+        let span = 4 * band;
+        let patches = [
+            // Keep exactly half the bands. Leave one column on the left
+            // through two restores, then erase the whole strip.
+            (left, 0, span, 7, Keep),
+            (left + 1, 0, span, 7, Background),
+            (left, 2, 3, 2, Previous),
+            (0, 0, 1, 7, Previous),
+            (left, 0, span, 7, Keep),
+            (left, 0, span, 7, Background),
+            (w, 0, 2, 2, Previous),
+            // Split a single band, then span multiple bands and clip
+            // vertically. A disjoint clear must leave all pixels intact.
+            (left, 0, span, 7, Keep),
+            (left + 1, 1, band - 2, 5, Background),
+            (0, 0, 1, 1, Previous),
+            (left, 0, span, 7, Keep),
+            (left + 1, 2, span - 2, 7, Background),
+            (w - 2, 2, 3, 2, Previous),
+            (left, 0, span, 7, Keep),
+            (left + span, 0, w, 7, Background),
+            (0, 7, 1, 1, Previous),
+        ];
+        assert_solid_patches(w, 7, patches);
+    }
+}
+
 fn assert_solid_patches<const N: usize>(
     w: u16,
     height: u16,

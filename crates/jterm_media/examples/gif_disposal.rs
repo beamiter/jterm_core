@@ -22,6 +22,10 @@ fn encode(mode: &str, path: &str) {
     let mut encoder = Encoder::new(file, w, h, &[15, 40, 250, 15, 255, 100]).unwrap();
     for n in 0..FRAMES {
         let (left, top, width, height, dispose) = match (mode, n) {
+            ("wipe" | "trim" | "erase", 0) => (w / 4, 0, w / 2, h, Keep),
+            ("wipe", 1) => (w / 4 + 1, 0, w / 2, h, Background),
+            ("trim", 1) => (w / 4 + 16, 4, w / 2 - 32, h - 8, Background),
+            ("erase", 1) => (w / 4, 0, w / 2, h, Background),
             ("column", _) => (w / 4 + n * 5, 0, 32, h, Keep),
             ("sides", _) => (if n % 2 == 0 { 32 } else { w - 64 }, 0, 32, h, Keep),
             ("lines", _) => (n * 89 % w, n * 91 % h, 32, 1, Keep),
@@ -70,44 +74,50 @@ fn encode(mode: &str, path: &str) {
 }
 
 fn main() {
+    const MODES: &[&str] = &[
+        "background",
+        "keep",
+        "column",
+        "narrow-keep",
+        "narrow-column",
+        "bands",
+        "restore",
+        "half",
+        "sprite",
+        "after",
+        "lines",
+        "sparse-half",
+        "inset",
+        "half-width",
+        "quarter",
+        "strip",
+        "inset-keep",
+        "narrow-inset-keep",
+        "medium-inset-keep",
+        "wide-inset-keep",
+        "half-keep",
+        "wide-half-keep",
+        "wide-column",
+        "wide-sprite",
+        "wide-keep",
+        "medium-keep",
+        "wide-sides",
+        "wide-inset",
+        "wide-clipped",
+        "wide-half-width",
+        "narrow-wipe",
+        "wipe",
+        "medium-wipe",
+        "wide-wipe",
+        "narrow-erase",
+        "erase",
+        "medium-erase",
+        "wide-erase",
+        "wide-trim",
+    ];
     let args: Vec<_> = std::env::args().skip(1).collect();
     match args.as_slice() {
-        [cmd, mode, path]
-            if cmd == "encode"
-                && matches!(
-                    mode.as_str(),
-                    "background"
-                        | "keep"
-                        | "column"
-                        | "narrow-keep"
-                        | "narrow-column"
-                        | "bands"
-                        | "restore"
-                        | "half"
-                        | "sprite"
-                        | "after"
-                        | "lines"
-                        | "sparse-half"
-                        | "inset"
-                        | "half-width"
-                        | "quarter"
-                        | "strip"
-                        | "inset-keep"
-                        | "narrow-inset-keep"
-                        | "medium-inset-keep"
-                        | "wide-inset-keep"
-                        | "half-keep"
-                        | "wide-half-keep"
-                        | "wide-inset"
-                        | "wide-column"
-                        | "wide-sprite"
-                        | "wide-keep"
-                        | "medium-keep"
-                        | "wide-sides"
-                        | "wide-clipped"
-                        | "wide-half-width"
-                ) =>
-        {
+        [cmd, mode, path] if cmd == "encode" && MODES.contains(&mode.as_str()) => {
             encode(mode, path)
         }
         [cmd, path] if cmd == "measure" || cmd == "time" => {
@@ -117,7 +127,8 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep|column|narrow-keep|narrow-column|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|inset-keep|narrow-inset-keep|medium-inset-keep|wide-inset-keep|half-keep|wide-half-keep|wide-column|wide-sprite|wide-keep|medium-keep|wide-sides|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
+                "Usage: gif_disposal encode {} FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE",
+                MODES.join("|")
             );
             std::process::exit(2);
         }

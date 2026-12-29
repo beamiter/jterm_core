@@ -115,6 +115,13 @@ fn copy_bands(
     let step = width.div_ceil(8);
     let clear_rows = clear.map_or(0..0, |rect| rect.rows(occupied.len()));
     for (y, &used) in occupied.iter().enumerate() {
+        let clear = clear.filter(|_| clear_rows.contains(&y));
+        let mut copy = |left: usize, right: usize| {
+            if left < right {
+                let row = (y * width + left) * 4..(y * width + right) * 4;
+                pixels[row.clone()].copy_from_slice(&previous[row]);
+            }
+        };
         let mut bits = used;
         while bits != 0 {
             let band = bits.trailing_zeros() as usize * step;
@@ -122,14 +129,13 @@ fn copy_bands(
             // A narrow sprite can occupy only a few columns of a band.
             let left = band.max(columns.start);
             let right = (band + step).min(columns.end);
-            let row = (y * width + left) * 4..(y * width + right) * 4;
-            pixels[row.clone()].copy_from_slice(&previous[row]);
-            if let Some(rect) = clear.filter(|_| clear_rows.contains(&y)) {
-                let start = left.max(rect.left);
-                let stop = right.min(rect.left + rect.width);
-                if start < stop {
-                    pixels[(y * width + start) * 4..(y * width + stop) * 4].fill(0);
-                }
+            // Leave the cleared interval on zero pages. A temporary
+            // overlay can reuse this same pending clear many times.
+            if let Some(rect) = clear {
+                copy(left, right.min(rect.left));
+                copy(left.max(rect.left + rect.width), right);
+            } else {
+                copy(left, right);
             }
         }
     }

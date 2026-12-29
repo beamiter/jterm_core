@@ -137,12 +137,12 @@ the horizontal span of kept patches.
 On canvases at least 512 pixels wide, each bit in that byte marks one
 of eight horizontal bands of the row. If at most half the bands across
 the canvas may contain pixels, the decoder copies just those bands. It
-clips each copy to the horizontal span of kept patches and intersects
-pending clears with the copied columns. When the next frame becomes
+clips each copy to the horizontal span of kept patches and skips the
+columns covered by a pending clear. When the next frame becomes
 the base, it drops bands that the pending clear emptied completely
 before marking new pixels. Partly cleared bands stay marked, including
-a shortened last band with any surviving pixels. Distant sprites can leave a
-large gap even when they touch every row.
+a shortened last band with any surviving pixels. Distant sprites can
+leave a large gap even when they touch every row.
 
 On narrower canvases, if at most half the rows may contain pixels after
 disposal, the decoder copies contiguous runs of those rows. On denser
@@ -184,6 +184,13 @@ rows at the top and bottom, then retain 14 moving patches. The
 repeat this at widths of 512, 2048 and 4096 pixels. The `half-keep`
 and `wide-half-keep` cases clear the middle half of every row and keep
 moving patches within the left quarter of the canvas.
+
+The `wipe` and `erase` clips start with the middle half of each row
+occupied. The next patch clears that region, leaving one column in
+`wipe` and none in `erase`. Each of the 14 temporary overlays restores
+the same base. Use the `narrow-`, `medium-` and `wide-` prefixes for
+widths of 512, 2048 and 4096 pixels. The `wide-trim` case leaves 16
+columns on each side of the occupied strip and four rows at both ends.
 
 Use `quarter` to clear a full-width band of 128 rows, `strip` to clear
 one row, `half-width` for the middle 512 columns over 504 rows or `inset`
