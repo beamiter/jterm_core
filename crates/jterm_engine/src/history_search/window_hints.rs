@@ -121,11 +121,19 @@ fn run_position(word: &[u8]) -> (u8, u8) {
 // three bytes on either side of ':' and '=' at every alignment. Hash the
 // key suffix first so diverse values fill only their own bucket. Aliases
 // can only trigger a regular scan, including inside UTF-8 sequences.
+fn field_bucket(key: u32) -> usize {
+    Entry::word_index(key) * (FIELD_BYTES / 2) / FILTER_BITS
+}
+
+fn field_index(value: u32) -> usize {
+    Entry::word_index(value) * 16 / FILTER_BITS
+}
+
 fn field_position(word: &[u8]) -> (u8, u8) {
     let key = u32::from_le_bytes(word[..4].try_into().unwrap());
     let value = u32::from_le_bytes(word[3..].try_into().unwrap());
-    let bucket = Entry::word_index(key) * (FIELD_BYTES / 2) / FILTER_BITS;
-    let bit = Entry::word_index(value) * 16 / FILTER_BITS;
+    let bucket = field_bucket(key);
+    let bit = field_index(value);
     ((2 * bucket + bit / 8) as u8, 1 << (bit % 8))
 }
 

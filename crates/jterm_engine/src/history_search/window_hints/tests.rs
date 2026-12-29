@@ -483,6 +483,71 @@ fn numeric_field_mask_requires_five_decimal_bytes() {
     );
 }
 
+#[test]
+fn changing_field_values_keep_exact_hits_and_work_after_appends() {
+    let mut terminal = Terminal::new(1, 120).unwrap();
+    terminal.set_history_row_limit(256);
+    let append = |t: &mut Terminal, i: u64| {
+        let id = i.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let line = format!(
+            "INFO job={i:07} status=200 trace={id:016x} span={:016x}\r\n",
+            id.rotate_left(17)
+        );
+        t.feed(line.as_bytes()).unwrap();
+    };
+    for i in 936..1192 {
+        append(&mut terminal, i);
+    }
+    seed(&terminal);
+    for i in 1192..1195 {
+        append(&mut terminal, i);
+        for needle in ["job=0000999", "job=0001000", "job=0001191"] {
+            assert_eq!(compare(&terminal, needle, 8192), 1);
+        }
+        assert_eq!(compare(&terminal, "job=0001999", 8192), 0);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn fixed_keys_combine_changing_values_across_columns_and_block_edges() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    for width in [32, 33, 58, 59, 64, 81, 99, 120, 255] {
+        for center in 3..width - 5 {
+            let mut text = vec![b'x'; width * SEARCH_ROWS];
+            // Keep two copies of one key. Both columns must contribute
+            // even if the fixed field and the changing field share a block.
+            let other = if center < width / 2 { width - 6 } else { 3 };
+            for (i, row) in text.chunks_exact_mut(width).enumerate() {
+                row[other - 3..other + 6].copy_from_slice(b"job=95123");
+                let field = match i {
+                    0..=31 => b"job=00001",
+                    32..=47 => b"job=00002",
+                    48..=62 => b"job=0000x",
+                    _ => b"job=38945",
+                };
+                row[center - 3..center + 6].copy_from_slice(field);
+            }
+            let mut expected = [0; FIELD_BYTES];
+            let mut numbers = 0;
+            for word in text.windows(9).filter(|w| w[3] == b'=') {
+                let (slot, bit) = field_position(&word[..7]);
+                expected[usize::from(slot)] |= bit;
+                numbers |= number_bit(&word[4..]);
+            }
+            // SAFETY: the host supports AVX2.
+            let actual = unsafe { byte_set_avx2::field_words(&text) };
+            assert_eq!(
+                actual,
+                (expected, numbers),
+                "width {width}, center {center}"
+            );
+        }
+    }
+}
+
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn decimal_fields_cover_moving_columns_soft_joins_and_last_row_changes() {

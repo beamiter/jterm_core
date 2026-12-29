@@ -71,10 +71,10 @@ pub(super) unsafe fn field_words(text: &[u8]) -> ([u8; super::FIELD_BYTES], u128
     let mut upper_pairs = 0u128;
     let mut bits = [0; super::FIELD_BYTES];
     let mut numbers = 0u128;
-    let mut mark = |center: usize| {
+    let mark = |center: usize, bits: &mut [u8; super::FIELD_BYTES], numbers: &mut u128| {
         let word = &text[center - 3..center + 4];
         if let Some(digits) = text.get(center + 1..center + 6) {
-            numbers |= super::number_bit(digits);
+            *numbers |= super::number_bit(digits);
         }
         let (slot, bit) = super::field_position(word);
         bits[usize::from(slot)] |= bit;
@@ -140,19 +140,47 @@ pub(super) unsafe fn field_words(text: &[u8]) -> ([u8; super::FIELD_BYTES], u128
         let mut fixed = fields & stable;
         while fixed != 0 {
             let column = offset + fixed.trailing_zeros() as usize;
-            mark(column);
+            mark(column, &mut bits, &mut numbers);
             fixed &= fixed - 1;
         }
-        // Use the row masks to visit only the remaining separators.
-        // A soft-wrapped field can span two rows inside the window.
+        // A common three-byte key and separator select one bucket,
+        // even when every row has a different value. Require space for
+        // all five value bytes in this block before using the column.
         let variable = fields & !stable;
+        let mut common_keys = variable & (quads << 3) & (u32::MAX >> 5);
+        let variable = variable & !common_keys;
+        while common_keys != 0 {
+            let column = offset + common_keys.trailing_zeros() as usize;
+            let key = u32::from_le_bytes(text[column - 3..column + 1].try_into().unwrap());
+            let bucket = super::field_bucket(key);
+            let mut seen = 0u16;
+            // Compare the separator and five value bytes together
+            // with two constant key bytes. The separator rules out a
+            // zero word, so the first value always contributes.
+            let mut previous = 0;
+            for row in text.chunks_exact(width) {
+                let bytes = &row[column - 2..column + 6];
+                let word = u64::from_le_bytes(bytes.try_into().unwrap());
+                if word != previous {
+                    previous = word;
+                    seen |= 1 << super::field_index((word >> 16) as u32);
+                    numbers |= super::number_bit(&bytes[3..]);
+                }
+            }
+            // Other keys and columns may already use this bucket.
+            bits[2 * bucket] |= seen as u8;
+            bits[2 * bucket + 1] |= (seen >> 8) as u8;
+            common_keys &= common_keys - 1;
+        }
+        // Use the row masks for moving keys and block edges. A
+        // soft-wrapped field can span two rows inside the window.
         if variable != 0 {
             for (i, &mask) in by_row.iter().enumerate() {
                 let mut present = mask & variable;
                 while present != 0 {
                     let center = i * width + offset + present.trailing_zeros() as usize;
                     if center >= 3 && center < text.len() - 3 {
-                        mark(center);
+                        mark(center, &mut bits, &mut numbers);
                     }
                     present &= present - 1;
                 }
