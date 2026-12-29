@@ -1739,6 +1739,22 @@ pub(crate) fn apply_hosted_short_sgr(
     params: &[u16],
     underline: Option<&mut UnderlinePen>,
 ) {
+    // A named foreground may follow a basic style in prompts or
+    // status labels. Neither field can consume another operand.
+    if let [color @ (30..=37 | 90..=97)] | [1..=3, color @ (30..=37 | 90..=97)] = params {
+        match params[0] {
+            1 => screen.current_flags.set_bold(true),
+            2 => screen.current_flags.set_dim(true),
+            3 => screen.current_flags.set_italic(true),
+            _ => {}
+        }
+        screen.current_fg = if *color < 90 {
+            ANSI_COLORS[usize::from(*color - 30)]
+        } else {
+            ANSI_BRIGHT_COLORS[usize::from(*color - 90)]
+        };
+        return;
+    }
     // A single basic field cannot introduce a color group. Keep the two
     // Hosted underline forms on their component-aware reducer.
     if let [param] = params {
@@ -1747,21 +1763,6 @@ pub(crate) fn apply_hosted_short_sgr(
                 .apply(*param, true);
             return;
         }
-    }
-    // A style followed by a named foreground is common in prompts and
-    // build status labels. Neither field can consume another operand.
-    if let [style @ 1..=3, color @ (30..=37 | 90..=97)] = params {
-        match style {
-            1 => screen.current_flags.set_bold(true),
-            2 => screen.current_flags.set_dim(true),
-            _ => screen.current_flags.set_italic(true),
-        }
-        screen.current_fg = if *color < 90 {
-            ANSI_COLORS[usize::from(*color - 30)]
-        } else {
-            ANSI_BRIGHT_COLORS[usize::from(*color - 90)]
-        };
-        return;
     }
     // Complete, in-range indexed and RGB colors share the same pen
     // update. Incomplete or invalid operands still use Hosted policy.

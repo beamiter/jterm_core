@@ -2390,21 +2390,24 @@ fn styled_wide_keeps_observed_offsets_and_overlong_labels_on_the_streaming_path(
 }
 
 #[test]
-fn short_sgr_pairs_match_ordinary_pen_updates() {
+fn short_sgr_single_fields_and_pairs_match_ordinary_pen_updates() {
     let now = Instant::now();
     let mut fast = batch_terminal(3, 16, true, 16);
     let mut scalar = batch_terminal(3, 16, true, 16);
-    for style in 0..=9 {
-        for second in 0..=99 {
-            // A second field such as 38 or 58 may be an incomplete color
-            // group. The first field still applies. Keep the leading zero.
-            let command = format!("\x1b[{style};{second:02}m");
+    for prefix in [
+        "", "0;", "1;", "2;", "3;", "4;", "5;", "6;", "7;", "8;", "9;",
+    ] {
+        for value in 0..=99 {
+            // Include leading zeroes and incomplete color groups. The
+            // suffix gives the Hosted parser a full eight-byte lookahead.
+            let command = format!("\x1b[{prefix}{value:02}m");
+            let input = format!("{command}label");
             let initial = b"\x1b[0;4;37;46;58;5;123m";
             for terminal in [&mut fast, &mut scalar] {
                 terminal.feed_at(initial, now).unwrap();
             }
             assert_eq!(
-                fast.dispatch_hosted_text(command.as_bytes(), 0, None),
+                fast.dispatch_hosted_text(input.as_bytes(), 0, None),
                 command.len(),
                 "{command:?}"
             );

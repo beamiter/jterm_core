@@ -1131,8 +1131,18 @@ impl Parser {
             let below = !lanes.wrapping_sub(LOWER);
             let above = lanes.wrapping_sub(UPPER);
             let rejected = (word | below | above) & HIGH_BITS;
-            if rejected != 0 && bytes[rejected.trailing_zeros() as usize / 8] != b'm' {
-                return None;
+            if rejected != 0 {
+                let end = rejected.trailing_zeros() as usize / 8;
+                if bytes[end] != b'm' {
+                    return None;
+                }
+                // The first terminator gives the complete field width. Only
+                // decimal digits qualify, since the scan also admits ':' and ';'.
+                if let [a @ b'0'..=b'9', b @ b'0'..=b'9'] = &bytes[..end] {
+                    *params.first_mut()? = 10 * u16::from(a - b'0') + u16::from(b - b'0');
+                    self.consume_hosted_ground_text(end + 3);
+                    return Some((&body[..end], 1));
+                }
             }
         }
         let (end, count) = parse_short_sgr(body, params)?;
@@ -2684,6 +2694,43 @@ mod string_tests;
 #[cfg(test)]
 mod hot_path_parity {
     use super::*;
+
+    #[test]
+    fn hosted_sgr_two_byte_fields_match_short_parser_and_offsets() {
+        let mut parser = Parser::with_bounded_profile(
+            ParserLimits {
+                pending_bytes: 32,
+                kitty_recovery_bytes: 8,
+            },
+            ParserProfile::EmberV1,
+        )
+        .unwrap();
+        let mut check = |body: &[u8]| {
+            let mut fields = [0; 2];
+            let mut reference = [0; 2];
+            let before = parser.feed_offset;
+            let expected =
+                parse_short_sgr(body, &mut reference).map(|(end, count)| (&body[..end], count));
+            let actual = parser.take_hosted_sgr(body, &mut fields);
+            assert_eq!(actual, expected, "{body:?}");
+            if let Some((raw, count)) = actual {
+                assert_eq!(fields[..count], reference[..count]);
+                assert_eq!(parser.feed_offset, before + raw.len() + 3);
+            } else {
+                assert_eq!(parser.feed_offset, before);
+            }
+        };
+        // Include omitted fields, colon groups, controls and high bytes.
+        for first in 0..=255 {
+            for second in 0..=255 {
+                check(&[first, second, b'm', 0xff, 0x1b, b'[', b'0', b'm']);
+            }
+            check(&[b'3', b'1', first, b'2', b'm', b't', b'x', b't']);
+        }
+        let before = parser.feed_offset;
+        assert_eq!(parser.take_hosted_sgr(b"31mlabel", &mut []), None);
+        assert_eq!(parser.feed_offset, before);
+    }
 
     #[test]
     fn frost_sgr_borrow_matches_the_complete_token_and_capture_offset() {
