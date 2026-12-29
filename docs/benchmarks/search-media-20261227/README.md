@@ -37,6 +37,8 @@ log indexing and single wide characters with ASCII against `df1276a`.
 [Round 20](round-20.md) compares multilingual Quick Open suffixes,
 searches in random ASCII, GIF background disposal and CJK words
 interleaved with ASCII against `088fb7e`.
+[Round 21](round-21.md) compares Quick Open filename checks, APNG overlays
+after a clear, ASCII history search and styled labels against `abe58c5`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

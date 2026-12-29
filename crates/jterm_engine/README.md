@@ -121,6 +121,9 @@ at most four 64-bit words per cached byte set catches missing bytes even
 after a long shared prefix such as `response=200 trace=`.
 When all bytes are present, their order still needs to be checked.
 Repeated rows can share the work of indexing their common suffixes.
+If shifting the text by the first row's byte length leaves every
+overlapping byte unchanged, indexing the first row and two more bytes
+covers every three-byte sequence, including those across row boundaries.
 In sampled windows of at least 4096 bytes where each row contributes
 the same known byte count (1–255), the first long miss collects the byte
 set. The engine records the common width once and stores the set in the
@@ -167,13 +170,15 @@ across all 64 rows. It checks changing fields at each separator.
 Use `--shifted-log-series` for the same queries with a colon that moves
 between twelve columns on successive rows.
 
-On the same CPUs, a uniform ASCII window with more than 64 distinct
-bytes and a dense sample filter can also track runs of five lowercase
-or five uppercase letters. The engine uses 128 spare bits of the byte
-set. [Search measurements](../../docs/benchmarks/search-media-20261227/round-20.md#history-search)
-show the extra cost on the first query and the savings on later queries
-in random printable text. Use `--stable-series` and `--append-series`
-to compare unchanged history and history with new output.
+On x86-64 with AVX2, uniform ASCII windows with more than 64 distinct
+bytes and a dense sample filter use [128 spare bits](../../docs/benchmarks/search-media-20261227/round-20.md#history-search)
+to track runs of five lowercase or five uppercase letters. Four letters
+of the same case followed by `:` or `=` also qualify. The
+[combined scan](../../docs/benchmarks/search-media-20261227/round-21.md#history-search)
+records fields in these windows only when the three bytes immediately
+before the separator are letters of the same case. Other keys skip the
+field check. Use `--stable-series` and `--append-series` to compare
+unchanged history and history with new output.
 
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement
@@ -274,6 +279,13 @@ final keycap base stays available for the next read.
 Run `unicode_operation_baseline`
 with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-19.md#wide-characters)
 to check labels, keycaps and text separated by style changes.
+
+After a short SGR, Hosted can write a label such as `状态 200` and
+consume its reset together. The label must end in printable ASCII,
+fit within 128 bytes and end before the right margin. A split reset
+or an active command observer keeps the ordinary dispatch path. Use
+[`--styled-wide`](../../docs/benchmarks/search-media-20261227/round-21.md#styled-labels)
+for these labels and controls without a printable ASCII suffix.
 
 In grapheme mode, Hosted can write a sequence of accented ASCII letters
 and the ordinary text between them in one row operation. For example,
