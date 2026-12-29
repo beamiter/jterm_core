@@ -20,6 +20,7 @@ fn encode(mode: &str, path: &str) {
     let mut encoder = Encoder::new(file, w, h, &[15, 40, 250, 15, 255, 100]).unwrap();
     for n in 0..FRAMES {
         let (left, top, width, height, dispose) = match (mode, n) {
+            ("column", _) => (w / 4 + n * 5, 0, 32, h, Keep),
             ("lines", _) => (n * 89 % w, n * 91 % h, 32, 1, Keep),
             ("sprite" | "sparse-half", 0) => (0, 0, 42, 24, Keep),
             (
@@ -84,6 +85,9 @@ fn main() {
                         | "quarter"
                         | "strip"
                         | "wide-inset"
+                        | "wide-column"
+                        | "wide-sprite"
+                        | "wide-keep"
                         | "wide-clipped"
                         | "wide-half-width"
                 ) =>
@@ -97,7 +101,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
+                "Usage: gif_disposal encode background|keep|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-column|wide-sprite|wide-keep|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
             );
             std::process::exit(2);
         }

@@ -74,10 +74,38 @@ impl Rect {
 
 // A kept patch marks the rows where it can leave pixels after disposal.
 // Copy contiguous runs of these rows when at least half the canvas is blank.
-fn copy_canvas(previous: &[u8], occupied: &[u8], width: usize, clear: Option<Rect>) -> Vec<u8> {
+fn copy_canvas(
+    previous: &[u8],
+    occupied: &[u8],
+    width: usize,
+    columns: &Range<usize>,
+    mut clear: Option<Rect>,
+) -> Vec<u8> {
     let stride = width * 4;
     let height = occupied.len();
-    let copied = super::sparse_canvas(previous, occupied, stride);
+    // A narrow sprite on a wide canvas can touch every row but leave
+    // entire pages in each row blank. Never copy or clear those pages.
+    let copied = if width >= 2048 && columns.len() * 4 <= width {
+        let mut pixels = vec![0; previous.len()];
+        for (y, &used) in occupied.iter().enumerate() {
+            if used != 0 {
+                let row = y * stride + columns.start * 4..y * stride + columns.end * 4;
+                pixels[row.clone()].copy_from_slice(&previous[row]);
+            }
+        }
+        clear = clear.and_then(|rect| {
+            let left = rect.left.max(columns.start);
+            let right = (rect.left + rect.width).min(columns.end);
+            (left < right).then(|| Rect {
+                left,
+                width: right - left,
+                ..rect
+            })
+        });
+        Some(pixels)
+    } else {
+        super::sparse_canvas(previous, occupied, stride)
+    };
     let sparse = copied.is_some();
     // On a dense canvas, skip large clears instead of copying pixels
     // only to erase them. Test the visible extent after clipping.
@@ -183,6 +211,9 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     // Each flag is 0 or 1, indicating possible pixels after disposal.
     let mut scratch = vec![0; batch_bytes + h as usize];
     let (indices, occupied) = scratch.split_at_mut(batch_bytes);
+    // Bound all potentially occupied columns across the kept rows.
+    // A partial clear can only shrink that set, so the bound remains valid.
+    let mut columns = 0..0;
     // The next canvas is a retained frame with at most one pending clear.
     // Previous leaves both unchanged, even across consecutive restores.
     let mut base: Option<(usize, Option<Rect>)> = None;
@@ -224,7 +255,9 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels.into_flattened()
         } else {
             let mut rgba = match base {
-                Some((index, clear)) => copy_canvas(&frames[index].0, occupied, w as usize, clear),
+                Some((index, clear)) => {
+                    copy_canvas(&frames[index].0, occupied, w as usize, &columns, clear)
+                }
                 None => vec![0; w as usize * h as usize * 4],
             };
             let mut lines = rect.scanlines(w as usize, h as usize, interlaced);
@@ -245,7 +278,13 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
         base = match dispose {
             DisposalMethod::Any | DisposalMethod::Keep => {
-                if rect.left < w as usize {
+                if rect.left < w as usize && rect.top < h as usize {
+                    columns.start = if columns.is_empty() {
+                        rect.left
+                    } else {
+                        columns.start.min(rect.left)
+                    };
+                    columns.end = columns.end.max((rect.left + rect.width).min(w as usize));
                     occupied[rect.rows(h as usize)].fill(1);
                 }
                 Some((frames.len(), None))
@@ -253,6 +292,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             // Clearing a patch on a blank canvas returns it to blank, as
             // does clearing a patch that covers the screen after clipping.
             DisposalMethod::Background if base.is_none() || rect.covers_canvas(w, h) => {
+                columns = 0..0;
                 occupied.fill(0);
                 None
             }

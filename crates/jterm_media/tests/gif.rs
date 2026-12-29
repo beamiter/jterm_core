@@ -150,6 +150,54 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
 }
 
 #[test]
+fn narrow_columns_survive_partial_clears_and_repeated_restores() {
+    use DisposalMethod::{Any, Background, Keep, Previous};
+
+    for w in [2047, 2048, 4096] {
+        // Grow the kept span in both directions. Clear across a boundary,
+        // then outside the span, then across whole rows. Finally expand
+        // from exactly a quarter of the canvas to one column beyond it.
+        let x = w / 2;
+        let patches = [
+            (w + 1, 0, 8, 3, Keep),
+            (x, 0, 10, 9, Keep),
+            (x - 4, 2, 9, 3, Any),
+            (x + 8, 3, 10, 8, Keep),
+            (x - 8, 1, 12, 3, Background),
+            (x + 8, 0, 2, 9, Previous),
+            (x - 8, 1, 2, 9, Previous),
+            (1, 1, 8, 2, Background),
+            (0, 3, w, 5, Background),
+            (x + w / 4 - 5, 2, 1, 3, Any),
+            (x - 5, 4, 3, 7, Keep),
+            (w - 3, 0, 8, 3, Previous),
+            (0, 0, w, 9, Background),
+            (w - 3, 1, 8, 2, Keep),
+            (0, 2, 4, 2, Previous),
+        ];
+        let frames = patches.map(|(left, top, width, height, dispose)| Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            interlaced: true,
+            transparent: (dispose != Keep).then_some(1),
+            buffer: (0..width * height)
+                .map(|i| (i % 2) as u8)
+                .collect::<Vec<_>>()
+                .into(),
+            ..Frame::default()
+        });
+        assert_pixels_match_image(w, 9, &frames);
+        let bytes = encode(w, 9, &frames);
+        let budget = usize::from(w) * 9 * 4 * frames.len();
+        assert_eq!(decode(&bytes, budget).unwrap().retained_bytes(), budget);
+        assert!(decode(&bytes, budget - 1).is_none());
+    }
+}
+
+#[test]
 fn kept_rows_survive_clipping_clears_and_temporary_overlays() {
     use DisposalMethod::{Any, Background, Keep, Previous};
 
