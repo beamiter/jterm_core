@@ -167,6 +167,14 @@ across all 64 rows. It checks changing fields at each separator.
 Use `--shifted-log-series` for the same queries with a colon that moves
 between twelve columns on successive rows.
 
+On the same CPUs, a uniform ASCII window with more than 64 distinct
+bytes and a dense sample filter can also track runs of five lowercase
+or five uppercase letters. The engine uses 128 spare bits of the byte
+set. [Search measurements](../../docs/benchmarks/search-media-20261227/round-20.md#history-search)
+show the extra cost on the first query and the savings on later queries
+in random printable text. Use `--stable-series` and `--append-series`
+to compare unchanged history and history with new output.
+
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement
 terminal invalidates the search even with identical row coordinates and
@@ -259,9 +267,11 @@ and the [ordinary native feed and erase results](../../docs/benchmarks/native-pr
 
 Hosted can also write a run of two or more wide CJK characters and the
 following printable ASCII text together when they fit before the right
-margin. It also groups up to 16 single wide characters with their
-ASCII suffixes, as in `年 2026 月 12 日 31`. A possible final keycap
-base stays available for the next read. Run `unicode_operation_baseline`
+margin. It can group up to 16 [CJK words with ASCII](../../docs/benchmarks/search-media-20261227/round-20.md#cjk-words-with-ascii)
+in one write, as in `构建 ok 所用时间 33ms`. It also groups single wide
+characters with ASCII suffixes, as in `年 2026 月 12 日 31`. A possible
+final keycap base stays available for the next read.
+Run `unicode_operation_baseline`
 with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-19.md#wide-characters)
 to check labels, keycaps and text separated by style changes.
 
