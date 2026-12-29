@@ -136,6 +136,11 @@ fn distinct_prefix_project_picker() {
             "workspace_0000x",
             "module/worker_",
             "workspace_0000400",
+            "wk",
+            "wK",
+            "ww",
+            "rs",
+            "w1",
         ],
     );
 }

@@ -529,14 +529,36 @@ fn short_score(
     case_sensitive: bool,
     cap: i32,
 ) -> Option<i64> {
-    let config = SkimScoreConfig::default();
-    let key = |ch: char| {
+    // A pair of ASCII letters can only match those letters' upper and
+    // lower case bytes. Setting bit 5 also aliases punctuation (e.g. @
+    // and `), so keep other needles on the ordinary comparison path.
+    // Byte positions count as scalar positions only on an ASCII window.
+    if !case_sensitive
+        && first.is_ascii_alphabetic()
+        && second.is_some_and(|x| x.is_ascii_alphabetic())
+        && text.is_ascii()
+    {
+        return short_score_iter(text.bytes().map(char::from), first, second, cap, |ch| {
+            char::from(ch as u8 | 0x20)
+        });
+    }
+    short_score_iter(text.chars(), first, second, cap, |ch| {
         if case_sensitive {
             ch
         } else {
             ch.to_ascii_lowercase()
         }
-    };
+    })
+}
+
+fn short_score_iter(
+    chars: impl Iterator<Item = char>,
+    first: char,
+    second: Option<char>,
+    cap: i32,
+    key: impl Fn(char) -> char,
+) -> Option<i64> {
+    let config = SkimScoreConfig::default();
     let first_key = key(first);
     let reward = |ch: char, pattern: char| {
         config.score_match
@@ -553,7 +575,7 @@ fn short_score(
         // reward at each position. A folded pair like "aA" can have two
         // different case penalties. Extend before recording the new start.
         let mut prefix = PrefixScore::EMPTY;
-        for (pos, ch) in text.chars().enumerate() {
+        for (pos, ch) in chars.enumerate() {
             if key(ch) == first_key {
                 let here = pos as i32;
                 let bonus = boundary_bonus(&config, previous, ch);
@@ -572,8 +594,13 @@ fn short_score(
     } else if let Some(second) = second {
         let second_key = key(second);
         let mut prefix = PrefixScore::EMPTY;
-        for (pos, ch) in text.chars().enumerate() {
+        for (pos, ch) in chars.enumerate() {
             let folded = key(ch);
+            // A miss can still define the next character's word boundary.
+            if folded != first_key && folded != second_key {
+                previous = Some(ch);
+                continue;
+            }
             let here = pos as i32;
             let bonus = || boundary_bonus(&config, previous, ch);
             // Read before updating so a repeated letter cannot match itself.
@@ -594,7 +621,7 @@ fn short_score(
             previous = Some(ch);
         }
     } else {
-        for ch in text.chars() {
+        for ch in chars {
             if key(ch) == first_key {
                 best = best.max(Some(
                     reward(ch, first)
@@ -1033,6 +1060,40 @@ mod tests {
                 assert_eq!(
                     workflow.score(text),
                     full.fuzzy_match(text, pattern),
+                    "{pattern} {text}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn short_pairs_preserve_punctuation_and_original_case_at_word_boundaries() {
+        for pattern in [
+            "wk", "wK", "WK", "ww", "wW", "w@", "`k", "w[", "{k", "a1", "A!",
+        ] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            for text in [
+                "workspace_123/WORKER.rs",
+                "w-WoRK/worker",
+                "w/界-k",
+                "W1w/K",
+                "w`k-w/@k",
+                "w{k/[k",
+                "a-Ww/W",
+                "x/a!/a1",
+                "aA-a!/A1",
+                "w@{k[W",
+            ] {
+                let skim = SkimMatcherV2::default();
+                assert_eq!(
+                    workflow.score(text),
+                    skim.fuzzy_match(text, pattern),
+                    "{pattern} {text}"
+                );
+                assert_eq!(
+                    vim.score(text),
+                    skim.ignore_case().fuzzy_match(text, pattern),
                     "{pattern} {text}"
                 );
             }
