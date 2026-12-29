@@ -4913,13 +4913,14 @@ impl Terminal {
                     if let Some((raw, count)) = self.vt.parser.take_hosted_sgr(body, &mut params) {
                         let unobserved = !LINE_END || !self.needs_text_observation();
                         let mut consumed = raw.len() + 3;
+                        let ascii_label = unobserved
+                            && matches!(&input[consumed..], [b' '..=b'~', b' '..=b'~', ..]);
                         let can_replay = LINE_END
                             && count != 0
                             && (count != 1 || params[0] != 0)
                             && self.history_row_limit != 0
                             && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
-                            && unobserved
-                            && matches!(&input[consumed..], [b' '..=b'~', b' '..=b'~', ..]);
+                            && ascii_label;
                         let replay_start = if can_replay {
                             if let Some(total) = self.try_replay_utf8(input, consumed) {
                                 return total;
@@ -4957,14 +4958,14 @@ impl Terminal {
                                 return consumed + extra;
                             }
                         }
-                        let palette_span =
-                            if unobserved && count == 1 && matches!(params[0], 30..=37 | 90..=97) {
-                                self.try_print_palette_ascii_reset(&input[consumed..])
-                            } else {
-                                0
-                            };
-                        if palette_span != 0 {
-                            consumed += palette_span;
+                        if ascii_label {
+                            let palette = count == 1 && matches!(params[0], 30..=37 | 90..=97);
+                            // Similar-row templates map varying ASCII bytes to columns.
+                            // Preserve their separate text spans and existing palette path.
+                            if LINE_END || palette {
+                                consumed +=
+                                    self.try_print_styled_ascii_reset(&input[consumed..], palette);
+                            }
                         } else if unobserved
                             && self.vt.parser.take_hosted_sgr_cell(&input[consumed..])
                         {
@@ -5582,8 +5583,10 @@ impl Terminal {
         Some(consumed)
     }
 
+    // A complete reset closes the final graphic even when a digit or
+    // punctuation could otherwise start a keycap in a later feed.
     #[inline(never)]
-    fn try_print_palette_ascii_reset(&mut self, tail: &[u8]) -> usize {
+    fn try_print_styled_ascii_reset(&mut self, tail: &[u8], palette: bool) -> usize {
         let Some(graphemes) = self.graphemes.as_mut() else {
             return 0;
         };
@@ -5606,9 +5609,15 @@ impl Terminal {
             return 0;
         };
         let (row, start) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
-        self.vt
-            .screen
-            .write_hosted_palette_ascii_in_row(&tail[..len], limit);
+        if palette {
+            self.vt
+                .screen
+                .write_hosted_palette_ascii_in_row(&tail[..len], limit);
+        } else {
+            self.vt
+                .screen
+                .write_hosted_ascii_in_row::<false>(&tail[..len], limit);
+        }
         graphemes.clear_last_cluster();
         self.apply_row_underline(row, start..start + len);
         self.vt.screen.last_printed_char = Some(char::from(tail[len - 1]));

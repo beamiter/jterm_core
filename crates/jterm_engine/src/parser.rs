@@ -946,7 +946,7 @@ impl Parser {
     }
 
     /// Take a fitting printable ASCII span and its complete visual reset.
-    /// The terminal has already admitted the preceding palette SGR.
+    /// The terminal has already admitted the preceding short SGR.
     #[inline]
     pub(crate) fn take_hosted_ascii_reset_span(
         &mut self,

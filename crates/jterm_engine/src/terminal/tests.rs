@@ -2167,6 +2167,56 @@ fn singleton_ascii_runs_match_scalar_writes_at_every_split() {
 }
 
 #[test]
+fn styled_ascii_consumes_only_fitting_labels_and_complete_resets() {
+    for style in [
+        "1;31",
+        "4;58;5;123",
+        "48;5;99",
+        "1;38;2;12;63;124;48;2;7;23;45",
+    ] {
+        let prefix = format!("\x1b[{style}m");
+        for reset in ["\x1b[m", "\x1b[0m"] {
+            let mut t = batch_terminal(3, 4, true, 16);
+            let label = format!("{prefix}OK 2{reset}");
+            let input = format!("{label}\x1b[3b!");
+            assert_eq!(
+                t.dispatch_hosted_text(input.as_bytes(), 0, None),
+                label.len()
+            );
+            assert!(t.vt.screen.pending_wrap);
+            assert_eq!(t.vt.screen.last_printed_char, Some('2'));
+            assert!(!t.vt.parser.has_repeat_source());
+            assert!(t.graphemes.as_ref().unwrap().active.is_none());
+            assert_eq!(t.vt.screen.current_fg, Color::Default);
+            assert_eq!(t.vt.screen.current_bg, Color::Default);
+            assert_eq!(t.underline_pen.as_ref().unwrap().current, Color::Default);
+
+            // The template builder needs a separate text span to locate
+            // the digits that vary across otherwise similar rows.
+            let mut template = batch_terminal(3, 12, true, 16);
+            assert_eq!(
+                template.dispatch_text_span::<false>(label.as_bytes(), 0, None),
+                prefix.len()
+            );
+        }
+        for tail in [
+            "OK 25\x1b[m",
+            "OK 2\x1b[0",
+            "OK 2\x1b[31m",
+            "OK 2\u{301}\x1b[m",
+        ] {
+            let mut t = batch_terminal(3, 4, true, 16);
+            let input = format!("{prefix}{tail}");
+            assert_eq!(
+                t.dispatch_hosted_text(input.as_bytes(), 0, None),
+                prefix.len()
+            );
+            assert_eq!(t.vt.screen.cursor_col, 0);
+        }
+    }
+}
+
+#[test]
 fn styled_wide_admits_only_a_complete_reset_before_the_margin() {
     if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
         return;
@@ -2413,6 +2463,8 @@ fn short_sgr_indexed_colors_match_ordinary_pen_updates() {
 #[test]
 fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
     let stream = b"\x1b[1\"q\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=one;command=probe\x07\
+        \x1b[1;38;2;12;63;124;48;2;7;23;45mOK 2\x1b[0m\
+        \x1b[4;58;5;123mUL#\x1b[m\x1b[48;5;99mBG \x1b[0m\
         \x1b[1;4;38;2;0;122;51;48;2;11;0;17mA\x1b[58;2;23;45;67;21mB\
         \x1b[38;2;0;98;009;48;2;11;7;255m0\x1b[1;38;2;9;12;134;48;2;009;3;01m1\
         \x1b[38;2;1;2;3;48;2;4;5m2\x1b[38;2;1;2;3;48;2;4;5;256;22m3\
@@ -2433,6 +2485,7 @@ fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
         \x1b[?1049h\x1b[7malt\x1b[?1049l\x1b[1;31mK\x1b[0m\x1b]133;D;0;id=one\x07\
         \x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=two;command=break\x07\
         \x1b[?1049h\x1b[?1047l\x1b[1mZ\x1b]133;D;0;id=two\x07\
+        \x1b[1;31mstatus 2\x1b[0m\x1b[3b\xef\xb8\x8f\xe2\x83\xa3\
         q\x1b[3bz\x1b[1m\x1b[2be\x1b[0m\xcc\x81\x1b[6n";
     let now = Instant::now();
     for observe in [false, true] {
