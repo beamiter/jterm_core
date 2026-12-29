@@ -9,7 +9,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|dissolve|[patch-]mask|[patch-]fringe|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|patch-cover|patch-scroll|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|dissolve|[patch-]mask|[patch-]fringe|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|patch-cover|patch-scroll|clear-dissolve|clear-mask|clear-fringe|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
     std::process::exit(2);
 }
 
@@ -22,9 +22,10 @@ fn encode(mode: &str, format: &str, path: &str) {
         "dense" | "dissolve" | "mask" | "fringe" | "strips" | "varied" | "backdrop" | "opaque" => {
             (512, 256, 64)
         }
-        "clear-strips" | "clear-varied" | "clear-opaque" | "clear-shift" | "clear-pan"
-        | "patch-mask" | "patch-fringe" | "patch-strips" | "patch-varied" | "patch-backdrop"
-        | "patch-opaque" | "patch-cover" | "patch-scroll" => (1024, 512, 16),
+        "clear-dissolve" | "clear-mask" | "clear-fringe" | "clear-strips" | "clear-varied"
+        | "clear-opaque" | "clear-shift" | "clear-pan" | "patch-mask" | "patch-fringe"
+        | "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" | "patch-cover"
+        | "patch-scroll" => (1024, 512, 16),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };

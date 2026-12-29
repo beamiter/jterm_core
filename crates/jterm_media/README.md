@@ -263,14 +263,19 @@ After a `Background` clear, the decoder splits the next `Over` patch
 into the intersection with the clear and up to four surrounding strips.
 This applies to patches at least 64 pixels wide and two rows high.
 Each region can reuse equal rows independently. Inside the clear the
-background is transparent black. Multiplying and dividing a channel by
-its alpha in floating point can lower the final byte by one. A shared
+background is transparent black. When all eight pixels in a block have
+alpha zero or 255, a mask clears the transparent pixels, including hidden
+RGB, and keeps the opaque pixels. For partial alpha, multiplying and
+dividing in floating point can lower a channel by one. A shared
 8 KiB table stores that correction as one bit per channel and alpha
 combination. Outside the clear the decoder blends with the original
 retained pixels.
 
-Use `clear-strips`, `clear-varied` or `clear-opaque` to clear the same
-960 × 448 rectangle after each overlay. In `clear-shift` the rows repeat
+Use `clear-dissolve`, `clear-mask` or `clear-fringe` to repeat the
+three patterns above on a 960 × 448 rectangle cleared after each overlay.
+The first overlay uses the original background. The remaining 14 use
+transparent black. The same disposal applies to `clear-strips`,
+`clear-varied` and `clear-opaque`. In `clear-shift` the rows repeat
 and the rectangle moves one column between frames. In `clear-pan` the
 rectangle moves on both axes and every row changes.
 

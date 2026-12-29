@@ -348,12 +348,12 @@ fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32, frame: Fr
 }
 
 fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
+    const BLOCK: usize = 8;
     let pixels = pixels.as_chunks_mut::<4>().0;
     if let Some(previous) = previous {
         // Eight translucent pixels can run the same operations without
         // per-pixel branches. Direct conversion lets the compiler
         // vectorize normalization without gathering from the lookup table.
-        const BLOCK: usize = 8;
         let (fronts, tail) = pixels.as_chunks_mut::<BLOCK>();
         let (backs, prev_tail) = previous.as_chunks::<4>().0.as_chunks::<BLOCK>();
         for (front, back) in fronts.iter_mut().zip(backs) {
@@ -401,7 +401,8 @@ fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
             }
             table
         };
-        for pixel in pixels {
+
+        let blend_pixel = |pixel: &mut [u8; 4]| {
             if pixel[3] == 0 {
                 *pixel = [0; 4];
             } else if pixel[3] != 255 {
@@ -410,6 +411,25 @@ fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
                     *c -= ((row[*c as usize / 64] >> (*c % 64)) & 1) as u8;
                 }
             }
+        };
+        // Over transparent black a binary alpha mask either keeps the
+        // entire pixel or clears it, including any hidden RGB. Partial
+        // alpha still needs the exact truncation correction above.
+        let (blocks, tail) = pixels.as_chunks_mut::<BLOCK>();
+        for block in blocks {
+            if block.iter().all(|px| matches!(px[3], 0 | 255)) {
+                for pixel in block {
+                    let mask = u32::from_ne_bytes([pixel[3]; 4]);
+                    *pixel = (u32::from_ne_bytes(*pixel) & mask).to_ne_bytes();
+                }
+            } else {
+                for pixel in block {
+                    blend_pixel(pixel);
+                }
+            }
+        }
+        for pixel in tail {
+            blend_pixel(pixel);
         }
     }
 }
@@ -650,6 +670,33 @@ mod tests {
                 .collect();
             over_pixels(pixels.as_flattened_mut(), None);
             assert_eq!(pixels, expected, "foreground alpha {a}");
+        }
+    }
+
+    #[test]
+    fn cleared_blocks_and_short_tails_match_image_for_every_alpha_pattern() {
+        // Every arrangement of transparent, translucent and opaque pixels
+        // occurs in a full block. Exercise a different tail length on each pass.
+        for pattern in 0..3_usize.pow(8) {
+            let input: [[u8; 4]; 15] = std::array::from_fn(|i| {
+                let alpha = [0, 127, 255][pattern / 3_usize.pow((i % 8) as u32) % 3];
+                [i as u8, pattern as u8, 255 - i as u8, alpha]
+            });
+            let expected = input.map(|fg| {
+                let mut bg = Rgba([0; 4]);
+                bg.blend(&Rgba(fg));
+                bg.0
+            });
+            for len in 8..=15 {
+                let mut pixels = input;
+                over_pixels(pixels[..len].as_flattened_mut(), None);
+                assert_eq!(
+                    pixels[..len],
+                    expected[..len],
+                    "pattern {pattern}, len {len}"
+                );
+                assert_eq!(pixels[len..], input[len..]);
+            }
         }
     }
 
