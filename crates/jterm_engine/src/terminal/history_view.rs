@@ -623,6 +623,17 @@ impl Terminal {
                 .plain_search_row()
                 .unwrap_or_else(|| format_archive_row(line, row_text));
             if !row.is_empty() {
+                if PREFIX && text.len() + padding + row.len() >= limit {
+                    // The hint already accounted for the whole window.
+                    // Copy only the requested lookahead, ending before a
+                    // split scalar. Pending padding counts only when the
+                    // next nonempty row commits it.
+                    let spaces = padding.min(limit - text.len());
+                    text.extend(std::iter::repeat_n(' ', spaces));
+                    let end = crate::history_search::char_boundary_before(row, limit - text.len());
+                    text.push_str(&row[..end]);
+                    return Some(self.revision);
+                }
                 if text.len() + padding + row.len() > max_bytes {
                     return None;
                 }
@@ -652,6 +663,9 @@ impl Terminal {
         }
         if text.len() + padding > max_bytes {
             return None;
+        }
+        if PREFIX {
+            padding = padding.min(limit - text.len());
         }
         text.extend(std::iter::repeat_n(' ', padding));
         Some(self.revision)

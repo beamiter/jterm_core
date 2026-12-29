@@ -123,6 +123,56 @@ fn compare(t: &Terminal, needle: &str, window: usize) -> usize {
 }
 
 #[test]
+fn prefix_reads_stop_at_scalar_boundaries_even_in_padded_wrapped_rows() {
+    let mut t = Terminal::new(1, 16).unwrap();
+    t.enable_grapheme_clusters();
+    t.enable_primary_reflow();
+    t.set_history_row_limit(256);
+    t.feed("a               界e\u{301}🙂\r\n\r\n".repeat(5).as_bytes())
+        .unwrap();
+    let mut prefix = String::from("from the previous window");
+    let mut scratch = String::new();
+    for following in [true, false] {
+        for end in 1..=t.history_rows() {
+            let (revision, full) = t.history_search_text(0..end, following, 8192).unwrap();
+            for cap in 0..=full.len() + 1 {
+                assert_eq!(
+                    t.format_search_window::<true>(
+                        0..end,
+                        following,
+                        cap,
+                        &mut prefix,
+                        &mut scratch,
+                        &mut RowWidths::default(),
+                    ),
+                    Some(revision)
+                );
+                let mut keep = cap.min(full.len());
+                while !full.is_char_boundary(keep) {
+                    keep -= 1;
+                }
+                assert_eq!(prefix, &full[..keep], "end {end} cap {cap}");
+            }
+        }
+    }
+}
+
+#[test]
+fn cross_window_prefix_must_try_longer_suffixes_after_a_false_start() {
+    let mut t = Terminal::new(1, 16).unwrap();
+    t.set_history_row_limit(256);
+    t.feed(&b"older\r\n".repeat(63)).unwrap();
+    t.feed(b"abcdefghijklmXYZabacabc\r\n").unwrap();
+    t.feed(&b"newer\r\n".repeat(63)).unwrap();
+    assert_eq!(t.history_rows(), 128);
+    seed(&t);
+    // The three-byte suffix "abc" starts with the right byte but fails
+    // the full comparison. The seven-byte suffix "abacabc" matches.
+    assert_eq!(compare(&t, "XYZabacabc", 8192), 1);
+    assert_eq!(compare(&t, "XYZabacabb", 8192), 0);
+}
+
+#[test]
 fn indexed_history_preserves_cross_window_matches_and_work_charges() {
     for soft in [true, false] {
         let t = boundary(soft);

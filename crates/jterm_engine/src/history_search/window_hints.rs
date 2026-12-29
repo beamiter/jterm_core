@@ -622,8 +622,10 @@ impl Entry {
         // can still use any nonempty prefix of the following window.
         // A shifted end falls inside the second entry. Check its actual
         // wrap flag only when a suffix could continue into the newer rows.
+        // Reject a different first byte before comparing a whole suffix.
         (self.hard_end && adjacent.is_none())
-            || !(1..=newer.len().min(query.len() - 1)).any(|len| query.ends_with(&newer[..len]))
+            || !(1..=newer.len().min(query.len() - 1))
+                .any(|len| query[query.len() - len] == newer[0] && query.ends_with(&newer[..len]))
             || (adjacent.is_some() && !wraps())
     }
 }

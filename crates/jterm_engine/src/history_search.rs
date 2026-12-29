@@ -189,7 +189,7 @@ struct SearchSource {
     revision: u64,
 }
 
-fn char_boundary_before(text: &str, mut limit: usize) -> usize {
+pub(crate) fn char_boundary_before(text: &str, mut limit: usize) -> usize {
     while !text.is_char_boundary(limit) {
         limit -= 1;
     }
@@ -416,21 +416,20 @@ impl HistorySearch {
             || terminal.history_row_wraps(end - 1),
         )?;
         let take = self.query.len() - 1;
-        let revision = terminal.format_search_window::<true>(
-            end - SEARCH_ROWS..end,
-            following,
-            take,
-            &mut self.spare_text,
-            &mut self.row_text,
-            &mut self.widths,
-        )?;
-        let prefix = char_boundary_before(&self.spare_text, take);
         let work = HistorySearchWork {
             rows: SEARCH_ROWS,
             scan_bytes: bytes + self.newer_prefix.len(),
         };
-        self.newer_prefix.clear();
-        self.newer_prefix.push_str(&self.spare_text[..prefix]);
+        // The previous prefix is already charged. Write its replacement
+        // directly, without building a complete first row in spare_text.
+        let revision = terminal.format_search_window::<true>(
+            end - SEARCH_ROWS..end,
+            following,
+            take,
+            &mut self.newer_prefix,
+            &mut self.row_text,
+            &mut self.widths,
+        )?;
         self.offset += SEARCH_ROWS;
         Some((revision, work))
     }
