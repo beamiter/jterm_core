@@ -602,6 +602,13 @@ each shared reference against the corresponding incoming entry. If
 all match, it rotates the private table and copies only the new last
 entry. Consecutive full redraws return to sharing tables.
 
+For a full, ordered redraw after a single-row edit the receiver can
+also rotate its private cell row table. It checks the cell allocation
+and wrap bit of each shifted row except the last two output rows.
+Those two rows come directly from the edits because one packet can
+finish the previous line and start a new one. If any check fails or a
+snapshot still holds the table, the normal replacement rules apply.
+
 Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --alternating`
 to measure this sequence. Each repetition covers one full redraw and
 one single-row edit, so `changed_rows` counts the viewport height plus

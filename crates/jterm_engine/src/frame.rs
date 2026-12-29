@@ -270,6 +270,31 @@ fn same_shared_table<T: ?Sized>(before: &Option<Arc<T>>, after: &Option<Arc<T>>)
     }
 }
 
+// After a single edit, a complete delta often advances by one line.
+// Keep a private table private so the next edit need not detach all rows.
+// The packet may finish the previous line before starting the new one.
+fn shift_rows(rows: &mut [Row], patches: &[(usize, Row)]) -> bool {
+    debug_assert_eq!(rows.len(), patches.len());
+    if rows.len() < 3 {
+        return false;
+    }
+    let end = rows.len() - 2;
+    if !rows[1..=end]
+        .iter()
+        .zip(&patches[..end])
+        .all(|(before, (_, after))| {
+            before.wrapped == after.wrapped && Arc::ptr_eq(&before.cells, &after.cells)
+        })
+    {
+        return false;
+    }
+    rows.rotate_left(1);
+    for (row, (_, patch)) in rows[end..].iter_mut().zip(&patches[end..]) {
+        *row = patch.clone();
+    }
+    true
+}
+
 // The caller validates that all edit/patch indices are in bounds and that
 // each metadata patch belongs to an edited row. A raw row replacement clears
 // its metadata unless the delta explicitly supplies a replacement.
@@ -1472,7 +1497,11 @@ impl CellFrame {
         // Nothing below can reject the delta. A receiver may own the only
         // reference to its row table between snapshots. In that case replace
         // just the edited rows without cloning every untouched cell Arc.
-        if replace_rows {
+        let shifted = replace_rows
+            && after_single
+            && ordered
+            && Arc::get_mut(&mut self.rows).is_some_and(|rows| shift_rows(rows, &delta.rows));
+        if replace_rows && !shifted {
             if let Some(rows) = delta.matching_rows(self.rows.len()) {
                 self.rows = rows;
             } else if let Some(rows) = Arc::get_mut(&mut self.rows) {

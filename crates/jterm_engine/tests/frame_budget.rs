@@ -619,3 +619,93 @@ fn ordered_full_height_edits_need_no_scratch_index() {
     delta.cursor.row = 257;
     assert_eq!(frame.apply(&delta, limits), Err(Error::Duplicate));
 }
+
+#[test]
+fn scrolling_cells_keeps_the_next_edit_private() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.feed(b"a\r\nb\r\nc").unwrap();
+    let initial = terminal.frame().unwrap();
+    let mut receiver = Receiver::new(initial.stamp().epoch);
+    receiver.full(initial.clone()).unwrap();
+    terminal.feed(b"d").unwrap();
+    let first = terminal.frame().unwrap();
+    receiver
+        .delta(&initial.delta_to(&first).unwrap(), LIMITS)
+        .unwrap();
+
+    // One packet both finishes the previous line and starts the next.
+    terminal.feed(b"e\r\nf").unwrap();
+    let scrolled = terminal.frame().unwrap();
+    let delta = first.delta_to(&scrolled).unwrap();
+    assert_eq!(delta.rows.len(), 3);
+    let mut invalid = delta.clone();
+    invalid.cursor.col = 4;
+    assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Cursor));
+    assert_eq!(receiver.frame(), Some(&first));
+    let (result, allocations) = measured(|| receiver.delta(&delta, LIMITS));
+    result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(receiver.frame(), Some(&scrolled));
+
+    terminal.feed(b"g").unwrap();
+    let next = terminal.frame().unwrap();
+    let update = scrolled.delta_to(&next).unwrap();
+    assert_eq!(update.rows.len(), 1);
+    let (result, allocations) = measured(|| receiver.delta(&update, LIMITS));
+    result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(receiver.frame(), Some(&next));
+    assert_eq!(scrolled.rows()[2].cells[1].character, ' ');
+
+    // Holding a snapshot disables in-place rotation.
+    let held = receiver.frame().unwrap().clone();
+    terminal.feed(b"\r\nh").unwrap();
+    let after = terminal.frame().unwrap();
+    receiver
+        .delta(&next.delta_to(&after).unwrap(), LIMITS)
+        .unwrap();
+    assert_eq!(held, next);
+    assert_eq!(receiver.frame(), Some(&after));
+}
+
+#[test]
+fn scroll_checks_both_wrap_bits_and_cell_identity_before_moving_rows() {
+    for change_wrap in [false, true] {
+        let frame = base();
+        let mut receiver = Receiver::new(frame.stamp().epoch);
+        let mut edited = frame.rows()[2].clone();
+        Arc::make_mut(&mut edited.cells)[0].character = 'x';
+        let stamp = frame.stamp();
+        let cursor = frame.cursor();
+        receiver.full(frame).unwrap();
+        let next = Stamp {
+            revision: 2,
+            ..stamp
+        };
+        let single = Delta::new(stamp, next, cursor, vec![(2, edited)]);
+        receiver.delta(&single, LIMITS).unwrap();
+
+        let rows = receiver.frame().unwrap().rows();
+        let mut moved = rows[1].clone();
+        if change_wrap {
+            moved.wrapped = !moved.wrapped;
+        } else {
+            moved.cells = Arc::from(moved.cells.as_ref());
+        }
+        let scroll = Delta::new(
+            next,
+            Stamp {
+                revision: 3,
+                ..next
+            },
+            cursor,
+            vec![(0, moved), (1, rows[2].clone()), (2, rows[0].clone())],
+        );
+        receiver.delta(&scroll, LIMITS).unwrap();
+        for (index, expected) in &scroll.rows {
+            let actual = &receiver.frame().unwrap().rows()[*index];
+            assert_eq!(actual.wrapped, expected.wrapped);
+            assert!(Arc::ptr_eq(&actual.cells, &expected.cells));
+        }
+    }
+}
