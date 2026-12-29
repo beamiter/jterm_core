@@ -60,6 +60,9 @@ windows against `2e47571`.
 [Round 28](round-28.md) measures consecutive terminal scrolls, repeated
 Unicode filenames, separated GIF patches and long chat messages against
 `3dd9283`.
+[Round 29](round-29.md) compares shared row validation, short picker
+queries, sparse GIF copies at 512 pixels and above, and JSON encoding
+for large single-chat replies against `0e09884`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
