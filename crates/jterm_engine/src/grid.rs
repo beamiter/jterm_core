@@ -2945,18 +2945,16 @@ impl TerminalGrid {
         written
     }
 
-    pub(crate) fn try_overwrite_wide_ascii(
+    pub(crate) fn try_overwrite_wide_ascii<'a>(
         &mut self,
         row: usize,
         col: usize,
-        glyphs: &[char],
-        bytes: &[u8],
+        runs: impl ExactSizeIterator<Item = (&'a [char], &'a [u8])>,
+        width: usize,
         rendition: TerminalCell,
         blank: TerminalCell,
     ) -> bool {
-        debug_assert!(!glyphs.is_empty() && !bytes.is_empty());
-        let width = 2 * glyphs.len();
-        let end = col + width + bytes.len();
+        let end = col + width;
         if end >= self.cols
             || self.fresh_copy_rows.get(row) == Some(&true)
             || self.copy_padding.get(row).is_some_and(Option::is_some)
@@ -2989,19 +2987,36 @@ impl TerminalGrid {
             .flags
             .set_protected(rendition.flags.protected());
         continuation.hyperlink_id = rendition.hyperlink_id;
-        let target = &mut self.cells.storage[offset + col..offset + end];
-        let (wide, suffix) = target.split_at_mut(width);
-        for (pair, &ch) in wide.chunks_exact_mut(2).zip(glyphs) {
-            lead.character = ch;
-            pair.copy_from_slice(&[lead, continuation]);
+        // Decide once for a row of short default suffixes. Styled text
+        // and single suffixes use the regular ASCII writer.
+        let default_suffixes = runs.len() > 1
+            && rendition.flags.0 == 0
+            && rendition.foreground == Color::Default
+            && rendition.background == Color::Default
+            && rendition.hyperlink_id == HyperlinkId::NONE;
+        let mut remaining = &mut self.cells.storage[offset + col..offset + end];
+        for (glyphs, bytes) in runs {
+            debug_assert!(!glyphs.is_empty() && !bytes.is_empty());
+            let (wide, rest) = remaining.split_at_mut(2 * glyphs.len());
+            for (pair, &ch) in wide.chunks_exact_mut(2).zip(glyphs) {
+                lead.character = ch;
+                pair.copy_from_slice(&[lead, continuation]);
+            }
+            let (suffix, rest) = rest.split_at_mut(bytes.len());
+            if default_suffixes {
+                Self::write_default_ascii::<false>(suffix, bytes, self.track_printed_spaces);
+            } else {
+                Self::write_ascii_cells::<false>(
+                    suffix,
+                    bytes,
+                    rendition,
+                    self.track_printed_spaces,
+                    char::from,
+                );
+            }
+            remaining = rest;
         }
-        Self::write_ascii_cells::<false>(
-            suffix,
-            bytes,
-            rendition,
-            self.track_printed_spaces,
-            char::from,
-        );
+        debug_assert!(remaining.is_empty());
         true
     }
 

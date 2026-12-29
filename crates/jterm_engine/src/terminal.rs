@@ -6345,6 +6345,12 @@ impl Terminal {
         if !stable {
             return 0;
         }
+        if matches!(rest.as_bytes().get(len), Some(0xe3..=0xed | 0xef..=0xf0)) {
+            let batch = self.try_print_wide_ascii_batch(ch, rest, len, limit);
+            if batch != 0 {
+                return batch;
+            }
+        }
         if self.place_wide_ascii(&[ch], &rest.as_bytes()[..len], limit) {
             len
         } else {
@@ -6352,12 +6358,77 @@ impl Terminal {
         }
     }
 
+    // The first glyph and the printable suffix are already admitted.
+    // Every additional wide head breaks from the preceding ASCII scalar.
+    // Keep a possible trailing keycap base on the streaming path.
+    #[inline(never)]
+    fn try_print_wide_ascii_batch(
+        &mut self,
+        first: char,
+        rest: &str,
+        len: usize,
+        limit: usize,
+    ) -> usize {
+        const MAX_GROUPS: usize = 16;
+        let mut groups = smallvec::SmallVec::<[(char, &[u8]); MAX_GROUPS]>::new();
+        groups.push((first, &rest.as_bytes()[..len]));
+        let room = limit - self.vt.screen.cursor_col;
+        let mut width = 2 + len;
+        let mut at = len;
+        while groups.len() < MAX_GROUPS {
+            let Some(ch) = rest[at..].chars().next() else {
+                break;
+            };
+            if !graphemes::is_fixed_wide_cjk(ch) && !graphemes::is_fixed_wide_emoticon(ch) {
+                break;
+            }
+            let start = at + ch.len_utf8();
+            let tail = &rest.as_bytes()[start..];
+            let mut n = crate::parser::printable_ascii_prefix(tail);
+            if n != 0 && graphemes::ascii_may_grow(tail[n - 1]) {
+                n -= 1;
+            }
+            if n == 0 || width + 2 + n >= room {
+                break;
+            }
+            groups.push((ch, &tail[..n]));
+            at = start + n;
+            width += 2 + n;
+        }
+        if groups.len() < 2 {
+            return 0;
+        }
+        let runs = groups
+            .iter()
+            .map(|(ch, bytes)| (std::slice::from_ref(ch), *bytes));
+        if self.place_wide_ascii_runs(runs, width, rest.as_bytes()[at - 1], limit) {
+            at
+        } else {
+            0
+        }
+    }
+
     fn place_wide_ascii(&mut self, glyphs: &[char], bytes: &[u8], limit: usize) -> bool {
+        self.place_wide_ascii_runs(
+            std::iter::once((glyphs, bytes)),
+            2 * glyphs.len() + bytes.len(),
+            bytes[bytes.len() - 1],
+            limit,
+        )
+    }
+
+    fn place_wide_ascii_runs<'a>(
+        &mut self,
+        runs: impl ExactSizeIterator<Item = (&'a [char], &'a [u8])>,
+        width: usize,
+        last: u8,
+        limit: usize,
+    ) -> bool {
         let (row, col) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
         if !self
             .vt
             .screen
-            .try_write_hosted_wide_ascii(glyphs, bytes, limit)
+            .try_write_hosted_wide_ascii(runs, width, limit)
         {
             return false;
         }
@@ -6372,7 +6443,7 @@ impl Terminal {
             input.clear_last_cluster();
         }
         self.apply_row_underline(row, col..end);
-        self.vt.screen.last_printed_char = Some(char::from(bytes[bytes.len() - 1]));
+        self.vt.screen.last_printed_char = Some(char::from(last));
         self.vt.parser.set_repeat_source(true);
         true
     }

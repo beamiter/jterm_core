@@ -2590,14 +2590,13 @@ impl ScreenState {
         written
     }
 
-    pub(crate) fn try_write_hosted_wide_ascii(
+    pub(crate) fn try_write_hosted_wide_ascii<'a>(
         &mut self,
-        glyphs: &[char],
-        bytes: &[u8],
+        runs: impl ExactSizeIterator<Item = (&'a [char], &'a [u8])>,
+        width: usize,
         limit: usize,
     ) -> bool {
         let col = self.cursor_col;
-        let width = 2 * glyphs.len() + bytes.len();
         if col + width >= limit {
             return false;
         }
@@ -2609,14 +2608,10 @@ impl ScreenState {
             flags: self.current_flags,
             hyperlink_id: self.current_hyperlink,
         };
-        if !self.grid.try_overwrite_wide_ascii(
-            self.cursor_row,
-            col,
-            glyphs,
-            bytes,
-            rendition,
-            blank,
-        ) {
+        if !self
+            .grid
+            .try_overwrite_wide_ascii(self.cursor_row, col, runs, width, rendition, blank)
+        {
             return false;
         }
         self.hosted_cir_column = None;

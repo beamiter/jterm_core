@@ -1484,6 +1484,90 @@ fn cjk_ascii_matches_scalar_at_all_input_cuts() {
 }
 
 #[test]
+fn wide_ascii_groups_stop_before_the_margin_and_a_possible_keycap() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    let mut t = Terminal::new(2, 24).unwrap();
+    t.enable_grapheme_clusters();
+    let accepted = " a月 xyz🙂 ";
+    let rest = format!("{accepted}7\u{fe0f}\u{20e3}");
+    assert_eq!(t.try_print_wide_ascii('年', &rest), accepted.len());
+    assert_eq!(t.vt.screen.cursor_col, 13);
+    assert_eq!(t.vt.screen.last_printed_char, Some(' '));
+    t.feed(b"7").unwrap();
+    t.feed("\u{fe0f}\u{20e3}".as_bytes()).unwrap();
+    assert_eq!(
+        t.frame().unwrap().cluster_text(0, 13),
+        Some("7\u{fe0f}\u{20e3}")
+    );
+
+    let mut t = Terminal::new(2, 9).unwrap();
+    assert_eq!(t.try_print_wide_ascii('年', " ab月 x"), 3);
+    assert_eq!(t.vt.screen.last_printed_char, Some('b'));
+}
+
+#[test]
+fn wide_ascii_groups_match_ordinary_feed_across_cuts_and_repaints() {
+    let now = Instant::now();
+    let text = concat!(
+        "年 2026 月 12 日 31 🙂 ready. 𠀀 ok e\u{301}\x1b[2b\x1b[6n\r\n",
+        "界 ok月 uh🙂 a7\u{fe0f}\u{20e3}界 x😐\u{fe0e} test\r\n",
+        "\x1b[1;31mあ start. 카 next! 🙂 \x1b[0m\x1b[b\r\n",
+        "旧旧旧旧旧旧旧旧\r日 abc月 xyz界 o\x1b[6n\r\n"
+    );
+    for cols in [9, 48] {
+        for split in 0..=text.len() {
+            let setup = || {
+                let mut t = Terminal::new(3, cols).unwrap();
+                t.enable_grapheme_clusters();
+                t.enable_primary_reflow();
+                t.enable_underline_colors();
+                t.set_history_row_limit(16);
+                t.enable_hyperlinks(|_, _| true);
+                t.feed(b"\x1b]8;;https://example.test/item\x07\x1b[1\"q")
+                    .unwrap();
+                t
+            };
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            let (head, tail) = text.as_bytes().split_at(split);
+            for part in [head, tail] {
+                let reply = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    reply.bytes,
+                    "split {split}"
+                );
+                assert_batch_state(&fast, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
+fn wide_ascii_groups_keep_the_next_cluster_and_repeat_source_across_batch_limits() {
+    let now = Instant::now();
+    for count in [15, 16, 17] {
+        for tracked in [false, true] {
+            let setup = || batch_terminal(3, 100, tracked, 16);
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            let run = "界 a".repeat(count);
+            for text in [
+                run.as_str(),
+                "\u{301}\x1b[2b\x1b[6n\r\n",
+                "\x1b[4;58;5;123m🙂 xy年 ab日 cd\x1b[0m\x1b[6n",
+            ] {
+                let reply = ordinary_feed(&mut scalar, text.as_bytes(), now);
+                assert_eq!(fast.feed_at(text.as_bytes(), now).unwrap(), reply.bytes);
+                assert_batch_state(&fast, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
 fn text_and_line_end_batching_matches_ordinary_dispatch_at_every_split() {
     let mut stream = concat!(
         "\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n\x1b]133;C;id=one;cmdline_url=cmd\x07",
