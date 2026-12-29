@@ -326,12 +326,8 @@ pub(super) fn observe_live_viewport(
         return Err("Managed viewport publication is held by synchronized output".into());
     }
     let frame = terminal.frame()?;
-    let mut observed = engine_projection::from_engine(&frame, &wire_session(snapshot), 1)?;
-    for cell in observed.rows.iter_mut().flatten() {
-        if cell.width != 0 && cell.rendition & wire::RENDITION_CONCEALED != 0 {
-            cell.text = " ".into();
-        }
-    }
+    let observed =
+        engine_projection::from_engine_for_observation(&frame, &wire_session(snapshot), 1)?;
     if terminal.publication_held()
         || !super::ownership::process_matches(snapshot.pid, &snapshot.process_start)
     {
@@ -814,6 +810,34 @@ mod tests {
             terminal.publication_held(),
             "observation must not release publication"
         );
+    }
+
+    #[test]
+    fn status_only_polls_still_validate_the_retained_frame() {
+        let mut snapshot = observation_snapshot();
+        snapshot.state = RuntimeState::Exited;
+        let runtime = RuntimeHandle {
+            control: bounded(1).0,
+            snapshot: Arc::new(Mutex::new(snapshot.clone())),
+            output: Arc::new(Mutex::new(RuntimeOutput::default())),
+        };
+        let oversized = Terminal::new_host_viewport(1, wire::MAX_COLUMNS + 1)
+            .unwrap()
+            .frame()
+            .unwrap();
+        let revision = u32::try_from(oversized.stamp().revision).unwrap();
+        for (frame, message) in [
+            (None, "Final viewport is unavailable"),
+            (Some(oversized), "terminal grid exceeds wire limit"),
+        ] {
+            runtime.output.lock().viewport = frame;
+            for (pending, accepted) in [(true, None), (false, Some(revision))] {
+                assert_eq!(
+                    poll_retained(&runtime, &snapshot, 1, pending, accepted).unwrap_err(),
+                    message
+                );
+            }
+        }
     }
 
     #[test]

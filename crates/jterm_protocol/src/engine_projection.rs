@@ -21,6 +21,24 @@ pub fn snapshot_stamp(frame: &CellFrame) -> Result<(u32, u32), String> {
 
 /// Resolve a host-owned immutable frame into paint-only values. No ANSI reaches JS.
 pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireFrame, String> {
+    project_frame::<false>(frame, session, epoch)
+}
+
+/// Build a read-only observation without copying concealed text into wire cells.
+/// Preserve the geometry and rendition of each head and its continuation cells.
+pub fn from_engine_for_observation(
+    frame: &CellFrame,
+    session: &str,
+    epoch: u32,
+) -> Result<WireFrame, String> {
+    project_frame::<true>(frame, session, epoch)
+}
+
+fn project_frame<const HIDE_CONCEALED: bool>(
+    frame: &CellFrame,
+    session: &str,
+    epoch: u32,
+) -> Result<WireFrame, String> {
     let (revision, layout) = snapshot_stamp(frame)?;
     let colors = cell_colors(frame);
     Ok(WireFrame {
@@ -32,7 +50,7 @@ pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireF
         screen: Some(frame.stamp().screen.into()),
         cols: frame.cols(),
         rows: (0..frame.rows().len())
-            .map(|index| wire_row(frame, index, colors))
+            .map(|index| wire_row::<HIDE_CONCEALED>(frame, index, colors))
             .collect(),
         cursor_row: frame.cursor().row,
         cursor_col: frame.cursor().col,
@@ -88,7 +106,11 @@ fn wire_colors<T>(
     }
 }
 
-fn wire_row(frame: &CellFrame, index: usize, colors: Option<&ColorState>) -> Vec<WireCell> {
+fn wire_row<const HIDE_CONCEALED: bool>(
+    frame: &CellFrame,
+    index: usize,
+    colors: Option<&ColorState>,
+) -> Vec<WireCell> {
     let cols = frame.cols();
     let mut clusters = frame.row_clusters(index);
     let mut next_cluster = clusters.next();
@@ -99,12 +121,20 @@ fn wire_row(frame: &CellFrame, index: usize, colors: Option<&ColorState>) -> Vec
         .map(|(column, c)| {
             let (foreground, background) = wire_colors(c, colors, paint_color);
             let (width, style, rendition) = wire_attributes(c.flags, column, cols);
-            let text = match next_cluster {
+            // Consume hidden clusters too, so later visible clusters stay aligned.
+            let cluster = match next_cluster {
                 Some((at, text)) if at == column => {
                     next_cluster = clusters.next();
-                    text.to_owned()
+                    Some(text)
                 }
-                _ => c.character.to_string(),
+                _ => None,
+            };
+            let text = if HIDE_CONCEALED && width != 0 && c.flags.concealed() {
+                " ".into()
+            } else if let Some(text) = cluster {
+                text.to_owned()
+            } else {
+                c.character.to_string()
             };
             WireCell {
                 text,
@@ -416,7 +446,7 @@ pub fn update(
                 .into_iter()
                 .map(|index| ChangedRow {
                     index,
-                    cells: wire_row(frame, index, colors),
+                    cells: wire_row::<false>(frame, index, colors),
                 })
                 .collect(),
         },
@@ -477,7 +507,39 @@ mod tests {
         ] {
             assert_eq!(snapshot_stamp(&bad).unwrap_err(), message);
             assert_eq!(from_engine(&bad, "pane", 1).unwrap_err(), message);
+            assert_eq!(
+                from_engine_for_observation(&bad, "pane", 1).unwrap_err(),
+                message
+            );
         }
+    }
+
+    #[test]
+    fn observation_skips_concealed_clusters_and_keeps_later_visible_ones() {
+        let mut terminal = jterm_engine::terminal::Terminal::new(3, 24).unwrap();
+        terminal.enable_grapheme_clusters();
+        let base = terminal.frame().unwrap();
+        terminal
+            .feed("\x1b[8;31ma\u{301}界👩\u{200d}💻\x1b[28me\u{301}秀".as_bytes())
+            .unwrap();
+        let frame = terminal.frame().unwrap();
+        let rendered = from_engine(&frame, "test", 1).unwrap();
+        let observed = from_engine_for_observation(&frame, "test", 1).unwrap();
+        assert_eq!(rendered.rows[0][0].text, "a\u{301}");
+        assert_eq!(rendered.rows[0][3].text, "👩\u{200d}💻");
+        assert_eq!(observed.rows[0][5].text, "e\u{301}");
+        let mut expected = rendered.clone();
+        for cell in expected.rows.iter_mut().flatten() {
+            if cell.width != 0 && cell.rendition & protocol::RENDITION_CONCEALED != 0 {
+                cell.text = " ".into();
+            }
+        }
+        assert_eq!(observed, expected);
+        assert_ne!(observed, rendered);
+        let Update::Delta { frame: delta } = update(Some(&base), &frame, "test", 1).unwrap() else {
+            panic!("expected a single changed row");
+        };
+        assert_eq!(delta.rows[0].cells, rendered.rows[0]);
     }
 
     #[test]
