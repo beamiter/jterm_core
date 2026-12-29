@@ -442,10 +442,21 @@ fn repeated_over_patch_rows_preserve_offsets_and_disposal() {
             cleared[patch].fill([0; 4]);
         }
 
+        // After Background, try an exact fit and an inset, then cross
+        // each edge by one pixel. Previous must preserve the pending clear.
+        let patches = [
+            (3, 1, width, 6),
+            (4, 2, width - 1, 5),
+            (2, 1, width, 6),
+            (4, 1, width, 6),
+            (3, 0, width, 6),
+            (3, 2, width, 6),
+        ];
+        let count = 4 + patches.len();
         let mut bytes = Vec::new();
         let mut encoder = Encoder::new(&mut bytes, 70, 8);
         encoder.set_color(ColorType::Rgba);
-        encoder.set_animated(4, 1).unwrap();
+        encoder.set_animated(count as u32, 1).unwrap();
         let mut writer = encoder.write_header().unwrap();
         writer.set_dispose_op(None).unwrap();
         writer.write_image_data(base.as_flattened()).unwrap();
@@ -462,12 +473,29 @@ fn repeated_over_patch_rows_preserve_offsets_and_disposal() {
                 .write_image_data(&[1, 2, 3, 0].repeat(width * 6))
                 .unwrap();
         }
+        let mut expected = vec![base, blended, base, cleared];
+        for (x, y, w, h) in patches {
+            writer.reset_frame_position().unwrap();
+            writer.set_frame_dimension(w as u32, h as u32).unwrap();
+            writer.set_frame_position(x as u32, y as u32).unwrap();
+            writer
+                .write_image_data(&overlay[..w].as_flattened().repeat(h))
+                .unwrap();
+            let mut frame = cleared;
+            for row in y..y + h {
+                let start = row * 70 + x;
+                for (pixel, &fg) in frame[start..start + w].iter_mut().zip(&overlay) {
+                    Rgba::from_slice_mut(pixel).blend(&Rgba(fg));
+                }
+            }
+            expected.push(frame);
+        }
         writer.finish().unwrap();
-        let budget = 4 * base.as_flattened().len();
+        let budget = count * base.as_flattened().len();
         assert!(decode(&bytes, budget - 1).is_none());
         let raster = decode(&bytes, budget).unwrap();
-        assert_eq!(raster.frame_count(), 4);
-        for ((pixels, _), expected) in raster.frames().zip([&base, &blended, &base, &cleared]) {
+        assert_eq!(raster.frame_count(), count);
+        for ((pixels, _), expected) in raster.frames().zip(&expected) {
             assert_eq!(pixels, expected.as_flattened(), "patch width {width}");
         }
     }

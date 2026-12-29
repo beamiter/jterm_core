@@ -371,12 +371,18 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             frame.blend_op = BlendOp::Source;
         }
         let full = (fw, fh) == (w, h);
-        let needs_clear = matches!(base, Some((_, Some(_))));
-        // With the original background still available, decode a large
-        // Over patch as a replacement, then blend runs of matching rows
-        // directly in the retained canvas. Small patches stay single-pass.
-        let defer_over =
-            frame.blend_op == BlendOp::Over && !needs_clear && (full || (fw >= 64 && fh > 1));
+        // Blend matching rows together when the original background is
+        // available or the patch lies wholly inside a pending clear. A
+        // partially cleared backdrop still needs per-pixel composition.
+        let clear = base.and_then(|(_, clear)| clear);
+        let defer_over = frame.blend_op == BlendOp::Over
+            && (full || (fw >= 64 && fh > 1))
+            && clear.is_none_or(|rect| {
+                rect.x_offset <= frame.x_offset
+                    && rect.y_offset <= frame.y_offset
+                    && frame.x_offset + fw <= rect.x_offset + rect.width
+                    && frame.y_offset + fh <= rect.y_offset + rect.height
+            });
         if defer_over {
             frame.blend_op = BlendOp::Source;
         }
@@ -392,12 +398,13 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels
         };
         if defer_over {
-            over_canvas(
-                &mut pixels,
-                base.map(|(i, _)| frames[i].0.as_slice()),
-                w,
-                frame,
-            );
+            // A retained frame still contains the pixels that Background
+            // removed. Use transparent black inside that rectangle.
+            let background = match base {
+                Some((i, None)) => Some(frames[i].0.as_slice()),
+                _ => None,
+            };
+            over_canvas(&mut pixels, background, w, frame);
         }
         base = match frame.dispose_op {
             DisposeOp::None => {
