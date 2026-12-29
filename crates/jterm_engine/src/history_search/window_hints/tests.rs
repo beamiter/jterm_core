@@ -426,7 +426,7 @@ fn fixed_uppercase_pairs_survive_soft_boundaries_and_index_upgrades() {
         }
         hints.remember(end, true, &text, widths, 12);
         let mut entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
-        assert!(entry.coverage == Coverage::SampledAsciiPairs);
+        assert!(entry.coverage == Coverage::SampledAsciiFields);
         assert!(entry.missing(b"IO"));
         assert!(!entry.missing(b"INFO"));
         assert!(!entry.missing(b"FO"));
@@ -463,6 +463,86 @@ fn uppercase_pair_columns_cover_block_edges_and_reject_unstable_positions() {
         row[width - 1] = b'A';
         row[0] = b'Z';
         assert_eq!(pairs(&row.repeat(SEARCH_ROWS)), u128::MAX);
+    }
+}
+
+#[test]
+fn numeric_field_mask_requires_five_decimal_bytes() {
+    for pos in 0..5 {
+        for byte in 0..=u8::MAX {
+            let mut digits = *b"09090";
+            digits[pos] = byte;
+            assert_eq!(number_bit(&digits) != 0, byte.is_ascii_digit());
+        }
+    }
+    // A short key may put the separator outside the indexed range.
+    assert_eq!(QueryBytes::new(b"id=00012").field_mask, 0);
+    assert_eq!(
+        QueryBytes::new(b"key:1234X value=00012").field_mask,
+        number_bit(b"00012")
+    );
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn decimal_fields_cover_moving_columns_soft_joins_and_last_row_changes() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    for width in 32..=255 {
+        let mut text = vec![b'0'; width * SEARCH_ROWS];
+        for (index, row) in text.chunks_exact_mut(width).enumerate() {
+            // Move through the block edges, including the first and
+            // final separators too close to an edge for a full field.
+            row[(index + width - 1) % 16] = b':';
+            row[width - 3] = b'=';
+            row[width - 10] = b'=';
+            if index == SEARCH_ROWS - 1 {
+                row[width - 5] = b'1';
+            }
+        }
+        let mut expected = 0;
+        for word in text.windows(9) {
+            if matches!(word[3], b'=' | b':') && word[4..].iter().all(u8::is_ascii_digit) {
+                expected |= number_bit(&word[4..]);
+            }
+        }
+        // SAFETY: the host supports AVX2.
+        let (_, actual) = unsafe { byte_set_avx2::field_words(&text) };
+        assert_eq!(actual, expected, "width {width}");
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn decimal_prefixes_reject_old_ids_and_keep_matches_across_upgrades() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    let text: String = (0..SEARCH_ROWS)
+        .map(|i| format!("INFO id={:07} serial={:048x}\n", 1200 + i, i))
+        .collect();
+    let widths = RowWidths([(text.len() / SEARCH_ROWS) as u8; SEARCH_ROWS]);
+    let end = SEARCH_ROWS as u64;
+    let (page, slot) = WindowHints::slot(end);
+    for short_first in [false, true] {
+        let hints = WindowHints::default();
+        if short_first {
+            hints.remember(end, true, &text, widths, 1);
+        }
+        hints.remember(end, true, &text, widths, 10);
+        let mut entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+        assert!(entry.coverage == Coverage::SampledAsciiFields);
+        // Ignore the sampled words to isolate the field evidence.
+        entry.bits.fill(u64::MAX);
+        assert!(entry.missing(b" id=0000360"));
+        assert!(!entry.missing(b" id=0001200"));
+        assert!(!entry.missing(b"INFO id=0001263"));
+        assert!(!entry.missing(b" id=0001"));
+        entry.hard_end = false;
+        assert!(!entry.excludes(b" id=0000360", b"0360", None));
+        entry.refine(&text);
+        assert!(!entry.missing(b"INFO id=0001263"));
     }
 }
 

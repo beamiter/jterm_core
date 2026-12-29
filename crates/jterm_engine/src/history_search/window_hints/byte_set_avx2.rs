@@ -70,7 +70,12 @@ pub(super) unsafe fn field_words(text: &[u8]) -> ([u8; super::FIELD_BYTES], u128
     }
     let mut upper_pairs = 0u128;
     let mut bits = [0; super::FIELD_BYTES];
-    let mut mark = |word: &[u8]| {
+    let mut numbers = 0u128;
+    let mut mark = |center: usize| {
+        let word = &text[center - 3..center + 4];
+        if let Some(digits) = text.get(center + 1..center + 6) {
+            numbers |= super::number_bit(digits);
+        }
         let (slot, bit) = super::field_position(word);
         bits[usize::from(slot)] |= bit;
     };
@@ -126,15 +131,16 @@ pub(super) unsafe fn field_words(text: &[u8]) -> ([u8; super::FIELD_BYTES], u128
         if offset != width - 32 {
             fields &= u32::MAX >> 3;
         }
-        // Only hash a word once when all seven columns are identical
-        // across every row. The outer three lanes can never qualify.
+        // To hash both signatures just once, all three key bytes, the
+        // separator and five value bytes must agree across every row.
+        // Check all nine columns, including the last two digits.
         let pairs = same & (same >> 1);
         let quads = pairs & (pairs >> 2);
-        let stable = (quads & (quads >> 3)) << 3;
+        let stable = (quads & (quads >> 3) & (quads >> 5)) << 3;
         let mut fixed = fields & stable;
         while fixed != 0 {
             let column = offset + fixed.trailing_zeros() as usize;
-            mark(&text[column - 3..column + 4]);
+            mark(column);
             fixed &= fixed - 1;
         }
         // Use the row masks to visit only the remaining separators.
@@ -146,14 +152,14 @@ pub(super) unsafe fn field_words(text: &[u8]) -> ([u8; super::FIELD_BYTES], u128
                 while present != 0 {
                     let center = i * width + offset + present.trailing_zeros() as usize;
                     if center >= 3 && center < text.len() - 3 {
-                        mark(&text[center - 3..center + 4]);
+                        mark(center);
                     }
                     present &= present - 1;
                 }
             }
         }
     }
-    (bits, upper_pairs)
+    (bits, upper_pairs | numbers)
 }
 
 /// # Safety

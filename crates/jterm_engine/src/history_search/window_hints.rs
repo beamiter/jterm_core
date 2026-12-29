@@ -36,7 +36,7 @@ pub(super) struct QueryBytes {
     field: Option<(u8, u8)>,
     letter_key: bool,
     letters: u128,
-    pair: Option<u8>,
+    field_mask: u128,
 }
 
 impl QueryBytes {
@@ -49,12 +49,21 @@ impl QueryBytes {
         let field = query.windows(7).find(|word| matches!(word[3], b'=' | b':'));
         Self {
             bits: required,
-            // In structured logs, an uppercase tag may contain both
-            // requested letters without ever containing their pair.
-            pair: query
+            // Share the mask between uppercase pairs and longer numeric
+            // values. A three-digit field prefix alone often matches many
+            // sequential IDs. As with other fields, require a full key
+            // suffix, since a separator in the first three bytes of the
+            // window has no field entry.
+            field_mask: query
                 .windows(2)
                 .find(|w| w.iter().all(u8::is_ascii_uppercase))
-                .map(pair_position),
+                .map_or(0, |w| 1u128 << pair_position(w))
+                | query
+                    .windows(9)
+                    .filter(|w| matches!(w[3], b'=' | b':'))
+                    .map(|w| number_bit(&w[4..]))
+                    .find(|&bit| bit != 0)
+                    .unwrap_or(0),
             // A random window may collide on one run. Combine up to
             // three probes once, then check one mask per window.
             letters: query
@@ -88,6 +97,18 @@ fn same_case(bytes: &[u8]) -> bool {
 fn pair_position(bytes: &[u8]) -> u8 {
     let key = u32::from(u16::from_le_bytes(bytes.try_into().unwrap()));
     (Entry::word_index(key) % (8 * RUN_BYTES)) as u8
+}
+
+fn number_bit(digits: &[u8]) -> u128 {
+    let word = u32::from_le_bytes(digits[1..].try_into().unwrap());
+    // Check four trailing digits together. After XOR with '0', each
+    // digit is 0..=9, so adding six cannot reach its high nibble or
+    // carry. The first invalid byte must set a high bit before or
+    // after the addition, regardless of any later carries.
+    let n = word ^ 0x3030_3030;
+    let valid = digits[0].is_ascii_digit() & ((n | n.wrapping_add(0x0606_0606)) & 0xf0f0_f0f0 == 0);
+    let key = word ^ u32::from(digits[0]);
+    u128::from(valid) << (Entry::word_index(key) % (8 * RUN_BYTES))
 }
 
 fn run_position(word: &[u8]) -> (u8, u8) {
@@ -219,7 +240,7 @@ enum Coverage {
     Sampled,
     SampledAscii,
     SampledAsciiRuns,
-    SampledAsciiPairs,
+    SampledAsciiFields,
     SampledWithShortBytes,
     Full,
     FullWithShortBytes,
@@ -232,7 +253,7 @@ impl Coverage {
             Self::Sampled
                 | Self::SampledAscii
                 | Self::SampledAsciiRuns
-                | Self::SampledAsciiPairs
+                | Self::SampledAsciiFields
                 | Self::SampledWithShortBytes
         )
     }
@@ -437,7 +458,7 @@ impl Entry {
         // remains valid when switching from samples to trigrams.
         if matches!(
             self.coverage,
-            Coverage::SampledAsciiPairs | Coverage::SampledAsciiRuns
+            Coverage::SampledAsciiFields | Coverage::SampledAsciiRuns
         ) {
             // Restore the upper half of the ASCII byte set. Only the
             // letter-run scan restricted which fields were collected.
@@ -540,14 +561,14 @@ impl Entry {
     fn missing_literal(&self, query: &[u8], required: &QueryBytes) -> bool {
         if matches!(
             self.coverage,
-            Coverage::SampledAsciiRuns | Coverage::SampledAsciiPairs
+            Coverage::SampledAsciiRuns | Coverage::SampledAsciiFields
         ) {
             let seen =
                 u128::from_le_bytes(self.widths.0[RUN_START..FIELD_START].try_into().unwrap());
             let wanted = if self.coverage == Coverage::SampledAsciiRuns {
                 required.letters
             } else {
-                required.pair.map_or(0, |i| 1u128 << i)
+                required.field_mask
             };
             if wanted & !seen != 0 {
                 return true;
@@ -555,7 +576,7 @@ impl Entry {
         }
         if matches!(
             self.coverage,
-            Coverage::SampledAscii | Coverage::SampledAsciiRuns | Coverage::SampledAsciiPairs
+            Coverage::SampledAscii | Coverage::SampledAsciiRuns | Coverage::SampledAsciiFields
         ) && required.non_ascii()
         {
             return true;
@@ -775,14 +796,12 @@ impl WindowHints {
                 {
                     // SAFETY: the host supports AVX2, and the window has
                     // enough bytes for complete seven-byte fields.
-                    let (fields, pairs) = unsafe { byte_set_avx2::field_words(text.as_bytes()) };
+                    let (fields, mask) = unsafe { byte_set_avx2::field_words(text.as_bytes()) };
                     // Only sampled ASCII has a spare half of its byte set.
                     // Skip empty and saturated masks on ordinary windows.
-                    if entry.coverage == Coverage::SampledAscii && pairs != u128::MAX && pairs != 0
-                    {
-                        entry.widths.0[RUN_START..FIELD_START]
-                            .copy_from_slice(&pairs.to_le_bytes());
-                        entry.coverage = Coverage::SampledAsciiPairs;
+                    if entry.coverage == Coverage::SampledAscii && mask != u128::MAX && mask != 0 {
+                        entry.widths.0[RUN_START..FIELD_START].copy_from_slice(&mask.to_le_bytes());
+                        entry.coverage = Coverage::SampledAsciiFields;
                     }
                     entry.widths.0[FIELD_START..].copy_from_slice(&fields);
                 }
