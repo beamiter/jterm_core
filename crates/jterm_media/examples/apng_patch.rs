@@ -9,7 +9,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|patch-cover|patch-scroll|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
     std::process::exit(2);
 }
 
@@ -21,7 +21,8 @@ fn encode(mode: &str, format: &str, path: &str) {
         "source" | "over" => (SIDE, SIDE, 2),
         "dense" | "strips" | "varied" | "backdrop" | "opaque" => (512, 256, 64),
         "clear-strips" | "clear-varied" | "clear-opaque" | "clear-shift" | "clear-pan"
-        | "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" => (1024, 512, 16),
+        | "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" | "patch-cover"
+        | "patch-scroll" => (1024, 512, 16),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
@@ -87,8 +88,11 @@ fn encode(mode: &str, format: &str, path: &str) {
             match mode.split_once('-').map_or(mode, |(_, suffix)| suffix) {
                 "strips" => row.rotate_left(y / 8 * pixel_bytes),
                 "varied" | "pan" => row.rotate_left(y * pixel_bytes),
-                "backdrop" if n == 0 => row.rotate_left(y * pixel_bytes),
-                "opaque" => {
+                "backdrop" | "cover" | "scroll" if n == 0 => row.rotate_left(y * pixel_bytes),
+                "opaque" | "cover" | "scroll" => {
+                    if mode == "patch-scroll" {
+                        row.rotate_left(y * pixel_bytes);
+                    }
                     for pixel in row.chunks_exact_mut(pixel_bytes) {
                         pixel[pixel_bytes - depth as usize / 8..].fill(255);
                     }

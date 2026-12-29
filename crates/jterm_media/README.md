@@ -221,7 +221,9 @@ done
 With no pending clear, the decoder can compare adjacent foreground and
 background rows before compositing an `Over` frame. When both match byte
 for byte, it blends the first row once and copies the result to the rest
-of the run. The comparison includes RGB under zero alpha. This applies
+of the run. A fully opaque row and its identical repetitions are already
+correct, so the decoder can skip the background comparison and copy.
+The comparison includes RGB under zero alpha. This applies
 to full frames at least 16 pixels wide and to patches at least 64 pixels
 wide and two rows high. The decoder writes the patch into its final
 rectangle and reads the background from the retained frame. It needs
@@ -239,16 +241,20 @@ Prefix those four modes with `patch-` to measure a 960 × 448 overlay
 inset by 32 pixels on each side. The first frame fills the 1024 × 512
 canvas. The next 15 frames all use `Previous` to restore the initial
 background. For example, use `patch-strips` to compare eight-row runs
-with `patch-varied`, where the foreground changes every row.
+with `patch-varied`, where the foreground changes every row. Both
+`patch-cover` and `patch-scroll` use an opaque overlay on a background
+that changes every row. The former repeats one row of the foreground
+and the latter shifts it by one pixel per row.
 
 After a `Background` clear, the decoder splits the next `Over` patch
 into the intersection with the clear and up to four surrounding strips.
 This applies to patches at least 64 pixels wide and two rows high.
 Each region can reuse equal rows independently. Inside the clear the
-background is transparent black. The decoder still multiplies and
-divides each translucent channel by its alpha because floating-point
-rounding can change the final byte. Outside the clear the decoder
-blends with the original retained pixels.
+background is transparent black. Multiplying and dividing a channel by
+its alpha in floating point can lower the final byte by one. A shared
+8 KiB table stores that correction as one bit per channel and alpha
+combination. Outside the clear the decoder blends with the original
+retained pixels.
 
 Use `clear-strips`, `clear-varied` or `clear-opaque` to clear the same
 960 × 448 rectangle after each overlay. In `clear-shift` the rows repeat

@@ -316,12 +316,22 @@ fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32, frame: Fr
     let stride = width as usize * 4;
     let mut lines = rows(frame, width).peekable();
     while let Some(row) = lines.next() {
+        // Opaque foreground is already the final output. Its repetitions
+        // can span changing background rows without reading or copying them.
+        let opaque = pixels[row.clone()]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|px| px[3] == 255);
         let mut end = row.end;
         while let Some(next) = lines.next_if(|next| {
             pixels[row.clone()] == pixels[next.clone()]
-                && previous.is_none_or(|bg| bg[row.clone()] == bg[next.clone()])
+                && (opaque || previous.is_none_or(|bg| bg[row.clone()] == bg[next.clone()]))
         }) {
             end = next.end;
+        }
+        if opaque {
+            continue;
         }
         over_pixels(
             &mut pixels[row.clone()],
@@ -342,17 +352,33 @@ fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
             }
         }
     } else {
-        // Even over transparent black, image's f32 multiply/divide
-        // round trip can truncate a channel one byte below its input.
+        // Over transparent black, the f32 multiply/divide round trip can
+        // lose one unit to truncation. One bit per (alpha, channel) stores
+        // the exact correction in 8 KiB without a division per channel.
+        static TRUNCATED: [[u64; 4]; 256] = {
+            let mut table = [[0; 4]; 256];
+            let mut alpha = 1;
+            while alpha < 255 {
+                let a = UNIT[alpha];
+                let mut channel = 0;
+                while channel < 256 {
+                    let result = (255.0 * ((UNIT[channel] * a) / a)) as u8;
+                    let loss = channel - result as usize;
+                    assert!(loss <= 1);
+                    table[alpha][channel / 64] |= (loss as u64) << (channel % 64);
+                    channel += 1;
+                }
+                alpha += 1;
+            }
+            table
+        };
         for pixel in pixels {
-            match pixel[3] {
-                0 => *pixel = [0; 4],
-                255 => {}
-                alpha => {
-                    let a = UNIT[alpha as usize];
-                    for c in &mut pixel[..3] {
-                        *c = (255.0 * ((UNIT[*c as usize] * a) / a)) as u8;
-                    }
+            if pixel[3] == 0 {
+                *pixel = [0; 4];
+            } else if pixel[3] != 255 {
+                let row = &TRUNCATED[pixel[3] as usize];
+                for c in &mut pixel[..3] {
+                    *c -= ((row[*c as usize / 64] >> (*c % 64)) & 1) as u8;
                 }
             }
         }
@@ -540,6 +566,42 @@ mod tests {
                 .collect();
             over_canvas(&mut front, None, width, frame);
             assert_eq!(front, blank, "blank at width {width}");
+        }
+    }
+
+    #[test]
+    fn opaque_rows_stop_before_a_single_changed_alpha_in_an_offset_patch() {
+        let width = 71;
+        let frame = FrameControl {
+            width: 67,
+            height: 7,
+            x_offset: 1,
+            y_offset: 1,
+            ..Default::default()
+        };
+        let mut front = vec![14; width as usize * 9 * 4];
+        let back: Vec<_> = (0..front.len()).map(|i| (i * 37) as u8).collect();
+        for (row, alpha) in super::rows(frame, width).zip([255, 255, 255, 254, 0, 255, 255]) {
+            for pixel in front[row.clone()].as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
+            front[row.end - 1] = alpha;
+        }
+        for previous in [None, Some(back.as_slice())] {
+            let mut expected = front.clone();
+            for row in super::rows(frame, width) {
+                for offset in row.step_by(4) {
+                    let pixel = &mut expected[offset..offset + 4];
+                    let mut base = Rgba(
+                        previous.map_or([0; 4], |bg| bg[offset..offset + 4].try_into().unwrap()),
+                    );
+                    base.blend(Rgba::from_slice(pixel));
+                    pixel.copy_from_slice(&base.0);
+                }
+            }
+            let mut actual = front.clone();
+            over_canvas(&mut actual, previous, width, frame);
+            assert_eq!(actual, expected);
         }
     }
 
