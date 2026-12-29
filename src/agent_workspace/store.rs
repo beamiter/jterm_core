@@ -1582,14 +1582,19 @@ mod tests {
     fn chat_window_benchmark() {
         use std::time::Instant;
         let (mut s, paths) = store();
-        for (count, width, body) in [
-            (2, 32, None),
-            (100, 32, None),
-            (100, 8192, None),
-            (100, 8190, Some("中".repeat(2730))),
-            (2048, 32, None),
-            (10_000, 32, None),
-            (100_000, 32, None),
+        for (count, width, body, escaped_tail) in [
+            (2, 32, None, 0),
+            (100, 32, None, 0),
+            (100, 8192, None, 0),
+            (100, 8192, None, 1),
+            // Eleven messages fit the mixed encoder's one-eighth rule.
+            // A twelfth switches the same window back to ordinary Serde.
+            (100, 8192, None, 11),
+            (100, 8192, None, 12),
+            (100, 8190, Some("中".repeat(2730)), 0),
+            (2048, 32, None, 0),
+            (10_000, 32, None, 0),
+            (100_000, 32, None, 0),
         ] {
             let id = create(&mut s).row.id;
             // Include the real indexes and triggers, but time only the
@@ -1600,18 +1605,24 @@ mod tests {
                  )
                  INSERT INTO messages(conversation_id,role,body)
                  SELECT ?1,CASE i%2 WHEN 1 THEN 'user' ELSE 'assistant' END,
-                        coalesce(?4,printf('%0*d',?3,i)) FROM n ORDER BY i",
-                params![id.0, count, width, body],
+                        CASE WHEN i > ?2 - ?5 THEN substr(printf('%0*d',?3,i),1,?3-1) || char(10)
+                             ELSE coalesce(?4,printf('%0*d',?3,i)) END FROM n ORDER BY i",
+                params![id.0, count, width, body, escaped_tail],
             )
             .unwrap();
             let initial = s.load(&id).unwrap();
             assert_eq!(initial.has_older, count > 100);
             let snapshot = ConversationSnapshot::from_json(&initial.snapshot_json).unwrap();
             assert_eq!(snapshot.turns().len(), count.min(100) as usize);
-            assert_eq!(
-                snapshot.turns().last().unwrap().text,
-                body.unwrap_or_else(|| format!("{count:0width$}"))
-            );
+            for (offset, turn) in snapshot.turns().iter().rev().enumerate() {
+                let index = count as usize - offset;
+                let mut expected = body.clone().unwrap_or_else(|| format!("{index:0width$}"));
+                if offset < escaped_tail {
+                    expected.pop();
+                    expected.push('\n');
+                }
+                assert_eq!(turn.text, expected);
+            }
             let mut loads = Vec::new();
             let mut saves = Vec::new();
             for round in 0..=15 {
@@ -1659,7 +1670,7 @@ mod tests {
             }
             drafts.sort_unstable();
             println!(
-                "messages={count} bytes_each={width} load={:?} save={:?} draft={:?}",
+                "messages={count} bytes_each={width} escaped_tail={escaped_tail} load={:?} save={:?} draft={:?}",
                 loads[7], saves[7], drafts[7]
             );
         }

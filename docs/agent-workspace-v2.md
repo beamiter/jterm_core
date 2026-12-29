@@ -109,13 +109,14 @@ different template separately and still reads the message window from SQLite.
 For single-chat replies and imports, the host keeps the first validated JSON
 encoding if it fits the 8 MiB limit. If escaping pushes it over the limit,
 the host applies the usual snapshot compaction order before encoding again.
-When a validated chat has at least 8 KiB of turn text and its combined
-draft and context use at most one eighth as many bytes, the encoder
-checks the turn text for ASCII controls, double quotes and backslashes. When
-none occur, Serde writes the envelope with one empty text field per turn.
-The encoder fills those fields in order and checks the complete byte budget.
-An unexpected field layout or any text requiring escapes takes the usual
-serialization path. Metadata and drafts always use Serde's escaping.
+For a validated chat, Serde always encodes metadata and any message
+containing an ASCII control, double quote or backslash. If the remaining
+messages total at least 8 KiB, the encoder can copy their text directly
+into empty fields in the JSON envelope. The combined draft, context and
+messages requiring escapes must fit within one eighth of the remaining
+message bytes. The encoder checks that only the expected turn text fields
+are empty before filling them. An unexpected field layout or an oversized
+envelope falls back to ordinary serialization.
 The bounded decoder checks compact v2 snapshots in one pass. Legacy and
 reordered snapshots still load, and malformed inputs retain the same error
 precedence, including duplicate version fields and trailing content.

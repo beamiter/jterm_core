@@ -366,28 +366,43 @@ impl ConversationSnapshot {
     // fragment avoids the encoder's per-byte escape table lookup.
     fn plain_chat_json(&mut self) -> Option<String> {
         let chat = &mut self.chats[0];
-        let bytes = chat.turn_text_bytes();
-        // A large envelope would cost more to scan and copy than we save.
-        // Its draft and context can expand sixfold through JSON escaping.
-        if bytes < 8 * 1024
-            || chat.context_bytes() + chat.draft_bytes() > bytes / 8
-            || !chat.turns.iter().all(|turn| plain_json_text(&turn.text))
-        {
+        let mut bytes = chat.turn_text_bytes();
+        let mut extra = chat.context_bytes() + chat.draft_bytes();
+        // Leave escaped messages in the envelope with the context and
+        // draft. All three can expand sixfold, so bound their combined cost.
+        let worth_copying = |bytes: usize, extra: usize| bytes >= 8 * 1024 && extra <= bytes / 8;
+        if !worth_copying(bytes, extra) {
             return None;
         }
-        // Only chat_json's private snapshot is changed. Restore even on
-        // failure so the normal encoding and compaction paths see it intact.
+        let mut plain = [false; MAX_PERSISTED_TURNS];
+        for (turn, slot) in chat.turns.iter().zip(&mut plain) {
+            *slot = plain_json_text(&turn.text);
+            if !*slot {
+                bytes -= turn.text.len();
+                extra += turn.text.len();
+                if !worth_copying(bytes, extra) {
+                    return None;
+                }
+            }
+        }
+
         let texts: Vec<_> = chat
             .turns
             .iter_mut()
-            .map(|turn| std::mem::take(&mut turn.text))
+            .zip(plain)
+            .map(|(turn, slot)| slot.then(|| std::mem::take(&mut turn.text)))
             .collect();
-        let envelope = serde_json::to_string(self);
-        let turns = &mut self.chats[0].turns;
-        for (turn, text) in turns.iter_mut().zip(texts) {
-            turn.text = text;
+        let encoded = serde_json::to_string(self)
+            .ok()
+            .and_then(|envelope| fill_turn_text(&envelope, &texts, bytes));
+        // Restore the private snapshot even on failure so the ordinary
+        // serializer and overflow compaction see it intact.
+        for (turn, text) in self.chats[0].turns.iter_mut().zip(texts) {
+            if let Some(text) = text {
+                turn.text = text;
+            }
         }
-        fill_turn_text(&envelope.ok()?, turns, bytes)
+        encoded
     }
 
     fn bounded_chats(active_chat_id: u64, chats: Vec<ChatSnapshot>) -> Option<Self> {
@@ -1427,10 +1442,10 @@ fn plain_json_text(text: &str) -> bool {
         && !tail.iter().any(escape)
 }
 
-// Compact JSON escapes quoted keys inside string values. The only text
-// fields in this schema are the ordered turns. Require one empty slot per
-// turn and fall back on any extra or changed field.
-fn fill_turn_text(envelope: &str, turns: &[Turn], bytes: usize) -> Option<String> {
+// Embedded quotes in compact JSON values are escaped. Require one text
+// field per turn, empty exactly where a plain body was removed. Validated
+// messages are never empty, even if their first byte needs escaping.
+fn fill_turn_text(envelope: &str, texts: &[Option<String>], bytes: usize) -> Option<String> {
     let len = envelope.len() + bytes;
     if len > MAX_CONVERSATION_SNAPSHOT_JSON_BYTES {
         return None;
@@ -1438,11 +1453,15 @@ fn fill_turn_text(envelope: &str, turns: &[Turn], bytes: usize) -> Option<String
     let mut parts = envelope.split(r#""text":"#);
     let mut encoded = String::with_capacity(len);
     encoded.push_str(parts.next()?);
-    for turn in turns {
-        let tail = parts.next()?.strip_prefix(r#""""#)?;
+    for text in texts {
+        let tail = parts.next()?.strip_prefix('"')?;
         encoded.push_str(r#""text":""#);
-        encoded.push_str(&turn.text);
-        encoded.push('"');
+        if tail.starts_with('"') != text.is_some() {
+            return None;
+        }
+        if let Some(text) = text {
+            encoded.push_str(text);
+        }
         encoded.push_str(tail);
     }
     parts.next().is_none().then_some(encoded)
@@ -2189,15 +2208,45 @@ mod tests {
             chat.turns[3].text = format!("answer{escaped}");
             let mut expected = ConversationSnapshot::from_chats(42, vec![chat.clone()]).unwrap();
             let json = expected.to_json().unwrap();
-            assert_eq!(
-                expected.plain_chat_json(),
-                escaped.is_empty().then(|| json.clone())
-            );
+            assert_eq!(expected.plain_chat_json(), Some(json.clone()));
             assert_eq!(expected.to_json().unwrap(), json);
             assert_eq!(ConversationSnapshot::chat_json(chat.clone()).unwrap(), json);
         }
         chat.turns[3].text.clear();
         assert!(ConversationSnapshot::chat_json(chat).is_none());
+    }
+
+    #[test]
+    fn mixed_chat_json_charges_whole_escaped_turns_to_the_envelope() {
+        for (plain, escaped, draft, eligible) in [
+            (8191, 1, 0, false),
+            (8192, 1024, 0, true),
+            (8192, 1025, 0, false),
+            (8192, 512, 512, true),
+            (8192, 513, 512, false),
+        ] {
+            let mut turns = [
+                turn(Role::User, "a".repeat(plain)),
+                turn(Role::Assistant, "\0".repeat(escaped)),
+            ];
+            for _ in 0..2 {
+                let chat = ChatSnapshot::from_completed_history(
+                    1,
+                    "mixed",
+                    false,
+                    &turns,
+                    None,
+                    &"d".repeat(draft),
+                );
+                let mut expected = ConversationSnapshot::from_chats(1, vec![chat.clone()]).unwrap();
+                let json = expected.to_json().unwrap();
+                assert_eq!(expected.plain_chat_json(), eligible.then(|| json.clone()));
+                assert_eq!(expected.to_json().unwrap(), json);
+                assert_eq!(ConversationSnapshot::chat_json(chat).unwrap(), json);
+                let [user, assistant] = &mut turns;
+                std::mem::swap(&mut user.text, &mut assistant.text);
+            }
+        }
     }
 
     #[test]
@@ -2249,12 +2298,20 @@ mod tests {
         }
         let turns = pair(0);
         let bytes = turns.iter().map(|t| t.text.len()).sum();
+        let slots = turns.map(|turn| Some(turn.text));
         for bad in [
             r#"[{"text":""}]"#,
             r#"[{"text":""},{"text":"changed"}]"#,
             r#"[{"text":""},{"text":"","extra":{"text":""}}]"#,
         ] {
-            assert!(fill_turn_text(bad, &turns, bytes).is_none());
+            assert!(fill_turn_text(bad, &slots, bytes).is_none());
+        }
+        let mixed = [None, Some("plain".into())];
+        for bad in [
+            r#"[{"text":""},{"text":""}]"#,
+            r#"[{"text":""},{"text":"other"}]"#,
+        ] {
+            assert!(fill_turn_text(bad, &mixed, 5).is_none());
         }
         let empty = chat(1, "empty", false, &[]);
         let expected = ConversationSnapshot::from_chats(1, vec![empty.clone()]).unwrap();
