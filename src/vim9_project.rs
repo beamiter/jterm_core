@@ -64,36 +64,54 @@ enum FilenameBonus {
     Exact,
 }
 
-fn filename_bonus(name: &OsStr, query: &str) -> FilenameBonus {
-    // ASCII case folding preserves UTF-8 length. At equal lengths the
-    // only possible subsequence is the entire name.
-    if name.len() <= query.len() {
-        return if name.eq_ignore_ascii_case(OsStr::new(query)) {
-            FilenameBonus::Exact
+// Prepare the query once for all basenames in a snapshot.
+fn filename_bonus(query: &str) -> impl Fn(&OsStr) -> FilenameBonus + '_ {
+    let last_non_ascii = query.bytes().enumerate().rfind(|(_, b)| !b.is_ascii());
+    move |name| {
+        // ASCII case folding preserves UTF-8 length. At equal lengths the
+        // only possible subsequence is the entire name.
+        if name.len() <= query.len() {
+            return if name.eq_ignore_ascii_case(OsStr::new(query)) {
+                FilenameBonus::Exact
+            } else {
+                FilenameBonus::None
+            };
+        }
+        let matched = if let Some((i, byte)) = last_non_ascii {
+            // A non-ASCII byte must match exactly. Leave room for the query
+            // bytes before and after it, even for variable-width characters.
+            let possible = &name.as_encoded_bytes()[i..=i + (name.len() - query.len())];
+            memchr::memchr(byte, possible).is_some()
+                && name.to_str().is_some_and(|text| {
+                    let mut chars = text.chars();
+                    query
+                        .chars()
+                        .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
+                })
+        } else {
+            // Reject misses before decoding. An invalid filename must not
+            // receive a bonus even if all query bytes were present.
+            let mut bytes = name.as_encoded_bytes();
+            // Only surplus bytes can be skipped. Consume that allowance
+            // as we match, leaving one byte for each remaining letter.
+            let mut spare = bytes.len() - query.len();
+            query.bytes().all(|needle| {
+                let Some(skip) = bytes[..=spare]
+                    .iter()
+                    .position(|b| b.eq_ignore_ascii_case(&needle))
+                else {
+                    return false;
+                };
+                spare -= skip;
+                bytes = &bytes[skip + 1..];
+                true
+            }) && name.to_str().is_some()
+        };
+        if matched {
+            FilenameBonus::Subsequence
         } else {
             FilenameBonus::None
-        };
-    }
-    let matched = if query.is_ascii() {
-        // Reject misses before decoding. An invalid filename must not
-        // receive a bonus even if all query bytes were present.
-        let mut bytes = name.as_encoded_bytes().iter();
-        query
-            .bytes()
-            .all(|needle| bytes.any(|b| b.eq_ignore_ascii_case(&needle)))
-            && name.to_str().is_some()
-    } else {
-        name.to_str().is_some_and(|text| {
-            let mut chars = text.chars();
-            query
-                .chars()
-                .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
-        })
-    };
-    if matched {
-        FilenameBonus::Subsequence
-    } else {
-        FilenameBonus::None
+        }
     }
 }
 
@@ -115,6 +133,7 @@ impl Vim9ProjectSnapshot {
         let scorer = PickerQuery::ignore_case(query);
         let mut ceiling = scorer.project_ceilings();
         let mut project_score = scorer.project_scores();
+        let bonus_for = filename_bonus(query);
         // A single path component cannot match a directory separator.
         let path_only = query.contains(std::path::MAIN_SEPARATOR);
         type Hit<'a> = (&'a Vim9ProjectFile, FilenameBonus, i64);
@@ -146,7 +165,7 @@ impl Vim9ProjectSnapshot {
             } else {
                 FilenameBonus::None
             };
-            let bonus = || filename_bonus(file.filename(), query);
+            let bonus = || bonus_for(file.filename());
             let checked = match minimum {
                 FilenameBonus::Exact => {
                     if !file.filename().eq_ignore_ascii_case(OsStr::new(query)) {
@@ -584,7 +603,7 @@ mod tests {
                 "", "Ab", "aaa", "aaaa", "Rs", "数组", "é", "É", "\u{301}", "💻", "界b",
             ] {
                 assert_eq!(
-                    filename_bonus(OsStr::new(filename), query),
+                    filename_bonus(query)(OsStr::new(filename)),
                     if filename.eq_ignore_ascii_case(query) {
                         FilenameBonus::Exact
                     } else if matcher.fuzzy_match(filename, query).is_some() {
@@ -594,6 +613,53 @@ mod tests {
                     },
                     "{filename:?} / {query:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn filename_bonus_keeps_both_ends_of_the_feasible_byte_range() {
+        use FilenameBonus::{Exact, None, Subsequence};
+        for (query, cases) in [
+            (
+                "aBc",
+                [
+                    ("ABC", Exact),
+                    ("abc__", Subsequence),
+                    ("__aBC", Subsequence),
+                    ("a_βbC", Subsequence),
+                    ("___ab", None),
+                    ("ab_B", None),
+                ],
+            ),
+            // é and © share their final byte. A byte hit still needs a
+            // complete, case-sensitive check of the non-ASCII scalar.
+            (
+                "aéR",
+                [
+                    ("Aér", Exact),
+                    ("aérxx", Subsequence),
+                    ("xxAér", Subsequence),
+                    ("a🙂ér", Subsequence),
+                    ("éaRR", None),
+                    ("a©r_", None),
+                ],
+            ),
+            (
+                "界.rs",
+                [
+                    ("界.RS", Exact),
+                    ("界.Rsx", Subsequence),
+                    ("x界.RS", Subsequence),
+                    ("界x.RS", Subsequence),
+                    ("界rr.r", None),
+                    (".rs界x", None),
+                ],
+            ),
+        ] {
+            let bonus = filename_bonus(query);
+            for (name, expected) in cases {
+                assert_eq!(bonus(OsStr::new(name)), expected, "{query:?} in {name:?}");
             }
         }
     }
@@ -631,6 +697,11 @@ mod tests {
     #[test]
     fn undecodable_basename_gets_no_bonus_but_parent_bytes_do_not_matter() {
         use std::os::unix::ffi::OsStrExt;
+
+        let unicode = filename_bonus("éR");
+        for name in [b"\xff\xc3\xa9R".as_slice(), b"\xc3\xa9R\xff"] {
+            assert_eq!(unicode(OsStr::from_bytes(name)), FilenameBonus::None);
+        }
 
         let files = [
             (b"/tmp/m\xffd".as_slice(), "md"),
@@ -728,11 +799,11 @@ mod tests {
         // The later path has the same bonus and a better match score.
         assert_eq!(snapshot.matches("版本.rs", 1), [files[4].clone()]);
         assert_eq!(
-            filename_bonus(OsStr::new("图像Md"), "md"),
+            filename_bonus("md")(OsStr::new("图像Md")),
             FilenameBonus::Subsequence
         );
         // Bytes 0xc3 and 0xa9 occur separately in this string.
-        assert_eq!(filename_bonus(OsStr::new("êΩ"), "é"), FilenameBonus::None);
+        assert_eq!(filename_bonus("é")(OsStr::new("êΩ")), FilenameBonus::None);
     }
 
     #[test]
