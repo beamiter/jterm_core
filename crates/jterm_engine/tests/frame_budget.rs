@@ -768,3 +768,58 @@ fn consecutive_scrolls_keep_private_cells_and_decorations_until_a_snapshot() {
         previous = next;
     }
 }
+
+#[test]
+fn consecutive_shared_scrolls_validate_order_width_and_destination() {
+    let narrow_rows = Terminal::new(3, 3).unwrap().frame().unwrap().shared_rows();
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.feed(b"a\r\nb\r\nc").unwrap();
+    let mut previous = terminal.frame().unwrap();
+    let mut receiver = Receiver::new(previous.stamp().epoch);
+    receiver.full(previous.clone()).unwrap();
+
+    for ch in b"def" {
+        terminal.feed(&[b'\r', b'\n', *ch]).unwrap();
+        let next = terminal.frame().unwrap();
+        let delta = previous.delta_to(&next).unwrap();
+        assert_eq!(delta.rows.len(), 3);
+
+        // The live destination can match every patch even when the base
+        // with the same stamp expects a different row width.
+        let narrow = CellFrame::new(
+            previous.stamp(),
+            3,
+            narrow_rows.clone(),
+            previous.cursor(),
+            LIMITS,
+        )
+        .unwrap();
+        assert_eq!(narrow.apply(&delta, LIMITS), Err(Error::Bounds));
+
+        let mut invalid = delta.clone();
+        invalid.cursor.col = 4;
+        invalid.rows[2].0 = 1;
+        assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Duplicate));
+        invalid.rows[2].0 = 2;
+        assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Cursor));
+        assert_eq!(receiver.frame(), Some(&previous));
+
+        // A late public edit overrides the hint even for equal cells.
+        let mut changed = delta.clone();
+        changed.rows[2].1.cells = Arc::from(changed.rows[2].1.cells.as_ref());
+        let applied = previous.apply(&changed, LIMITS).unwrap();
+        assert!(Arc::ptr_eq(
+            &applied.rows()[2].cells,
+            &changed.rows[2].1.cells
+        ));
+        let (result, allocations) = measured(|| receiver.delta(&delta, LIMITS));
+        result.unwrap();
+        assert_eq!(allocations, 0);
+        assert_eq!(receiver.frame(), Some(&next));
+        assert!(Arc::ptr_eq(
+            &receiver.frame().unwrap().shared_rows(),
+            &next.shared_rows()
+        ));
+        previous = next;
+    }
+}

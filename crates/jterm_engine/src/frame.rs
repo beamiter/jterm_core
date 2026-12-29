@@ -99,6 +99,10 @@ pub struct Row {
 }
 
 impl Row {
+    fn shares_cells_and_wrap(&self, other: &Self) -> bool {
+        self.wrapped == other.wrapped && Arc::ptr_eq(&self.cells, &other.cells)
+    }
+
     #[inline]
     fn same_content(&self, other: &Self, comparison: &mut RowComparison) -> bool {
         self.wrapped == other.wrapped
@@ -282,9 +286,7 @@ fn shift_rows(rows: &mut [Row], patches: &[(usize, Row)]) -> bool {
     if !rows[1..=end]
         .iter()
         .zip(&patches[..end])
-        .all(|(before, (_, after))| {
-            before.wrapped == after.wrapped && Arc::ptr_eq(&before.cells, &after.cells)
-        })
+        .all(|(before, (_, after))| before.shares_cells_and_wrap(after))
     {
         return false;
     }
@@ -651,6 +653,26 @@ impl Delta {
         }
     }
 
+    // Validate ordered patches and their live destination in one pass.
+    // A private receiver may prefer to rotate its own table after validation.
+    // The count is only a hint. Mutation still requires Arc::get_mut.
+    fn ordered_replacement(&self, base: &CellFrame) -> Option<Arc<[Row]>> {
+        let hint = self.complete_rows.as_ref()?;
+        if self.rows.len() != base.rows.len() || Arc::strong_count(&base.rows) == 1 {
+            return None;
+        }
+        let rows = hint.upgrade()?;
+        (rows.len() == self.rows.len()
+            && self.rows.iter().zip(rows.iter()).enumerate().all(
+                |(slot, ((index, patch), row))| {
+                    slot == *index
+                        && patch.cells.len() == base.cols
+                        && row.shares_cells_and_wrap(patch)
+                },
+            ))
+        .then_some(rows)
+    }
+
     // Public patches can be removed, reordered, or rewritten. Check their
     // actual cell allocations and wrap bits after validating every index.
     fn matching_rows(&self, height: usize) -> Option<Arc<[Row]>> {
@@ -659,10 +681,10 @@ impl Delta {
         }
         let rows = self.complete_rows.as_ref()?.upgrade()?;
         (rows.len() == height
-            && self.rows.iter().all(|(index, patch)| {
-                let row = &rows[*index];
-                row.wrapped == patch.wrapped && Arc::ptr_eq(&row.cells, &patch.cells)
-            }))
+            && self
+                .rows
+                .iter()
+                .all(|(index, patch)| rows[*index].shares_cells_and_wrap(patch)))
         .then_some(rows)
     }
 
@@ -1257,8 +1279,7 @@ impl CellFrame {
         let Some((before, after)) = self.rows.get(index).zip(other.rows.get(target)) else {
             return false;
         };
-        before.wrapped == after.wrapped
-            && Arc::ptr_eq(&before.cells, &after.cells)
+        before.shares_cells_and_wrap(after)
             && same_underline_runs(self.underline_row(index), other.underline_row(target))
             && self.row_annotations(index) == other.row_annotations(target)
             && (same_shared_table(&self.hyperlinks, &other.hyperlinks) || {
@@ -1402,6 +1423,7 @@ impl CellFrame {
         // of initializing an index the height of the whole viewport.
         let mut edited = SmallVec::<[Option<&Row>; 128]>::new();
         let mut ordered = false;
+        let replacement = delta.ordered_replacement(self);
         let single = match delta.rows.as_slice() {
             [] => None,
             [(index, row)] => {
@@ -1414,10 +1436,11 @@ impl CellFrame {
             // every row, including its width. Fall back to the usual
             // validation order on any mismatch to preserve error precedence.
             patches
-                if patches.len() == self.rows.len()
-                    && patches.iter().enumerate().all(|(slot, (index, row))| {
-                        slot == *index && row.cells.len() == self.cols
-                    }) =>
+                if replacement.is_some()
+                    || patches.len() == self.rows.len()
+                        && patches.iter().enumerate().all(|(slot, (index, row))| {
+                            slot == *index && row.cells.len() == self.cols
+                        }) =>
             {
                 ordered = true;
                 None
@@ -1461,10 +1484,10 @@ impl CellFrame {
         // Even a decoration-only edit carries a complete row. A matching
         // cell allocation and wrap bit prove the row table can stay shared.
         // Always use the validated patches: callers can edit public rows.
-        let replace_rows = delta.rows.iter().any(|(index, row)| {
-            let old = &self.rows[*index];
-            old.wrapped != row.wrapped || !Arc::ptr_eq(&old.cells, &row.cells)
-        });
+        let replace_rows = delta
+            .rows
+            .iter()
+            .any(|(index, row)| !self.rows[*index].shares_cells_and_wrap(row));
         let links_survive = resources.as_ref().is_some_and(|resources| {
             if !self
                 .hyperlinks
@@ -1496,9 +1519,10 @@ impl CellFrame {
         // just the edited rows without cloning every untouched cell Arc.
         let shifted = replace_rows
             && ordered
+            && replacement.is_none()
             && Arc::get_mut(&mut self.rows).is_some_and(|rows| shift_rows(rows, &delta.rows));
         if replace_rows && !shifted {
-            if let Some(rows) = delta.matching_rows(self.rows.len()) {
+            if let Some(rows) = replacement.or_else(|| delta.matching_rows(self.rows.len())) {
                 self.rows = rows;
             } else if let Some(rows) = Arc::get_mut(&mut self.rows) {
                 for (index, row) in &delta.rows {

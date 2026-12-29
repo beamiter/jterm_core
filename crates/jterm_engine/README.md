@@ -582,7 +582,10 @@ A delta from `CellFrame::delta_to` that changes all rows of a frame up to
 128 rows high can share the destination row table while it is still live.
 For example, `Subscriber` retains the destination until acknowledgment.
 Each public patch must still match the destination cell allocation and
-wrap bit at its validated index. A weak reference keeps no cells alive
+wrap bit at its validated index. For an ordered replacement of a shared
+table, the receiver checks indices, widths, cell allocations and wrap bits
+in one pass. The cursor and decorations still need to pass validation
+before it can install the table. A weak reference keeps no cells alive
 on its own, although it can retain the row table's backing allocation
 until the delta is dropped. Expired hints and edited patches fall back
 to the normal application path.
