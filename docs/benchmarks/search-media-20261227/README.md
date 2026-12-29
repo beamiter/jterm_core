@@ -32,6 +32,8 @@ long shared prefixes, CJK text feeds and sparse APNG frames against `c65761a`.
 blending, Quick Open ranking and combining marks against `2a5997f`.
 [Round 18](round-18.md) compares Quick Open on multilingual paths,
 APNG overlays, mixed-width input and log field searches against `c85cbca`.
+[Round 19](round-19.md) compares Quick Open prefixes, 16-bit PNG samples,
+log indexing and single wide characters with ASCII against `df1276a`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

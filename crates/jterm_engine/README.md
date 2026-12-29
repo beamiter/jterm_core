@@ -161,6 +161,11 @@ On x86-64 with AVX2, large uniform windows can also store a
 in the unused part of the row width table. It checks three bytes on
 either side of `=` and `:`. This adds work on the first search and
 can reduce later scans for values such as `status=502`.
+The [field scanner](../../docs/benchmarks/search-media-20261227/round-19.md#log-indexing)
+hashes a seven-byte field just once if those columns are identical
+across all 64 rows. It checks changing fields at each separator.
+Use `--shifted-log-series` for the same queries with a colon that moves
+between twelve columns on successive rows.
 
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement
@@ -254,9 +259,11 @@ and the [ordinary native feed and erase results](../../docs/benchmarks/native-pr
 
 Hosted can also write a run of two or more wide CJK characters and the
 following printable ASCII text together when they fit before the right
-margin. It leaves a possible final keycap base available for the next
-read. Run `unicode_operation_baseline` with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-18.md#mixed-width-input)
-to check labels, keycaps and single wide characters.
+margin. It also groups up to 16 single wide characters with their
+ASCII suffixes, as in `年 2026 月 12 日 31`. A possible final keycap
+base stays available for the next read. Run `unicode_operation_baseline`
+with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-19.md#wide-characters)
+to check labels, keycaps and text separated by style changes.
 
 In grapheme mode, Hosted can write a sequence of accented ASCII letters
 and the ordinary text between them in one row operation. For example,
