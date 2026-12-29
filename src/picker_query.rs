@@ -195,6 +195,7 @@ impl<'a> PickerQuery<'a> {
             }
             let start = self.find(text, first)?;
             if start == 0 || text.len() - start > 128 {
+                misses += 1;
                 return score();
             }
             // The matrix ignores all characters before the first possible
