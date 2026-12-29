@@ -51,6 +51,7 @@ PRIMARY_COLOR = (186, 80, 166)
 SECOND_PRIMARY_COLOR = (201, 72, 130)
 PRIMARY_INPUT = "primary-handoff-73961"
 COLD_EDIT_PROMPT = "e continued in the original session 73961"
+COLD_EDIT_VISIBLE_MARKER = "CITRUS ORCHARD VERIFIED"
 COLLECTION_DIGITS = "0123456789"
 WINDOW_SIZE = (1356, 850)
 LARGE_IMAGE_SIZE = (2560, 1600)
@@ -124,7 +125,7 @@ def is_cold_edit_followup(base, body):
 
 
 def preview_response(base, image, second=None, *, inline=False, files=False, sandbox=None,
-                     cold_edit=False, merge=False, html_preview=False):
+                     cold_edit=False, merge=False, html_preview=False, cold_edit_visible=False):
     class SidebarHandler(base.Handler):
         def do_POST(self):
             fixture = self.server.fixture
@@ -166,6 +167,8 @@ def preview_response(base, image, second=None, *, inline=False, files=False, san
                     self.wfile.write(base.sse(kind, **fields))
                     self.wfile.flush()
                 answer = "Continuation accepted in the same Codex session."
+                if cold_edit_visible:
+                    answer += "\n\n" + COLD_EDIT_VISIBLE_MARKER
                 emit("response.created", response={"id": "resp-cold-edit"})
                 emit("response.output_item.added", item=base.message("") | {"id": "msg-cold-edit"})
                 emit("response.output_text.delta", delta=answer)
@@ -2014,7 +2017,19 @@ def wait_for_draft(desktop):
     wait_for(settled, "composer to finish painting the follow-up", desktop.app, timeout=12)
 
 
-def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
+def visible_followup_marker(screenshot):
+    # OCR only the disposable frontend window, not the response body or the
+    # CLI log: those can be correct even while no reply is painted. Exact
+    # complete words on one line; no fuzzy substitutions or normalization.
+    result = subprocess.run(
+        ["tesseract", str(screenshot), "stdout", "-l", "eng", "--psm", "11"],
+        capture_output=True, text=True, check=True, timeout=5,
+    )
+    return any(re.search(r"(?<!\w)" + re.escape(COLD_EDIT_VISIBLE_MARKER) + r"(?!\w)", line)
+               for line in result.stdout.splitlines())
+
+
+def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex, *, require_visible=False):
     """Direct e from a fresh chooser, then a real second turn in the same CLI."""
     app = desktop.app
     closed = vim.with_name("vim-closed")
@@ -2047,6 +2062,8 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
              "original conversation and new file preview", app, timeout=7)
     if cli_identity(pid_file, codex) != before:
         raise RuntimeError("Codex CLI or PTY changed after editor exit")
+    if require_visible and visible_followup_marker(desktop.screenshot("cold-before-followup")):
+        raise RuntimeError("Follow-up marker was already visible before input")
     # A real ordinary e key must reach the composer, not dispatch to Vim.
     desktop.key("Escape")
     time.sleep(.2)
@@ -2064,6 +2081,9 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     fixture.wait_receipt("cold-edit-prompt-received", timeout=12)
     fixture.wait_receipt("cold-edit-completed-flushed", timeout=6)
     desktop.screenshot("cold-followup")
+    if require_visible:
+        wait_for(lambda: visible_followup_marker(desktop.screenshot("cold-followup-visible")),
+                 "the completed follow-up marker in the native window", app, timeout=12)
     if cli_identity(pid_file, codex) != before:
         raise RuntimeError("Codex CLI or PTY changed during the second turn")
     if (vim.read_text().splitlines() != expected or system.exists()
@@ -2072,7 +2092,8 @@ def check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex):
     if read_clipboard(desktop) != sentinel:
         raise RuntimeError("Cold edit changed the clipboard")
     return {"cold_edit_selection": source.name, "returned_to_codex": True,
-            "same_cli_pty": True, "followup_received": True, "clipboard_preserved": True}
+            "same_cli_pty": True, "followup_received": True, "clipboard_preserved": True,
+            "followup_visible": require_visible}
 
 
 def html_fixture(work):
@@ -2143,7 +2164,7 @@ def check_html_preview(desktop, name, source, style, vim, system):
 
 def check_files(base, name, binary, output, codex, mode, renderer, collection=False, sandbox=None,
                 hover=False, collection_helper=None, enter_files=False, cold_edit=False, merge=False,
-                backend="x11", pointer_client=None, html_preview=False):
+                backend="x11", pointer_client=None, html_preview=False, cold_edit_visible=False):
     with base.LoopbackResponses() as fixture:
         env, work = prepare(base, fixture, output, codex)
         source = work / ("文  档.rs" if merge else "文 档.rs")
@@ -2161,7 +2182,7 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             second_link = page
         fixture.server.RequestHandlerClass = preview_response(
             base, link, second_link, files=True, sandbox=sandbox, cold_edit=cold_edit, merge=merge,
-            html_preview=html_preview)
+            html_preview=html_preview, cold_edit_visible=cold_edit_visible)
         # Keep the actual Codex executable in the PTY foreground. The local
         # response fixture doesn't need a background plugin catalog clone.
         launch = shlex.join([str(output / "bin/codex"), "--no-daemon", base.PROMPT])
@@ -2221,7 +2242,8 @@ def check_files(base, name, binary, output, codex, mode, renderer, collection=Fa
             if enter_files:
                 return surface | check_enter_files(desktop, source, page, vim, system)
             if cold_edit:
-                return surface | check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex)
+                return surface | check_cold_edit(desktop, source, vim, system, fixture, pid_file, codex,
+                                                 require_visible=cold_edit_visible)
             link_hover = file_link_hover(backend, name, merge)
             click_file_link(desktop, first, 0, hover=link_hover)
             first_tab = wait_for(lambda: active_file_tab(desktop, "source"),
@@ -2366,9 +2388,13 @@ def main(*, collection_helper=None):
                        help="focus and resize two simultaneously visible native Codex sessions (2560x1200 output)")
     cases.add_argument("--split-stacked", dest="split", action="store_const", const="stacked",
                        help="focus and resize two vertically stacked native Codex sessions (1800x1900 output)")
+    parser.add_argument("--require-visible-followup", action="store_true",
+                        help="with --cold-edit-files, require exact second reply OCR in native window")
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if args.require_visible_followup and (not args.cold_edit_files or not shutil.which("tesseract")):
+        parser.error("--require-visible-followup needs --cold-edit-files and Tesseract with English data")
     if args.sandbox_hover:
         args.sandbox_links = True
     shared_files = args.enter_files or args.cold_edit_files or args.collection or args.merge_excerpts
@@ -2449,7 +2475,8 @@ def run_frontends(args, targets, cli, version, base, output, file_case, collecti
                                           collection=args.collection, collection_helper=collection_helper,
                                           enter_files=args.enter_files, cold_edit=args.cold_edit_files,
                                           merge=args.merge_excerpts, backend=args.backend,
-                                          pointer_client=args.pointer_client, html_preview=args.html_preview))
+                                          pointer_client=args.pointer_client, html_preview=args.html_preview,
+                                          cold_edit_visible=args.require_visible_followup))
             elif args.switch_terminal or args.split:
                 result.update(check_sessions(base, name, binary, output / name, cli,
                                              args.mode, args.ember_renderer, split=args.split,

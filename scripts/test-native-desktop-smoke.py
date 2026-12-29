@@ -168,6 +168,31 @@ class DesktopSuite(unittest.TestCase):
                 with self.subTest(case=case, field=field), self.assertRaises(ValueError):
                     self.report({"frontends": {"forge": {**row, field: False}}}, case)
 
+    def test_visible_followup_is_opt_in_and_requires_two_native_frames(self):
+        self.args.codex = self.binary
+        self.args.responses_fixture = self.root / "fixture.py"
+        self.args.require_visible_followup = True
+        commands = dict(desktop.cases(self.args, "forge", self.binary))
+        self.assertIn("--require-visible-followup", commands["cold-edit-files"])
+        self.assertNotIn("--require-visible-followup", commands["merge-excerpts"])
+        row = dict(sha256=self.digest, status="pass", cold_edit_selection="main.rs",
+                   returned_to_codex=True, same_cli_pty=True, followup_received=True,
+                   clipboard_preserved=True, followup_visible=True)
+        (self.root / "forge").mkdir()
+        def check(row):
+            (self.root / "summary.json").write_text(json.dumps({"frontends": {"forge": row}}))
+            desktop.check_report(self.root, "cold-edit-files", "forge", self.digest,
+                                 require_visible_followup=True)
+        with self.assertRaises(ValueError):
+            check(row)
+        for name in ("cold-before-followup.png", "cold-followup-visible.png"):
+            (self.root / "forge" / name).touch()
+        check(row)
+        for variant in ({**row, "followup_visible": False},
+                        {k: v for k, v in row.items() if k != "followup_visible"}):
+            with self.assertRaises(ValueError):
+                check(variant)
+
     def test_both_vim_sessions_need_the_hosts_palette_and_title(self):
         tty = dict(host="Forge", project=1, tui=1, bridge=False, title_offer=True, title_sync=True,
                    focus=True, background="dark", host_background="dark")

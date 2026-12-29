@@ -114,6 +114,42 @@ class ColdEditTests(unittest.TestCase):
                 self.assertEqual(status, 200)
                 self.assertIn(b"resp-cold-edit", response)
                 self.assertNotIn(edit.encode(), response)
+                self.assertNotIn(sidebar.COLD_EDIT_VISIBLE_MARKER.encode(), response)
+                self.assertEqual(server.fixture.receipts,
+                                 ["cold-edit-prompt-received", "cold-edit-completed-flushed"])
+                self.assertEqual(post(request("initial", edit))[0], 409)
+                self.assertEqual(len(server.fixture.receipts), 2)
+            finally:
+                server.shutdown()
+
+    def test_visible_marker_only_appears_in_opt_in_followup(self):
+        with HTTPServer(("127.0.0.1", 0), sidebar.preview_response(
+                base, "one", "two", files=True, cold_edit=True, cold_edit_visible=True)) as server:
+            server.fixture = Fixture()
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, timeout=5)
+            try:
+                def post(body, route="/v1/responses"):
+                    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+                    try:
+                        conn.request("POST", route, json.dumps(body))
+                        response = conn.getresponse()
+                        return response.status, response.read()
+                    finally:
+                        conn.close()
+                edit = sidebar.COLD_EDIT_PROMPT
+                status, response = post(request("initial"))
+                self.assertEqual(status, 200)
+                self.assertNotIn(sidebar.COLD_EDIT_VISIBLE_MARKER.encode(), response)
+                self.assertEqual(post(request("initial", "wrong"))[0], 400)
+                self.assertEqual(post(request("initial", edit), "/wrong")[0], 404)
+                self.assertEqual(server.fixture.receipts, [])
+                status, response = post(request("initial", edit))
+                self.assertEqual(status, 200)
+                self.assertIn(b"resp-cold-edit", response)
+                self.assertNotIn(edit.encode(), response)
+                self.assertIn(sidebar.COLD_EDIT_VISIBLE_MARKER.encode(), response)
                 self.assertEqual(server.fixture.receipts,
                                  ["cold-edit-prompt-received", "cold-edit-completed-flushed"])
                 self.assertEqual(post(request("initial", edit))[0], 409)
@@ -151,6 +187,23 @@ class ColdEditTests(unittest.TestCase):
 
 class SidebarDisplayTests(unittest.TestCase):
     """Exercise the desktop driver's acceptance conditions without an X server."""
+
+    def test_visible_marker_requires_exact_whole_words_on_one_line(self):
+        marker = sidebar.COLD_EDIT_VISIBLE_MARKER
+        cases = [(marker, True), ("• " + marker + "\n", True),
+                 ("CITRUS ORCHARD", False), ("CITRUS ORCHARD\nVERIFIED", False),
+                 ("NOT" + marker, False), (marker + "XYZ", False),
+                 (marker.lower(), False), (sidebar.COLD_EDIT_PROMPT, False), ("", False)]
+        for ocr, expected in cases:
+            with self.subTest(ocr=ocr), mock.patch.object(sidebar.subprocess, "run") as run:
+                run.return_value = types.SimpleNamespace(stdout=ocr)
+                self.assertEqual(sidebar.visible_followup_marker(Path("private-frame.png")), expected)
+                run.assert_called_once_with(
+                    ["tesseract", "private-frame.png", "stdout", "-l", "eng", "--psm", "11"],
+                    capture_output=True, text=True, check=True, timeout=5)
+        with mock.patch.object(sidebar.subprocess, "run", side_effect=subprocess.TimeoutExpired("tesseract", 5)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                sidebar.visible_followup_marker(Path("private-frame.png"))
 
     def test_gtk_profiles_omit_unrecognized_window_settings(self):
         for name in ("anvil", "forge", "ember", "frost"):

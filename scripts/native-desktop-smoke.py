@@ -58,8 +58,10 @@ def cases(args, name, executable):
         yield "quick-select-hold", [HERE / "native-quick-select-hold-smoke.py", *display, target]
     if args.codex:
         for feature in ("merge-excerpts", "cold-edit-files"):
+            visible = ["--require-visible-followup"] if (feature == "cold-edit-files"
+                        and getattr(args, "require_visible_followup", False)) else []
             yield feature, [HERE / "native-codex-sidebar-smoke.py", *display, "--codex", args.codex,
-                            "--responses-fixture", args.responses_fixture, "--" + feature, target]
+                            "--responses-fixture", args.responses_fixture, "--" + feature, *visible, target]
     if args.jvide_root:
         command = [args.jvide_root / "test/terminal_native.py", name, "--binary", executable, "--terminal"]
         if args.backend == "wayland":
@@ -69,7 +71,8 @@ def cases(args, name, executable):
         yield "jvide", command
 
 
-def check_report(directory, case, host, digest, backend="x11", terminal_ime=False):
+def check_report(directory, case, host, digest, backend="x11", terminal_ime=False,
+                 require_visible_followup=False):
     filename = "result.json" if case == "jvide" else "summary.json"
     report = json.loads((directory / filename).read_text())
     if backend == "wayland" and "xwayland disable" not in (directory / "sway.conf").read_text().splitlines():
@@ -160,6 +163,11 @@ def check_report(directory, case, host, digest, backend="x11", terminal_ime=Fals
                 raise ValueError("unexpected merged excerpt range")
         elif case == "cold-edit-files":
             checks = ("returned_to_codex", "same_cli_pty", "followup_received", "clipboard_preserved")
+            if require_visible_followup:
+                checks += ("followup_visible",)
+                for filename in ("cold-before-followup.png", "cold-followup-visible.png"):
+                    if not (directory / host / filename).is_file():
+                        raise ValueError(f"missing visible follow-up frame {filename}")
             selection = row.get("cold_edit_selection")
             if not isinstance(selection, str) or not selection.strip():
                 raise ValueError("missing cold editor selection")
@@ -238,7 +246,8 @@ def run(args, targets):
                 with (folder / f"{case}.log").open("x") as log, environment as env:
                     subprocess.run([sys.executable, "-B", *command, "--output", destination],
                                    stdout=log, stderr=subprocess.STDOUT, env=env, check=True)
-                check_report(destination, case, name, digest, args.backend, args.terminal_ime)
+                check_report(destination, case, name, digest, args.backend, args.terminal_ime,
+                             getattr(args, "require_visible_followup", False))
                 if sha256(binary) != digest:
                     raise ValueError("binary changed during test")
                 results[case] = {"status": "pass"}
@@ -262,11 +271,15 @@ def main():
     parser.add_argument("--pointer-client", type=Path, help="Wayland native-pointer beside native-keyboard")
     parser.add_argument("--terminal-ime", action="store_true", help="also verify Wayland preedit and commit in JVide")
     parser.add_argument("--codex", type=Path, help="also run sidebar merge and cold editor tests")
+    parser.add_argument("--require-visible-followup", action="store_true",
+                        help="with --codex, require exact second reply OCR in native window")
     parser.add_argument("--responses-fixture", type=Path,
                         default=HERE.parents[1] / "frost/scripts/native_codex_responses_fixture.py")
     parser.add_argument("--jvide-root", type=Path, help="also run JVide's ordinary shell test")
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
+    if args.require_visible_followup and (not args.codex or not shutil.which("tesseract")):
+        parser.error("--require-visible-followup needs --codex and Tesseract with English data")
     if args.terminal_ime and (not args.jvide_root or args.backend != "wayland"):
         parser.error("--terminal-ime requires --backend wayland and --jvide-root")
     if args.backend == "wayland":

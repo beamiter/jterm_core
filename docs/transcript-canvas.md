@@ -232,6 +232,14 @@ starts its own compositor and records its checks in `result.json`.
   `0` preserves the original excerpts and `9` frees a slot without copying.
   The cold edit case checks that plain `e` opens the selected file and the
   next message reaches the original CLI session.
+  Add `--require-visible-followup` for an additional strict OCR witness.
+  Install Tesseract with English language data. The disposable fixture sends
+  a unique marker only in the second response; it must be absent in the native
+  window before submission and read exactly in a screenshot after the HTTP
+  response completes. The runner retains both images and the distinct
+  `followup_visible` receipt. An OCR miss fails this opt-in check rather than
+  certifying a visible response from transport evidence alone. The default
+  transport-only check does not claim that the reply was drawn.
 - Add `--jvide-root` for the ordinary shell test from a JVide checkout.
   On X11 the Vim launcher uses `xmodmap` inside the private Xvfb session to keep the
   two Chinese characters mapped until the frontend processes their key events.
