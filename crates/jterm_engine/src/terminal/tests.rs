@@ -138,7 +138,7 @@ fn combining_mark_runs_match_scalar_dispatch_at_byte_and_row_limits() {
         witness.feed(b"a").unwrap();
         let input = format!("{attached}z");
         assert_eq!(
-            witness.try_attach_combining_marks(input.as_bytes(), 'a'),
+            witness.try_attach_combining_marks(&input, 'a', false),
             attached.len()
         );
         assert!(matches!(
@@ -206,7 +206,7 @@ fn inline_combining_marks_survive_repeat_and_history_projection() {
     let marks = "\u{301}\u{302}\u{36f}";
     let cluster = "a\u{301}\u{302}\u{36f}";
     assert_eq!(
-        terminal.try_attach_combining_marks(marks.as_bytes(), 'a'),
+        terminal.try_attach_combining_marks(marks, 'a', false),
         marks.len()
     );
     terminal.feed(b"\x1b[b\r\nnext\r\n").unwrap();

@@ -3039,13 +3039,13 @@ impl TerminalGrid {
     pub(crate) fn attach_marked_letters(
         &mut self,
         row: usize,
-        col: usize,
-        clusters: impl ExactSizeIterator<Item = ClusterText>,
+        cols: Range<usize>,
+        clusters: impl ExactSizeIterator<Item = (usize, ClusterText)>,
     ) -> ClusterText {
         let slot = self.annotations[row]
             .as_mut()
             .expect("admitted annotation row");
-        Arc::make_mut(slot).insert_marked_run(col, clusters)
+        Arc::make_mut(slot).insert_marked_run(cols, clusters)
     }
 
     pub(crate) fn append_painted_clusters(

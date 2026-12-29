@@ -5816,7 +5816,8 @@ impl Terminal {
     }
 
     #[inline(never)]
-    fn try_attach_combining_marks(&mut self, bytes: &[u8], base: char) -> usize {
+    fn try_attach_combining_marks(&mut self, tail: &str, base: char, mixed_ascii: bool) -> usize {
+        let bytes = tail.as_bytes();
         let Some(input) = &mut self.graphemes else {
             return 0;
         };
@@ -5858,13 +5859,23 @@ impl Terminal {
             width: 1,
             attached: true,
         });
-        end
+        let rest = &bytes[end..];
+        if !mixed_ascii || rest.len() < 6 || !rest[0].is_ascii() {
+            return end;
+        }
+        if matches!(rest, [b'a'..=b'z' | b'A'..=b'Z', 0xcc | 0xcd, ..]) {
+            end + self.try_print_marked_letters::<false>(&tail[end..])
+        } else if rest.len() >= 16 && rest[..16].is_ascii() {
+            end
+        } else {
+            end + self.try_print_marked_letters::<true>(&tail[end..])
+        }
     }
 
     /// The preceding base and its combining marks were already committed.
     /// Group the following clusters only when each fits this row.
     #[inline(never)]
-    fn try_print_marked_letters(&mut self, text: &str) -> usize {
+    fn try_print_marked_letters<const SPACED: bool>(&mut self, text: &str) -> usize {
         const MAX_RUN: usize = 32;
         let screen = &self.vt.screen;
         let (row, col) = (screen.cursor_row, screen.cursor_col);
@@ -5872,17 +5883,31 @@ impl Terminal {
         if screen.pending_wrap || screen.insert_mode || screen.has_partial_horizontal_margins() {
             return 0;
         }
+        // Plain cells can separate marked letters when appending. Over
+        // existing annotations, preserve the dense-only rule: deleting old
+        // marks in a gap could change the peak capacity of scalar writes.
+        if SPACED
+            && screen
+                .grid
+                .row_annotations(row)
+                .is_some_and(|line| line.end() > col)
+        {
+            return 0;
+        }
         let mut letters = [0u8; MAX_RUN];
         let mut clusters = smallvec::SmallVec::<[&str; MAX_RUN]>::new();
+        let mut offsets = [0u8; MAX_RUN];
         let mut at = 0;
-        for next in letters.iter_mut().take(limit.saturating_sub(col)) {
-            let Some(&base) = text
-                .as_bytes()
-                .get(at)
-                .filter(|ch| ch.is_ascii_alphabetic())
-            else {
+        let mut consumed = 0;
+        for (column, next) in letters
+            .iter_mut()
+            .take(limit.saturating_sub(col))
+            .enumerate()
+        {
+            let Some(&base @ b' '..=b'~') = text.as_bytes().get(at) else {
                 break;
             };
+            *next = base;
             let mut end = at + 1;
             while end - at <= MAX_CLUSTER_BYTES
                 && matches!(
@@ -5892,35 +5917,57 @@ impl Terminal {
             {
                 end += 2;
             }
-            if end == at + 1 || end - at > MAX_CLUSTER_BYTES {
+            if SPACED && end == at + 1 {
+                at = end;
+                continue;
+            }
+            if end == at + 1 || end - at > MAX_CLUSTER_BYTES || !base.is_ascii_alphabetic() {
                 break;
             }
-            *next = base;
+            if SPACED {
+                offsets[clusters.len()] = column as u8;
+                consumed = end;
+            }
             clusters.push(&text[at..end]);
             at = end;
         }
-        let count = clusters.len();
-        if count < 2
-            || !screen
-                .grid
-                .can_write_marked_letters(row, col..col + count, at)
+        // Stop at the last marked head. The next ASCII run, including any
+        // provisional keycap base at its end, remains with the normal writer.
+        if clusters.len() < 2 {
+            return 0;
+        }
+        let (count, consumed) = if SPACED {
+            (usize::from(offsets[clusters.len() - 1]) + 1, consumed)
+        } else {
+            (clusters.len(), at)
+        };
+        let bytes = consumed - (count - clusters.len());
+        let columns = col..col + count;
+        if !screen
+            .grid
+            .can_write_marked_letters(row, columns.clone(), bytes)
+            || !self.try_print_ascii_row::<false>(&letters[..count])
         {
             return 0;
         }
-        if !self.try_print_ascii_row::<false>(&letters[..count]) {
-            return 0;
-        }
         let input = self.graphemes.as_mut().expect("admitted grapheme mode");
-        let texts = clusters.iter().map(|text| {
-            ClusterText::short(text).unwrap_or_else(|| input.cache.share_text(text).into())
+        let texts = clusters.iter().enumerate().map(|(i, text)| {
+            (
+                if SPACED { usize::from(offsets[i]) } else { i },
+                ClusterText::short(text).unwrap_or_else(|| input.cache.share_text(text).into()),
+            )
         });
-        let last = self.vt.screen.grid.attach_marked_letters(row, col, texts);
+        let last = self
+            .vt
+            .screen
+            .grid
+            .attach_marked_letters(row, columns, texts);
         input.last_cluster = Some(RetainedGrapheme {
             text: last,
             width: 1,
             attached: true,
         });
-        at
+        consumed
     }
 
     #[inline(never)]
@@ -6394,7 +6441,7 @@ impl Terminal {
                     {
                         let start = at - width;
                         let added =
-                            self.try_attach_combining_marks(&text.as_bytes()[start..], base);
+                            self.try_attach_combining_marks(&text[start..], base, mixed_ascii);
                         if added != 0 {
                             let end = start + added;
                             if observing {
@@ -6407,14 +6454,6 @@ impl Terminal {
                                 }
                             }
                             at = end;
-                            if mixed_ascii
-                                && matches!(
-                                    &text.as_bytes()[at..],
-                                    [b'a'..=b'z' | b'A'..=b'Z', 0xcc | 0xcd, ..]
-                                )
-                            {
-                                at += self.try_print_marked_letters(&text[at..]);
-                            }
                             preceding_fixed_width = 0;
                             continue;
                         }

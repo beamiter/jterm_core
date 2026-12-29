@@ -19,7 +19,7 @@ fn marked_letters_leave_the_final_cluster_open() {
     let now = Instant::now();
     fast.feed("a\u{301}".as_bytes()).unwrap();
     let span = "b\u{300}c\u{301}\u{302}D\u{34f}\u{36f}\u{327}";
-    assert_eq!(fast.try_print_marked_letters(span), span.len());
+    assert_eq!(fast.try_print_marked_letters::<false>(span), span.len());
     slow.vt.parser.set_ascii_batching(false);
     ordinary_feed(&mut slow, format!("a\u{301}{span}").as_bytes(), now);
     let held = fast.frame().unwrap();
@@ -152,4 +152,96 @@ fn marked_letters_do_not_consume_a_prefix_that_needs_budget_recovery() {
         fast.frame().unwrap().retained_delivery_bytes(),
         scalar.frame().unwrap().retained_delivery_bytes()
     );
+}
+
+#[test]
+fn marked_letters_keep_plain_gaps_and_leave_trailing_ascii_unconsumed() {
+    let mut terminal = prepared(40);
+    terminal.feed("a\u{301}".as_bytes()).unwrap();
+    let prefix = " bc\u{327} 2!n\u{303}\u{301}";
+    let text = format!("{prefix} plain 7\u{fe0f}\u{20e3}");
+    assert_eq!(
+        terminal.try_print_marked_letters::<true>(&text),
+        prefix.len()
+    );
+    let held = terminal.frame().unwrap();
+    for col in 0..8 {
+        let expected = match col {
+            0 => Some("a\u{301}"),
+            3 => Some("c\u{327}"),
+            7 => Some("n\u{303}\u{301}"),
+            _ => None,
+        };
+        assert_eq!(held.cluster_text(2, col), expected);
+    }
+    terminal.feed("\u{308}".as_bytes()).unwrap();
+    assert_eq!(
+        terminal.frame().unwrap().cluster_text(2, 7),
+        Some("n\u{303}\u{301}\u{308}")
+    );
+    assert_eq!(held.cluster_text(2, 7), Some("n\u{303}\u{301}"));
+
+    // An old mark in a gap would change intermediate annotation counts.
+    terminal.feed("\ra\u{301}".as_bytes()).unwrap();
+    let before = terminal.frame().unwrap();
+    assert_eq!(terminal.try_print_marked_letters::<true>(prefix), 0);
+    assert_eq!(terminal.frame().unwrap(), before);
+}
+
+#[test]
+fn spaced_marked_letters_keep_cluster_and_keycap_boundaries_across_batches() {
+    let now = Instant::now();
+    let max_marks = (MAX_CLUSTER_BYTES - 1) / 2;
+    for columns in [31, 32, 33] {
+        // The batch starts after the marked 'a'. Put 'z' on either side
+        // of the 32-column limit and a provisional keycap at the margin.
+        for marks in [max_marks, max_marks + 1] {
+            let gap = " ".repeat(columns - 5);
+            let suffix = "\u{308}".repeat(marks);
+            let head = format!("a\u{301} b\u{300} c\u{301}{gap}z{suffix}7");
+            let tail = "\u{fe0f}\u{20e3}\x1b[2b\x1b[6n";
+            let (mut fast, mut scalar) = (prepared(columns + 2), prepared(columns + 2));
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in [head.as_bytes(), tail.as_bytes()] {
+                let reply = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    reply.bytes,
+                    "columns={columns} marks={marks}"
+                );
+                assert_batch_state(&fast, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
+fn spaced_marked_letters_match_scalar_at_all_splits() {
+    let now = Instant::now();
+    let text = concat!(
+        "Cafe\u{301} de\u{301}ja\u{300} re\u{301}serve\u{301}!\x1b[2b\x1b[6n\r\n",
+        "e\u{301} #x\u{306} 7*a\u{308}\u{301}\u{1ab0} 7\u{fe0f}\u{20e3}界\r\n",
+        "a\u{301} b\u{32e} c\u{301} 1\u{301} d\u{301} e\u{301} f\u{301}\r\n",
+        "\x1b[3;1H界界界界\rA\u{301}  b\u{301} c\u{301}\x1b[6n\r\n"
+    );
+    for cols in [6, 13, 40] {
+        for split in 0..=text.len() {
+            let (mut fast, mut scalar) = (prepared(cols), prepared(cols));
+            scalar.vt.parser.set_ascii_batching(false);
+            let (head, tail) = text.as_bytes().split_at(split);
+            for part in [head, tail] {
+                let reply = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    reply.bytes,
+                    "split {split}"
+                );
+                assert_batch_state(&fast, &scalar);
+                assert_eq!(
+                    fast.frame().unwrap().retained_delivery_bytes(),
+                    scalar.frame().unwrap().retained_delivery_bytes()
+                );
+            }
+        }
+    }
 }

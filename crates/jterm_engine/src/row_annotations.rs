@@ -293,23 +293,23 @@ impl RowAnnotations {
 
     pub(crate) fn insert_marked_run(
         &mut self,
-        col: usize,
-        clusters: impl ExactSizeIterator<Item = ClusterText>,
+        cols: Range<usize>,
+        clusters: impl ExactSizeIterator<Item = (usize, ClusterText)>,
     ) -> ClusterText {
         let count = clusters.len();
-        let index = if col >= self.end() {
+        let index = if cols.start >= self.end() {
             self.cells.len()
         } else {
-            self.position(col)
+            self.position(cols.start)
         };
-        debug_assert_eq!(self.position(col + clusters.len()), index);
+        debug_assert_eq!(self.position(cols.end), index);
         let mut additional = 0;
         self.cells.insert_many(
             index,
-            clusters.enumerate().map(|(i, text)| {
+            clusters.map(|(offset, text)| {
                 additional += text.len();
                 Annotation {
-                    column: (col + i) as u16,
+                    column: (cols.start + offset) as u16,
                     value: Value::Text(text),
                 }
             }),

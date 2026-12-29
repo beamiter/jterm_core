@@ -16,6 +16,10 @@ fn fixture(name: &str) -> (Vec<u8>, String) {
         "japanese" => "ターミナルで日本語を表示します。",
         "korean" => "터미널에서 한글을 표시합니다. ",
         "combining" => "e\u{301} a\u{308} n\u{303} ",
+        "combining_dense" => "a\u{300}o\u{308}e\u{301}n\u{303}",
+        "combining_prose" => "Cafe\u{301} de\u{301}ja\u{300} re\u{301}serve\u{301}, the\u{301} a\u{300} volonte\u{301}. ",
+        "combining_sparse" => "One Cafe\u{301} per line with an extended plain ASCII description. ",
+        "precomposed" => "Café déjà réservé, thé à volonté. ",
         "emoji_variants" => "♥\u{fe0e} ♥\u{fe0f} ☀\u{fe0e} ☀\u{fe0f} ",
         "zwj" => "👩\u{200d}💻 👨\u{200d}👩\u{200d}👧\u{200d}👦 👍🏽 ",
         "flags" => "🇨🇳 🇫🇷 🇯🇵 ",
@@ -54,6 +58,14 @@ fn main() {
     println!("corpus,operation,sample,nanoseconds,thread_cpu_ns,input_bytes,expected_copy_bytes,rows,cols,retained_history_bytes");
     let corpora: &[&str] = if std::env::args().any(|argument| argument == "--cjk") {
         &["chinese", "chinese_punctuation", "japanese", "korean"]
+    } else if std::env::args().any(|argument| argument == "--marks") {
+        &[
+            "combining",
+            "combining_dense",
+            "combining_prose",
+            "combining_sparse",
+            "precomposed",
+        ]
     } else {
         &[
             "ascii_code",

@@ -246,6 +246,16 @@ where required. See the
 [Hosted and native measurements](../../docs/benchmarks/native-and-hosted-redraw-20261217/README.md)
 and the [ordinary native feed and erase results](../../docs/benchmarks/native-print-and-erase-20261217/README.md).
 
+In grapheme mode, Hosted can write a sequence of accented ASCII letters
+and the ordinary text between them in one row operation. For example,
+`Cafe\u{301} de\u{301}ja\u{300}` retains the original combining marks at
+their own base letters. Only marked letters need annotations. A run with
+gaps must append after existing annotations and stops at its last marked
+letter, leaving trailing ASCII available for further input. Run
+`cargo run --release --locked --example unicode_operation_baseline -- --marks`
+to compare [dense, spaced, sparse and precomposed text](../../docs/benchmarks/search-media-20261227/round-17.md#combining-marks)
+with exact copy checks.
+
 ## Screen and history reads
 
 An exact ASCII repaint with clean row geometry keeps the last cell damage
