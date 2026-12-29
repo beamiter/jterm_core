@@ -66,6 +66,9 @@ for large single-chat replies against `0e09884`.
 [Round 30](round-30.md) measures single-row updates, filename suffixes,
 GIFs with partially cleared backgrounds and chat messages with mixed
 JSON escaping against `10e3c24`.
+[Round 31](round-31.md) compares immutable frame updates, literal query
+suffixes, temporary GIF overlays and LF or CRLF endings in chat messages
+against `4fb2c8c`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
