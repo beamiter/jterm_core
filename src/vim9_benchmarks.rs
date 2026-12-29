@@ -257,7 +257,8 @@ fn measure_picker(files: Vec<Vim9ProjectFile>, queries: &[&str]) {
             "no-hit" | "数据Z表" | "工作层数表" | "数不知道表" | "数据工" | "数户" => {
                 0
             }
-            "worker_19999" => 1,
+            "worker_99999" | "workspace_0000x" | "workspace_0000400" => 0,
+            "worker_19999" | "worker_19999.rs" | "workspace_00004/" => 1,
             _ => 24,
         };
         assert_eq!(expected.len(), expected_len, "{query}");
