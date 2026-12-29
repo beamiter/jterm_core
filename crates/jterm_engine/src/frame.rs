@@ -620,6 +620,10 @@ impl<T> MetadataChanges<T> {
         patches
     }
 
+    fn is_empty(&self) -> bool {
+        matches!(self, Self::Sparse(patches) if patches.is_empty())
+    }
+
     fn any(&self, mut check: impl FnMut(usize, &T) -> bool) -> bool {
         match self {
             Self::Sparse(patches) => patches.iter().any(|(i, value)| check(*i, value)),
@@ -1477,6 +1481,20 @@ impl CellFrame {
         {
             return Err(Error::Bounds);
         }
+        // Only delta_to sets Snapshot, always with complete frame properties.
+        // Both fields are private. Raw deltas inherit links and still need
+        // the copy suffix and wrap provenance updates below. Keep one-row
+        // viewports on the full-update path so they can share the new table.
+        if let Some((index, row)) = single {
+            if self.rows.len() > 1 && matches!(delta.hyperlinks, HyperlinkDelta::Snapshot(None)) {
+                if let Some(rows) = Arc::get_mut(&mut self.rows) {
+                    rows[index] = row.clone();
+                    self.hyperlinks = None;
+                    self.publish_delta(next, delta, after_single);
+                    return Ok(());
+                }
+            }
+        }
         let resources = match &delta.hyperlinks {
             HyperlinkDelta::Inherit => &self.hyperlinks,
             HyperlinkDelta::Snapshot(resources) => resources,
@@ -1546,25 +1564,6 @@ impl CellFrame {
                     .collect();
             }
         }
-        if !delta.rows.is_empty() {
-            // Keep private decorations through a run of verified scrolls.
-            // Unrelated full redraws still return to sharing after one edit.
-            let keep_private = after_single || shifted;
-            patch_row_metadata(
-                &mut self.underline_colors,
-                &delta.rows,
-                &delta.underline_colors,
-                self.rows.len(),
-                keep_private,
-            );
-            patch_row_metadata(
-                &mut self.annotations,
-                &delta.rows,
-                &delta.annotations,
-                self.rows.len(),
-                keep_private,
-            );
-        }
         self.hyperlinks = if links_survive {
             resources.clone()
         } else {
@@ -1572,15 +1571,7 @@ impl CellFrame {
                 .as_ref()
                 .and_then(|targets| retain_delta_hyperlinks(targets, &self.rows))
         };
-        self.stamp = next;
-        self.cursor = delta.cursor;
-        if let Some(properties) = &delta.properties {
-            self.cursor_blink = properties.cursor_blink;
-            self.reverse_video = properties.reverse_video;
-            self.wrap_provenance = properties.wrap_provenance;
-            self.copy_suffixes.clone_from(&properties.copy_suffixes);
-            self.paint_colors.clone_from(&properties.paint_colors);
-        } else {
+        if delta.properties.is_none() {
             let replaced = delta.rows.iter().fold(0, |mask, (row, _)| {
                 if *row < u128::BITS as usize {
                     mask | (1 << row)
@@ -1610,9 +1601,44 @@ impl CellFrame {
                 }
             }
         }
+        self.publish_delta(next, delta, after_single || shifted);
+        Ok(())
+    }
+
+    fn publish_delta(&mut self, next: AdmittedStamp, delta: &Delta, keep_private: bool) {
+        if !delta.rows.is_empty() {
+            // Keep private decorations through a run of verified scrolls.
+            // Unrelated full redraws still return to sharing after one edit.
+            if self.underline_colors.is_some() || !delta.underline_colors.is_empty() {
+                patch_row_metadata(
+                    &mut self.underline_colors,
+                    &delta.rows,
+                    &delta.underline_colors,
+                    self.rows.len(),
+                    keep_private,
+                );
+            }
+            if self.annotations.is_some() || !delta.annotations.is_empty() {
+                patch_row_metadata(
+                    &mut self.annotations,
+                    &delta.rows,
+                    &delta.annotations,
+                    self.rows.len(),
+                    keep_private,
+                );
+            }
+        }
+        self.stamp = next;
+        self.cursor = delta.cursor;
+        if let Some(properties) = &delta.properties {
+            self.cursor_blink = properties.cursor_blink;
+            self.reverse_video = properties.reverse_video;
+            self.wrap_provenance = properties.wrap_provenance;
+            self.copy_suffixes.clone_from(&properties.copy_suffixes);
+            self.paint_colors.clone_from(&properties.paint_colors);
+        }
         self.captured = CapturedRows::default();
         self.probe_column = 0;
-        Ok(())
     }
 }
 /// Receiver does not invent epochs: reconnect must explicitly bind an expected epoch.

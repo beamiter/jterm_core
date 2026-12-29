@@ -578,6 +578,14 @@ can keep even a shared cell row table. Every edited row must carry the
 same cell allocation and wrap bit as before. Raw edits still clear any
 omitted decorations.
 
+With exclusive access to a multi-row table, the receiver can install a
+single captured row directly if the new frame has no hyperlink targets.
+It still validates the cursor and decorations first, drops any old link
+targets and applies the captured frame properties. An edit in a one-row
+viewport remains a full replacement eligible for sharing. Raw edits
+from `Delta::new` still inherit the base frame's link resources and
+invalidate copy boundaries on replaced rows.
+
 A delta from `CellFrame::delta_to` that changes all rows of a frame up to
 128 rows high can share the destination row table while it is still live.
 For example, `Subscriber` retains the destination until acknowledgment.

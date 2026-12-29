@@ -823,3 +823,79 @@ fn consecutive_shared_scrolls_validate_order_width_and_destination() {
         previous = next;
     }
 }
+
+#[test]
+fn private_single_rows_preserve_unrelated_decorations_and_retire_links() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_hyperlinks(|_, _| true);
+    terminal
+        .feed(
+            "\x1b[4;58;5;1me\u{301}\x1b[m\r\n\x1b]8;;https://example.test/x\x07x\x1b]8;;\x07"
+                .as_bytes(),
+        )
+        .unwrap();
+    let first = terminal.frame().unwrap();
+    let link = first.rows()[1].cells[0].hyperlink_id;
+    let mut receiver = Receiver::new(first.stamp().epoch);
+    receiver.full(first.clone()).unwrap();
+    terminal.feed(b"\r\na").unwrap();
+    let before = terminal.frame().unwrap();
+    receiver
+        .delta(&first.delta_to(&before).unwrap(), LIMITS)
+        .unwrap();
+
+    // The receiver now owns its rows. A plain row removes the last link
+    // and changes the screen properties in the same publication.
+    terminal.feed(b"\x1b[2;1Hy\x1b[?5h").unwrap();
+    let after = terminal.frame().unwrap();
+    let delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows.len(), 1);
+    let mut invalid = delta.clone();
+    invalid.cursor.col = 4;
+    invalid.rows[0].0 = 3;
+    assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Bounds));
+    invalid.rows[0].0 = 1;
+    assert_eq!(receiver.delta(&invalid, LIMITS), Err(Error::Cursor));
+    assert_eq!(receiver.frame(), Some(&before));
+
+    let (result, allocations) = measured(|| receiver.delta(&delta, LIMITS));
+    result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(receiver.frame(), Some(&after));
+    assert!(after.reverse_video());
+    assert_eq!(after.hyperlink_target(link), None);
+    assert_eq!(
+        before.hyperlink_target(link),
+        Some("https://example.test/x")
+    );
+    assert_eq!(after.cluster_text(0, 0), Some("e\u{301}"));
+    assert!(!after.underline_color_runs(0).is_empty());
+
+    // Replacing the decorated row itself must clear both old tables.
+    terminal.feed(b"\x1b[1;1Hz").unwrap();
+    let plain = terminal.frame().unwrap();
+    receiver
+        .delta(&after.delta_to(&plain).unwrap(), LIMITS)
+        .unwrap();
+    assert_eq!(receiver.frame(), Some(&plain));
+    assert_eq!(plain.cluster_text(0, 0), None);
+    assert!(plain.underline_color_runs(0).is_empty());
+}
+
+#[test]
+fn one_row_viewport_can_still_share_a_complete_capture() {
+    let mut terminal = Terminal::new(1, 4).unwrap();
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"x").unwrap();
+    let after = terminal.frame().unwrap();
+    let delta = before.delta_to(&after).unwrap();
+    let mut receiver = Receiver::new(before.stamp().epoch);
+    receiver.full(before).unwrap();
+    receiver.delta(&delta, LIMITS).unwrap();
+    assert!(Arc::ptr_eq(
+        &receiver.frame().unwrap().shared_rows(),
+        &after.shared_rows()
+    ));
+}
