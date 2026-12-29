@@ -709,3 +709,62 @@ fn scroll_checks_both_wrap_bits_and_cell_identity_before_moving_rows() {
         }
     }
 }
+
+#[test]
+fn consecutive_scrolls_keep_private_cells_and_decorations_until_a_snapshot() {
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 8,
+        max_cells: 96,
+    };
+    let mut terminal = Terminal::new(12, 8).unwrap();
+    terminal.enable_underline_colors();
+    terminal.enable_grapheme_clusters();
+    for row in 1..=12 {
+        terminal
+            .feed(format!("\x1b[{row};1H\x1b[4;58;5;{row}m{row:x}\u{301}\x1b[m").as_bytes())
+            .unwrap();
+    }
+    let mut previous = terminal.frame().unwrap();
+    let mut receiver = Receiver::new(previous.stamp().epoch);
+    receiver.full(previous.clone()).unwrap();
+
+    // Detach all three tables. Each scroll then finishes the previous
+    // line and starts another, changing both trailing decorations.
+    for (step, input) in [
+        "\x1b[12;1H\x1b[4;58;5;21mA\u{308}",
+        "B\u{302}\r\n\x1b[58;5;22mC\u{301}",
+        "D\u{308}\r\n\x1b[58;5;23mE\u{302}",
+        "F\u{301}",
+        "G\u{302}\r\n\x1b[58;5;24mH\u{308}",
+    ]
+    .iter()
+    .enumerate()
+    {
+        terminal.feed(input.as_bytes()).unwrap();
+        let next = terminal.frame().unwrap();
+        let delta = previous.delta_to(&next).unwrap();
+        assert_eq!(delta.rows.len(), if matches!(step, 0 | 3) { 1 } else { 12 });
+        if step == 2 {
+            let mut invalid = delta.clone();
+            invalid.rows[5].0 = 4;
+            assert_eq!(receiver.delta(&invalid, limits), Err(Error::Duplicate));
+            assert_eq!(receiver.frame(), Some(&previous));
+        }
+        let retained = (step == 4).then(|| receiver.frame().unwrap().clone());
+        let (result, allocations) = measured(|| receiver.delta(&delta, limits));
+        result.unwrap();
+        assert_eq!(receiver.frame(), Some(&next));
+        if step != 0 {
+            assert_eq!(allocations, 0, "update {step}");
+        }
+        if let Some(held) = retained {
+            assert_eq!(held, previous);
+            assert!(Arc::ptr_eq(
+                &receiver.frame().unwrap().shared_rows(),
+                &next.shared_rows()
+            ));
+        }
+        previous = next;
+    }
+}

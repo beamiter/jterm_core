@@ -270,7 +270,7 @@ fn same_shared_table<T: ?Sized>(before: &Option<Arc<T>>, after: &Option<Arc<T>>)
     }
 }
 
-// After a single edit, a complete delta often advances by one line.
+// Consecutive complete deltas can each advance by one line.
 // Keep a private table private so the next edit need not detach all rows.
 // The packet may finish the previous line before starting the new one.
 fn shift_rows(rows: &mut [Row], patches: &[(usize, Row)]) -> bool {
@@ -303,28 +303,25 @@ fn patch_row_metadata<T: ?Sized>(
     edited: &[(usize, Row)],
     changes: &MetadataChanges<Arc<T>>,
     row_count: usize,
-    after_single: bool,
+    keep_private: bool,
 ) {
     let fallback;
     let patches = match changes {
         MetadataChanges::Sparse(patches) => patches,
         MetadataChanges::Full(rows) if rows.len() == row_count && edited.len() == row_count => {
-            // In alternating workloads a single edit has often made the
-            // table private. Keep it private for the next edit. Consecutive
-            // full redraws still share the producer's immutable tables.
-            if after_single {
+            // An edit can detach this table independently of the cells.
+            // Verify its own surviving entries before moving them.
+            if keep_private {
                 if let Some(target) = table.as_mut().and_then(Arc::get_mut) {
-                    // A one-line scroll often preserves every decoration
-                    // except the newly exposed last row. Move the private
-                    // entries instead of dropping and cloning each Arc.
-                    let last = row_count - 1;
-                    if target[1..]
-                        .iter()
-                        .zip(&rows[..last])
-                        .all(|(before, after)| same_shared_table(before, after))
+                    let end = row_count.saturating_sub(2);
+                    if end > 0
+                        && target[1..=end]
+                            .iter()
+                            .zip(&rows[..end])
+                            .all(|(before, after)| same_shared_table(before, after))
                     {
                         target.rotate_left(1);
-                        target[last] = rows[last].clone();
+                        target[end..].clone_from_slice(&rows[end..]);
                     } else {
                         target.clone_from_slice(rows);
                     }
@@ -1498,7 +1495,6 @@ impl CellFrame {
         // reference to its row table between snapshots. In that case replace
         // just the edited rows without cloning every untouched cell Arc.
         let shifted = replace_rows
-            && after_single
             && ordered
             && Arc::get_mut(&mut self.rows).is_some_and(|rows| shift_rows(rows, &delta.rows));
         if replace_rows && !shifted {
@@ -1527,19 +1523,22 @@ impl CellFrame {
             }
         }
         if !delta.rows.is_empty() {
+            // Keep private decorations through a run of verified scrolls.
+            // Unrelated full redraws still return to sharing after one edit.
+            let keep_private = after_single || shifted;
             patch_row_metadata(
                 &mut self.underline_colors,
                 &delta.rows,
                 &delta.underline_colors,
                 self.rows.len(),
-                after_single,
+                keep_private,
             );
             patch_row_metadata(
                 &mut self.annotations,
                 &delta.rows,
                 &delta.annotations,
                 self.rows.len(),
-                after_single,
+                keep_private,
             );
         }
         self.hyperlinks = if links_survive {

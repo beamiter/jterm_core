@@ -593,21 +593,20 @@ the actual row edits even if the caller reorders them. Removing an edit
 that supplies metadata is invalid. Omitting an undecorated replacement
 leaves the original row and its decorations intact.
 
-When a full redraw follows a single-row edit, a receiver can instead
-reuse its private decoration tables. This moves the work of copying
-entries into the redraw so the next single edit can avoid detaching
-two shared tables. A retained snapshot still prevents in-place changes.
-When the decoration entries shift up by one row, the receiver checks
-each shared reference against the corresponding incoming entry. If
-all match, it rotates the private table and copies only the new last
-entry. Consecutive full redraws return to sharing tables.
+A receiver can keep its private cell row table through consecutive
+one-line scrolls. It checks that a complete redraw is in order, then
+compares each shifted row's cell allocation and wrap bit with the
+corresponding edit. The last two output rows come directly from the
+edits because one packet can finish a line and start another. A
+mismatch or a retained snapshot prevents in-place rotation.
 
-For a full, ordered redraw after a single-row edit the receiver can
-also rotate its private cell row table. It checks the cell allocation
-and wrap bit of each shifted row except the last two output rows.
-Those two rows come directly from the edits because one packet can
-finish the previous line and start a new one. If any check fails or a
-snapshot still holds the table, the normal replacement rules apply.
+During a verified scroll or a full redraw that follows a single-row
+edit, the receiver can also reuse private underline and grapheme
+tables. It checks each table's shifted references independently before
+moving its entries and copying the two trailing entries. On a mismatch
+it copies the whole incoming table into the private storage. This
+avoids detaching shared tables on the next edit. Consecutive unrelated
+full redraws return to sharing the producer's tables.
 
 Run `JTERM_COUNT_ALLOCS=1 cargo run --release --locked --example delta_apply_baseline -- --alternating`
 to measure this sequence. Each repetition covers one full redraw and
