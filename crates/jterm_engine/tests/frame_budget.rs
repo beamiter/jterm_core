@@ -899,3 +899,69 @@ fn one_row_viewport_can_still_share_a_complete_capture() {
         &after.shared_rows()
     ));
 }
+
+#[test]
+fn immutable_full_capture_validates_rows_before_publishing_the_destination() {
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 8,
+        max_cells: 96,
+    };
+    let mut terminal = Terminal::new(12, 8).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    terminal.enable_hyperlinks(|_, _| true);
+    terminal
+        .feed(b"\x1b]8;;https://example.test/x\x07x\x1b]8;;\x07")
+        .unwrap();
+    let before = terminal.frame().unwrap();
+    let id = before.rows()[0].cells[0].hyperlink_id;
+    for i in 1..=12 {
+        terminal
+            .feed(format!("\x1b[{i};1H\x1b[4;58;5;{i}me\u{301}\x1b[m").as_bytes())
+            .unwrap();
+    }
+    terminal.feed(b"\x1b[?5h").unwrap();
+    let after = terminal.frame().unwrap();
+    let delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows.len(), 12);
+    let (result, allocations) = measured(|| before.apply(&delta, limits));
+    let result = result.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(result, after);
+    assert!(Arc::ptr_eq(&result.shared_rows(), &after.shared_rows()));
+    assert_eq!(result.hyperlink_target(id), None);
+    assert_eq!(before.hyperlink_target(id), Some("https://example.test/x"));
+
+    // Neither the row hint nor a complete metadata table can admit
+    // malformed public edits. A late duplicate still outranks the cursor.
+    let mut invalid = delta.clone();
+    invalid.cursor.row = 12;
+    assert_eq!(before.apply(&invalid, limits), Err(Error::Cursor));
+    invalid.rows[11].0 = 10;
+    assert_eq!(before.apply(&invalid, limits), Err(Error::Duplicate));
+    invalid = delta.clone();
+    Arc::make_mut(&mut invalid.rows[11].1.cells)[0].character = 'x';
+    assert_eq!(before.apply(&invalid, limits), Err(Error::Bounds));
+    assert_eq!(before.apply(&delta, limits), Ok(after));
+}
+
+#[test]
+fn full_edits_can_reuse_unchanged_sparse_decorations() {
+    let mut terminal = Terminal::new(3, 4).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal.enable_underline_colors();
+    for i in 1..=3 {
+        terminal
+            .feed(format!("\x1b[{i};1H\x1b[4;58;5;1me\u{301}\x1b[m").as_bytes())
+            .unwrap();
+    }
+    let before = terminal.frame().unwrap();
+    terminal.feed(b"\x1b[1;4Hx\x1b[2;4Hy\x1b[3;4Hz").unwrap();
+    let after = terminal.frame().unwrap();
+    let delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows.len(), 3);
+    let (result, allocations) = measured(|| before.apply(&delta, LIMITS));
+    assert_eq!(result, Ok(after));
+    assert_eq!(allocations, 0);
+}

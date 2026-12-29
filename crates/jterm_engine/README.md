@@ -598,6 +598,14 @@ on its own, although it can retain the row table's backing allocation
 until the delta is dropped. Expired hints and edited patches fall back
 to the normal application path.
 
+For an ordered full capture without link targets, `CellFrame::apply`
+can build a new snapshot directly from that live destination. This
+requires a different cell allocation or wrap bit on the first row and
+a complete replacement or clear of each decoration table. It still
+checks the stamp, limits, every public edit, cursor and decorations.
+Nonempty sparse decorations take the general path so unchanged
+tables can stay shared with the base.
+
 When a viewport scan finds a change on every row, the delta can also
 share complete underline and grapheme tables. Metadata is checked against
 the actual row edits even if the caller reorders them. Removing an edit

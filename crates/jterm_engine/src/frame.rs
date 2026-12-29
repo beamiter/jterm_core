@@ -624,6 +624,12 @@ impl<T> MetadataChanges<T> {
         matches!(self, Self::Sparse(patches) if patches.is_empty())
     }
 
+    // On a full redraw an empty sparse list clears the table. Nonempty
+    // sparse patches may still share unchanged decorations with the base.
+    fn replaces_table(&self) -> bool {
+        self.is_empty() || matches!(self, Self::Full(_))
+    }
+
     fn any(&self, mut check: impl FnMut(usize, &T) -> bool) -> bool {
         match self {
             Self::Sparse(patches) => patches.iter().any(|(i, value)| check(*i, value)),
@@ -658,11 +664,9 @@ impl Delta {
     }
 
     // Validate ordered patches and their live destination in one pass.
-    // A private receiver may prefer to rotate its own table after validation.
-    // The count is only a hint. Mutation still requires Arc::get_mut.
     fn ordered_replacement(&self, base: &CellFrame) -> Option<Arc<[Row]>> {
         let hint = self.complete_rows.as_ref()?;
-        if self.rows.len() != base.rows.len() || Arc::strong_count(&base.rows) == 1 {
+        if self.rows.len() != base.rows.len() {
             return None;
         }
         let rows = hint.upgrade()?;
@@ -1395,17 +1399,40 @@ impl CellFrame {
     }
     /// Budget checks precede scratch/copy allocation; rejection leaves the original intact.
     pub fn apply(&self, delta: &Delta, limits: Limits) -> Result<Self, Error> {
+        // An immutable full update can start with the destination table.
+        // Avoid cloning the old rows and decorations just to discard them.
+        // Leave decoration-only edits on the normal sharing path.
+        if delta.complete_rows.is_some()
+            && delta.rows.len() == self.rows.len()
+            && matches!(delta.hyperlinks, HyperlinkDelta::Snapshot(None))
+            && delta.underline_colors.replaces_table()
+            && delta.annotations.replaces_table()
+            && !self.rows[0].shares_cells_and_wrap(&delta.rows[0].1)
+        {
+            let next = self.admit_delta(delta, limits)?;
+            if let Some(rows) = delta.ordered_replacement(self) {
+                self.validate_details(delta, |index| rows.get(index))?;
+                // Snapshot links and complete properties are always set
+                // together by delta_to. Raw deltas never reach this branch.
+                let mut frame = Self {
+                    rows,
+                    underline_colors: None,
+                    annotations: None,
+                    hyperlinks: None,
+                    copy_suffixes: None,
+                    paint_colors: None,
+                    ..*self
+                };
+                frame.publish_delta(next, delta, false);
+                return Ok(frame);
+            }
+        }
         let mut frame = self.clone();
         frame.apply_delta(delta, limits, false)?;
         Ok(frame)
     }
 
-    fn apply_delta(
-        &mut self,
-        delta: &Delta,
-        limits: Limits,
-        after_single: bool,
-    ) -> Result<(), Error> {
+    fn admit_delta(&self, delta: &Delta, limits: Limits) -> Result<AdmittedStamp, Error> {
         if delta.base != self.stamp() {
             return Err(Error::Base);
         }
@@ -1423,11 +1450,48 @@ impl CellFrame {
         {
             return Err(Error::Bounds);
         }
+        Ok(next)
+    }
+
+    fn validate_details<'a>(
+        &self,
+        delta: &Delta,
+        patch_at: impl Fn(usize) -> Option<&'a Row>,
+    ) -> Result<(), Error> {
+        if delta.cursor.row >= self.rows.len() || delta.cursor.col >= self.cols {
+            return Err(Error::Cursor);
+        }
+        if delta.underline_colors.any(|index, runs| {
+            patch_at(index).is_none() || !valid_underline_colors(runs, self.cols)
+        }) {
+            return Err(Error::Bounds);
+        }
+        if delta
+            .annotations
+            .any(|index, line| patch_at(index).is_none_or(|row| !line.valid_for(&row.cells)))
+        {
+            return Err(Error::Bounds);
+        }
+        Ok(())
+    }
+
+    fn apply_delta(
+        &mut self,
+        delta: &Delta,
+        limits: Limits,
+        after_single: bool,
+    ) -> Result<(), Error> {
+        let next = self.admit_delta(delta, limits)?;
         // A single patch cannot be a duplicate. Keep it directly instead
         // of initializing an index the height of the whole viewport.
         let mut edited = SmallVec::<[Option<&Row>; 128]>::new();
         let mut ordered = false;
-        let replacement = delta.ordered_replacement(self);
+        // The count only selects a strategy. Mutation still requires Arc::get_mut.
+        let replacement = if delta.complete_rows.is_some() && Arc::strong_count(&self.rows) > 1 {
+            delta.ordered_replacement(self)
+        } else {
+            None
+        };
         let single = match delta.rows.as_slice() {
             [] => None,
             [(index, row)] => {
@@ -1467,20 +1531,7 @@ impl CellFrame {
             None if ordered => delta.rows.get(index).map(|(_, row)| row),
             None => edited.get(index).copied().flatten(),
         };
-        if delta.cursor.row >= self.rows.len() || delta.cursor.col >= self.cols {
-            return Err(Error::Cursor);
-        }
-        if delta.underline_colors.any(|index, runs| {
-            patch_at(index).is_none() || !valid_underline_colors(runs, self.cols)
-        }) {
-            return Err(Error::Bounds);
-        }
-        if delta
-            .annotations
-            .any(|index, line| patch_at(index).is_none_or(|row| !line.valid_for(&row.cells)))
-        {
-            return Err(Error::Bounds);
-        }
+        self.validate_details(delta, patch_at)?;
         // Only delta_to sets Snapshot, always with complete frame properties.
         // Both fields are private. Raw deltas inherit links and still need
         // the copy suffix and wrap provenance updates below. Keep one-row
