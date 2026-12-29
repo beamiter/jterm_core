@@ -5504,8 +5504,8 @@ impl Terminal {
         self.vt.screen.carriage_return();
     }
 
-    // The preceding SGR closed the active grapheme. Check the shape
-    // first, leaving ordinary UTF-8 spans to the normal decoder.
+    // The preceding SGR closed the active grapheme. Validate and decode
+    // each wide glyph once, keeping the write conditional on a full reset.
     #[inline(never)]
     fn try_print_styled_wide(&mut self, tail: &[u8]) -> Option<usize> {
         let screen = &self.vt.screen;
@@ -5520,33 +5520,54 @@ impl Terminal {
         }
         let mut glyphs = ['\0'; 16];
         let mut prefix = 0;
-        for _ in 0..glyphs.len() {
-            prefix += match tail.get(prefix)? {
-                0xe3..=0xed | 0xef => 3,
-                0xf0 => 4,
-                _ => break,
+        let mut count = 0;
+        for slot in &mut glyphs {
+            let [a @ (0xe3..=0xed | 0xef..=0xf0), b @ 0x80..=0xbf, c @ 0x80..=0xbf, ..] =
+                tail[prefix..]
+            else {
+                break;
             };
+            // E3 or higher rules out overlong triples. Both continuation
+            // bytes were checked above and from_u32 rejects surrogates.
+            // Let the standard decoder check F0's tighter second-byte range.
+            let ch = if a == 0xf0 {
+                std::str::from_utf8(tail.get(prefix..prefix + 4)?)
+                    .ok()?
+                    .chars()
+                    .next()?
+            } else {
+                char::from_u32(
+                    (u32::from(a & 15) << 12) | (u32::from(b & 63) << 6) | u32::from(c & 63),
+                )?
+            };
+            if !(graphemes::is_fixed_wide_cjk(ch)
+                || (count == 0 && graphemes::is_fixed_wide_emoticon(ch)))
+            {
+                return None;
+            }
+            *slot = ch;
+            prefix += ch.len_utf8();
+            count += 1;
         }
-        let rest = tail.get(prefix..)?;
+        let rest = &tail[prefix..];
         let len = crate::parser::printable_ascii_prefix(
             &rest[..rest
                 .len()
                 .min(crate::parser::HOSTED_UTF8_LOOKAHEAD - prefix)],
         );
-        if len == 0 {
-            return None;
-        }
         let reset = self.vt.parser.hosted_sgr_reset_len(&rest[len..])?;
-        let mut chars = std::str::from_utf8(&tail[..prefix]).ok()?.chars();
-        let first = chars.next()?;
-        if !graphemes::is_fixed_wide_cjk(first) && !graphemes::is_fixed_wide_emoticon(first) {
+        let limit = screen.write_column_limit();
+        if count == 0 {
             return None;
         }
-        glyphs[0] = first;
-        let (extra, bytes) = Self::collect_cjk(&mut glyphs[1..], chars.as_str());
-        if bytes != chars.as_str().len()
-            || !self.place_wide_ascii(&glyphs[..=extra], &rest[..len], screen.write_column_limit())
-        {
+        if len == 0 {
+            // The fixed-width writer requires a pair. As with ASCII
+            // suffixes, keep the right margin on the streaming path.
+            if count < 2 || screen.cursor_col + 2 * count >= limit {
+                return None;
+            }
+            self.place_fixed_run::<2, false>(&glyphs[..count], limit);
+        } else if !self.place_wide_ascii(&glyphs[..count], &rest[..len], limit) {
             return None;
         }
         let consumed = prefix + len + reset;

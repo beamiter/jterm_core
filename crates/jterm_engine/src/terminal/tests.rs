@@ -2205,6 +2205,35 @@ fn styled_wide_admits_only_a_complete_reset_before_the_margin() {
 }
 
 #[test]
+fn styled_wide_combines_unbroken_labels_with_their_reset() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    for label in ["安装完成", "㐀鿿", "カナ", "한글", "🙂𠀀", "𰀀，"] {
+        for reset in ["\x1b[m", "\x1b[0m"] {
+            let width = label.chars().count() * 2;
+            let mut t = batch_terminal(3, width + 1, true, 16);
+            let prefix = format!("\x1b[1;31m{label}{reset}");
+            let input = format!("{prefix}\x1b[2b!");
+            assert_eq!(
+                t.dispatch_hosted_text(input.as_bytes(), 0, None),
+                prefix.len()
+            );
+            assert_eq!(t.vt.screen.cursor_col, width);
+            assert_eq!(t.vt.screen.last_printed_char, label.chars().last());
+            assert!(!t.vt.parser.has_repeat_source());
+            assert!(!t.vt.screen.current_flags.bold());
+            assert!(t.graphemes.as_ref().unwrap().active.is_none());
+            let mut tight = batch_terminal(3, width, true, 16);
+            tight.feed(b"\x1b[1;31m").unwrap();
+            let tail = format!("{label}{reset}");
+            assert_eq!(tight.try_print_styled_wide(tail.as_bytes()), None);
+            assert_eq!(tight.vt.screen.cursor_col, 0);
+        }
+    }
+}
+
+#[test]
 fn styled_wide_checks_utf8_and_lookahead_before_writing() {
     let mut t = batch_terminal(3, 160, true, 16);
     t.feed(b"\x1b[1;31m").unwrap();
@@ -2213,6 +2242,11 @@ fn styled_wide_checks_utf8_and_lookahead_before_writing() {
     let too_long = format!("界{}\x1b[m", "a".repeat(max_suffix + 1));
     for tail in [
         b"\xe7\x95".as_slice(),
+        b"\xe7\x95\x8c\xed\xa0\x80\x1b[m",
+        b"\xe7\x95\x8c\xe3\x80\xff\x1b[m",
+        b"\xe7\x95\x8c\xf0\x80\x80\x80\x1b[m",
+        "界\x1b[m".as_bytes(),
+        "界🙂\x1b[m".as_bytes(),
         b"\xe7\x20\x8c 1\x1b[m",
         b"\xf0\x9f\x99\xff 2\x1b[0m",
         "界\u{9b} 3\x1b[m".as_bytes(),
@@ -2234,6 +2268,8 @@ fn styled_wide_checks_utf8_and_lookahead_before_writing() {
 #[test]
 fn styled_wide_matches_scalar_dispatch_at_every_split() {
     let mut stream = concat!(
+        "\x1b[1;31m安装完成\x1b[0m\x1b[3b\u{301}\x1b[6n\r\n",
+        "\x1b[4;58;5;33m🙂あ𠀀한\x1b[m\x1b[6n\r\n",
         "\x1b[1;31m状态 200\x1b[0m\x1b[3b\x1b[6n\r\n",
         "\x1b[4;58;5;33mタスク ready\x1b[m\x1b[34m🙂 X\x1b[0m\x1b[6n\r\n",
         "\x1b[1\"q\x1b]8;;https://example.test/path\x07\x1b[31m𠀀한글\x1b[m",
