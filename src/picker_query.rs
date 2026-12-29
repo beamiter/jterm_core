@@ -213,11 +213,15 @@ impl<'a> PickerQuery<'a> {
                 misses += 1;
                 return score();
             }
-            // The matrix ignores all characters before the first possible
-            // match except its immediate predecessor (boundary bonus).
-            let (begin, _) = text[..start].char_indices().next_back()?;
+            // Only the boundary bonus depends on the preceding scalar.
+            // All non-ASCII predecessors give the same bonus. Keep ASCII
+            // predecessors verbatim for separators and case transitions.
+            // A retained byte cannot match the first query character, so
+            // these keys never alias a key starting at the first match.
+            let before = text.as_bytes()[start - 1];
+            let begin = start - usize::from(before.is_ascii());
             let key = &text[begin..];
-            // Equal-length suffixes such as 报表.rs, 据表.rs and 据表.md
+            // Equal-length suffixes such as 表.rs, 表.md and 表.RS
             // share a middle byte. Let up to four such keys coexist.
             // Replace the home slot if the whole probe range is full.
             let slot = (key.len() ^ usize::from(key.as_bytes()[key.len() / 2])) % SLOTS;
@@ -854,10 +858,40 @@ mod tests {
     }
 
     #[test]
+    fn project_suffixes_share_unicode_predecessors_without_losing_ascii_bonuses() {
+        for (pattern, suffix) in [
+            ("表.rs", "表.Rs"),
+            ("A数b", "A数b"),
+            ("a数B", "A数B"),
+            ("🙂Ab", "🙂ab"),
+        ] {
+            let paths: Vec<_> = ["中", "é", "🙂", "/", ".", "x", "Q", "0", " ", "\0"]
+                .into_iter()
+                .flat_map(|before| {
+                    [
+                        format!("dir/{before}{suffix}"),
+                        format!("{before}{suffix}x"),
+                    ]
+                })
+                .collect();
+            for query in [
+                PickerQuery::ignore_case(pattern),
+                PickerQuery::smart_case(pattern, 4096),
+            ] {
+                let mut cached = query.project_scores();
+                for (i, path) in paths.iter().chain(paths.iter().rev()).enumerate() {
+                    let expected = matcher(query.case_sensitive).fuzzy_match(path, pattern);
+                    assert_eq!(cached(path, i % 2 == 0), expected, "{pattern} {path}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn project_suffix_collisions_keep_distinct_scores_and_misses() {
-        // The middle byte of 文 hashes these nine-byte keys to slot 15,
+        // The middle byte ')' hashes these six-byte keys to slot 15,
         // exercising wraparound, replacement and hits after a miss.
-        for pattern in ["表.RS", "文.RS"] {
+        for pattern in ["表)RS", "文)RS"] {
             let head = pattern.chars().next().unwrap();
             let paths: Vec<_> = [
                 ("据", "rs"),
@@ -868,7 +902,7 @@ mod tests {
                 ("乙", "md"),
             ]
             .into_iter()
-            .map(|(before, ext)| format!("dir/{before}{head}.{ext}"))
+            .map(|(before, ext)| format!("dir/{before}{head}){ext}"))
             .collect();
             let query = PickerQuery::ignore_case(pattern);
             let mut score = query.project_scores();

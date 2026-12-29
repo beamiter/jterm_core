@@ -220,6 +220,25 @@ fn distinct_suffix_project_picker() {
 }
 
 #[test]
+#[ignore = "20,000-file Quick Open CPU measurement with varying Unicode predecessors"]
+fn repeated_suffix_project_picker() {
+    for count in [1, 2, 3, 4, 5, 8, 12, 32] {
+        let files = (0..20_000)
+            .map(|index| {
+                let before = char::from_u32(0x4e00 + index % count).unwrap();
+                let relative = format!("项目/代码_{index:05}/清单A/{before}文.rs");
+                Vim9ProjectFile {
+                    path: Path::new("/project").join(&relative),
+                    relative,
+                }
+            })
+            .collect();
+        println!("predecessors={count}");
+        measure_picker(files, &["文.RS"]);
+    }
+}
+
+#[test]
 #[ignore = "20,000-file multilingual Quick Open CPU measurement"]
 fn multilingual_project_picker() {
     let files = multilingual_files(|index| format!("工作区/模块_{index:05}"));
