@@ -9,7 +9,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|clear-strips|clear-varied|clear-opaque|clear-shift|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
     std::process::exit(2);
 }
 
@@ -20,8 +20,8 @@ fn encode(mode: &str, format: &str, path: &str) {
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
         "dense" | "strips" | "varied" | "backdrop" | "opaque" => (512, 256, 64),
-        "clear-strips" | "clear-varied" | "clear-opaque" | "clear-shift" | "patch-strips"
-        | "patch-varied" | "patch-backdrop" | "patch-opaque" => (1024, 512, 16),
+        "clear-strips" | "clear-varied" | "clear-opaque" | "clear-shift" | "clear-pan"
+        | "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" => (1024, 512, 16),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
@@ -45,9 +45,12 @@ fn encode(mode: &str, format: &str, path: &str) {
             ("bands", _) => ((n * 59, 450 * (n % 2), 32, 24), Over, None),
             (_, 0) => ((0, 0, width, height), Source, None),
             _ if mode.starts_with("clear-") => {
-                // Shift by one column to leave part of the backdrop visible.
-                let shift = if mode == "clear-shift" { n % 2 } else { 0 };
-                ((32 + shift, 32, width - 64, height - 64), Over, Background)
+                let (x, y) = match mode {
+                    "clear-shift" => (32 + n % 2, 32),
+                    "clear-pan" => (n * 7 % 65, n * 11 % 65),
+                    _ => (32, 32),
+                };
+                ((x, y, width - 64, height - 64), Over, Background)
             }
             _ if mode.starts_with("patch-") => ((32, 32, width - 64, height - 64), Over, Previous),
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
@@ -83,7 +86,7 @@ fn encode(mode: &str, format: &str, path: &str) {
         for (y, row) in data.chunks_exact_mut(stride).enumerate() {
             match mode.split_once('-').map_or(mode, |(_, suffix)| suffix) {
                 "strips" => row.rotate_left(y / 8 * pixel_bytes),
-                "varied" => row.rotate_left(y * pixel_bytes),
+                "varied" | "pan" => row.rotate_left(y * pixel_bytes),
                 "backdrop" if n == 0 => row.rotate_left(y * pixel_bytes),
                 "opaque" => {
                     for pixel in row.chunks_exact_mut(pixel_bytes) {

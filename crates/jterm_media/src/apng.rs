@@ -163,20 +163,22 @@ fn over(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
     }
 }
 
+// Normalize each possible byte once for both translucent blend paths.
+const UNIT: [f32; 256] = {
+    let mut values = [0.0; 256];
+    let mut i = 0;
+    while i < values.len() {
+        values[i] = i as f32 / 255.0;
+        i += 1;
+    }
+    values
+};
+
 // Keep channel unpacking out of the transparent and opaque paths.
-// Normalize each possible byte once and preserve image::Pixel::blend's
-// f32 operation order. Using a reciprocal can change the low bit.
+// Preserve image::Pixel::blend's f32 operation order. Using a reciprocal
+// can change the low bit.
 #[inline(never)]
 fn translucent_over(bg: [u8; 4], fg: [u8; 4]) -> [u8; 4] {
-    const UNIT: [f32; 256] = {
-        let mut values = [0.0; 256];
-        let mut i = 0;
-        while i < values.len() {
-            values[i] = i as f32 / 255.0;
-            i += 1;
-        }
-        values
-    };
     let unit = |x: u8| UNIT[x as usize];
     let front = unit(fg[3]);
     let back = unit(bg[3]);
@@ -261,6 +263,45 @@ fn read_patch(
     reader.next_interlaced_row().ok()?.is_none().then_some(())
 }
 
+// Background removed exactly the intersection of the two rectangles.
+// A shifted overlay may still need the retained pixels along four edges.
+// Group equal rows independently in each region so a change along one
+// edge does not force a new blend across the rest of the row.
+fn over_after_clear(
+    pixels: &mut [u8],
+    previous: &[u8],
+    width: u32,
+    frame: FrameControl,
+    clear: FrameControl,
+) {
+    let x = frame.x_offset..frame.x_offset + frame.width;
+    let y = frame.y_offset..frame.y_offset + frame.height;
+    let left = x.start.max(clear.x_offset);
+    let top = y.start.max(clear.y_offset);
+    let right = x.end.min(clear.x_offset + clear.width);
+    let bottom = y.end.min(clear.y_offset + clear.height);
+    if left >= right || top >= bottom {
+        return over_canvas(pixels, Some(previous), width, frame);
+    }
+    let mut blend = |cols: Range<u32>, rows: Range<u32>, background| {
+        if !cols.is_empty() && !rows.is_empty() {
+            let part = FrameControl {
+                x_offset: cols.start,
+                y_offset: rows.start,
+                width: cols.end - cols.start,
+                height: rows.end - rows.start,
+                ..frame
+            };
+            over_canvas(pixels, background, width, part);
+        }
+    };
+    blend(x.clone(), y.start..top, Some(previous));
+    blend(x.clone(), bottom..y.end, Some(previous));
+    blend(x.start..left, top..bottom, Some(previous));
+    blend(right..x.end, top..bottom, Some(previous));
+    blend(left..right, top..bottom, None);
+}
+
 // Compare both inputs before replacing the foreground in place. A repeated
 // scanline can still produce different pixels over a changing background.
 fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32, frame: FrameControl) {
@@ -293,10 +334,27 @@ fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32, frame: Fr
 }
 
 fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
-    let previous = previous.map(|rgba| rgba.as_chunks::<4>().0);
-    for (index, front) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-        if front[3] != 255 {
-            *front = over(previous.map_or([0; 4], |rgba| rgba[index]), *front);
+    let pixels = pixels.as_chunks_mut::<4>().0;
+    if let Some(previous) = previous {
+        for (front, &back) in pixels.iter_mut().zip(previous.as_chunks::<4>().0) {
+            if front[3] != 255 {
+                *front = over(back, *front);
+            }
+        }
+    } else {
+        // Even over transparent black, image's f32 multiply/divide
+        // round trip can truncate a channel one byte below its input.
+        for pixel in pixels {
+            match pixel[3] {
+                0 => *pixel = [0; 4],
+                255 => {}
+                alpha => {
+                    let a = UNIT[alpha as usize];
+                    for c in &mut pixel[..3] {
+                        *c = (255.0 * ((UNIT[*c as usize] * a) / a)) as u8;
+                    }
+                }
+            }
         }
     }
 }
@@ -371,18 +429,10 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             frame.blend_op = BlendOp::Source;
         }
         let full = (fw, fh) == (w, h);
-        // Blend matching rows together when the original background is
-        // available or the patch lies wholly inside a pending clear. A
-        // partially cleared backdrop still needs per-pixel composition.
-        let clear = base.and_then(|(_, clear)| clear);
+        // Blend large overlays in matching rows after decoding. Narrow
+        // frames with pending clears keep the single-pass compositor.
         let defer_over = frame.blend_op == BlendOp::Over
-            && (full || (fw >= 64 && fh > 1))
-            && clear.is_none_or(|rect| {
-                rect.x_offset <= frame.x_offset
-                    && rect.y_offset <= frame.y_offset
-                    && frame.x_offset + fw <= rect.x_offset + rect.width
-                    && frame.y_offset + fh <= rect.y_offset + rect.height
-            });
+            && ((fw >= 64 && fh > 1) || (full && !matches!(base, Some((_, Some(_))))));
         if defer_over {
             frame.blend_op = BlendOp::Source;
         }
@@ -398,13 +448,13 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             pixels
         };
         if defer_over {
-            // A retained frame still contains the pixels that Background
-            // removed. Use transparent black inside that rectangle.
-            let background = match base {
-                Some((i, None)) => Some(frames[i].0.as_slice()),
-                _ => None,
-            };
-            over_canvas(&mut pixels, background, w, frame);
+            match base {
+                Some((i, Some(clear))) => {
+                    over_after_clear(&mut pixels, &frames[i].0, w, frame, clear)
+                }
+                Some((i, None)) => over_canvas(&mut pixels, Some(&frames[i].0), w, frame),
+                None => over_canvas(&mut pixels, None, w, frame),
+            }
         }
         base = match frame.dispose_op {
             DisposeOp::None => {
@@ -438,7 +488,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
 #[cfg(test)]
 mod tests {
-    use super::{narrow, over, over_canvas};
+    use super::{narrow, over, over_canvas, over_pixels};
     use image::{Pixel, Rgba};
     use png::FrameControl;
 
@@ -490,6 +540,25 @@ mod tests {
                 .collect();
             over_canvas(&mut front, None, width, frame);
             assert_eq!(front, blank, "blank at width {width}");
+        }
+    }
+
+    #[test]
+    fn cleared_background_preserves_blend_rounding_for_every_channel_and_alpha() {
+        for a in 0..=u8::MAX {
+            let mut pixels: Vec<_> = (0..=u8::MAX)
+                .map(|c| [c, 255 - c, c.wrapping_mul(31), a])
+                .collect();
+            let expected: Vec<_> = pixels
+                .iter()
+                .map(|&fg| {
+                    let mut result = Rgba([0; 4]);
+                    result.blend(&Rgba(fg));
+                    result.0
+                })
+                .collect();
+            over_pixels(pixels.as_flattened_mut(), None);
+            assert_eq!(pixels, expected, "foreground alpha {a}");
         }
     }
 

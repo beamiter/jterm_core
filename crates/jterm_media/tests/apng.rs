@@ -451,6 +451,11 @@ fn repeated_over_patch_rows_preserve_offsets_and_disposal() {
             (4, 1, width, 6),
             (3, 0, width, 6),
             (3, 2, width, 6),
+            // Cover all four margins together, then touch the top
+            // edge without overlapping the cleared pixels.
+            (2, 0, width + 2, 8),
+            (0, 0, width, 1),
+            (0, 0, 70, 8),
         ];
         let count = 4 + patches.len();
         let mut bytes = Vec::new();
@@ -474,6 +479,7 @@ fn repeated_over_patch_rows_preserve_offsets_and_disposal() {
                 .unwrap();
         }
         let mut expected = vec![base, blended, base, cleared];
+        overlay.resize(70, [28, 62, 142, 99]);
         for (x, y, w, h) in patches {
             writer.reset_frame_position().unwrap();
             writer.set_frame_dimension(w as u32, h as u32).unwrap();
