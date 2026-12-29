@@ -57,6 +57,9 @@ repeated log keys and named foregrounds against `88bbb74`.
 [Round 27](round-27.md) compares terminal scroll updates, Unicode
 file searches, narrow GIF patches on wide canvases and SQLite chat
 windows against `2e47571`.
+[Round 28](round-28.md) measures consecutive terminal scrolls, repeated
+Unicode filenames, separated GIF patches and long chat messages against
+`3dd9283`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
