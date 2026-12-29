@@ -263,6 +263,12 @@ fn multilingual_project_picker() {
             "模块_",
             "模块_002",
             "工作区/模块",
+            "文",
+            "表",
+            "据",
+            "模",
+            "一",
+            "😃",
             "rs",
             "no-hit",
         ],
@@ -278,9 +284,8 @@ fn measure_picker(files: Vec<Vim9ProjectFile>, queries: &[&str]) {
         let rank = || snapshot.matches(black_box(query), 24);
         let expected = rank();
         let expected_len = match query {
-            "no-hit" | "数据Z表" | "工作层数表" | "数不知道表" | "数据工" | "数户" => {
-                0
-            }
+            "no-hit" | "数据Z表" | "工作层数表" | "数不知道表" | "数据工" | "数户" | "一"
+            | "😃" => 0,
             "worker_99999" | "workspace_0000x" | "workspace_0000400" => 0,
             "worker_19999" | "worker_19999.rs" | "workspace_00004/" => 1,
             _ => 24,

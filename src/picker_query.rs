@@ -174,7 +174,11 @@ impl<'a> PickerQuery<'a> {
     /// Preserve every hit and miss, but only scores strictly above the
     /// cutoff need to be exact. Use this when a tie cannot displace a row.
     pub(crate) fn score_with_cutoff(&self, text: &str, cutoff: i64) -> Option<i64> {
-        self.score_impl(text, cutoff, false)
+        if self.pattern.len() > text.len() {
+            return None;
+        }
+        let start = self.find(text, self.pattern.chars().next()?)?;
+        self.score_from(text, start, cutoff, false)
     }
 
     /// Cache exact scores and misses for repeated UTF-8 path suffixes
@@ -194,14 +198,11 @@ impl<'a> PickerQuery<'a> {
         let first_utf8 = &self.pattern.as_bytes()[..first.len_utf8()];
         let last = first_utf8.len() - 1;
         move |text, full| {
-            let score = || self.score_impl(text, i64::MIN, full);
-            // Stop probing if two tables' worth of consecutive lookups
-            // found no reuse. Always select the scorer by original width.
-            if !cache_utf8 || misses >= 2 * SLOTS || text.len() >= self.columns {
-                return score();
+            if self.pattern.len() > text.len() {
+                return None;
             }
             let start = if first.is_ascii() {
-                self.find(text, first)?
+                self.find_ascii(text.as_bytes(), first as u8)?
             } else {
                 // Nearby code points often share a leading byte. Probe the
                 // last byte, then verify the entire scalar before slicing.
@@ -211,9 +212,15 @@ impl<'a> PickerQuery<'a> {
                 if bytes[at..].starts_with(first_utf8) {
                     at
                 } else {
-                    self.find(text, first)?
+                    text.find(first)?
                 }
             };
+            // Reuse the verified position even after we stop caching.
+            // Always select the scorer by original width.
+            let score = || self.score_from(text, start, i64::MIN, full);
+            if !cache_utf8 || misses >= 2 * SLOTS || text.len() >= self.columns {
+                return score();
+            }
             if start == 0 || text.len() - start > 128 {
                 misses += 1;
                 return score();
@@ -249,15 +256,15 @@ impl<'a> PickerQuery<'a> {
         }
     }
 
-    fn score_impl(&self, text: &str, cutoff: i64, shortlist_full: bool) -> Option<i64> {
-        if self.pattern.len() > text.len() {
-            return None;
-        }
-        // Reject obvious misses on borrowed UTF-8. Keep the probe bounded
-        // even for long pasted patterns.
+    fn score_from(
+        &self,
+        text: &str,
+        start: usize,
+        cutoff: i64,
+        shortlist_full: bool,
+    ) -> Option<i64> {
         let mut chars = self.pattern.chars();
         let first = chars.next()?;
-        let start = self.find(text, first)?;
         let candidate = &text[start..];
         if candidate.len() < self.pattern.len() {
             return None;
@@ -819,6 +826,40 @@ mod tests {
                 assert_eq!(actual, head + bonus);
                 let cap = scorer.project_ceilings()(&text, head).unwrap();
                 assert_eq!(cap, actual);
+            }
+        }
+    }
+
+    #[test]
+    fn project_first_match_verifies_utf8_collisions_even_without_suffix_caching() {
+        // Each pair ends in the same byte. The tentative offset can even
+        // lie inside a different scalar. Force misses through the cache
+        // limit before revisiting the same paths in reverse.
+        for (first, other) in [('é', '天'), ('天', 'Ω'), ('🙂', 'あ')] {
+            assert_eq!(
+                first.to_string().as_bytes().last(),
+                other.to_string().as_bytes().last()
+            );
+            for tail in ["", "a", "A表", "abcdefghijklmnop"] {
+                let pattern = format!("{first}{tail}");
+                let query = PickerQuery::ignore_case(&pattern);
+                let mut paths: Vec<_> = (0..40)
+                    .map(|n| format!("x{other}/{first}{n}{tail}"))
+                    .collect();
+                paths.extend([
+                    format!("xx{other}/{tail}"),
+                    format!("{pattern}/{other}"),
+                    format!("x{other}x{first}x{pattern}"),
+                    format!("{}{other}/{pattern}", "x".repeat(2048)),
+                ]);
+                let mut score = query.project_scores();
+                for (i, path) in paths.iter().chain(paths.iter().rev()).enumerate() {
+                    let expected = SkimMatcherV2::default()
+                        .ignore_case()
+                        .element_limit(4096)
+                        .fuzzy_match(path, &pattern);
+                    assert_eq!(score(path, i % 2 == 0), expected, "{pattern} {path}");
+                }
             }
         }
     }
