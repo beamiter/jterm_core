@@ -129,7 +129,8 @@ fn wire_row<const HIDE_CONCEALED: bool>(
                 }
                 _ => None,
             };
-            let text = if HIDE_CONCEALED && width != 0 && c.flags.concealed() {
+            // Callers can construct a CellFrame with nonblank continuation cells.
+            let text = if HIDE_CONCEALED && c.flags.concealed() {
                 " ".into()
             } else if let Some(text) = cluster {
                 text.to_owned()
@@ -515,6 +516,42 @@ mod tests {
     }
 
     #[test]
+    fn observation_masks_concealed_text_even_in_a_custom_continuation() {
+        use jterm_engine::frame::Limits;
+        use std::sync::Arc;
+
+        let mut terminal = jterm_engine::terminal::Terminal::new(1, 3).unwrap();
+        terminal.feed("\x1b[8m界\x1b[28mZ".as_bytes()).unwrap();
+        let base = terminal.frame().unwrap();
+        let mut rows = base.shared_rows();
+        let row = &mut Arc::make_mut(&mut rows)[0];
+        let tail = &mut Arc::make_mut(&mut row.cells)[1];
+        tail.character = 'x';
+        tail.flags.set_concealed(true);
+        let frame = CellFrame::new(
+            base.stamp(),
+            base.cols(),
+            rows,
+            base.cursor(),
+            Limits {
+                max_rows: 1,
+                max_cols: 3,
+                max_cells: 3,
+            },
+        )
+        .unwrap();
+
+        let rendered = from_engine(&frame, "test", 1).unwrap();
+        assert_eq!(rendered.rows[0][1].width, 0);
+        assert_eq!(rendered.rows[0][1].text, "x");
+        let observed = from_engine_for_observation(&frame, "test", 1).unwrap();
+        assert_eq!(observed.rows[0][1].width, 0);
+        assert_eq!(observed.rows[0][1].text, " ");
+        assert_eq!(observed.rows[0][2].text, "Z");
+        assert!(!serde_json::to_string(&observed).unwrap().contains(r#""x""#));
+    }
+
+    #[test]
     fn observation_skips_concealed_clusters_and_keeps_later_visible_ones() {
         let mut terminal = jterm_engine::terminal::Terminal::new(3, 24).unwrap();
         terminal.enable_grapheme_clusters();
@@ -530,7 +567,7 @@ mod tests {
         assert_eq!(observed.rows[0][5].text, "e\u{301}");
         let mut expected = rendered.clone();
         for cell in expected.rows.iter_mut().flatten() {
-            if cell.width != 0 && cell.rendition & protocol::RENDITION_CONCEALED != 0 {
+            if cell.rendition & protocol::RENDITION_CONCEALED != 0 {
                 cell.text = " ".into();
             }
         }
