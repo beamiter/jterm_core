@@ -84,28 +84,32 @@ impl<'a> PickerQuery<'a> {
         self.score_with_cutoff(text, i64::MIN)
     }
 
-    /// Return a matrix score ceiling only when it may rule out a hit.
+    /// Bound path scores for one project scan. Keep one borrowed prefix
+    /// here so a cached bound can never cross queries or snapshots.
     /// The linear fallback and longer patterns have no bound here.
-    pub(crate) fn score_ceiling(&self, text: &str, cutoff: i64) -> Option<i64> {
-        if cutoff < i64::from(self.head_score) || !self.bounded_matrix(text) {
-            return None;
+    pub(crate) fn project_ceilings<'t>(&'t self) -> impl FnMut(&'t str, i64) -> Option<i64> + 't {
+        let mut last = None;
+        move |text, cutoff| {
+            if cutoff < i64::from(self.head_score) || !self.bounded_matrix(text) {
+                return None;
+            }
+            // Comparing the leading byte can overestimate a Unicode match,
+            // which is safe. Only the first column gets the doubled head bonus.
+            let initial = text
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.eq_ignore_ascii_case(&self.pattern.as_bytes()[0]));
+            if !initial || cutoff >= i64::from(self.cap(true)) {
+                return Some(i64::from(self.cap(initial)));
+            }
+            Some(self.initial_ceiling(text, &mut last))
         }
-        // Comparing the leading byte can overestimate a Unicode match,
-        // which is safe. Only the first column gets the doubled head bonus.
-        let initial = text
-            .as_bytes()
-            .first()
-            .is_some_and(|b| b.eq_ignore_ascii_case(&self.pattern.as_bytes()[0]));
-        // If the shortlist already reaches the column-one ceiling, even
-        // an exact prefix can only tie. Avoid probing the prefix again.
-        let initial =
-            initial && (cutoff >= i64::from(self.cap(true)) || self.initial_can_beat_head(text));
-        Some(i64::from(self.cap(initial)))
     }
 
-    fn initial_can_beat_head(&self, text: &str) -> bool {
+    fn initial_ceiling<'t>(&self, text: &'t str, last: &mut Option<(&'t str, i64)>) -> i64 {
+        let cap = self.cap(true);
         let MatrixScoring::Indexed(index) = &self.matrix else {
-            return true;
+            return cap.into();
         };
         // With Skim's defaults the first column is worth 8 extra points.
         // Across a gap of d >= 1 scalars the largest bonus is 8 - 3 - d,
@@ -114,12 +118,39 @@ impl<'a> PickerQuery<'a> {
         // beat a literal word head. Only inspect the first 2n + 6 scalars.
         let limit = 2 * index.len + 6;
         if text.len() <= limit {
-            return true;
+            return cap.into();
         }
-        let mut prefix = text.chars().take(limit);
-        index.letters[..index.len]
+        if let Some((key, score)) = *last {
+            if text.starts_with(key) {
+                return score;
+            }
+        }
+        // Cache only a complete window. A shorter path can be extended
+        // by the next file in the scan and still earn the extra bonus.
+        let end = if text.as_bytes()[..limit].is_ascii() {
+            limit
+        } else if let Some((i, _)) = text.char_indices().nth(limit) {
+            i
+        } else {
+            return cap.into();
+        };
+        let prefix = &text[..end];
+        let head = i64::from(self.head_score);
+        // Reject impossible prefixes cheaply even on unrelated paths.
+        // A subsequence alone can overestimate the bonus (e.g. "worke"
+        // in "workspace"). Score the window to include the gap costs.
+        // Later matches can still reach the full word-head score.
+        let mut chars = prefix.chars();
+        let score = if index.letters[..index.len]
             .iter()
-            .all(|needle| prefix.any(|ch| ch.eq_ignore_ascii_case(needle)))
+            .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(needle)))
+        {
+            index.score(prefix, cap).unwrap_or(head).max(head)
+        } else {
+            head
+        };
+        *last = Some((prefix, score));
+        score
     }
 
     fn bounded_matrix(&self, text: &str) -> bool {
@@ -628,7 +659,7 @@ mod tests {
                     format!("{prefix}{pattern}"),
                     format!("{prefix}{}", pattern.to_ascii_uppercase()),
                 ] {
-                    let ceiling = scorer.score_ceiling(&text, i64::MAX).unwrap();
+                    let ceiling = scorer.project_ceilings()(&text, i64::MAX).unwrap();
                     let actual = SkimMatcherV2::default()
                         .ignore_case()
                         .fuzzy_match(&text, pattern)
@@ -638,14 +669,37 @@ mod tests {
             }
         }
         let short = PickerQuery::ignore_case("aa");
-        assert!(short.score_ceiling("aa", i64::MIN).is_none());
-        assert!(short.score_ceiling(&"a".repeat(2047), i64::MAX).is_some());
-        assert!(short.score_ceiling(&"a".repeat(2048), i64::MAX).is_none());
+        let path = "a".repeat(2048);
+        let mut ceiling = short.project_ceilings();
+        assert!(ceiling("aa", i64::MIN).is_none());
+        assert!(ceiling(&path[..2047], i64::MAX).is_some());
+        assert!(ceiling(&path, i64::MAX).is_none());
         for long in ["abcdefghijklmnopq", "aaaaaaaaaaaaaaaaa"] {
-            assert!(PickerQuery::ignore_case(long)
-                .score_ceiling(long, i64::MAX)
-                .is_none());
+            assert!(PickerQuery::ignore_case(long).project_ceilings()(long, i64::MAX).is_none());
         }
+    }
+
+    #[test]
+    fn project_ceilings_follow_complete_prefixes_and_keep_later_word_heads() {
+        let scorer = PickerQuery::ignore_case("worke");
+        let head = scorer.score("/worke").unwrap();
+        let mut ceiling = scorer.project_ceilings();
+        // The gap in "workspace" spends the starting bonus. Suffixes
+        // can still change the final score or supply a better word.
+        assert_eq!(ceiling("workspace/module_1/src/lib", head), Some(head));
+        assert_eq!(ceiling("workspace/module_2/src/worker", head), Some(head));
+        assert_eq!(ceiling("work", head), Some(head + 8));
+        assert_eq!(ceiling("worker/module_3/src/lib", head), Some(head + 8));
+        assert_eq!(ceiling("workspace/module_4/src/lib", head), Some(head));
+
+        // The last scalar of the window changes after several multibyte
+        // characters. Only the second prefix earns the extra point.
+        let scorer = PickerQuery::ignore_case("数b表");
+        let head = scorer.score("/数b表").unwrap();
+        let mut ceiling = scorer.project_ceilings();
+        assert_eq!(ceiling("数.../b界界界界/一/数b表", head), Some(head));
+        assert_eq!(ceiling("数.../b界界界界/表/数b表", head), Some(head + 1));
+        assert_eq!(ceiling("数.../b界界界界/表/z", head), Some(head + 1));
     }
 
     #[test]
@@ -664,11 +718,8 @@ mod tests {
                     .fuzzy_match(&text, pattern)
                     .unwrap();
                 assert_eq!(actual, head + bonus);
-                let cap = scorer.score_ceiling(&text, head).unwrap();
-                assert!(actual <= cap);
-                if bonus == 0 {
-                    assert_eq!(cap, head);
-                }
+                let cap = scorer.project_ceilings()(&text, head).unwrap();
+                assert_eq!(cap, actual);
             }
         }
     }

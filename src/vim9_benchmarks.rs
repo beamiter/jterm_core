@@ -97,10 +97,8 @@ fn real_vim9_wire_decode() {
     }
 }
 
-#[test]
-#[ignore = "20,000-file in-memory Quick Open CPU measurement"]
-fn large_project_picker() {
-    let files = (0..20_000)
+fn large_project_files(directory: impl Fn(usize) -> String) -> Vec<Vim9ProjectFile> {
+    (0..20_000)
         .map(|index| {
             let filename = match index % 10 {
                 0 => "src/main.rs".to_owned(),
@@ -109,13 +107,31 @@ fn large_project_picker() {
                 3 => format!("tests/commands/test_{index}.py"),
                 _ => format!("src/runtime/worker_{index}.rs"),
             };
-            let relative = format!("workspace/module_{index:05}/{filename}");
+            let relative = format!("{}/{filename}", directory(index));
             Vim9ProjectFile {
                 path: Path::new("/project").join(&relative),
                 relative,
             }
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+#[ignore = "20,000-file Quick Open CPU measurement with distinct prefixes"]
+fn distinct_prefix_project_picker() {
+    // Put the entire index inside the scoring window for both "worke"
+    // and "worker" so that adjacent paths cannot reuse its bound.
+    let files = large_project_files(|index| format!("workspace_{index:05}/module"));
+    measure_picker(
+        files,
+        &["worke", "worker", "WoRkEr", "worker_19999", "workspace/mod"],
+    );
+}
+
+#[test]
+#[ignore = "20,000-file in-memory Quick Open CPU measurement"]
+fn large_project_picker() {
+    let files = large_project_files(|index| format!("workspace/module_{index:05}"));
     measure_picker(
         files,
         &[

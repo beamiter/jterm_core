@@ -113,6 +113,7 @@ impl Vim9ProjectSnapshot {
             return self.files.iter().take(limit).cloned().collect();
         }
         let scorer = PickerQuery::ignore_case(query);
+        let mut ceiling = scorer.project_ceilings();
         // A single path component cannot match a directory separator.
         let path_only = query.contains(std::path::MAIN_SEPARATOR);
         type Hit<'a> = (&'a Vim9ProjectFile, FilenameBonus, i64);
@@ -132,8 +133,7 @@ impl Vim9ProjectSnapshot {
             // The path and display text may differ, so any survivor still
             // needs a complete path match.
             let minimum = if let Some(worst) = cutoff {
-                let needs_better_bonus = scorer
-                    .score_ceiling(&file.relative, worst.2)
+                let needs_better_bonus = ceiling(&file.relative, worst.2)
                     .is_some_and(|score| compare(&(file, worst.1, score), &worst).is_ge());
                 match (worst.1, needs_better_bonus) {
                     (bonus, false) => bonus,
@@ -691,6 +691,20 @@ mod tests {
             pick(&[files[0], files[1], ("abc/longer", "abc")], "abc"),
             "abc/longer"
         );
+
+        // Reusing a shared prefix must preserve later ties, better
+        // filenames and the starting bonus of a different prefix.
+        let files = [
+            ("workspace/module_z/worker", "worker"),
+            ("workspace/module_y/worker", "worker"),
+            ("workspace/module_x/worker", "worker"),
+            ("workspace/module_a/worker", "worker"),
+            ("worker/longer/module_1/worker", "worker"),
+            ("workspace/module_longer/worke", "worke"),
+        ];
+        assert_eq!(pick(&files[..4], "worke"), files[3].0);
+        assert_eq!(pick(&files[..5], "worke"), files[4].0);
+        assert_eq!(pick(&files, "worke"), files[5].0);
     }
 
     #[test]
