@@ -186,6 +186,8 @@ impl<'a> PickerQuery<'a> {
         let mut misses = 0;
         let indexed_utf8 = matches!(&self.matrix, MatrixScoring::Indexed(index) if index.len != self.pattern.len());
         let first = self.pattern.chars().next().unwrap();
+        let first_utf8 = &self.pattern.as_bytes()[..first.len_utf8()];
+        let last = first_utf8.len() - 1;
         move |text, full| {
             let score = || self.score_impl(text, i64::MIN, full);
             // Stop probing if two tables' worth of consecutive lookups
@@ -193,7 +195,20 @@ impl<'a> PickerQuery<'a> {
             if !indexed_utf8 || misses >= 2 * SLOTS || text.len() >= self.columns {
                 return score();
             }
-            let start = self.find(text, first)?;
+            let start = if first.is_ascii() {
+                self.find(text, first)?
+            } else {
+                // Nearby code points often share a leading byte. Probe the
+                // last byte, then verify the entire scalar before slicing.
+                // A collision may precede the real first match.
+                let bytes = text.as_bytes();
+                let at = memchr::memchr(first_utf8[last], bytes.get(last..)?)?;
+                if bytes[at..].starts_with(first_utf8) {
+                    at
+                } else {
+                    self.find(text, first)?
+                }
+            };
             if start == 0 || text.len() - start > 128 {
                 misses += 1;
                 return score();
@@ -650,6 +665,9 @@ mod tests {
         for (pattern, text) in [
             ("abcdefgh一z", "abcdefgh丐z"),
             ("abcdefgh一z", "abcdefgh丐z...一z"),
+            // 乀 and 一 share their final UTF-8 byte.
+            ("一a表", "/乀一a表"),
+            ("一a表", "/乀a表"),
             ("丐一丠", "一丐丐丠 .. 丐一.一丠"),
             ("一丐一", "一丠丠丠丐/一丐一"),
             ("a数据A", "A-数据a/a.数/据A"),
@@ -663,14 +681,14 @@ mod tests {
         ] {
             let vim = PickerQuery::ignore_case(pattern);
             let workflow = PickerQuery::smart_case(pattern, 65536);
-            for input in [text, &format!("{pattern}/{text}"), text] {
-                assert_eq!(
-                    vim.score(input),
-                    SkimMatcherV2::default()
-                        .ignore_case()
-                        .fuzzy_match(input, pattern),
-                    "{pattern} {input}"
-                );
+            let prefixed = format!("{pattern}/{text}");
+            let mut cached = vim.project_scores();
+            for input in [text, &prefixed, text] {
+                let expected = SkimMatcherV2::default()
+                    .ignore_case()
+                    .fuzzy_match(input, pattern);
+                assert_eq!(vim.score(input), expected, "{pattern} {input}");
+                assert_eq!(cached(input, true), expected, "{pattern} {input}");
                 assert_eq!(
                     workflow.score(input),
                     SkimMatcherV2::default().fuzzy_match(input, pattern),
