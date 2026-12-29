@@ -206,9 +206,12 @@ patch on a 2048 × 2048 canvas. The retained frame budget is unchanged.
 For `Over`, transparent pixels keep the background and opaque pixels
 replace it. When blending retained rows, a block of eight translucent
 foreground pixels can normalize channels together by dividing by 255.
-Mixed blocks, short tails and individual pixels use a 1 KiB table of
-normalized values for partial alpha. Both paths preserve the floating-point
-operation order of `image::Pixel::blend` and need no extra row buffer.
+A transparent block copies the background. If every alpha byte is zero
+or 255, each byte acts as a mask to select the entire pixel, including
+hidden RGB. Blocks combining partial alpha with either endpoint, short
+tails and individual pixels use a 1 KiB table of normalized values for
+partial alpha. All paths preserve the floating-point operation order
+of `image::Pixel::blend` and need no extra row buffer.
 Use `over` in the example below for the large patch or `dense` for 64
 full 512 × 256 frames with varying alpha. Both retain 32 MiB. To check
 both input depths, generate the `dense` fixture with `rgba8` and `rgba16`.
@@ -248,6 +251,13 @@ with `patch-varied`, where the foreground changes every row. Both
 `patch-cover` and `patch-scroll` use an opaque overlay on a background
 that changes every row. The former repeats one row of the foreground
 and the latter shifts it by one pixel per row.
+
+For binary alpha, `dissolve` reveals more pixels in a fixed pseudorandom
+pattern on each frame. Use `mask` for moving diagonal bands with hard
+edges and `fringe` for the same bands with one pixel of partial alpha
+at each edge. These full frames have the same dimensions and budget as
+`dense`. Use `patch-mask` and `patch-fringe` for inset overlays with
+`Previous` disposal.
 
 After a `Background` clear, the decoder splits the next `Over` patch
 into the intersection with the clear and up to four surrounding strips.

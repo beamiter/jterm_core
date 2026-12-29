@@ -361,6 +361,16 @@ fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
                 for (fg, bg) in front.iter_mut().zip(back) {
                     *fg = blend(*bg, *fg, |x| f32::from(x) / 255.0);
                 }
+            } else if front.iter().all(|px| px[3] == 0) {
+                *front = *back;
+            } else if front.iter().all(|px| matches!(px[3], 0 | 255)) {
+                // Binary alpha selects all four bytes, including hidden RGB.
+                // Repeating the alpha byte makes the mask endian-independent.
+                for (fg, bg) in front.iter_mut().zip(back) {
+                    let mask = u32::from_ne_bytes([fg[3]; 4]);
+                    *fg = ((u32::from_ne_bytes(*fg) & mask) | (u32::from_ne_bytes(*bg) & !mask))
+                        .to_ne_bytes();
+                }
             } else {
                 for (fg, bg) in front.iter_mut().zip(back) {
                     *fg = over(*bg, *fg);
@@ -640,6 +650,35 @@ mod tests {
                 .collect();
             over_pixels(pixels.as_flattened_mut(), None);
             assert_eq!(pixels, expected, "foreground alpha {a}");
+        }
+    }
+
+    #[test]
+    fn every_alpha_mask_and_single_translucent_exception_matches_image() {
+        // Each bit selects one opaque pixel in a binary mask. A ninth
+        // position for the exception leaves the whole block binary.
+        for mask in 0..=u8::MAX {
+            for exception in 0..=8 {
+                let mut front = [[0; 4]; 8];
+                let mut back = [[0; 4]; 8];
+                let mut expected = [[0; 4]; 8];
+                for i in 0..8 {
+                    let alpha = if i == exception {
+                        127
+                    } else if mask & (1 << i) != 0 {
+                        255
+                    } else {
+                        0
+                    };
+                    front[i] = [i as u8, mask, 219, alpha];
+                    back[i] = [151, 255 - mask, i as u8, [0, 1, 254, 255][i % 4]];
+                    let mut pixel = Rgba(back[i]);
+                    pixel.blend(&Rgba(front[i]));
+                    expected[i] = pixel.0;
+                }
+                over_pixels(front.as_flattened_mut(), Some(back.as_flattened()));
+                assert_eq!(front, expected, "mask {mask}, exception {exception}");
+            }
         }
     }
 

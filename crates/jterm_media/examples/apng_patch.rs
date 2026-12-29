@@ -9,7 +9,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|patch-cover|patch-scroll|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|dissolve|[patch-]mask|[patch-]fringe|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|patch-cover|patch-scroll|clear-strips|clear-varied|clear-opaque|clear-shift|clear-pan|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE\n       apng_patch time FILE");
     std::process::exit(2);
 }
 
@@ -19,10 +19,12 @@ fn encode(mode: &str, format: &str, path: &str) {
 
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
-        "dense" | "strips" | "varied" | "backdrop" | "opaque" => (512, 256, 64),
+        "dense" | "dissolve" | "mask" | "fringe" | "strips" | "varied" | "backdrop" | "opaque" => {
+            (512, 256, 64)
+        }
         "clear-strips" | "clear-varied" | "clear-opaque" | "clear-shift" | "clear-pan"
-        | "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" | "patch-cover"
-        | "patch-scroll" => (1024, 512, 16),
+        | "patch-mask" | "patch-fringe" | "patch-strips" | "patch-varied" | "patch-backdrop"
+        | "patch-opaque" | "patch-cover" | "patch-scroll" => (1024, 512, 16),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
@@ -57,7 +59,9 @@ fn encode(mode: &str, format: &str, path: &str) {
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
             ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
             ("backdrop", _) => ((0, 0, width, height), Over, Previous),
-            ("dense" | "strips" | "varied" | "opaque", _) => ((0, 0, width, height), Over, None),
+            ("dense" | "dissolve" | "mask" | "fringe" | "strips" | "varied" | "opaque", _) => {
+                ((0, 0, width, height), Over, None)
+            }
             ("restore", 1) => ((0, 4, width, height - 8), Source, Background),
             ("slice", _) => ((n * 89 % (width - 8), 0, 8, height), Over, Background),
             _ => {
@@ -84,8 +88,31 @@ fn encode(mode: &str, format: &str, path: &str) {
             .collect();
         let mut data = row.repeat(h as usize);
         let pixel_bytes = stride / w as usize;
+        let mut noise = 0x91ed_5b37_u32;
         for (y, row) in data.chunks_exact_mut(stride).enumerate() {
             match mode.split_once('-').map_or(mode, |(_, suffix)| suffix) {
+                "dissolve" if n != 0 => {
+                    // Fade in with the same random threshold at each position.
+                    for pixel in row.chunks_exact_mut(pixel_bytes) {
+                        noise ^= noise << 13;
+                        noise ^= noise >> 17;
+                        noise ^= noise << 5;
+                        let alpha = if noise % count < n { 255 } else { 0 };
+                        pixel[pixel_bytes - depth as usize / 8..].fill(alpha);
+                    }
+                }
+                "mask" | "fringe" if n != 0 => {
+                    let fringe = mode.ends_with("fringe");
+                    for (x, pixel) in row.chunks_exact_mut(pixel_bytes).enumerate() {
+                        let pos = (x + y * 3 + n as usize) % 32;
+                        let alpha = match pos {
+                            0 | 16 if fringe => 128,
+                            0..16 => 0,
+                            _ => 255,
+                        };
+                        pixel[pixel_bytes - depth as usize / 8..].fill(alpha);
+                    }
+                }
                 "strips" => row.rotate_left(y / 8 * pixel_bytes),
                 "varied" | "pan" => row.rotate_left(y * pixel_bytes),
                 "backdrop" | "cover" | "scroll" if n == 0 => row.rotate_left(y * pixel_bytes),
