@@ -27,6 +27,22 @@ impl Rect {
         self.top.min(height)..(self.top + self.height).min(height)
     }
 
+    // Round inward, keeping any band that can have a surviving edge.
+    // The last band can be shorter when the width isn't divisible by 8.
+    fn clear_whole_bands(self, width: usize, occupied: &mut [u8]) {
+        let step = width.div_ceil(8);
+        let start = self.left.div_ceil(step);
+        let right = self.left + self.width;
+        let end = if right >= width { 8 } else { right / step };
+        if start < end {
+            let keep = !band_mask(start, end);
+            let rows = self.rows(occupied.len());
+            for row in &mut occupied[rows] {
+                *row &= keep;
+            }
+        }
+    }
+
     // fill_buffer yields indices in file order. GIF interlace consists of
     // four passes whose row offsets are relative to the encoded patch.
     // Keep one output slot for every encoded row, including clipped rows.
@@ -75,6 +91,11 @@ impl Rect {
 // Split a row into eight bands once each nominal band spans at least
 // 64 pixels (256 RGBA bytes). Smaller rows use contiguous row copies.
 const MIN_BANDED_WIDTH: usize = 512;
+
+// A nonempty range of bands keeps both shifts below eight.
+fn band_mask(start: usize, end: usize) -> u8 {
+    (u8::MAX << start) & (u8::MAX >> (8 - end))
+}
 
 // Kept patches can span most of the canvas but leave large gaps
 // within each row. Copy only the bands that may contain pixels.
@@ -302,6 +323,14 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             rgba
         };
 
+        // While a clear is pending, a dense copy can skip its exact
+        // rectangle. Once this frame replaces the base, retain the holes
+        // in the row masks before marking any newly painted bands.
+        if dispose != DisposalMethod::Previous && w as usize >= MIN_BANDED_WIDTH {
+            if let Some((_, Some(clear))) = base {
+                clear.clear_whole_bands(w as usize, occupied);
+            }
+        }
         base = match dispose {
             DisposalMethod::Any | DisposalMethod::Keep => {
                 if rect.left < w as usize && rect.top < h as usize {
@@ -316,9 +345,8 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                         let step = (w as usize).div_ceil(8);
                         let start = rect.left / step;
                         let end = (rect.left + rect.width).min(w as usize).div_ceil(step);
-                        // Include both partial edge bands. A visible patch
-                        // spans at least one band, so both shifts are below 8.
-                        let mask = (u8::MAX << start) & (u8::MAX >> (8 - end));
+                        // Round outward to include partial edge bands.
+                        let mask = band_mask(start, end);
                         for row in rows {
                             *row |= mask;
                         }

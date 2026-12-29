@@ -138,7 +138,10 @@ On canvases at least 512 pixels wide, each bit in that byte marks one
 of eight horizontal bands of the row. If at most half the bands across
 the canvas may contain pixels, the decoder copies just those bands. It
 clips each copy to the horizontal span of kept patches and intersects
-pending clears with the copied columns. Distant sprites can leave a
+pending clears with the copied columns. When the next frame becomes
+the base, it drops bands that the pending clear emptied completely
+before marking new pixels. Partly cleared bands stay marked, including
+a shortened last band with any surviving pixels. Distant sprites can leave a
 large gap even when they touch every row.
 
 On narrower canvases, if at most half the rows may contain pixels after
@@ -174,6 +177,13 @@ two 32 × 128 patches near opposite edges. The `wide-sprite` and
 `wide-keep` modes use the same motion and disposal as `sprite` and
 `keep` on this wider canvas. The `medium-keep` fixture repeats `keep`
 on a 2048 × 256 canvas.
+
+Use `inset-keep` to leave a 16-pixel border on the sides and four
+rows at the top and bottom, then retain 14 moving patches. The
+`narrow-inset-keep`, `medium-inset-keep` and `wide-inset-keep` cases
+repeat this at widths of 512, 2048 and 4096 pixels. The `half-keep`
+and `wide-half-keep` cases clear the middle half of every row and keep
+moving patches within the left quarter of the canvas.
 
 Use `quarter` to clear a full-width band of 128 rows, `strip` to clear
 one row, `half-width` for the middle 512 columns over 504 rows or `inset`

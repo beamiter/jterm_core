@@ -27,11 +27,13 @@ fn encode(mode: &str, path: &str) {
             ("lines", _) => (n * 89 % w, n * 91 % h, 32, 1, Keep),
             ("sprite" | "sparse-half", 0) => (0, 0, 42, 24, Keep),
             (
-                "restore" | "half" | "after" | "inset" | "clipped" | "half-width" | "quarter"
-                | "strip",
+                "restore" | "half" | "after" | "inset" | "inset-keep" | "clipped" | "half-width"
+                | "half-keep" | "quarter" | "strip",
                 0,
             ) => (0, 0, w, h, Keep),
-            ("inset", 1) => (16, 4, w - 32, h - 8, Background),
+            ("half-keep", 1) => (w / 4, 0, w / 2, h, Background),
+            ("half-keep", _) => (n * 89 % (w / 4 - 31), n * 91 % h, 32, 24, Keep),
+            ("inset" | "inset-keep", 1) => (16, 4, w - 32, h - 8, Background),
             ("clipped", 1) => (1, 0, w, h, Background),
             ("half-width", 1) => (w / 4, 4, w / 2, h - 8, Background),
             ("quarter", 1) => (0, 5, w, h / 4, Background),
@@ -41,7 +43,7 @@ fn encode(mode: &str, path: &str) {
             ("bands" | "after", _) => (n * 89 % w, if n % 2 == 1 { 16 } else { 448 }, 32, 24, Keep),
             _ => {
                 let dispose = match mode {
-                    "keep" => Keep,
+                    "keep" | "inset-keep" => Keep,
                     "background" | "sprite" => Background,
                     _ => Previous,
                 };
@@ -90,6 +92,12 @@ fn main() {
                         | "half-width"
                         | "quarter"
                         | "strip"
+                        | "inset-keep"
+                        | "narrow-inset-keep"
+                        | "medium-inset-keep"
+                        | "wide-inset-keep"
+                        | "half-keep"
+                        | "wide-half-keep"
                         | "wide-inset"
                         | "wide-column"
                         | "wide-sprite"
@@ -109,7 +117,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep|column|narrow-keep|narrow-column|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-column|wide-sprite|wide-keep|medium-keep|wide-sides|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
+                "Usage: gif_disposal encode background|keep|column|narrow-keep|narrow-column|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|inset-keep|narrow-inset-keep|medium-inset-keep|wide-inset-keep|half-keep|wide-half-keep|wide-column|wide-sprite|wide-keep|medium-keep|wide-sides|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
             );
             std::process::exit(2);
         }
