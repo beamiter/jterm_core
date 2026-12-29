@@ -13,10 +13,11 @@ const BUDGET: usize = WIDTH as usize * HEIGHT as usize * FRAMES as usize * 4;
 fn encode(mode: &str, path: &str) {
     use DisposalMethod::{Background, Keep, Previous};
     let file = fs::File::create(path).unwrap();
-    let (w, h, mode) = match mode.strip_prefix("wide-") {
-        Some(mode) => (WIDTH * 4, HEIGHT / 4, mode),
-        None if mode == "medium-keep" => (WIDTH * 2, HEIGHT / 2, "keep"),
-        None => (WIDTH, HEIGHT, mode),
+    let (w, h, mode) = match mode.split_once('-') {
+        Some(("wide", mode)) => (WIDTH * 4, HEIGHT / 4, mode),
+        Some(("medium", mode)) => (WIDTH * 2, HEIGHT / 2, mode),
+        Some(("narrow", mode)) => (WIDTH / 2, HEIGHT * 2, mode),
+        _ => (WIDTH, HEIGHT, mode),
     };
     let mut encoder = Encoder::new(file, w, h, &[15, 40, 250, 15, 255, 100]).unwrap();
     for n in 0..FRAMES {
@@ -75,6 +76,9 @@ fn main() {
                     mode.as_str(),
                     "background"
                         | "keep"
+                        | "column"
+                        | "narrow-keep"
+                        | "narrow-column"
                         | "bands"
                         | "restore"
                         | "half"
@@ -105,7 +109,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-column|wide-sprite|wide-keep|medium-keep|wide-sides|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
+                "Usage: gif_disposal encode background|keep|column|narrow-keep|narrow-column|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-column|wide-sprite|wide-keep|medium-keep|wide-sides|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
             );
             std::process::exit(2);
         }

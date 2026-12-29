@@ -153,7 +153,7 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
 fn narrow_columns_survive_partial_clears_and_repeated_restores() {
     use DisposalMethod::{Any, Background, Keep, Previous};
 
-    for w in [2047, 2048, 4096] {
+    for w in [511, 512, 513, 1024, 2047, 2048, 4096] {
         // Grow the kept span in both directions. Clear across a boundary,
         // then outside the span, then across whole rows. Finally expand
         // from exactly a quarter of the canvas to one column beyond it.
@@ -201,7 +201,7 @@ fn narrow_columns_survive_partial_clears_and_repeated_restores() {
 fn distant_kept_bands_survive_partial_clears_and_dense_transitions() {
     use DisposalMethod::{Any, Background, Keep, Previous};
 
-    for w in [2047u16, 2048, 2049, 4095, 4096] {
+    for w in [511u16, 512, 513, 1024, 2047, 2048, 2049, 4095, 4096] {
         // Start with distant bands on every row, grow to exactly four
         // bands per row, then exceed that threshold by one band on one
         // row. A full-width clear makes the next copy sparse again.

@@ -134,7 +134,7 @@ row in the index scratch allocation, at most 4 KiB extra. Full-width
 clears remove covered rows from the set. Two column bounds also track
 the horizontal span of kept patches.
 
-On canvases at least 2,048 pixels wide, each bit in that byte marks one
+On canvases at least 512 pixels wide, each bit in that byte marks one
 of eight horizontal bands of the row. If at most half the bands across
 the canvas may contain pixels, the decoder copies just those bands. It
 clips each copy to the horizontal span of kept patches and intersects
@@ -163,8 +163,13 @@ follows the 504-row clear with 14 kept patches in two distant strips.
 All 16 canvases count toward the 32 MiB budget even when the OS can
 share untouched zero pages.
 
-On a 4096 × 128 canvas, `wide-column` keeps a 32 × 128 patch that
-moves five columns per frame. Use `wide-sides` to alternate between
+Use `column` for a 32-pixel-wide patch that spans the full height
+and moves five columns per frame. The default canvas is 1024 × 512.
+The `narrow-column` and `narrow-keep` modes use 512 × 1024, the
+smallest width that uses band masks.
+
+On a 4096 × 128 canvas, `wide-column` repeats the full-height motion.
+Use `wide-sides` to alternate between
 two 32 × 128 patches near opposite edges. The `wide-sprite` and
 `wide-keep` modes use the same motion and disposal as `sprite` and
 `keep` on this wider canvas. The `medium-keep` fixture repeats `keep`

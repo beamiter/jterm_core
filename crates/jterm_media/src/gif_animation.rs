@@ -72,9 +72,9 @@ impl Rect {
     }
 }
 
-// Use the row flag as an eight-bit occupancy mask on wide canvases.
-// A bit represents a horizontal band of at most 512 pixels.
-const WIDE: usize = 2048;
+// Split a row into eight bands once each nominal band spans at least
+// 64 pixels (256 RGBA bytes). Smaller rows use contiguous row copies.
+const MIN_BANDED_WIDTH: usize = 512;
 
 // Kept patches can span most of the canvas but leave large gaps
 // within each row. Copy only the bands that may contain pixels.
@@ -125,7 +125,7 @@ fn copy_canvas(
 ) -> Vec<u8> {
     let stride = width * 4;
     let height = occupied.len();
-    let copied = if width >= WIDE {
+    let copied = if width >= MIN_BANDED_WIDTH {
         if let Some(pixels) = copy_bands(previous, occupied, width, columns, clear) {
             return pixels;
         }
@@ -312,7 +312,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                     };
                     columns.end = columns.end.max((rect.left + rect.width).min(w as usize));
                     let rows = &mut occupied[rect.rows(h as usize)];
-                    if w as usize >= WIDE {
+                    if w as usize >= MIN_BANDED_WIDTH {
                         let step = (w as usize).div_ceil(8);
                         let start = rect.left / step;
                         let end = (rect.left + rect.width).min(w as usize).div_ceil(step);
