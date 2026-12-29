@@ -417,6 +417,63 @@ fn apng_frame_cap_applies_to_both_depths() {
 }
 
 #[test]
+fn repeated_over_patch_rows_preserve_offsets_and_disposal() {
+    use image::{Pixel, Rgba};
+    use DisposeOp::{Background, None, Previous};
+
+    for width in [63, 64, 65] {
+        let mut base = [[0; 4]; 70 * 8];
+        for (y, row) in base.as_chunks_mut::<70>().0.iter_mut().enumerate() {
+            row.fill([10, 20, 30, 123]);
+            // Both margins vary independently of the repeated patch.
+            row[2] = [y as u8, 0, 0, 255];
+            row[3 + width] = [0, y as u8, 0, 255];
+            row[2 + width] = [0, 0, (y / 3) as u8, 0];
+        }
+        let mut overlay = vec![[80, 70, 60, 127]; width];
+        overlay[width - 1] = [21, 31, 41, 0];
+        let mut blended = base;
+        let mut cleared = base;
+        for y in 1..7 {
+            let patch = y * 70 + 3..y * 70 + 3 + width;
+            for (pixel, &fg) in blended[patch.clone()].iter_mut().zip(&overlay) {
+                Rgba::from_slice_mut(pixel).blend(&Rgba(fg));
+            }
+            cleared[patch].fill([0; 4]);
+        }
+
+        let mut bytes = Vec::new();
+        let mut encoder = Encoder::new(&mut bytes, 70, 8);
+        encoder.set_color(ColorType::Rgba);
+        encoder.set_animated(4, 1).unwrap();
+        let mut writer = encoder.write_header().unwrap();
+        writer.set_dispose_op(None).unwrap();
+        writer.write_image_data(base.as_flattened()).unwrap();
+        writer.set_frame_dimension(width as u32, 6).unwrap();
+        writer.set_frame_position(3, 1).unwrap();
+        writer.set_blend_op(BlendOp::Over).unwrap();
+        writer.set_dispose_op(Previous).unwrap();
+        writer
+            .write_image_data(&overlay.as_flattened().repeat(6))
+            .unwrap();
+        for disposal in [Background, Previous] {
+            writer.set_dispose_op(disposal).unwrap();
+            writer
+                .write_image_data(&[1, 2, 3, 0].repeat(width * 6))
+                .unwrap();
+        }
+        writer.finish().unwrap();
+        let budget = 4 * base.as_flattened().len();
+        assert!(decode(&bytes, budget - 1).is_none());
+        let raster = decode(&bytes, budget).unwrap();
+        assert_eq!(raster.frame_count(), 4);
+        for ((pixels, _), expected) in raster.frames().zip([&base, &blended, &base, &cleared]) {
+            assert_eq!(pixels, expected.as_flattened(), "patch width {width}");
+        }
+    }
+}
+
+#[test]
 fn offset_patches_preserve_canvas_edges_and_transparent_colors() {
     use image::{Pixel, Rgba};
 

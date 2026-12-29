@@ -10,7 +10,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|strips|varied|backdrop|opaque|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|[patch-]strips|[patch-]varied|[patch-]backdrop|[patch-]opaque|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
     std::process::exit(2);
 }
 
@@ -21,6 +21,7 @@ fn encode(mode: &str, format: &str, path: &str) {
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
         "dense" | "strips" | "varied" | "backdrop" | "opaque" => (512, 256, 64),
+        "patch-strips" | "patch-varied" | "patch-backdrop" | "patch-opaque" => (1024, 512, 16),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
@@ -43,6 +44,7 @@ fn encode(mode: &str, format: &str, path: &str) {
             ("sprite", 1) => ((64, 82, 42, 24), Source, None),
             ("bands", _) => ((n * 59, 450 * (n % 2), 32, 24), Over, None),
             (_, 0) => ((0, 0, width, height), Source, None),
+            _ if mode.starts_with("patch-") => ((32, 32, width - 64, height - 64), Over, Previous),
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
             ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
             ("backdrop", _) => ((0, 0, width, height), Over, Previous),
@@ -74,7 +76,7 @@ fn encode(mode: &str, format: &str, path: &str) {
         let mut data = row.repeat(h as usize);
         let pixel_bytes = stride / w as usize;
         for (y, row) in data.chunks_exact_mut(stride).enumerate() {
-            match mode {
+            match mode.strip_prefix("patch-").unwrap_or(mode) {
                 "strips" => row.rotate_left(y / 8 * pixel_bytes),
                 "varied" => row.rotate_left(y * pixel_bytes),
                 "backdrop" if n == 0 => row.rotate_left(y * pixel_bytes),

@@ -268,31 +268,32 @@ fn read_patch(
 
 // Compare both inputs before replacing the foreground in place. A repeated
 // scanline can still produce different pixels over a changing background.
-fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32) {
+fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32, frame: FrameControl) {
     // On narrow images per-row comparisons can cost more than a single
     // pass over the frame. Keep rows shorter than 64 bytes together.
     if width < 16 {
+        // Only complete frames take this path on a narrow canvas.
+        debug_assert_eq!(frame.width, width);
+        debug_assert_eq!(pixels.len(), width as usize * frame.height as usize * 4);
         return over_pixels(pixels, previous);
     }
     let stride = width as usize * 4;
-    let mut start = 0;
-    while start < pixels.len() {
-        let row = start..start + stride;
+    let mut lines = rows(frame, width).peekable();
+    while let Some(row) = lines.next() {
         let mut end = row.end;
-        while end < pixels.len()
-            && pixels[row.clone()] == pixels[end..end + stride]
-            && previous.is_none_or(|bg| bg[row.clone()] == bg[end..end + stride])
-        {
-            end += stride;
+        while let Some(next) = lines.next_if(|next| {
+            pixels[row.clone()] == pixels[next.clone()]
+                && previous.is_none_or(|bg| bg[row.clone()] == bg[next.clone()])
+        }) {
+            end = next.end;
         }
         over_pixels(
             &mut pixels[row.clone()],
             previous.map(|bg| &bg[row.clone()]),
         );
-        for offset in (row.end..end).step_by(stride) {
+        for offset in (row.start + stride..end).step_by(stride) {
             pixels.copy_within(row.clone(), offset);
         }
-        start = end;
     }
 }
 
@@ -334,7 +335,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         limits.reserve_buffer(w, h, image::ColorType::Rgba8).ok()?;
     }
     // Keep the original admission charge for packed frame data even
-    // when the patch is now converted and composited one row at a time.
+    // when the patch is converted directly into its destination.
     limits
         .reserve_usize(w as usize * h as usize * packed.samples())
         .ok()?;
@@ -374,15 +375,18 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         if matches!(packed, ColorType::Rgb | ColorType::Grayscale) {
             frame.blend_op = BlendOp::Source;
         }
-        // Full replacements need neither a copy nor the preceding disposal.
         let full = (fw, fh) == (w, h);
         let needs_clear = matches!(base, Some((_, Some(_))));
-        let pixels = if full && (frame.blend_op == BlendOp::Source || !needs_clear) {
-            let mut pixels = read_pixels(&mut reader)?;
-            if frame.blend_op == BlendOp::Over {
-                over_canvas(&mut pixels, base.map(|(i, _)| frames[i].0.as_slice()), w);
-            }
-            pixels
+        // With the original background still available, decode a large
+        // Over patch as a replacement, then blend runs of matching rows
+        // directly in the retained canvas. Small patches stay single-pass.
+        let defer_over =
+            frame.blend_op == BlendOp::Over && !needs_clear && (full || (fw >= 64 && fh > 1));
+        if defer_over {
+            frame.blend_op = BlendOp::Source;
+        }
+        let mut pixels = if full && frame.blend_op == BlendOp::Source {
+            read_pixels(&mut reader)?
         } else {
             let mut pixels = if let Some((i, clear)) = base {
                 restore_canvas(&frames[i].0, &occupied, w, clear, frame)
@@ -392,6 +396,14 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
             read_patch(&mut reader, &mut pixels, frame, &mut scratch)?;
             pixels
         };
+        if defer_over {
+            over_canvas(
+                &mut pixels,
+                base.map(|(i, _)| frames[i].0.as_slice()),
+                w,
+                frame,
+            );
+        }
         base = match frame.dispose_op {
             DisposeOp::None => {
                 occupied[row_indices(frame)].fill(1);
@@ -426,6 +438,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 mod tests {
     use super::{over, over_canvas};
     use image::{Pixel, Rgba};
+    use png::FrameControl;
 
     #[test]
     fn repeated_rows_require_matching_foreground_and_background() {
@@ -450,7 +463,12 @@ mod tests {
                 }
             }
             let mut pixels = front.clone();
-            over_canvas(&mut pixels, Some(&back), width);
+            let frame = FrameControl {
+                width,
+                height: 7,
+                ..Default::default()
+            };
+            over_canvas(&mut pixels, Some(&back), width, frame);
             assert_eq!(pixels, expected, "width {width}");
             let blank: Vec<_> = front
                 .as_chunks::<4>()
@@ -458,7 +476,7 @@ mod tests {
                 .iter()
                 .flat_map(|&px| over([0; 4], px))
                 .collect();
-            over_canvas(&mut front, None, width);
+            over_canvas(&mut front, None, width, frame);
             assert_eq!(front, blank, "blank at width {width}");
         }
     }

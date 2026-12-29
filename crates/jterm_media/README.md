@@ -177,12 +177,15 @@ and preserves the floating-point operation order of `image::Pixel::blend`.
 Use `over` in the example below for the large patch or `dense` for 64
 full 512 × 256 frames with varying alpha. Both retain 32 MiB.
 
-For a full `Over` frame with no pending clear, the decoder compares
-adjacent foreground and background rows before compositing. When both
-match byte for byte, it blends the first row once and copies the result
-to the rest of the run. The comparison includes RGB under zero alpha.
-It uses no extra row buffer. Frames narrower than 16 pixels keep a
-single pass over the pixels.
+With no pending clear, the decoder can compare adjacent foreground and
+background rows before compositing an `Over` frame. When both match byte
+for byte, it blends the first row once and copies the result to the rest
+of the run. The comparison includes RGB under zero alpha. This applies
+to full frames at least 16 pixels wide and to patches at least 64 pixels
+wide and two rows high. The decoder writes the patch into its final
+rectangle and reads the background from the retained frame. It needs
+no extra row buffer for comparisons. Bytes outside the rectangle can
+differ from row to row and stay untouched by blending.
 
 The `dense` fixture repeats a row with varying alpha throughout each frame.
 Use `strips` to change rows every eight lines, `varied` to change every
@@ -190,6 +193,12 @@ line or `opaque` for repeated rows with full alpha. In `backdrop`, each
 temporary foreground repeats a row over a background that changes every
 line. These [scanline comparisons](../../docs/benchmarks/search-media-20261227/round-17.md#full-frame-apng-blending)
 use the same dimensions and budget as `dense`.
+
+Prefix those four modes with `patch-` to measure a 960 × 448 overlay
+inset by 32 pixels on each side. The first frame fills the 1024 × 512
+canvas. The next 15 frames all use `Previous` to restore the initial
+background. For example, use `patch-strips` to compare eight-row runs
+with `patch-varied`, where the foreground changes every row.
 
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
