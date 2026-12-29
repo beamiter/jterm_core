@@ -194,21 +194,18 @@ pub(super) enum Control {
         ack: Sender<Result<(), String>>,
     },
     Input {
-        client: String,
-        epoch: String,
+        source: Arc<AttachmentSource>,
         bytes: Vec<u8>,
         kind: InputKind,
         processed: Sender<()>,
     },
     Resize {
-        client: String,
-        epoch: String,
+        source: Arc<AttachmentSource>,
         cols: u16,
         rows: u16,
     },
     Viewport {
-        client: String,
-        epoch: String,
+        source: Arc<AttachmentSource>,
         operation: WorkspaceViewportOperation,
         reply: Sender<Result<WorkspaceViewportReply, String>>,
     },
@@ -216,11 +213,7 @@ pub(super) enum Control {
         epoch: String,
         reply: Sender<Result<jterm_protocol::terminal::WireFrame, String>>,
     },
-    Detach {
-        client: String,
-        epoch: String,
-        closed: Arc<AtomicBool>,
-    },
+    Detach(Arc<AttachmentSource>),
     Stop,
 }
 
@@ -1225,17 +1218,14 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                     return write_frame(&mut stream, &Response::Error(message.into()));
                 }
             };
+            let source = Arc::new(AttachmentSource {
+                client,
+                epoch: runtime.snapshot.lock().epoch.clone(),
+                closed: writer_closed.clone(),
+            });
             if let Some(generation) = generation {
-                return viewport_connection(
-                    reader,
-                    runtime,
-                    client,
-                    generation,
-                    events,
-                    writer_closed,
-                );
+                return viewport_connection(reader, runtime, source, generation, events);
             }
-            let epoch = runtime.snapshot.lock().epoch.clone();
             let output_stream = stream.try_clone().map_err(|e| e.to_string())?;
             let closed = writer_closed.clone();
             let writer = std::thread::spawn(move || {
@@ -1265,14 +1255,13 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                         epoch: e,
                         bytes,
                         kind,
-                    } if c == client
-                        && e == epoch
+                    } if c == source.client
+                        && e == source.epoch
                         && !bytes.is_empty()
                         && bytes.len() <= kind.limit() =>
                     {
                         Control::Input {
-                            client: c,
-                            epoch: e,
+                            source: source.clone(),
                             bytes,
                             kind,
                             processed: processed.clone(),
@@ -1283,16 +1272,15 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                         epoch: e,
                         cols,
                         rows,
-                    } if c == client && e == epoch => Control::Resize {
-                        client: c,
-                        epoch: e,
+                    } if c == source.client && e == source.epoch => Control::Resize {
+                        source: source.clone(),
                         cols,
                         rows,
                     },
                     Request::Detach {
                         client: c,
                         epoch: e,
-                    } if c == client && e == epoch => break,
+                    } if c == source.client && e == source.epoch => break,
                     _ => break,
                 };
                 let awaits_admission = matches!(&control, Control::Input { .. });
@@ -1302,14 +1290,9 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                     break;
                 }
             }
-            let _ = runtime.control.send_timeout(
-                Control::Detach {
-                    client,
-                    epoch,
-                    closed: writer_closed.clone(),
-                },
-                Duration::from_millis(100),
-            );
+            let _ = runtime
+                .control
+                .send_timeout(Control::Detach(source), Duration::from_millis(100));
             writer_closed.store(true, Ordering::Relaxed);
             let _ = stream.shutdown(std::net::Shutdown::Both);
             let _ = writer.join();
@@ -1605,22 +1588,32 @@ struct Attachment {
     viewport: Option<ViewportDelivery>,
 }
 
-// A viewport marks itself closed before sending Detach. Release it
-// immediately so an Attach later in this batch can take its place.
-// A reconnect can reuse both names, but gets a fresh per-socket flag.
-fn detach_connection(
-    owner: &mut Option<Attachment>,
-    client: &str,
-    epoch: &str,
-    runtime_epoch: &str,
-    closed: &Arc<AtomicBool>,
-) {
-    if epoch == runtime_epoch
-        && owner
-            .as_ref()
-            .is_some_and(|current| current.client == client && Arc::ptr_eq(&current.closed, closed))
-    {
-        *owner = None;
+// The wire names can be reused on reconnect. Share the authenticated
+// source across queued operations, with the socket's own close flag
+// identifying the attachment even when both names are unchanged.
+pub(super) struct AttachmentSource {
+    pub(super) client: String,
+    pub(super) epoch: String,
+    pub(super) closed: Arc<AtomicBool>,
+}
+
+impl AttachmentSource {
+    fn matches(&self, owner: Option<&Attachment>, epoch: &str) -> bool {
+        self.epoch == epoch
+            && owner.is_some_and(|current| {
+                Arc::ptr_eq(&self.closed, &current.closed) && self.client == current.client
+            })
+    }
+
+    fn is_live(&self, owner: Option<&Attachment>, epoch: &str) -> bool {
+        self.matches(owner, epoch) && !self.closed.load(Ordering::Relaxed)
+    }
+
+    fn detach(&self, owner: &mut Option<Attachment>, epoch: &str) {
+        // A viewport marks itself closed before sending Detach.
+        if self.matches(owner.as_ref(), epoch) {
+            *owner = None;
+        }
     }
 }
 
@@ -1870,14 +1863,13 @@ fn runtime_loop(
                     }
                 }
                 Control::Input {
-                    client,
-                    epoch,
+                    source,
                     bytes,
                     kind,
                     processed,
                 } => {
                     if record.runtime.state != RuntimeState::Stopping
-                        && valid_owner(&owner, &client, &epoch, &record.runtime)
+                        && source.is_live(owner.as_ref(), &record.runtime.epoch)
                     {
                         let result = match kind {
                             InputKind::User => actor.write_sender().try_send(bytes),
@@ -1896,21 +1888,17 @@ fn runtime_loop(
                     // byte budget per attachment, including under socket load.
                     let _ = processed.try_send(());
                 }
-                Control::Resize {
-                    client,
-                    epoch,
-                    cols,
-                    rows,
-                } if valid_owner(&owner, &client, &epoch, &record.runtime) => {
+                Control::Resize { source, cols, rows }
+                    if source.is_live(owner.as_ref(), &record.runtime.epoch) =>
+                {
                     let _ = resize(&actor, &mut screen, &mut record.runtime, cols, rows);
                 }
                 Control::Viewport {
-                    client,
-                    epoch,
+                    source,
                     operation,
                     reply,
                 } => {
-                    let result = if valid_owner(&owner, &client, &epoch, &record.runtime) {
+                    let result = if source.is_live(owner.as_ref(), &record.runtime.epoch) {
                         if let WorkspaceViewportOperation::Resize { rows, cols } = &operation {
                             if !(1..=120).contains(rows)
                                 || !(1..=256).contains(cols)
@@ -1950,13 +1938,7 @@ fn runtime_loop(
                     );
                     let _ = reply.try_send(observed);
                 }
-                Control::Detach {
-                    client,
-                    epoch,
-                    closed,
-                } => {
-                    detach_connection(&mut owner, &client, &epoch, &record.runtime.epoch, &closed);
-                }
+                Control::Detach(source) => source.detach(&mut owner, &record.runtime.epoch),
                 Control::Stop if record.runtime.state != RuntimeState::Stopping => {
                     if let Err(error) = actor.signal_host_stop(false) {
                         log::warn!("Could not signal provider to stop: {error}");
@@ -2039,17 +2021,6 @@ fn runtime_loop(
     }
 }
 
-fn valid_owner(
-    owner: &Option<Attachment>,
-    client: &str,
-    epoch: &str,
-    snapshot: &RuntimeSnapshot,
-) -> bool {
-    owner
-        .as_ref()
-        .is_some_and(|owner| owner.client == client && !owner.closed.load(Ordering::Relaxed))
-        && epoch == snapshot.epoch
-}
 fn detach_with_error(owner: &mut Option<Attachment>, error: &str) {
     if let Some(owner) = owner.take() {
         let _ = owner.output.try_send(Response::Error(error.into()));
@@ -2200,43 +2171,65 @@ mod runtime_screen_tests {
     use super::*;
     use jterm_protocol::{engine_projection, terminal::Update};
 
+    fn connection() -> (Attachment, AttachmentSource) {
+        let source = AttachmentSource {
+            client: "view".into(),
+            epoch: "now".into(),
+            closed: Arc::new(AtomicBool::new(false)),
+        };
+        (
+            Attachment {
+                client: source.client.clone(),
+                output: bounded(1).0,
+                closed: source.closed.clone(),
+                viewport: None,
+            },
+            source,
+        )
+    }
+
+    #[test]
+    fn queued_controls_require_the_same_live_socket_after_reconnect() {
+        let (old, source) = connection();
+        let (replacement, next) = connection();
+        assert!(source.is_live(Some(&old), "now"));
+        assert!(!source.is_live(None, "now"));
+        assert!(!source.is_live(Some(&old), "other"));
+        // A writer can still be draining while the next one attaches.
+        assert!(!source.is_live(Some(&replacement), "now"));
+        assert!(next.is_live(Some(&replacement), "now"));
+        source.closed.store(true, Ordering::Relaxed);
+        assert!(!source.is_live(Some(&old), "now"));
+        assert!(next.is_live(Some(&replacement), "now"));
+    }
+
     #[test]
     fn detach_releases_a_closed_socket_but_never_its_replacement() {
-        let connection = || Attachment {
-            client: "view".into(),
-            output: bounded(1).0,
-            closed: Arc::new(AtomicBool::new(false)),
-            viewport: None,
-        };
-        let old = connection();
-        let closed = old.closed.clone();
+        let (old, mut source) = connection();
         let mut owner = Some(old);
-        closed.store(true, Ordering::Relaxed);
-        detach_connection(&mut owner, "other", "now", "now", &closed);
+        source.closed.store(true, Ordering::Relaxed);
+        source.client = "other".into();
+        source.detach(&mut owner, "now");
         assert!(owner.is_some());
-        detach_connection(&mut owner, "view", "old", "now", &closed);
+        source.client = "view".into();
+        source.detach(&mut owner, "old");
         assert!(owner.is_some());
-        detach_connection(&mut owner, "view", "now", "now", &closed);
+        source.detach(&mut owner, "now");
         assert!(owner.is_none());
 
-        owner = Some(connection());
-        detach_connection(&mut owner, "view", "now", "now", &closed);
-        let current = owner.as_ref().unwrap().closed.clone();
-        assert!(!current.load(Ordering::Relaxed));
+        let (replacement, current) = connection();
+        owner = Some(replacement);
+        source.detach(&mut owner, "now");
+        assert!(current.is_live(owner.as_ref(), "now"));
         // A native reader can send Detach before the writer closes.
-        detach_connection(&mut owner, "view", "now", "now", &current);
+        current.detach(&mut owner, "now");
         assert!(owner.is_none());
     }
 
     #[test]
     fn close_during_control_batch_releases_owner_before_idle_wait() {
-        let closed = Arc::new(AtomicBool::new(false));
-        let mut owner = Some(Attachment {
-            client: "view".into(),
-            output: bounded(1).0,
-            closed: closed.clone(),
-            viewport: None,
-        });
+        let (attachment, source) = connection();
+        let mut owner = Some(attachment);
         release_closed_owner(&mut owner);
         assert_eq!(
             state_after_controls(RuntimeState::Running, &mut owner),
@@ -2246,7 +2239,7 @@ mod runtime_screen_tests {
         // Model the socket closing after the loop's initial check and
         // the worker consuming its wake before publishing the snapshot.
         release_closed_owner(&mut owner);
-        closed.store(true, Ordering::Relaxed);
+        source.closed.store(true, Ordering::Relaxed);
         assert_eq!(
             state_after_controls(RuntimeState::Attached, &mut owner),
             RuntimeState::Running

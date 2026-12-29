@@ -162,10 +162,15 @@ presented as a consumer ChatGPT or Claude web conversation.
 shell interpolation. The daemon revalidates the original cwd, transcript and
 provider home before spawning.
 
-The host owns the PTY, controlling terminal and process supervision. Each
-attachment has an unguessable epoch; input, resize and detach must match its
-current owner. The handshake returns a terminal snapshot and sequence boundary,
-followed by sequenced output from that runtime incarnation.
+The host owns the PTY, controlling terminal and process supervision.
+The handshake returns a terminal snapshot and sequence boundary, followed
+by sequenced output from that runtime incarnation.
+
+A runtime keeps its epoch across reconnects. The host checks the client
+name and epoch on incoming requests. Queued input, resize and viewport
+operations also have to come from the socket that currently owns the PTY.
+Reusing a client name does not transfer pending operations to the new
+connection. A late detach can release only its original attachment.
 
 The host keeps the most recent 128 KiB of raw output for validation.
 When the buffer fills, it discards the oldest bytes before adding a new

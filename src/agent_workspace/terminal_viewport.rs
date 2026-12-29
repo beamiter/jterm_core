@@ -2,7 +2,7 @@
 
 use super::{
     client::connect,
-    host::{Control, RuntimeHandle, RuntimeOutput},
+    host::{AttachmentSource, Control, RuntimeHandle, RuntimeOutput},
     model::descriptor,
     ownership::Paths,
     protocol::{
@@ -23,10 +23,7 @@ use std::{
     io::BufReader,
     net::Shutdown,
     os::unix::net::UnixStream,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
+    sync::{atomic::Ordering, Arc},
     time::Duration,
 };
 
@@ -475,25 +472,18 @@ pub(super) fn retained_viewport(
 pub(super) fn viewport_connection(
     mut stream: BufReader<UnixStream>,
     runtime: RuntimeHandle,
-    client: String,
+    source: Arc<AttachmentSource>,
     generation: u32,
     events: Receiver<Response>,
-    closed: Arc<AtomicBool>,
 ) -> Result<(), String> {
     use WorkspaceViewportOperation as Operation;
-    let epoch = runtime.snapshot.lock().epoch.clone();
     let detach = || {
-        if !closed.swap(true, Ordering::Relaxed) {
+        if !source.closed.swap(true, Ordering::Relaxed) {
             // Wake the owner even if its PTY is idle and the socket failed
             // before the browser could send an explicit Detach request.
-            let _ = runtime.control.send_timeout(
-                Control::Detach {
-                    client: client.clone(),
-                    epoch: epoch.clone(),
-                    closed: closed.clone(),
-                },
-                Duration::from_millis(100),
-            );
+            let _ = runtime
+                .control
+                .send_timeout(Control::Detach(source.clone()), Duration::from_millis(100));
         }
     };
     let result = (|| {
@@ -517,7 +507,7 @@ pub(super) fn viewport_connection(
             operation,
         }) = read_frame_bounded::<Request>(&mut stream, MAX_ATTACHMENT_FRAME_BYTES)?
         {
-            if sender != client || owner != epoch {
+            if sender != source.client || owner != source.epoch {
                 return Err("Stale Workspace viewport attachment".into());
             }
             if matches!(operation, Operation::Detach) {
@@ -527,14 +517,19 @@ pub(super) fn viewport_connection(
                     &Response::Viewport(Ok(Box::new(WorkspaceViewportReply::Receipt))),
                 );
             }
+            // Only polls and acknowledgements can finish after exit.
+            // Move any text or paste buffer directly to the PTY worker.
+            let pending = match operation {
+                Operation::Poll | Operation::Ack { .. } => Some(operation.clone()),
+                _ => None,
+            };
             let mut result = if runtime.snapshot.lock().state.is_live() {
                 let (reply, receipt) = bounded(1);
                 runtime
                     .control
                     .try_send(Control::Viewport {
-                        client: client.clone(),
-                        epoch: epoch.clone(),
-                        operation: operation.clone(),
+                        source: source.clone(),
+                        operation,
                         reply,
                     })
                     .map_err(|_| "Workspace viewport is busy or closed".to_string())
@@ -550,8 +545,8 @@ pub(super) fn viewport_connection(
             if result.is_err() {
                 let snapshot = runtime.snapshot.lock().clone();
                 if snapshot.state == RuntimeState::Exited {
-                    result = match operation {
-                        Operation::Poll => {
+                    result = match pending {
+                        Some(Operation::Poll) => {
                             retained_viewport(&runtime.output.lock(), &snapshot, generation).map(
                                 |frame| {
                                     let awaiting_ack = offered.is_some();
@@ -574,7 +569,7 @@ pub(super) fn viewport_connection(
                                 },
                             )
                         }
-                        Operation::Ack { revision }
+                        Some(Operation::Ack { revision })
                             if offered == Some(revision)
                                 || (offered.is_none() && accepted == Some(revision)) =>
                         {
@@ -586,8 +581,8 @@ pub(super) fn viewport_connection(
                     result = Err(error);
                 }
             }
-            if let (Operation::Ack { revision }, Ok(WorkspaceViewportReply::Receipt)) =
-                (&operation, &result)
+            if let (Some(Operation::Ack { revision }), Ok(WorkspaceViewportReply::Receipt)) =
+                (&pending, &result)
             {
                 accepted = Some(*revision);
                 offered = None;
@@ -611,6 +606,7 @@ mod tests {
     use crate::agent_workspace::ConversationId;
     use parking_lot::Mutex;
     use std::io::Write;
+    use std::sync::atomic::AtomicBool;
 
     fn observation_snapshot() -> RuntimeSnapshot {
         RuntimeSnapshot {
@@ -651,15 +647,19 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
         let closed = Arc::new(AtomicBool::new(false));
-        let connection_closed = closed.clone();
+        let source = Arc::new(AttachmentSource {
+            client: "view".into(),
+            epoch: snapshot.epoch.clone(),
+            closed: closed.clone(),
+        });
+        let connection_source = source.clone();
         let worker = std::thread::spawn(move || {
             viewport_connection(
                 BufReader::new(server),
                 runtime,
-                "view".into(),
+                connection_source,
                 1,
                 events,
-                connection_closed,
             )
         });
         let mut client = BufReader::new(client);
@@ -667,13 +667,38 @@ mod tests {
             read_frame::<Response>(&mut client),
             Ok(Some(Response::ViewportAttached { .. }))
         ));
+        let text = "状态 200".repeat(128);
+        write_frame(
+            client.get_mut(),
+            &Request::Viewport {
+                client: source.client.clone(),
+                epoch: source.epoch.clone(),
+                operation: WorkspaceViewportOperation::Paste { text: text.clone() },
+            },
+        )
+        .unwrap();
+        let Control::Viewport {
+            source: origin,
+            operation: WorkspaceViewportOperation::Paste { text: received },
+            reply,
+        } = controls.recv_timeout(Duration::from_secs(2)).unwrap()
+        else {
+            panic!("expected a paste for this socket");
+        };
+        assert!(Arc::ptr_eq(&origin, &source));
+        assert_eq!(received, text);
+        reply.send(Ok(WorkspaceViewportReply::Receipt)).unwrap();
+        assert!(matches!(
+            read_frame::<Response>(&mut client),
+            Ok(Some(Response::Viewport(Ok(reply)))) if matches!(*reply, WorkspaceViewportReply::Receipt)
+        ));
+
         client.get_mut().write_all(b"{\n").unwrap();
         assert!(worker.join().unwrap().is_err());
         assert!(closed.load(Ordering::Relaxed));
         assert!(matches!(
             controls.try_recv(),
-            Ok(Control::Detach { client, epoch, closed: flag })
-                if client == "view" && epoch == snapshot.epoch && Arc::ptr_eq(&flag, &closed)
+            Ok(Control::Detach(origin)) if Arc::ptr_eq(&origin, &source)
         ));
     }
 
@@ -811,15 +836,13 @@ mod tests {
         client
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
+        let source = Arc::new(AttachmentSource {
+            client: "view".into(),
+            epoch: snapshot.epoch.clone(),
+            closed: Arc::new(AtomicBool::new(false)),
+        });
         let worker = std::thread::spawn(move || {
-            viewport_connection(
-                BufReader::new(server),
-                runtime,
-                "view".into(),
-                1,
-                events,
-                Arc::new(AtomicBool::new(false)),
-            )
+            viewport_connection(BufReader::new(server), runtime, source, 1, events)
         });
         let mut client = BufReader::new(client);
         assert!(matches!(
