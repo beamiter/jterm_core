@@ -48,8 +48,10 @@ fn narrow(source: &[u8], samples: &mut [u8]) -> Option<()> {
     if source.len() != samples.len() * 2 {
         return None;
     }
+    // Keep the rounding bias in 16-bit lanes. Saturation is exact because
+    // every sum from 65535 through 65535 + 128 divides by 257 to give 255.
     for (sample, bytes) in samples.iter_mut().zip(source.as_chunks::<2>().0) {
-        *sample = ((u32::from(u16::from_be_bytes(*bytes)) + 128) / 257) as u8;
+        *sample = (u16::from_be_bytes(*bytes).saturating_add(128) / 257) as u8;
     }
     Some(())
 }
@@ -436,9 +438,19 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
 #[cfg(test)]
 mod tests {
-    use super::{over, over_canvas};
+    use super::{narrow, over, over_canvas};
     use image::{Pixel, Rgba};
     use png::FrameControl;
+
+    #[test]
+    fn narrow_rounds_every_16_bit_sample_to_the_nearest_byte() {
+        let source: Vec<_> = (0..=u16::MAX).flat_map(u16::to_be_bytes).collect();
+        let mut samples = vec![0; source.len() / 2];
+        narrow(&source, &mut samples).unwrap();
+        for (value, sample) in samples.into_iter().enumerate() {
+            assert_eq!(sample, ((value + 128) / 257) as u8, "sample {value}");
+        }
+    }
 
     #[test]
     fn repeated_rows_require_matching_foreground_and_background() {

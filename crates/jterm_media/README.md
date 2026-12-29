@@ -163,8 +163,10 @@ for entries without a transparency value. This avoids an extra conversion
 of the whole RGB image when the palette has no transparency. Run
 `cargo run --locked --release --example png_palette` to compare 1-, 2-,
 4- and 8-bit indices and check retained byte counts and pixel hashes.
-The decoder rounds
-16-bit samples to eight bits one row at a time before compositing. A separate
+
+The decoder rounds 16-bit samples to the nearest eight-bit value before
+compositing. It converts one row at a time, keeping the arithmetic in
+16 bits across the full sample range. A separate
 APNG poster is validated without retaining its pixels in the animation.
 APNG patches decode one row at a time. Each Adam7 pass writes its samples
 directly to the canvas at the patch offset. Both `Source` and `Over` borrow
@@ -175,7 +177,16 @@ For `Over`, transparent pixels keep the background and opaque pixels
 replace it. Partial alpha uses a 1 KiB table of normalized byte values
 and preserves the floating-point operation order of `image::Pixel::blend`.
 Use `over` in the example below for the large patch or `dense` for 64
-full 512 × 256 frames with varying alpha. Both retain 32 MiB.
+full 512 × 256 frames with varying alpha. Both retain 32 MiB. To check
+both input depths, generate the `dense` fixture with `rgba8` and `rgba16`.
+
+```sh
+cargo test --locked --lib narrow_rounds_every_16_bit_sample
+for format in rgba8 rgba16; do
+  cargo run --locked --release --example apng_patch -- encode dense "$format" "dense-$format.png"
+  cargo run --locked --release --example apng_patch -- measure "dense-$format.png"
+done
+```
 
 With no pending clear, the decoder can compare adjacent foreground and
 background rows before compositing an `Over` frame. When both match byte
