@@ -689,6 +689,7 @@ mod tests {
     fn preview(action: Action, rows: &[&str], highlight: bool) -> Preview {
         Preview {
             started: Instant::now(),
+            native_path: None,
             child: -1,
             foreground: -1,
             chooser: None,
@@ -709,6 +710,104 @@ mod tests {
         let mut p = preview(Action::Quote, rows, true);
         assert!(p.capture(|_, _| Some((false, true, false))));
         p.location.unwrap()
+    }
+
+    #[test]
+    fn only_explicit_native_preview_gestures_have_a_longer_deadline() {
+        use std::time::Duration;
+        for (action, native) in [
+            (Action::Open, true),
+            (
+                Action::Click {
+                    row: 0,
+                    col: 6,
+                    double: true,
+                },
+                true,
+            ),
+            (
+                Action::Click {
+                    row: 22,
+                    col: 6,
+                    double: false,
+                },
+                true,
+            ),
+            (
+                Action::Click {
+                    row: 1,
+                    col: 6,
+                    double: true,
+                },
+                false,
+            ),
+            (Action::Folder, false),
+            (Action::Edit, false),
+            (Action::EditSelection, false),
+            (Action::Reference, false),
+            (Action::Add, false),
+            (Action::Raw, false),
+        ] {
+            let mut p = preview(action, &[" file"], false);
+            p.set_viewer(|_| true);
+            p.started -= Duration::from_millis(2500);
+            assert_eq!(!p.action_timed_out(), native, "{action:?}");
+            assert_eq!(!p.expired(), native || p.queueable());
+            if native {
+                assert!(!p.queueable());
+                p.started -= Duration::from_secs(3);
+                assert!(!p.expired());
+                p.started -= Duration::from_secs(1);
+                assert!(p.expired());
+            }
+        }
+    }
+
+    #[test]
+    fn native_wait_cannot_defer_an_external_launch_or_accept_stale_frames() {
+        use super::super::Poll;
+        use std::time::Duration;
+        let mut p = preview(Action::Open, &[" file"], false);
+        p.header = "doc ×".into();
+        p.divider = None;
+        p.set_viewer(|path| path.extension().is_some_and(|e| e == "rs"));
+        let mut slow = p.clone();
+        slow.started -= Duration::from_millis(2500);
+        let path = std::fs::canonicalize(file!()).unwrap();
+        let frame = format!(
+            " doc ×\n\n File path\n\n {}\n\n p/esc hide path · c copy path",
+            path.display()
+        );
+        let external = frame.replace(&*path.to_string_lossy(), "/tmp/external.html");
+        let mut expired = slow.clone();
+        expired.started -= Duration::from_secs(4);
+        assert_eq!(expired.poll_frame(&frame), Poll::Cancel);
+        let mut unknown = slow.clone();
+        assert_eq!(
+            unknown.poll_frame(&frame.replace(&*path.to_string_lossy(), "")),
+            Poll::Cancel
+        );
+        assert!(unknown.expired());
+        assert!(matches!(slow.poll_frame(&frame), Poll::Restore(Some(_))));
+        assert!(matches!(
+            slow.poll_frame(&frame.replace("doc ×", "other ×")),
+            Poll::Cancel
+        ));
+        assert_eq!(
+            slow.poll_frame(&frame.replace("p/esc hide path", "esc cancel")),
+            Poll::Cancel
+        );
+        assert_eq!(slow.poll(&frame, 1234, |_, _| None), Poll::Cancel);
+        let started = slow.started;
+        assert_eq!(slow.deadline(), started + Preview::NATIVE_WAIT);
+        assert_eq!(slow.poll_frame(&external), Poll::Cancel);
+        assert_eq!(slow.deadline(), started + Duration::from_secs(2));
+        assert!(slow.expired());
+        // A fast path lookup followed by a late return is still external.
+        assert!(matches!(p.poll_frame(&external), Poll::Restore(_)));
+        assert_eq!(p.deadline(), p.started + Duration::from_secs(2));
+        p.started -= Duration::from_millis(2500);
+        assert!(p.expired());
     }
 
     #[test]

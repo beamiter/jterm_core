@@ -330,6 +330,7 @@ struct Body {
 #[derive(Clone, Debug)]
 pub struct Preview {
     started: Instant,
+    native_path: Option<fn(&Path) -> bool>,
     child: i32,
     foreground: i32,
     chooser: Option<Chooser>,
@@ -703,6 +704,44 @@ fn focused_panel(rows: &[&str], click: Option<(usize, usize)>) -> Option<Focused
 }
 
 impl Preview {
+    /// Upper bound for an explicit, in-process document preview. This does
+    /// not apply to editors, OS launchers, the clipboard or queued gestures.
+    pub const NATIVE_WAIT: Duration = Duration::from_secs(6);
+
+    /// Use only in a host that consumes both System and Vim targets in its
+    /// own read-only viewer for every path accepted by `native_path`.
+    /// The predicate should check the path syntax without reading the file.
+    /// The initial gesture remains the time origin, including restoration.
+    pub fn begin_with_viewer(
+        screen: &str,
+        pid: i32,
+        action: Action,
+        native_path: fn(&Path) -> bool,
+    ) -> Option<Self> {
+        let mut request = Self::begin(screen, pid, action)?;
+        request.set_viewer(native_path);
+        Some(request)
+    }
+
+    fn set_viewer(&mut self, native_path: fn(&Path) -> bool) {
+        if matches!(
+            self.action,
+            Action::Open
+                | Action::Click {
+                    row: 0,
+                    double: true,
+                    ..
+                }
+                | Action::Click {
+                    row: 1..,
+                    double: false,
+                    ..
+                }
+        ) {
+            self.native_path = Some(native_path);
+        }
+    }
+
     pub fn begin(screen: &str, pid: i32, action: Action) -> Option<Self> {
         // Most candidate keys are ordinary composer input. Inspect only the
         // footer in that case, without indexing the entire painted screen.
@@ -717,6 +756,7 @@ impl Preview {
             if let Some((chooser, divider, header)) = Chooser::focused(&rows) {
                 return Some(Self {
                     started: Instant::now(),
+                    native_path: None,
                     child: pid,
                     foreground: foreground_codex(pid)?,
                     chooser: Some(chooser),
@@ -789,6 +829,7 @@ impl Preview {
         };
         Some(Self {
             started: Instant::now(),
+            native_path: None,
             child: pid,
             foreground,
             chooser: None,
@@ -815,14 +856,28 @@ impl Preview {
     }
 
     pub fn expired(&self) -> bool {
-        // Beyond two seconds only a verified return from the temporary path
-        // page is allowed. No action, file read or clipboard write is revived.
-        let limit = if self.queueable() { 5 } else { 2 };
-        self.started.elapsed() > Duration::from_secs(limit)
+        // Queued actions have three extra seconds only to restore the reader.
+        if self.queueable() {
+            self.started.elapsed() > Duration::from_secs(5)
+        } else {
+            self.action_timed_out()
+        }
+    }
+
+    /// Absolute cutoff for the action, measured from the original gesture.
+    /// Re-read after polling: a path outside the native viewer restores the
+    /// shorter deadline. Queued gestures may only restore the reader later.
+    pub fn deadline(&self) -> Instant {
+        self.started
+            + if self.native_path.is_some() {
+                Self::NATIVE_WAIT
+            } else {
+                Duration::from_secs(2)
+            }
     }
 
     pub fn action_timed_out(&self) -> bool {
-        self.started.elapsed() > Duration::from_secs(2)
+        Instant::now() >= self.deadline()
     }
 
     pub fn matches_foreground(&self, group: i32) -> bool {
@@ -933,7 +988,7 @@ impl Preview {
         self.poll_frame(screen)
     }
 
-    fn poll_frame(&self, screen: &str) -> Poll {
+    fn poll_frame(&mut self, screen: &str) -> Poll {
         let rows: Vec<_> = screen.lines().collect();
         match self.path_frame(&rows) {
             PathFrame::Interrupted => return Poll::Cancel,
@@ -949,7 +1004,11 @@ impl Preview {
             PathFrame::Visible => {}
         }
         if self.action_timed_out() {
-            return Poll::Restore(None);
+            return if self.queueable() {
+                Poll::Restore(None)
+            } else {
+                Poll::Cancel
+            };
         }
         let path = path_view(&rows, self.divider).filter(|path| {
             self.chooser
@@ -960,13 +1019,30 @@ impl Preview {
                     .as_deref()
                     .is_none_or(|tab| matches_name(tab, path))
         });
-        Poll::Restore(path.and_then(|path| {
+        // The extension is unknown until the path page is visible. A
+        // desktop-only path must meet the original two-second limit twice:
+        // before target resolution and again when the reader returns.
+        if let Some(accept) = self.native_path {
+            if !path.as_deref().is_some_and(accept) {
+                self.native_path = None;
+                if self.action_timed_out() {
+                    return Poll::Cancel;
+                }
+            }
+        }
+        let target = path.and_then(|path| {
             if self.action == Action::Add {
                 Some(collection::capture(self, path))
             } else {
                 target(path, self.action, self.location.as_ref())
             }
-        }))
+        });
+        // A slow filesystem may have used the rest of the time budget.
+        // Do not send another toggle on an expired open request.
+        if !self.queueable() && self.action_timed_out() {
+            return Poll::Cancel;
+        }
+        Poll::Restore(target)
     }
 }
 
@@ -1286,6 +1362,7 @@ mod tests {
     fn external_actions_require_return_to_the_focused_reader_before_timeout() {
         let mut request = Preview {
             started: Instant::now(),
+            native_path: None,
             child: -1,
             foreground: -1,
             chooser: None,
@@ -1517,6 +1594,7 @@ mod tests {
             }
             let mut preview = Preview {
                 started: Instant::now(),
+                native_path: None,
                 child: -1,
                 foreground: -1,
                 chooser: None,
@@ -1713,6 +1791,7 @@ mod tests {
     fn highlighted_row_beats_scroll_and_an_exact_gutter_click_beats_both() {
         let mut preview = Preview {
             started: Instant::now(),
+            native_path: None,
             child: -1,
             foreground: -1,
             chooser: None,
