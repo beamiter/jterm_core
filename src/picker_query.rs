@@ -177,9 +177,44 @@ impl<'a> PickerQuery<'a> {
         self.score_impl(text, cutoff, false)
     }
 
-    /// Project paths still need exact scores for both tie breakers.
-    pub(crate) fn project_score(&self, text: &str, shortlist_full: bool) -> Option<i64> {
-        self.score_impl(text, i64::MIN, shortlist_full)
+    /// Cache exact scores and misses for repeated UTF-8 path suffixes
+    /// within one scan. The filename bonus and both tie breakers still
+    /// depend on the original file.
+    pub(crate) fn project_scores<'t>(&'t self) -> impl FnMut(&'t str, bool) -> Option<i64> + 't {
+        const SLOTS: usize = 16;
+        let mut recent: [Option<(&str, Option<i64>)>; SLOTS] = [None; SLOTS];
+        let mut misses = 0;
+        let indexed_utf8 = matches!(&self.matrix, MatrixScoring::Indexed(index) if index.len != self.pattern.len());
+        let first = self.pattern.chars().next().unwrap();
+        move |text, full| {
+            let score = || self.score_impl(text, i64::MIN, full);
+            // Stop probing if two tables' worth of consecutive lookups
+            // found no reuse. Always select the scorer by original width.
+            if !indexed_utf8 || misses >= 2 * SLOTS || text.len() >= self.columns {
+                return score();
+            }
+            let start = self.find(text, first)?;
+            if start == 0 || text.len() - start > 128 {
+                return score();
+            }
+            // The matrix ignores all characters before the first possible
+            // match except its immediate predecessor (boundary bonus).
+            // Hash collisions only replace entries. Check the complete key.
+            let (begin, _) = text[..start].char_indices().next_back()?;
+            let key = &text[begin..];
+            let slot =
+                &mut recent[(key.len() ^ usize::from(key.as_bytes()[key.len() / 2])) % SLOTS];
+            if let Some((previous, value)) = *slot {
+                if previous == key {
+                    misses = 0;
+                    return value;
+                }
+            }
+            misses += 1;
+            let value = score();
+            *slot = Some((key, value));
+            value
+        }
     }
 
     fn score_impl(&self, text: &str, cutoff: i64, shortlist_full: bool) -> Option<i64> {
@@ -725,6 +760,45 @@ mod tests {
     }
 
     #[test]
+    fn project_suffixes_preserve_boundaries_misses_and_original_width() {
+        for query in ["数b表", "数B表", "数丐表", "数b一"] {
+            let scorer = PickerQuery::ignore_case(query);
+            let mut paths = vec![
+                "src/数b表",
+                "dir/数b表",
+                "dir.数b表",
+                "dirx数b表",
+                "数b表",
+                "甲数b表",
+                "乙数b表",
+                "src/数b一",
+                "lib/数b一",
+                "src/数b丐",
+                "src/数b丠",
+                "lib/数b丐",
+                "dir/数b表",
+                "数a/数b表",
+            ]
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+            for len in [127, 128, 129, 2047, 2048, 2049] {
+                let tail = "/数b表";
+                paths.push(format!("{}{tail}", "x".repeat(len - tail.len())));
+            }
+            paths.extend((0..40).map(|n| format!("dir/数{n:02}b表")));
+            let mut score = scorer.project_scores();
+            for (i, text) in paths.iter().chain(paths.iter().rev()).enumerate() {
+                let expected = SkimMatcherV2::default()
+                    .ignore_case()
+                    .element_limit(4096)
+                    .fuzzy_match(text, query);
+                assert_eq!(score(text, i % 2 == 1), expected, "{query} {text}");
+            }
+        }
+    }
+
+    #[test]
     fn project_scoring_keeps_misses_and_utf8_suffixes_at_probe_limits() {
         for pattern in ["数丐表", "数t表", "数T表", "数a丐b表", "数据数据"] {
             let scorer = PickerQuery::ignore_case(pattern);
@@ -740,7 +814,7 @@ mod tests {
                         .fuzzy_match(&text, pattern);
                     for full in [false, true] {
                         assert_eq!(
-                            scorer.project_score(&text, full),
+                            scorer.project_scores()(&text, full),
                             expected,
                             "{pattern}, {len}, {suffix}"
                         );

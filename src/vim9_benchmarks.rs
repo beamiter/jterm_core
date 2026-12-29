@@ -163,10 +163,8 @@ fn large_project_picker() {
     );
 }
 
-#[test]
-#[ignore = "20,000-file multilingual Quick Open CPU measurement"]
-fn multilingual_project_picker() {
-    let files = (0..20_000)
+fn multilingual_files(directory: impl Fn(usize) -> String) -> Vec<Vim9ProjectFile> {
+    (0..20_000)
         .map(|index| {
             let filename = match index % 5 {
                 0 => "数据导出/数据报表.rs",
@@ -175,13 +173,39 @@ fn multilingual_project_picker() {
                 3 => "工具/数据转换器.rs",
                 _ => "文档/数据导出说明.md",
             };
-            let relative = format!("工作区/模块_{index:05}/{filename}");
+            let relative = format!("{}/{filename}", directory(index));
             Vim9ProjectFile {
                 path: Path::new("/project").join(&relative),
                 relative,
             }
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+#[ignore = "20,000-file Quick Open CPU measurement with distinct UTF-8 suffixes"]
+fn distinct_suffix_project_picker() {
+    // Put the file index after the first possible match. Each suffix
+    // starting at 数 now differs even for otherwise identical filenames.
+    let files = multilingual_files(|index| format!("工作区/模块/数{index:05}"));
+    measure_picker(
+        files,
+        &[
+            "数据表",
+            "数表r",
+            "数据数据",
+            "数出报表",
+            "数据Z表",
+            "数不知道表",
+            "数据工",
+        ],
+    );
+}
+
+#[test]
+#[ignore = "20,000-file multilingual Quick Open CPU measurement"]
+fn multilingual_project_picker() {
+    let files = multilingual_files(|index| format!("工作区/模块_{index:05}"));
     measure_picker(
         files,
         &[

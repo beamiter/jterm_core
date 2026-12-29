@@ -114,6 +114,7 @@ impl Vim9ProjectSnapshot {
         }
         let scorer = PickerQuery::ignore_case(query);
         let mut ceiling = scorer.project_ceilings();
+        let mut project_score = scorer.project_scores();
         // A single path component cannot match a directory separator.
         let path_only = query.contains(std::path::MAIN_SEPARATOR);
         type Hit<'a> = (&'a Vim9ProjectFile, FilenameBonus, i64);
@@ -163,7 +164,7 @@ impl Vim9ProjectSnapshot {
                 FilenameBonus::None if path_only => Some(FilenameBonus::None),
                 FilenameBonus::None => None,
             };
-            let Some(score) = scorer.project_score(&file.relative, cutoff.is_some()) else {
+            let Some(score) = project_score(&file.relative, cutoff.is_some()) else {
                 continue;
             };
             let hit = (file, checked.unwrap_or_else(bonus), score);
