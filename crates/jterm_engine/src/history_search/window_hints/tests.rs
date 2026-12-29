@@ -575,7 +575,9 @@ fn letter_run_masks_match_every_alignment_and_tail() {
     if !is_x86_feature_detected!("avx2") {
         return;
     }
-    let data = b"helloABCDEF!abcDExyZ_abcdefghi!@ABCD[abcd`zzyzx{zz".repeat(4);
+    let data =
+        b"helloABCDEF!abcDExyZ_abcdefghi!@ABCD[abcd`zzyzx{zz:abcd=123ABC:YzZ00A=BcdUPPER:DEF"
+            .repeat(4);
     for start in 0..32 {
         for len in 0..=128 {
             let bytes = &data[start..start + len];
@@ -584,11 +586,49 @@ fn letter_run_masks_match_every_alignment_and_tail() {
                 let (index, bit) = run_position(word);
                 expected[usize::from(index)] |= bit;
             }
+            let mut fields = [0u8; FIELD_BYTES];
+            for word in bytes.windows(7) {
+                if matches!(word[3], b'=' | b':') && same_case(&word[..3]) {
+                    let (index, bit) = field_position(word);
+                    fields[usize::from(index)] |= bit;
+                }
+            }
             // SAFETY: the host supports AVX2.
-            let actual = unsafe { byte_set_avx2::letter_runs(bytes) };
-            assert_eq!(actual, expected, "start {start}, length {len}");
+            let actual = unsafe { byte_set_avx2::letter_runs_and_fields(bytes) };
+            assert_eq!(actual, (expected, fields), "start {start}, length {len}");
         }
     }
+}
+
+#[test]
+fn partial_field_index_only_checks_eligible_keys_and_keeps_soft_joins() {
+    let mut entry = Entry {
+        widths: RowWidths([100; SEARCH_ROWS]),
+        bits: [u64::MAX; WORDS],
+        coverage: Coverage::SampledAsciiRuns,
+        ..Entry::default()
+    };
+    assert!(entry.widths.store_if_uniform(|| [u64::MAX; BYTE_WORDS]));
+    entry.widths.0[FIELD_START..].fill(0);
+    for key in ["123:456", "Abc=xyz", "AB_:123"] {
+        assert!(!entry.missing(key.as_bytes()));
+    }
+    assert!(entry.missing(b"abc:123"));
+    assert!(entry.missing(b"ABC=123"));
+    assert!(!entry.excludes(b"abc:123", b"123", None));
+
+    // One matching run must not conceal other missing runs.
+    let seen = QueryBytes::new(b"hello").letters;
+    entry.widths.0[RUN_START..FIELD_START].copy_from_slice(&seen.to_le_bytes());
+    assert!(!entry.missing(b"hello"));
+    assert!(entry.missing(b"hello-WORLD"));
+    assert!(entry.missing(b"NAME="));
+    assert!(entry.missing(b"name:"));
+    assert!(!entry.excludes(b"hello-WORLD", b"WORLD", None));
+
+    entry.refine("123:456");
+    assert!(entry.missing("界".as_bytes()));
+    assert!(!entry.missing(b"123:456"));
 }
 
 #[test]

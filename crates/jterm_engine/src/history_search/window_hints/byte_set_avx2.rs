@@ -139,37 +139,66 @@ pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
 /// # Safety
 /// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn letter_runs(text: &[u8]) -> [u8; super::RUN_BYTES] {
+pub(super) unsafe fn letter_runs_and_fields(
+    text: &[u8],
+) -> ([u8; super::RUN_BYTES], [u8; super::FIELD_BYTES]) {
     const _: () = assert!(super::RUN_LEN == 5);
     let mut bits = [0u8; super::RUN_BYTES];
     let mut mark = |word: &[u8]| {
         let (index, bit) = super::run_position(word);
         bits[usize::from(index)] |= bit;
     };
+    let mut fields = [0u8; super::FIELD_BYTES];
+    let mut mark_field = |word: &[u8]| {
+        let (index, bit) = super::field_position(word);
+        fields[usize::from(index)] |= bit;
+    };
     let mut offset = 0;
     while text.len() - offset >= 32 {
         // SAFETY: the loop condition guarantees 32 readable bytes.
         let bytes = unsafe { _mm256_loadu_si256(text.as_ptr().add(offset).cast()) };
+        let marks = _mm256_or_si256(
+            _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'=' as i8)),
+            _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b':' as i8)),
+        );
+        let separators = _mm256_movemask_epi8(marks) as u32;
+        // Three letters before a separator qualify a field. Four
+        // letters may also end a five-byte run with that separator.
+        let mut keys = 0u32;
         let mut matches = 0u32;
         for a in *b"aA" {
             let lo = _mm256_cmpgt_epi8(bytes, _mm256_set1_epi8((a - 1) as i8));
             let hi = _mm256_cmpgt_epi8(_mm256_set1_epi8((a + 26) as i8), bytes);
             let letters = _mm256_movemask_epi8(_mm256_and_si256(lo, hi)) as u32;
             let pairs = letters & (letters >> 1);
+            keys |= pairs & (letters >> 2);
             let four = pairs & (pairs >> 2);
-            matches |= four & (letters >> 4);
+            matches |= four & ((letters | separators) >> 4);
+        }
+        let mut starts = keys & (separators >> 3) & ((1 << 26) - 1);
+        while starts != 0 {
+            let start = offset + starts.trailing_zeros() as usize;
+            mark_field(&text[start..start + 7]);
+            starts &= starts - 1;
         }
         while matches != 0 {
             let start = offset + matches.trailing_zeros() as usize;
             mark(&text[start..start + 5]);
             matches &= matches - 1;
         }
-        // Each block covers 28 starts. Keep the last four bytes
-        // available for runs ending in the next block or scalar tail.
-        offset += 28;
+        // Advance by all 26 complete field starts. The last two
+        // five-byte runs overlap the next block. Setting bits twice
+        // is harmless, including where the scalar tail takes over.
+        offset += 26;
     }
     for word in text[offset..].windows(5).filter(|w| super::letter_run(w)) {
         mark(word);
     }
-    bits
+    for word in text[offset..]
+        .windows(7)
+        .filter(|w| matches!(w[3], b'=' | b':') && super::same_case(&w[..3]))
+    {
+        mark_field(word);
+    }
+    (bits, fields)
 }

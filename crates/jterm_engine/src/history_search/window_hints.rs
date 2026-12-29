@@ -34,7 +34,8 @@ pub(super) const INDEXED_ROWS: usize = SEARCH_ROWS * SLOTS;
 pub(super) struct QueryBytes {
     bits: [u64; BYTE_WORDS],
     field: Option<(u8, u8)>,
-    letters: Option<(u8, u8)>,
+    letter_key: bool,
+    letters: u128,
 }
 
 impl QueryBytes {
@@ -44,17 +45,19 @@ impl QueryBytes {
             required[usize::from(byte / 64)] |= 1u64 << (byte % 64);
         }
         // Probe one field per window, even when the query contains many.
-        let field = query
-            .windows(7)
-            .find(|word| matches!(word[3], b'=' | b':'))
-            .map(field_position);
+        let field = query.windows(7).find(|word| matches!(word[3], b'=' | b':'));
         Self {
             bits: required,
+            // A random window may collide on one run. Combine up to
+            // three probes once, then check one mask per window.
             letters: query
                 .windows(RUN_LEN)
-                .find(|w| letter_run(w))
-                .map(run_position),
-            field,
+                .filter(|w| letter_run(w))
+                .take(3)
+                .map(run_position)
+                .fold(0, |acc, (i, bit)| acc | (u128::from(bit) << (8 * i))),
+            letter_key: field.is_some_and(|w| same_case(&w[..3])),
+            field: field.map(field_position),
         }
     }
 
@@ -65,8 +68,13 @@ impl QueryBytes {
 
 // Disjoint samples often saturate on high-entropy ASCII data. Five
 // letters in the same case are common in search terms but much rarer
-// in random printable text. Probe one such run at any alignment.
+// in random printable text. Four letters followed by a separator
+// also cover short field names without needing any value bytes.
 fn letter_run(bytes: &[u8]) -> bool {
+    same_case(bytes) || (matches!(bytes[4], b'=' | b':') && same_case(&bytes[..4]))
+}
+
+fn same_case(bytes: &[u8]) -> bool {
     bytes.iter().all(u8::is_ascii_lowercase) || bytes.iter().all(u8::is_ascii_uppercase)
 }
 
@@ -150,11 +158,16 @@ impl RowWidths {
         u128::from_le_bytes(self.0[2..RUN_START].try_into().unwrap()).count_ones() > 64
     }
 
-    fn missing_byte_or_field(&self, required: &QueryBytes) -> bool {
+    fn missing_byte_or_field(&self, required: &QueryBytes, letter_keys_only: bool) -> bool {
         if !self.packed() {
             return false;
         }
-        if let Some((index, bit)) = required.field {
+        // The combined pass ignores punctuation without a three-letter
+        // key suffix. Such a query cannot use its field bits.
+        if let Some((index, bit)) = required
+            .field
+            .filter(|_| !letter_keys_only || required.letter_key)
+        {
             if self.0[FIELD_START + usize::from(index)] & bit == 0 {
                 return true;
             }
@@ -396,6 +409,12 @@ impl Entry {
     fn refine(&mut self, text: &str) {
         // The old samples use a different word size. The exact byte set
         // remains valid when switching from samples to trigrams.
+        if self.coverage == Coverage::SampledAsciiRuns {
+            // Restore the all-zero upper half of the ASCII byte set and
+            // discard the partial fields when dropping their coverage tag.
+            self.widths.0[RUN_START..FIELD_START].fill(0);
+            self.widths.0[FIELD_START..].fill(u8::MAX);
+        }
         let seen = (self.coverage == Coverage::SampledWithShortBytes)
             .then(|| self.bits[..BYTE_WORDS].try_into().unwrap());
         self.coverage = Coverage::Full;
@@ -484,10 +503,10 @@ impl Entry {
 
     fn missing_literal(&self, query: &[u8], required: &QueryBytes) -> bool {
         if self.coverage == Coverage::SampledAsciiRuns {
-            if let Some((index, bit)) = required.letters {
-                if self.widths.0[RUN_START + usize::from(index)] & bit == 0 {
-                    return true;
-                }
+            let seen =
+                u128::from_le_bytes(self.widths.0[RUN_START..FIELD_START].try_into().unwrap());
+            if required.letters & !seen != 0 {
+                return true;
             }
         }
         if matches!(
@@ -497,7 +516,10 @@ impl Entry {
         {
             return true;
         }
-        if self.widths.missing_byte_or_field(required) {
+        if self
+            .widths
+            .missing_byte_or_field(required, self.coverage == Coverage::SampledAsciiRuns)
+        {
             return true;
         }
         if self.coverage.has_bytes()
@@ -688,7 +710,19 @@ impl WindowHints {
                         .store_if_uniform(|| Entry::collect_bytes(text.as_bytes()));
                 }
                 #[cfg(target_arch = "x86_64")]
-                if entry.widths.packed()
+                if entry.coverage == Coverage::SampledAscii
+                    && entry.widths.packed()
+                    && entry.widths.diverse_ascii()
+                    && entry.dense()
+                    && is_x86_feature_detected!("avx2")
+                {
+                    // SAFETY: the CPU check covers all vector instructions.
+                    let (runs, fields) =
+                        unsafe { byte_set_avx2::letter_runs_and_fields(text.as_bytes()) };
+                    entry.widths.0[RUN_START..FIELD_START].copy_from_slice(&runs);
+                    entry.widths.0[FIELD_START..].copy_from_slice(&fields);
+                    entry.coverage = Coverage::SampledAsciiRuns;
+                } else if entry.widths.packed()
                     && text.len() >= FILTER_BITS * SAMPLE_BYTES
                     && entry.widths.has_separator()
                     && is_x86_feature_detected!("avx2")
@@ -697,18 +731,6 @@ impl WindowHints {
                     // enough bytes for complete seven-byte fields.
                     let fields = unsafe { byte_set_avx2::field_words(text.as_bytes()) };
                     entry.widths.0[FIELD_START..].copy_from_slice(&fields);
-                }
-                #[cfg(target_arch = "x86_64")]
-                if entry.coverage == Coverage::SampledAscii
-                    && entry.widths.packed()
-                    && entry.widths.diverse_ascii()
-                    && entry.dense()
-                    && is_x86_feature_detected!("avx2")
-                {
-                    // SAFETY: the CPU check covers all vector instructions.
-                    let runs = unsafe { byte_set_avx2::letter_runs(text.as_bytes()) };
-                    entry.widths.0[RUN_START..FIELD_START].copy_from_slice(&runs);
-                    entry.coverage = Coverage::SampledAsciiRuns;
                 }
                 *slot = entry;
             }
