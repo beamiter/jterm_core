@@ -2172,12 +2172,11 @@ fn styled_wide_admits_only_a_complete_reset_before_the_margin() {
         return;
     }
     let mut t = batch_terminal(3, 24, true, 16);
-    t.feed(b"\x1b[1;31m").unwrap();
     let label = "状态 200";
-    let prefix = format!("{label}\x1b[0m");
+    let prefix = format!("\x1b[1;31m{label}\x1b[0m");
     let input = format!("{prefix}\x1b[3b!");
     assert_eq!(
-        t.dispatch_hosted_utf8_text(input.as_bytes(), 0, None, true),
+        t.dispatch_hosted_text(input.as_bytes(), 0, None),
         prefix.len()
     );
     assert_eq!(t.vt.screen.cursor_col, 8);
@@ -2198,9 +2197,37 @@ fn styled_wide_admits_only_a_complete_reset_before_the_margin() {
         let mut t = batch_terminal(3, cols, true, 16);
         t.feed(b"\x1b[1;31m").unwrap();
         let before = t.frame().unwrap();
-        assert_eq!(t.try_print_styled_wide(label, reset.as_bytes()), None);
+        let tail = format!("{label}{reset}");
+        assert_eq!(t.try_print_styled_wide(tail.as_bytes()), None);
         assert_eq!(t.frame().unwrap(), before);
         assert!(t.vt.screen.current_flags.bold());
+    }
+}
+
+#[test]
+fn styled_wide_checks_utf8_and_lookahead_before_writing() {
+    let mut t = batch_terminal(3, 160, true, 16);
+    t.feed(b"\x1b[1;31m").unwrap();
+    let before = t.frame().unwrap();
+    let max_suffix = crate::parser::HOSTED_UTF8_LOOKAHEAD - "界".len();
+    let too_long = format!("界{}\x1b[m", "a".repeat(max_suffix + 1));
+    for tail in [
+        b"\xe7\x95".as_slice(),
+        b"\xe7\x20\x8c 1\x1b[m",
+        b"\xf0\x9f\x99\xff 2\x1b[0m",
+        "界\u{9b} 3\x1b[m".as_bytes(),
+        too_long.as_bytes(),
+    ] {
+        assert_eq!(t.try_print_styled_wide(tail), None);
+        assert_eq!(t.frame().unwrap(), before);
+    }
+    let fits = format!("界{}\x1b[m", "a".repeat(max_suffix));
+    t.vt.parser.set_ascii_batching(false);
+    assert_eq!(t.try_print_styled_wide(fits.as_bytes()), None);
+    assert_eq!(t.frame().unwrap(), before);
+    if graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        t.vt.parser.set_ascii_batching(true);
+        assert_eq!(t.try_print_styled_wide(fits.as_bytes()), Some(fits.len()));
     }
 }
 
