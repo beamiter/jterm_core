@@ -406,6 +406,9 @@ fn wait_for_pipe(
 #[derive(Default)]
 struct PendingFrame {
     bytes: Vec<u8>,
+    // Both offsets are absolute. Only [start, scanned) counts against
+    // the next frame's budget when a read supplied several messages.
+    start: usize,
     scanned: usize,
 }
 
@@ -422,17 +425,28 @@ impl PendingFrame {
     ) -> Result<Option<T>, String> {
         let Some(count) = frame_end(
             &self.bytes[self.scanned..],
-            limit.saturating_sub(self.scanned),
+            limit.saturating_sub(self.scanned - self.start),
             overflow,
         )?
         else {
+            // Compact a partial tail once before reading more. Advancing
+            // through complete frames never moves the following bytes.
+            if self.start != 0 {
+                self.bytes.drain(..self.start);
+                self.start = 0;
+            }
             self.scanned = self.bytes.len();
             return Ok(None);
         };
         let end = self.scanned + count;
-        let value = serde_json::from_slice(&self.bytes[..end]).map_err(|_| invalid)?;
-        self.bytes.drain(..end);
-        self.scanned = 0;
+        let value = serde_json::from_slice(&self.bytes[self.start..end]).map_err(|_| invalid)?;
+        if end == self.bytes.len() {
+            self.bytes.clear();
+            self.start = 0;
+        } else {
+            self.start = end;
+        }
+        self.scanned = self.start;
         Ok(Some(value))
     }
 }
@@ -639,6 +653,29 @@ mod tests {
             Some(17)
         );
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn coalesced_frames_keep_independent_limits_and_compact_only_a_partial_tail() {
+        let mut pending = PendingFrame::default();
+        pending.bytes.extend_from_slice(b"1234\n5\n67");
+        let read = |p: &mut PendingFrame, limit| p.decode::<u16>(limit, "limit", "invalid");
+        assert_eq!(read(&mut pending, 5).unwrap(), Some(1234));
+        assert_eq!(read(&mut pending, 2).unwrap(), Some(5));
+        assert_eq!(pending.bytes, b"1234\n5\n67");
+        assert!(!pending.is_empty());
+        assert_eq!(read(&mut pending, 3).unwrap(), None);
+        assert_eq!(pending.bytes, b"67");
+        assert_eq!(pending.scanned, 2);
+        pending.bytes.extend_from_slice(b"\n89\n");
+        assert_eq!(read(&mut pending, 3).unwrap(), Some(67));
+        assert_eq!(read(&mut pending, 2).unwrap_err(), "limit");
+        assert_eq!(read(&mut pending, 3).unwrap(), Some(89));
+        assert!(pending.is_empty());
+        pending.bytes.extend_from_slice(b"1\n!\n");
+        assert_eq!(read(&mut pending, 2).unwrap(), Some(1));
+        assert_eq!(read(&mut pending, 2).unwrap_err(), "invalid");
+        assert!(!pending.is_empty());
     }
 
     #[test]
