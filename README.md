@@ -32,8 +32,8 @@ Press F3 to find older matches and Shift+F3 to revisit newer ones. The
 dialog keeps the search on its original history while the PTY continues
 to produce output. In large windows with equal row lengths, the engine
 can store a set of bytes alongside the word index. Subsequent queries can
-skip those windows when a required byte is missing.
-See [search and media measurements](docs/benchmarks/search-media-20261227/README.md)
+skip those windows when a required byte is missing, even after a long
+shared log prefix. See [search and media measurements](docs/benchmarks/search-media-20261227/README.md)
 for the effects of query order and repeated searches.
 
 The optional [inline media guide and runnable example](crates/jterm_media/README.md)
@@ -91,7 +91,7 @@ v2 is selected only for a peer that has already advertised v2 support.
   [Document search](docs/agent-workspace-v2.md#search-and-exact-evidence)
   lets each free word match the conversation metadata or the document.
   When searching one conversation, it checks the current metadata once per
-  page and narrows the document scan to the remaining indexable terms.
+  page and skips the document scan when a filter rules out the conversation.
   Use `body:` or `content:` to require a match in the indexed text.
   Excerpts center on matching phrases in the redacted text.
   [Catalog pages](docs/benchmarks/search-media-20261227/round-5.md#workspace-catalog)
