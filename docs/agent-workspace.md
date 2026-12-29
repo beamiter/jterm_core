@@ -172,6 +172,12 @@ operations also have to come from the socket that currently owns the PTY.
 Reusing a client name does not transfer pending operations to the new
 connection. A late detach can release only its original attachment.
 
+A read-only [live preview](benchmarks/search-media-20261227/round-24.md#live-viewport-observations)
+writes a space for each concealed character or grapheme without copying
+its original text into the reply. This preserves wide cells and the
+position of later text. Ordinary attached terminal updates still
+carry the underlying text and its concealment flag.
+
 After the provider exits, the host keeps one read-only terminal frame.
 A viewport poll returns the exit status and includes the final frame
 only when no acknowledgement is pending and the client has yet to

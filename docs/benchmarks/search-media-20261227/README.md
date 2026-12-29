@@ -45,6 +45,9 @@ labels against `9cb2cda`.
 [Round 23](round-23.md) measures allocations for final viewport polls
 and compares short picker queries, opaque APNG overlays, reverse
 history search and two-field SGRs against `e7adad8`.
+[Round 24](round-24.md) compares live preview allocations, Unicode
+suffix collisions, translucent APNG overlays, history window boundaries
+and indexed colors against `2f2afe4`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

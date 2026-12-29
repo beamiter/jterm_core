@@ -159,6 +159,10 @@ queries. Appends can move a search boundary inside a cached window.
 If a query ends with the first bytes of the next row, the engine
 checks the actual wrap flag before decoding the window.
 A hard line break rules out a match spanning those rows.
+When a [cached window](../../docs/benchmarks/search-media-20261227/round-24.md#history-search)
+cannot match, the engine copies at most the query length minus one
+byte for the next older window, stopping at a UTF-8 boundary. The
+work budget still includes the full skipped window.
 On x86-64 with AVX2, large uniform windows can also store a
 [field index](../../docs/benchmarks/search-media-20261227/round-18.md#log-fields)
 in the unused part of the row width table. It checks three bytes on
@@ -296,7 +300,13 @@ to check labels, keycaps and text separated by style changes.
 
 Hosted handles a [two-field SGR](../../docs/benchmarks/search-media-20261227/round-23.md#styled-labels)
 such as `ESC[1;31m` directly when bold, dim or italic precedes one
-of the 16 named foreground colors.
+of the 16 named foreground colors. Hosted also applies complete
+indexed colors directly. For example, `ESC[38;5;143m` sets foreground
+index 143. Selectors 48 and 58 change the background and underline
+colors respectively. Use
+[`--sgr`](../../docs/benchmarks/search-media-20261227/round-24.md#short-sgr-and-styled-text)
+with `unicode_operation_baseline` to compare named, indexed and RGB
+colors on short labels.
 
 After a short SGR, Hosted can write a label such as `状态 200` or
 `安装完成` together with its reset. The label can start with up to 16
