@@ -23,6 +23,20 @@ pub(crate) fn is_fixed_wide_ideograph(ch: char) -> bool {
             | '\u{2ceb0}'..='\u{2ebef}' | '\u{30000}'..='\u{3134f}')
 }
 
+// Hosted can batch these scalars with Han after proving the initial
+// boundary. Precomposed Hangul syllables break from one another, but
+// adjacent Jamo may still join at either end of the run. Leave Jamo,
+// combining kana marks and halfwidth forms to the grapheme writer.
+#[inline]
+pub(crate) fn is_fixed_wide_cjk(ch: char) -> bool {
+    is_fixed_wide_ideograph(ch)
+        || (CORE_HAN_HAS_FIXED_LAYOUT
+            && matches!(ch,
+                '\u{3000}'..='\u{301f}' | '\u{3041}'..='\u{3096}'
+                | '\u{309d}'..='\u{30ff}' | '\u{ac00}'..='\u{d7a3}'
+                | '\u{ff01}'..='\u{ff60}'))
+}
+
 // Keep ASCII between two-byte letters in the same single-column span.
 // Three-byte glyphs have a different width policy, so start another span.
 pub(crate) fn palette_run(input: &[u8], limit: usize) -> Option<(usize, usize, char)> {
@@ -850,6 +864,36 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn hosted_cjk_runs_match_pinned_width_and_break_rules() {
+        if !CORE_HAN_HAS_FIXED_LAYOUT {
+            return;
+        }
+        let mut scratch = [0; MAX_CLUSTER_BYTES + 4];
+        let mut cache = ScalarCache::default();
+        for ch in '\u{3000}'..='\u{ff60}' {
+            if !is_fixed_wide_cjk(ch) || is_fixed_wide_ideograph(ch) {
+                continue;
+            }
+            assert_eq!(cache.natural_layout(ch), (2, false), "{ch:?}");
+            let mut bytes = [0; 4];
+            let text = ch.encode_utf8(&mut bytes);
+            // Both Hangul LV and LVT must break in either position.
+            for neighbor in ['A', '界', 'カ', '가', '각', '🙂'] {
+                assert!(extension(text, neighbor, &mut scratch).is_none(), "{ch:?}");
+                assert!(
+                    extension(neighbor.encode_utf8(&mut [0; 4]), ch, &mut scratch).is_none(),
+                    "{ch:?}"
+                );
+            }
+        }
+        for ch in [
+            '\u{3099}', '\u{309a}', 'ｶ', '\u{1100}', '\u{1161}', '\u{11a8}',
+        ] {
+            assert!(!is_fixed_wide_cjk(ch));
         }
     }
 

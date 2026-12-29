@@ -12,6 +12,9 @@ fn fixture(name: &str) -> (Vec<u8>, String) {
     let text = match name {
         "ascii_code" => "pub fn example() { value + 1 } ",
         "chinese" => "中文终端公开文本 ",
+        "chinese_punctuation" => "正在加载，请稍候。已更新（３２）项！",
+        "japanese" => "ターミナルで日本語を表示します。",
+        "korean" => "터미널에서 한글을 표시합니다. ",
         "combining" => "e\u{301} a\u{308} n\u{303} ",
         "emoji_variants" => "♥\u{fe0e} ♥\u{fe0f} ☀\u{fe0e} ☀\u{fe0f} ",
         "zwj" => "👩\u{200d}💻 👨\u{200d}👩\u{200d}👧\u{200d}👦 👍🏽 ",
@@ -49,15 +52,20 @@ fn main() {
     let smoke = std::env::args().any(|argument| argument == "--smoke");
     let samples = if smoke { 2 } else { 100 };
     println!("corpus,operation,sample,nanoseconds,thread_cpu_ns,input_bytes,expected_copy_bytes,rows,cols,retained_history_bytes");
-    for name in [
-        "ascii_code",
-        "chinese",
-        "combining",
-        "emoji_variants",
-        "zwj",
-        "flags",
-        "mixed_styles",
-    ] {
+    let corpora: &[&str] = if std::env::args().any(|argument| argument == "--cjk") {
+        &["chinese", "chinese_punctuation", "japanese", "korean"]
+    } else {
+        &[
+            "ascii_code",
+            "chinese",
+            "combining",
+            "emoji_variants",
+            "zwj",
+            "flags",
+            "mixed_styles",
+        ]
+    };
+    for &name in corpora {
         let (input, expected) = fixture(name);
         for sample in 0..samples {
             let mut terminal = Terminal::new(40, 120).unwrap();

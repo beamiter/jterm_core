@@ -1374,6 +1374,51 @@ fn direct_han_prefix_matches_scalar_recovery_at_every_split() {
 }
 
 #[test]
+fn hosted_cjk_runs_keep_combining_marks_jamo_and_command_offsets_at_every_cut() {
+    if graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        let mut witness = batch_terminal(3, 20, true, 16);
+        let tail = "カナ、３𠀀한가";
+        assert_eq!(
+            witness.try_print_following_cjk('あ', &format!("{tail}\u{11a8}次"), 3, None),
+            tail.len()
+        );
+    }
+    let stream = concat!(
+        "\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C;id=one;cmdline_url=run\x07",
+        "\x1b[4;58;5;33m進捗（３２％）、ターミナル한글𠀀。\r\n\x1b]133;D;0;id=one\x07",
+        "カナにか\u{3099}は\u{309a}！\x1b[b\r\n",
+        "\u{1100}가각한글가\u{1161}\u{11a8}終𠀀。\u{fe00}\x1b[6n\r\n",
+        "\u{600}カナ　ｶﾞかな\x1b[4h表示\x1b[4l漢字한국어\x1b[0m\x1b[6n"
+    )
+    .as_bytes();
+    let now = Instant::now();
+    for split in 0..=stream.len() {
+        let setup = || {
+            let mut terminal = batch_terminal(3, 13, true, 16);
+            terminal.observe_command_blocks();
+            terminal
+        };
+        let (mut fast, mut scalar) = (setup(), setup());
+        scalar.vt.parser.set_ascii_batching(false);
+        for part in [&stream[..split], &stream[split..]] {
+            let expected = ordinary_feed(&mut scalar, part, now);
+            assert_eq!(
+                fast.feed_at(part, now).unwrap(),
+                expected.bytes,
+                "split {split}"
+            );
+            assert_batch_state(&fast, &scalar);
+        }
+        let a = &fast.completed_command_blocks().unwrap()[0];
+        let b = &scalar.completed_command_blocks().unwrap()[0];
+        assert!(a.output.is_ok());
+        assert_eq!(a.output, b.output);
+        assert_eq!(a.output_source, b.output_source);
+        assert_eq!(a.output_annotations, b.output_annotations);
+    }
+}
+
+#[test]
 fn text_and_line_end_batching_matches_ordinary_dispatch_at_every_split() {
     let mut stream = concat!(
         "\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n\x1b]133;C;id=one;cmdline_url=cmd\x07",

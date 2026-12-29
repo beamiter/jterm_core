@@ -5678,7 +5678,7 @@ impl Terminal {
     }
 
     #[inline(never)]
-    fn try_print_following_ideographs(
+    fn try_print_following_cjk(
         &mut self,
         first: char,
         rest: &str,
@@ -5702,7 +5702,7 @@ impl Terminal {
         // The number of columns is fixed, the source byte stride is not.
         let mut consumed = 0;
         for (slot, ch) in glyphs[1..room.min(43)].iter_mut().zip(rest.chars()) {
-            if !graphemes::is_fixed_wide_ideograph(ch) {
+            if !graphemes::is_fixed_wide_cjk(ch) {
                 break;
             }
             *slot = ch;
@@ -6267,8 +6267,7 @@ impl Terminal {
         if screen.cursor_col + 2 + len >= limit {
             return 0;
         }
-        let stable = (graphemes::is_fixed_wide_ideograph(ch)
-            || graphemes::is_fixed_wide_emoticon(ch))
+        let stable = (graphemes::is_fixed_wide_cjk(ch) || graphemes::is_fixed_wide_emoticon(ch))
             || self.graphemes.as_mut().is_some_and(|input| {
                 input.cache.scalars.natural_layout(ch) == (2, false)
                     && input
@@ -6425,18 +6424,17 @@ impl Terminal {
                     matches!(next, Some(0xc3..=0xd9))
                         || (mixed_ascii && matches!(next, Some(b' '..=b'~')))
                 };
-                let fixed_width = if graphemes::is_fixed_wide_ideograph(ch)
-                    || graphemes::is_fixed_wide_emoticon(ch)
-                {
-                    2
-                } else if width == 2
-                    && (preceding_fixed_width == 1 || following_narrow())
-                    && graphemes::is_fixed_narrow(ch)
-                {
-                    1
-                } else {
-                    0
-                };
+                let fixed_width =
+                    if graphemes::is_fixed_wide_cjk(ch) || graphemes::is_fixed_wide_emoticon(ch) {
+                        2
+                    } else if width == 2
+                        && (preceding_fixed_width == 1 || following_narrow())
+                        && graphemes::is_fixed_narrow(ch)
+                    {
+                        1
+                    } else {
+                        0
+                    };
                 let same_run = fixed_width != 0 && preceding_fixed_width == fixed_width;
                 // A single ASCII grapheme also breaks before the admitted fixed-width scalars.
                 let fixed_boundary = fixed_width != 0
@@ -6460,12 +6458,9 @@ impl Terminal {
                             source_base,
                             mixed_ascii,
                         ),
-                        (2, Some(0xe3..=0xe9 | 0xf0)) => self.try_print_following_ideographs(
-                            ch,
-                            &text[at..],
-                            offset + at,
-                            source_base,
-                        ),
+                        (2, Some(0xe3..=0xed | 0xef..=0xf0)) => {
+                            self.try_print_following_cjk(ch, &text[at..], offset + at, source_base)
+                        }
                         _ => 0,
                     }
                 } else {

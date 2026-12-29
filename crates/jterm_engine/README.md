@@ -226,9 +226,17 @@ rendition changes in one pass. A second complete edit closes a fitting
 ASCII run. After CRLF, consecutive printable ASCII rows of at least
 32 columns with complete CRLF endings can share one dispatch up to the
 bottom margin. The grid still updates each row and keeps its damage and
-drawn-space metadata. Mixed Han runs use each scalar's UTF-8 length for
-command observer offsets. Incomplete input and active line capture retain
-the ordinary event path where required. See the
+drawn-space metadata.
+
+Hosted batches Han, hiragana, katakana, precomposed Hangul syllables and
+common fullwidth punctuation in the same two-column run. The writer checks
+the initial grapheme boundary and leaves the last cell open for a combining
+mark or Hangul jamo in the next read. Command observers keep the UTF-8 byte
+offset of each scalar. Run `cargo run --release --locked --example
+unicode_operation_baseline -- --cjk` to measure cold and warm feeds,
+frame capture and exact copy on four Chinese, Japanese and Korean samples.
+Incomplete input and active line capture retain the ordinary event path
+where required. See the
 [Hosted and native measurements](../../docs/benchmarks/native-and-hosted-redraw-20261217/README.md)
 and the [ordinary native feed and erase results](../../docs/benchmarks/native-print-and-erase-20261217/README.md).
 
