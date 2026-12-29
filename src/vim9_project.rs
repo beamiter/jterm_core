@@ -115,6 +115,44 @@ fn filename_bonus(query: &str) -> impl Fn(&OsStr) -> FilenameBonus + '_ {
     }
 }
 
+// Repeated basenames can belong to entirely different display paths.
+// Reuse the classification only within this query, independently of
+// path scoring. ASCII queries already have a cheap byte-only filter.
+fn project_filename_bonuses<'a>(query: &'a str) -> impl FnMut(&'a OsStr) -> FilenameBonus + 'a {
+    const SLOTS: usize = 16;
+    let classify = filename_bonus(query);
+    let unicode = !query.is_ascii();
+    let mut recent: [Option<(&OsStr, FilenameBonus)>; SLOTS] = [None; SLOTS];
+    let mut misses = 0;
+    move |name| {
+        // Avoid probing on mostly distinct names, very long components
+        // and names that only need a length or equality check.
+        if !unicode || misses >= 2 * SLOTS || name.len() <= query.len() || name.len() > 128 {
+            return classify(name);
+        }
+        // Mix the two middle bytes and the last. The name is longer than
+        // a non-ASCII query, so it has at least three bytes. Compare the
+        // entire native name, including bytes that are invalid UTF-8.
+        let bytes = name.as_encoded_bytes();
+        let len = bytes.len();
+        let slot = (len
+            + usize::from(bytes[len / 2 - 1])
+            + usize::from(bytes[len / 2])
+            + usize::from(bytes[len - 1]))
+            % SLOTS;
+        if let Some((key, bonus)) = recent[slot] {
+            if key == name {
+                misses = 0;
+                return bonus;
+            }
+        }
+        misses += 1;
+        let bonus = classify(name);
+        recent[slot] = Some((name, bonus));
+        bonus
+    }
+}
+
 impl Vim9ProjectSnapshot {
     /// Case-insensitive fuzzy ranking with a filename bonus and deterministic
     /// ties. Both input and output are bounded; this never touches the disk.
@@ -133,7 +171,7 @@ impl Vim9ProjectSnapshot {
         let scorer = PickerQuery::ignore_case(query);
         let mut ceiling = scorer.project_ceilings();
         let mut project_score = scorer.project_scores();
-        let bonus_for = filename_bonus(query);
+        let mut bonus_for = project_filename_bonuses(query);
         // A single path component cannot match a directory separator.
         let path_only = query.contains(std::path::MAIN_SEPARATOR);
         type Hit<'a> = (&'a Vim9ProjectFile, FilenameBonus, i64);
@@ -165,7 +203,7 @@ impl Vim9ProjectSnapshot {
             } else {
                 FilenameBonus::None
             };
-            let bonus = || bonus_for(file.filename());
+            let mut bonus = || bonus_for(file.filename());
             let checked = match minimum {
                 FilenameBonus::Exact => {
                     if !file.filename().eq_ignore_ascii_case(OsStr::new(query)) {
@@ -665,6 +703,44 @@ mod tests {
     }
 
     #[test]
+    fn project_filename_bonuses_verify_collisions_and_keep_scoring_after_misses() {
+        // Equal lengths, middle bytes and endings, but different matches.
+        let mut names = ["表A.md", "门A.md", "表A.md", "表A.md", "表a"]
+            .map(String::from)
+            .to_vec();
+        names.extend([127, 128, 129].map(|n| format!("表{}A", "x".repeat(n - 4))));
+        names.extend((0..40).map(|i| format!("表{i:02}A.md")));
+        for query in ["表a", "门A", "表", "A.md"] {
+            let mut bonus = project_filename_bonuses(query);
+            for name in names.iter().chain(names.iter().rev()) {
+                let name = OsStr::new(name);
+                assert_eq!(bonus(name), filename_bonus(query)(name), "{query} {name:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn repeated_unicode_filenames_rank_by_their_own_display_paths() {
+        let files = [
+            ("dir/表A.md", "longer/表a"),
+            ("lib/表A.md", "other/表a"),
+            ("lib/门A.md", "表a"),
+            ("src/表A.md", "x/表a"),
+            ("test/表A.md", "no match"),
+        ]
+        .map(|(path, display)| Vim9ProjectFile {
+            path: path.into(),
+            relative: display.into(),
+        });
+        let snapshot = Vim9ProjectSnapshot {
+            files: Arc::new(files.to_vec()),
+            ..Default::default()
+        };
+        assert_eq!(snapshot.matches("表a", 1), [files[3].clone()]);
+        assert!(snapshot.matches("门a", 1).is_empty());
+    }
+
+    #[test]
     fn filename_bonus_uses_path_components_even_when_display_text_differs() {
         for path in [
             "",
@@ -704,6 +780,11 @@ mod tests {
         }
         assert_eq!(ascii(OsStr::new("M-é-d")), FilenameBonus::Subsequence);
 
+        let mut cached = project_filename_bonuses("éR");
+        for name in [b"_\xc3\xa9R".as_slice(), b"\xff\xc3\xa9R", b"_\xc3\xa9R"] {
+            let name = OsStr::from_bytes(name);
+            assert_eq!(cached(name), filename_bonus("éR")(name));
+        }
         let unicode = filename_bonus("éR");
         for name in [b"\xff\xc3\xa9R".as_slice(), b"\xc3\xa9R\xff"] {
             assert_eq!(unicode(OsStr::from_bytes(name)), FilenameBonus::None);

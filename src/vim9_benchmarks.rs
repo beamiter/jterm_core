@@ -239,6 +239,27 @@ fn repeated_suffix_project_picker() {
 }
 
 #[test]
+#[ignore = "20,000-file Quick Open CPU measurement with varying basename reuse"]
+fn varying_basename_project_picker() {
+    for count in [1, 8, 32, 20_000] {
+        let files = (0..20_000)
+            .map(|index| {
+                let relative = format!(
+                    "工作区/模块_{index:05}/资料/数据_{:05}_报表.rs",
+                    index % count
+                );
+                Vim9ProjectFile {
+                    path: Path::new("/project").join(&relative),
+                    relative,
+                }
+            })
+            .collect();
+        println!("basenames={count}");
+        measure_picker(files, &["数据表", "模块_", "表.RS", "数据工", "rs"]);
+    }
+}
+
+#[test]
 #[ignore = "20,000-file multilingual Quick Open CPU measurement"]
 fn multilingual_project_picker() {
     let files = multilingual_files(|index| format!("工作区/模块_{index:05}"));
