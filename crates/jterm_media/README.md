@@ -167,6 +167,25 @@ cargo run --locked --release --example gif_disposal -- encode background patches
 cargo run --locked --release --example gif_disposal -- measure patches.gif
 ```
 
+Use `time` for a timed run. It checks that a budget one byte short fails,
+decodes once at the exact budget, hashes the RGBA pixels and frame delays,
+and samples peak RSS. After releasing this warm-up, it reports the mean
+thread CPU and wall times in milliseconds for two in-memory decodes,
+including the cost of releasing each result. The original `measure`
+command hashes only RGBA pixels. Compare hashes using the same command
+and Rust toolchain.
+
+On Linux the CPU column uses `/proc/thread-self/schedstat`, which updates
+at scheduler granularity. It can differ from `CLOCK_THREAD_CPUTIME_ID`.
+The column is empty if the counter is unavailable or does not advance.
+For comparisons, reuse the encoded file and alternate the two release
+binaries in fresh processes on the same CPU.
+
+```sh
+cargo run --locked --release --example gif_disposal -- encode wide-inset wide.gif
+cargo run --locked --release --example gif_disposal -- time wide.gif
+```
+
 PNG stills and APNG frames accept eight- and 16-bit channels after palette
 and grayscale expansion, including interlaced patches. Indexed PNG and
 APNG inputs expand palette entries directly to RGBA, using opaque alpha

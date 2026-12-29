@@ -1,9 +1,11 @@
-//! Encode moving interlaced patches once, then measure a single decode
+//! Encode moving interlaced patches once, then measure or time decoding
 //! in a fresh process so the encoder does not affect peak RSS.
 use gif::{DisposalMethod, Encoder, Frame};
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
+    hint::black_box,
+    time::Instant,
 };
 
 const WIDTH: u16 = 1024;
@@ -64,14 +66,32 @@ fn encode(mode: &str, path: &str) {
     }
 }
 
-fn measure(path: &str) {
+fn thread_cpu_ns() -> Option<u64> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    fs::read_to_string("/proc/thread-self/schedstat")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+fn measure(path: &str, timed: bool) {
     let bytes = fs::read(path).unwrap();
+    if timed {
+        assert!(jterm_media::decode(&bytes, BUDGET - 1).is_none());
+    }
     let raster = jterm_media::decode(&bytes, BUDGET).unwrap();
     assert_eq!(raster.frame_count(), FRAMES as usize);
     assert_eq!(raster.retained_bytes(), BUDGET);
     let mut hash = DefaultHasher::new();
-    for (rgba, _) in raster.frames() {
+    for (rgba, delay) in raster.frames() {
         rgba.hash(&mut hash);
+        if timed {
+            delay.hash(&mut hash);
+        }
     }
     let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
     let peak = status
@@ -79,8 +99,32 @@ fn measure(path: &str) {
         .find_map(|line| line.strip_prefix("VmHWM:"))
         .and_then(|value| value.split_whitespace().next())
         .unwrap_or_default();
-    println!("compressed_bytes,retained_bytes,peak_rss_kib,rgba_hash");
-    println!("{},{BUDGET},{peak},{:016x}", bytes.len(), hash.finish());
+    if !timed {
+        println!("compressed_bytes,retained_bytes,peak_rss_kib,rgba_hash");
+        println!("{},{BUDGET},{peak},{:016x}", bytes.len(), hash.finish());
+        return;
+    }
+
+    // Exclude the budget check, warm-up, hashing and RSS sample.
+    drop(raster);
+    const ITERATIONS: u32 = 2;
+    let cpu_start = thread_cpu_ns();
+    let start = Instant::now();
+    for _ in 0..ITERATIONS {
+        drop(black_box(jterm_media::decode(&bytes, BUDGET).unwrap()));
+    }
+    let wall = start.elapsed().as_secs_f64() * 1000.0 / f64::from(ITERATIONS);
+    let cpu = thread_cpu_ns()
+        .and_then(|end| end.checked_sub(cpu_start?))
+        .filter(|&ns| ns != 0)
+        .map(|ns| format!("{:.6}", ns as f64 / 1e6 / f64::from(ITERATIONS)))
+        .unwrap_or_default();
+    println!("compressed_bytes,retained_bytes,peak_rss_kib,iterations,mean_thread_cpu_ms,mean_wall_ms,rgba_delay_hash");
+    println!(
+        "{},{BUDGET},{peak},{ITERATIONS},{cpu},{wall:.6},{:016x}",
+        bytes.len(),
+        hash.finish()
+    );
 }
 
 fn main() {
@@ -110,10 +154,10 @@ fn main() {
         {
             encode(mode, path)
         }
-        [cmd, path] if cmd == "measure" => measure(path),
+        [cmd, path] if cmd == "measure" || cmd == "time" => measure(path, cmd == "time"),
         _ => {
             eprintln!(
-                "Usage: gif_disposal encode background|keep|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE"
+                "Usage: gif_disposal encode background|keep|bands|restore|half|sprite|after|lines|sparse-half|inset|half-width|quarter|strip|wide-inset|wide-clipped|wide-half-width FILE\n       gif_disposal measure FILE\n       gif_disposal time FILE"
             );
             std::process::exit(2);
         }
