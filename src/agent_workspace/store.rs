@@ -1582,19 +1582,23 @@ mod tests {
     fn chat_window_benchmark() {
         use std::time::Instant;
         let (mut s, paths) = store();
-        for (count, width, body, escaped_tail) in [
-            (2, 32, None, 0),
-            (100, 32, None, 0),
-            (100, 8192, None, 0),
-            (100, 8192, None, 1),
-            // Eleven messages fit the mixed encoder's one-eighth rule.
-            // A twelfth switches the same window back to ordinary Serde.
-            (100, 8192, None, 11),
-            (100, 8192, None, 12),
-            (100, 8190, Some("中".repeat(2730)), 0),
-            (2048, 32, None, 0),
-            (10_000, 32, None, 0),
-            (100_000, 32, None, 0),
+        for (count, width, body, escaped_tail, suffix) in [
+            (2, 32, None, 0, ""),
+            (100, 32, None, 0, ""),
+            (100, 8192, None, 0, ""),
+            (100, 8192, None, 1, "\n"),
+            (100, 8192, None, 11, "\n"),
+            (100, 8192, None, 12, "\n"),
+            (100, 8192, None, 100, "\n"),
+            (100, 8192, None, 100, "\r\n"),
+            // Tabs still leave entire messages in the Serde envelope.
+            // Eleven fit the one-eighth rule, a twelfth triggers fallback.
+            (100, 8192, None, 11, "\t"),
+            (100, 8192, None, 12, "\t"),
+            (100, 8190, Some("中".repeat(2730)), 0, ""),
+            (2048, 32, None, 0, ""),
+            (10_000, 32, None, 0, ""),
+            (100_000, 32, None, 0, ""),
         ] {
             let id = create(&mut s).row.id;
             // Include the real indexes and triggers, but time only the
@@ -1605,9 +1609,9 @@ mod tests {
                  )
                  INSERT INTO messages(conversation_id,role,body)
                  SELECT ?1,CASE i%2 WHEN 1 THEN 'user' ELSE 'assistant' END,
-                        CASE WHEN i > ?2 - ?5 THEN substr(printf('%0*d',?3,i),1,?3-1) || char(10)
+                        CASE WHEN i > ?2 - ?5 THEN substr(printf('%0*d',?3,i),1,?3-length(?6)) || ?6
                              ELSE coalesce(?4,printf('%0*d',?3,i)) END FROM n ORDER BY i",
-                params![id.0, count, width, body, escaped_tail],
+                params![id.0, count, width, body, escaped_tail, suffix],
             )
             .unwrap();
             let initial = s.load(&id).unwrap();
@@ -1618,8 +1622,8 @@ mod tests {
                 let index = count as usize - offset;
                 let mut expected = body.clone().unwrap_or_else(|| format!("{index:0width$}"));
                 if offset < escaped_tail {
-                    expected.pop();
-                    expected.push('\n');
+                    expected.truncate(width - suffix.len());
+                    expected.push_str(suffix);
                 }
                 assert_eq!(turn.text, expected);
             }
@@ -1670,7 +1674,7 @@ mod tests {
             }
             drafts.sort_unstable();
             println!(
-                "messages={count} bytes_each={width} escaped_tail={escaped_tail} load={:?} save={:?} draft={:?}",
+                "messages={count} bytes_each={width} escaped_tail={escaped_tail} suffix={suffix:?} load={:?} save={:?} draft={:?}",
                 loads[7], saves[7], drafts[7]
             );
         }

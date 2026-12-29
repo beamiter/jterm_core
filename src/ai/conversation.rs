@@ -361,23 +361,28 @@ impl ConversationSnapshot {
         }
     }
 
-    // For a large validated chat, let Serde write every field except the
-    // unescaped text bytes. Turning an entire message into one string
-    // fragment avoids the encoder's per-byte escape table lookup.
+    // For a large validated chat, copy plain message bodies in one piece
+    // and escape a single trailing line ending. Serde encodes everything
+    // else, including messages with embedded controls, quotes or backslashes.
     fn plain_chat_json(&mut self) -> Option<String> {
         let chat = &mut self.chats[0];
         let mut bytes = chat.turn_text_bytes();
         let mut extra = chat.context_bytes() + chat.draft_bytes();
-        // Leave escaped messages in the envelope with the context and
-        // draft. All three can expand sixfold, so bound their combined cost.
+        // Messages left in the envelope, context and draft can expand
+        // sixfold through JSON escaping. Bound their combined cost.
         let worth_copying = |bytes: usize, extra: usize| bytes >= 8 * 1024 && extra <= bytes / 8;
         if !worth_copying(bytes, extra) {
             return None;
         }
         let mut plain = [false; MAX_PERSISTED_TURNS];
+        let mut escape_bytes = 0;
         for (turn, slot) in chat.turns.iter().zip(&mut plain) {
-            *slot = plain_json_text(&turn.text);
-            if !*slot {
+            let (body, _) = split_json_line_ending(&turn.text);
+            *slot = plain_json_text(body);
+            if *slot {
+                // Each LF or CR byte becomes two bytes in compact JSON.
+                escape_bytes += turn.text.len() - body.len();
+            } else {
                 bytes -= turn.text.len();
                 extra += turn.text.len();
                 if !worth_copying(bytes, extra) {
@@ -394,7 +399,7 @@ impl ConversationSnapshot {
             .collect();
         let encoded = serde_json::to_string(self)
             .ok()
-            .and_then(|envelope| fill_turn_text(&envelope, &texts, bytes));
+            .and_then(|envelope| fill_turn_text(&envelope, &texts, bytes + escape_bytes));
         // Restore the private snapshot even on failure so the ordinary
         // serializer and overflow compaction see it intact.
         for (turn, text) in self.chats[0].turns.iter_mut().zip(texts) {
@@ -1431,6 +1436,18 @@ where
     }
 }
 
+// Return the body and the JSON escape for one trailing LF or CRLF.
+// The body must still pass the complete JSON text check.
+fn split_json_line_ending(text: &str) -> (&str, &'static str) {
+    match text.strip_suffix('\n') {
+        Some(line) => match line.strip_suffix('\r') {
+            Some(body) => (body, r"\r\n"),
+            None => (line, r"\n"),
+        },
+        None => (text, ""),
+    }
+}
+
 // JSON strings must escape ASCII controls, quotes and backslashes.
 // Test whole blocks without a branch per byte, including non-ASCII text.
 fn plain_json_text(text: &str) -> bool {
@@ -1460,11 +1477,13 @@ fn fill_turn_text(envelope: &str, texts: &[Option<String>], bytes: usize) -> Opt
             return None;
         }
         if let Some(text) = text {
-            encoded.push_str(text);
+            let (body, ending) = split_json_line_ending(text);
+            encoded.push_str(body);
+            encoded.push_str(ending);
         }
         encoded.push_str(tail);
     }
-    parts.next().is_none().then_some(encoded)
+    (parts.next().is_none() && encoded.len() == len).then_some(encoded)
 }
 
 fn completed_history(history: Cow<'_, [Turn]>) -> (Vec<Turn>, bool) {
@@ -2214,6 +2233,51 @@ mod tests {
         }
         chat.turns[3].text.clear();
         assert!(ConversationSnapshot::chat_json(chat).is_none());
+    }
+
+    #[test]
+    fn single_chat_line_endings_match_serde_without_normalizing_text() {
+        for (suffix, eligible) in [
+            ("\n", true),
+            ("\r\n", true),
+            ("\r", false),
+            ("\n\n", false),
+            ("\r\r\n", false),
+            ("\nmore\r\n", false),
+            ("\t\n", false),
+            ("\\\n", false),
+            ("\"\r\n", false),
+            ("\0\r\n", false),
+        ] {
+            let turns = [
+                turn(Role::User, format!("{}{suffix}", "中".repeat(2731))),
+                turn(Role::Assistant, format!("{}{suffix}", "💬".repeat(2048))),
+                turn(Role::User, "tiny\n"),
+                turn(Role::Assistant, "small\r\n"),
+            ];
+            let chat = ChatSnapshot::from_completed_history(
+                1,
+                "line endings",
+                false,
+                &turns,
+                None,
+                "draft\r\n",
+            );
+            let mut expected = ConversationSnapshot::from_chats(1, vec![chat.clone()]).unwrap();
+            let json = expected.to_json().unwrap();
+            assert_eq!(
+                expected.plain_chat_json(),
+                eligible.then(|| json.clone()),
+                "{suffix:?}"
+            );
+            assert_eq!(expected.turns(), turns);
+            let encoded = ConversationSnapshot::chat_json(chat).unwrap();
+            assert_eq!(encoded, json);
+            assert_eq!(
+                ConversationSnapshot::from_json(&encoded).unwrap().turns(),
+                turns
+            );
+        }
     }
 
     #[test]
