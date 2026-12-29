@@ -177,6 +177,19 @@ and preserves the floating-point operation order of `image::Pixel::blend`.
 Use `over` in the example below for the large patch or `dense` for 64
 full 512 × 256 frames with varying alpha. Both retain 32 MiB.
 
+For a full `Over` frame with no pending clear, the decoder compares
+adjacent foreground and background rows before compositing. When both
+match byte for byte, it blends the first row once and copies the result
+to the rest of the run. The comparison includes RGB under zero alpha.
+It uses no extra row buffer. Frames narrower than 16 pixels keep a
+single pass over the pixels.
+
+The `dense` fixture repeats a row with varying alpha throughout each frame.
+Use `strips` to change rows every eight lines, `varied` to change every
+line or `opaque` for repeated rows with full alpha. In `backdrop`, each
+temporary foreground repeats a row over a background that changes every
+line. These fixtures use the same dimensions and budget as `dense`.
+
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.
 

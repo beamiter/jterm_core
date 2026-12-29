@@ -266,9 +266,37 @@ fn read_patch(
     reader.next_interlaced_row().ok()?.is_none().then_some(())
 }
 
-// Composite a full Over frame in place. Read the retained canvas (or
-// transparent black) only where a pixel isn't opaque.
-fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>) {
+// Compare both inputs before replacing the foreground in place. A repeated
+// scanline can still produce different pixels over a changing background.
+fn over_canvas(pixels: &mut [u8], previous: Option<&[u8]>, width: u32) {
+    // On narrow images per-row comparisons can cost more than a single
+    // pass over the frame. Keep rows shorter than 64 bytes together.
+    if width < 16 {
+        return over_pixels(pixels, previous);
+    }
+    let stride = width as usize * 4;
+    let mut start = 0;
+    while start < pixels.len() {
+        let row = start..start + stride;
+        let mut end = row.end;
+        while end < pixels.len()
+            && pixels[row.clone()] == pixels[end..end + stride]
+            && previous.is_none_or(|bg| bg[row.clone()] == bg[end..end + stride])
+        {
+            end += stride;
+        }
+        over_pixels(
+            &mut pixels[row.clone()],
+            previous.map(|bg| &bg[row.clone()]),
+        );
+        for offset in (row.end..end).step_by(stride) {
+            pixels.copy_within(row.clone(), offset);
+        }
+        start = end;
+    }
+}
+
+fn over_pixels(pixels: &mut [u8], previous: Option<&[u8]>) {
     let previous = previous.map(|rgba| rgba.as_chunks::<4>().0);
     for (index, front) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
         if front[3] != 255 {
@@ -352,7 +380,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
         let pixels = if full && (frame.blend_op == BlendOp::Source || !needs_clear) {
             let mut pixels = read_pixels(&mut reader)?;
             if frame.blend_op == BlendOp::Over {
-                over_canvas(&mut pixels, base.map(|(i, _)| frames[i].0.as_slice()));
+                over_canvas(&mut pixels, base.map(|(i, _)| frames[i].0.as_slice()), w);
             }
             pixels
         } else {
@@ -396,8 +424,44 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
 
 #[cfg(test)]
 mod tests {
-    use super::over;
+    use super::{over, over_canvas};
     use image::{Pixel, Rgba};
+
+    #[test]
+    fn repeated_rows_require_matching_foreground_and_background() {
+        // Run boundaries differ in the two inputs. Change only the last
+        // pixel, including hidden RGB revealed by a transparent foreground.
+        for width in [1, 7, 8, 15, 16, 17, 63, 257] {
+            let mut front = Vec::new();
+            let mut back = Vec::new();
+            let mut expected = Vec::new();
+            for (fg, bg) in [(0, 0), (0, 0), (0, 1), (1, 1), (1, 1), (0, 1), (0, 0)] {
+                for x in 0..width {
+                    let (ink, paper) = if x + 1 == width {
+                        ([21, 50, 80, fg * 255], [33, bg, 247, 0])
+                    } else {
+                        ([x as u8, 32, 6, 123], [77, 93, 147, 8])
+                    };
+                    front.extend(ink);
+                    back.extend(paper);
+                    let mut pixel = Rgba(paper);
+                    pixel.blend(&Rgba(ink));
+                    expected.extend(pixel.0);
+                }
+            }
+            let mut pixels = front.clone();
+            over_canvas(&mut pixels, Some(&back), width);
+            assert_eq!(pixels, expected, "width {width}");
+            let blank: Vec<_> = front
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|&px| over([0; 4], px))
+                .collect();
+            over_canvas(&mut front, None, width);
+            assert_eq!(front, blank, "blank at width {width}");
+        }
+    }
 
     #[test]
     fn over_matches_image_for_every_pair_of_alpha_bytes() {

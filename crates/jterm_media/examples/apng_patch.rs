@@ -10,7 +10,7 @@ const SIDE: u32 = 2048;
 const BUDGET: usize = (SIDE * SIDE * 4 * 2) as usize;
 
 fn usage() -> ! {
-    eprintln!("Usage: apng_patch encode source|over|dense|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
+    eprintln!("Usage: apng_patch encode source|over|dense|strips|varied|backdrop|opaque|blank|restore|tiny|slice|sprite|bands rgba8|ga16|rgba16 FILE\n       apng_patch measure FILE");
     std::process::exit(2);
 }
 
@@ -20,7 +20,7 @@ fn encode(mode: &str, format: &str, path: &str) {
 
     let (width, height, count) = match mode {
         "source" | "over" => (SIDE, SIDE, 2),
-        "dense" => (512, 256, 64),
+        "dense" | "strips" | "varied" | "backdrop" | "opaque" => (512, 256, 64),
         "blank" | "restore" | "tiny" | "slice" | "sprite" | "bands" => (1024, 512, 16),
         _ => usage(),
     };
@@ -45,7 +45,8 @@ fn encode(mode: &str, format: &str, path: &str) {
             (_, 0) => ((0, 0, width, height), Source, None),
             ("source", _) => ((2, 2, SIDE - 4, SIDE - 4), Source, Background),
             ("over", _) => ((2, 2, SIDE - 4, SIDE - 4), Over, Background),
-            ("dense", _) => ((0, 0, width, height), Over, None),
+            ("backdrop", _) => ((0, 0, width, height), Over, Previous),
+            ("dense" | "strips" | "varied" | "opaque", _) => ((0, 0, width, height), Over, None),
             ("restore", 1) => ((0, 4, width, height - 8), Source, Background),
             ("slice", _) => ((n * 89 % (width - 8), 0, 8, height), Over, Background),
             _ => {
@@ -70,7 +71,22 @@ fn encode(mode: &str, format: &str, path: &str) {
         let row: Vec<_> = (0..stride)
             .map(|i| (31 * i + 7 * n as usize) as u8)
             .collect();
-        writer.write_image_data(&row.repeat(h as usize)).unwrap();
+        let mut data = row.repeat(h as usize);
+        let pixel_bytes = stride / w as usize;
+        for (y, row) in data.chunks_exact_mut(stride).enumerate() {
+            match mode {
+                "strips" => row.rotate_left(y / 8 * pixel_bytes),
+                "varied" => row.rotate_left(y * pixel_bytes),
+                "backdrop" if n == 0 => row.rotate_left(y * pixel_bytes),
+                "opaque" => {
+                    for pixel in row.chunks_exact_mut(pixel_bytes) {
+                        pixel[pixel_bytes - depth as usize / 8..].fill(255);
+                    }
+                }
+                _ => {}
+            }
+        }
+        writer.write_image_data(&data).unwrap();
     }
     writer.finish().unwrap();
 }
