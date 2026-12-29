@@ -4946,7 +4946,11 @@ impl Terminal {
                                 return consumed + extra;
                             }
                         }
-                        if unobserved
+                        // A template line maps Han byte offsets to columns
+                        // from the text span following the SGR. Keep that
+                        // span separate when learning a row for replay.
+                        if LINE_END
+                            && unobserved
                             && matches!(input.get(consumed), Some(0xe3..=0xed | 0xef..=0xf0))
                         {
                             if let Some(extra) = self.try_print_styled_wide(&input[consumed..]) {
