@@ -49,10 +49,6 @@ pub(super) unsafe fn collect(text: &[u8]) -> [u64; super::BYTE_WORDS] {
         let mut bits = _mm256_loadu_si256(slots.as_ptr().cast());
         let mut seen = [0; super::BYTE_WORDS];
         for word in seen.iter_mut().rev() {
-            // Every uppercase ASCII letter has bit 6 set and bit 5
-            // clear. Their column masks may overestimate possible pairs.
-            // Keep the proof only when every such pair is constant, and
-            // no pair can start in the last column of a soft wrap.
             let upper = _mm256_movemask_epi8(bits) as u32;
             bits = _mm256_add_epi8(bits, bits);
             let lower = _mm256_movemask_epi8(bits) as u32;
