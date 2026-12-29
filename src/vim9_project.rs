@@ -105,7 +105,7 @@ fn filename_bonus(query: &str) -> impl Fn(&OsStr) -> FilenameBonus + '_ {
                 spare -= skip;
                 bytes = &bytes[skip + 1..];
                 true
-            }) && name.to_str().is_some()
+            }) && (name.as_encoded_bytes().is_ascii() || name.to_str().is_some())
         };
         if matched {
             FilenameBonus::Subsequence
@@ -697,6 +697,12 @@ mod tests {
     #[test]
     fn undecodable_basename_gets_no_bonus_but_parent_bytes_do_not_matter() {
         use std::os::unix::ffi::OsStrExt;
+
+        let ascii = filename_bonus("md");
+        for name in [b"\xffm-d".as_slice(), b"m\xffd", b"m-d\xff"] {
+            assert_eq!(ascii(OsStr::from_bytes(name)), FilenameBonus::None);
+        }
+        assert_eq!(ascii(OsStr::new("M-é-d")), FilenameBonus::Subsequence);
 
         let unicode = filename_bonus("éR");
         for name in [b"\xff\xc3\xa9R".as_slice(), b"\xc3\xa9R\xff"] {

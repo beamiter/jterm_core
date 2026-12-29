@@ -234,7 +234,7 @@ fn repeated_suffix_project_picker() {
             })
             .collect();
         println!("predecessors={count}");
-        measure_picker(files, &["文.RS"]);
+        measure_picker(files, &["文.RS", "文r"]);
     }
 }
 

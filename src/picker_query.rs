@@ -184,7 +184,12 @@ impl<'a> PickerQuery<'a> {
         const SLOTS: usize = 16;
         let mut recent: [Option<(&str, Option<i64>)>; SLOTS] = [None; SLOTS];
         let mut misses = 0;
-        let indexed_utf8 = matches!(&self.matrix, MatrixScoring::Indexed(index) if index.len != self.pattern.len());
+        // The pair and indexed scorers both trim to the same boundary.
+        // Keep ASCII-only queries on their existing byte scan.
+        let cache_utf8 = matches!(
+            &self.matrix,
+            MatrixScoring::Pair | MatrixScoring::Indexed(_)
+        ) && !self.pattern.is_ascii();
         let first = self.pattern.chars().next().unwrap();
         let first_utf8 = &self.pattern.as_bytes()[..first.len_utf8()];
         let last = first_utf8.len() - 1;
@@ -192,7 +197,7 @@ impl<'a> PickerQuery<'a> {
             let score = || self.score_impl(text, i64::MIN, full);
             // Stop probing if two tables' worth of consecutive lookups
             // found no reuse. Always select the scorer by original width.
-            if !indexed_utf8 || misses >= 2 * SLOTS || text.len() >= self.columns {
+            if !cache_utf8 || misses >= 2 * SLOTS || text.len() >= self.columns {
                 return score();
             }
             let start = if first.is_ascii() {
@@ -820,7 +825,7 @@ mod tests {
 
     #[test]
     fn project_suffixes_preserve_boundaries_misses_and_original_width() {
-        for query in ["数b表", "数B表", "数丐表", "数b一"] {
+        for query in ["数表", "数一", "b表", "数b表", "数B表", "数丐表", "数b一"] {
             let scorer = PickerQuery::ignore_case(query);
             let mut paths = vec![
                 "src/数b表",
@@ -860,6 +865,11 @@ mod tests {
     #[test]
     fn project_suffixes_share_unicode_predecessors_without_losing_ascii_bonuses() {
         for (pattern, suffix) in [
+            ("数表", "数-x-表"),
+            ("数户", "数-x-表"),
+            ("éA", "éa"),
+            ("a数", "A数"),
+            ("🙂🙂", "🙂.🙂"),
             ("表.rs", "表.Rs"),
             ("A数b", "A数b"),
             ("a数B", "A数B"),
