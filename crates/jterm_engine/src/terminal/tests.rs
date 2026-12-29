@@ -2371,6 +2371,46 @@ fn short_sgr_pairs_match_ordinary_pen_updates() {
 }
 
 #[test]
+fn short_sgr_indexed_colors_match_ordinary_pen_updates() {
+    let now = Instant::now();
+    for underline in [false, true] {
+        let setup = || {
+            let mut terminal = Terminal::new(3, 16).unwrap();
+            if underline {
+                terminal.enable_underline_colors();
+            }
+            terminal
+        };
+        let (mut fast, mut scalar) = (setup(), setup());
+        for plane in [38, 48, 58] {
+            for prefix in ["", "1;"] {
+                for index in [0, 1, 15, 16, 99, 127, 254, 255, 256, 999] {
+                    // An out-of-range index must leave the color intact
+                    // while still applying an explicit leading bold.
+                    let command = format!("\x1b[{prefix}{plane};5;{index:03}m");
+                    for terminal in [&mut fast, &mut scalar] {
+                        terminal.feed_at(b"\x1b[0;4;37;46;58;5;123m", now).unwrap();
+                    }
+                    assert_eq!(
+                        fast.dispatch_hosted_text(command.as_bytes(), 0, None),
+                        command.len(),
+                        "{command:?}"
+                    );
+                    ordinary_feed(&mut scalar, command.as_bytes(), now);
+                    assert_eq!(fast.vt.screen.current_fg, scalar.vt.screen.current_fg);
+                    assert_eq!(fast.vt.screen.current_bg, scalar.vt.screen.current_bg);
+                    assert_eq!(fast.vt.screen.current_flags, scalar.vt.screen.current_flags);
+                    assert_eq!(
+                        fast.underline_pen.as_ref().map(|pen| pen.current),
+                        scalar.underline_pen.as_ref().map(|pen| pen.current)
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
     let stream = b"\x1b[1\"q\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=one;command=probe\x07\
         \x1b[1;4;38;2;0;122;51;48;2;11;0;17mA\x1b[58;2;23;45;67;21mB\

@@ -2295,9 +2295,9 @@ impl Parser {
     }
 }
 
-/// Read one explicit decimal channel and consume its delimiter.
+/// Read one explicit decimal SGR field and consume its delimiter.
 #[inline(always)]
-fn parse_hosted_rgb_number<const DELIMITER: u8, const ALTERNATE: u8>(
+fn parse_short_sgr_number<const DELIMITER: u8, const ALTERNATE: u8>(
     body: &[u8],
 ) -> Option<(u16, u8, &[u8])> {
     let [first @ b'0'..=b'9', next, body @ ..] = body else {
@@ -2331,33 +2331,11 @@ fn parse_hosted_rgb_number<const DELIMITER: u8, const ALTERNATE: u8>(
 
 #[inline(always)]
 pub(crate) fn parse_hosted_rgb_channels(body: &[u8], params: &mut [u16; 5]) -> Option<usize> {
-    let (red, _, rest) = parse_hosted_rgb_number::<b';', b';'>(body)?;
-    let (green, _, rest) = parse_hosted_rgb_number::<b';', b';'>(rest)?;
-    let (blue, _, rest) = parse_hosted_rgb_number::<b'm', b'm'>(rest)?;
+    let (red, _, rest) = parse_short_sgr_number::<b';', b';'>(body)?;
+    let (green, _, rest) = parse_short_sgr_number::<b';', b';'>(rest)?;
+    let (blue, _, rest) = parse_short_sgr_number::<b'm', b'm'>(rest)?;
     params[2..].copy_from_slice(&[red, green, blue]);
     Some(body.len() - rest.len() - 1)
-}
-
-#[inline(always)]
-fn parse_hosted_rgb_foreground(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
-    let (red, _, rest) = parse_hosted_rgb_number::<b';', b';'>(body)?;
-    let (green, _, rest) = parse_hosted_rgb_number::<b';', b';'>(rest)?;
-    let (blue, delimiter, rest) = parse_hosted_rgb_number::<b'm', b';'>(rest)?;
-    let (end, count) = if delimiter == b'm' {
-        (body.len() - rest.len() - 1, 5)
-    } else {
-        // A complete paired background shares the foreground's first pass.
-        let next = rest.strip_prefix(b"48;2;")?;
-        let right = params.get_mut(5..)?.first_chunk_mut::<5>()?;
-        let end = body.len() - next.len() + parse_hosted_rgb_channels(next, right)?;
-        right[0] = 48;
-        right[1] = 2;
-        (end, 10)
-    };
-    params
-        .get_mut(..5)?
-        .copy_from_slice(&[38, 2, red, green, blue]);
-    Some((end, count))
 }
 
 #[inline(never)]
@@ -2375,56 +2353,13 @@ fn parse_short_sgr(body: &[u8], params: &mut [u16]) -> Option<(usize, usize)> {
         *second = 10 * u16::from(b - b'0') + u16::from(c - b'0');
         return Some((4, 2));
     }
-    // The explicit RGB forms allow a leading bold command before the
-    // selector. Other spellings use the ordinary field parser below.
-    let (color, bold) = match body {
-        [b'1', b';', color @ ..] => (color, 1),
-        _ => (body, 0),
-    };
-    if let [plane @ b'3'..=b'5', b'8', b';', b'2', b';', channels @ ..] = color {
-        if *plane == b'3' {
-            if let Some((end, count)) = params
-                .get_mut(bold..)
-                .and_then(|p| parse_hosted_rgb_foreground(channels, p))
-            {
-                if bold != 0 {
-                    params[0] = 1;
-                }
-                return Some((end + 5 + 2 * bold, count + bold));
-            }
-        } else if let Some(rgb) = params
-            .get_mut(bold..)
-            .and_then(<[u16]>::first_chunk_mut::<5>)
-        {
-            if let Some(end) = parse_hosted_rgb_channels(channels, rgb) {
-                rgb[0] = u16::from(plane - b'0') * 10 + 8;
-                rgb[1] = 2;
-                if bold != 0 {
-                    params[0] = 1;
-                }
-                return Some((end + 5 + 2 * bold, 5 + bold));
-            }
-        }
-    }
     let mut rest = body;
     for (index, param) in params.iter_mut().enumerate() {
-        let [first @ b'0'..=b'9', after @ ..] = rest else {
-            return None;
-        };
-        let mut value = u16::from(*first - b'0');
-        rest = after;
-        for _ in 0..2 {
-            let [digit @ b'0'..=b'9', after @ ..] = rest else {
-                break;
-            };
-            value = value * 10 + u16::from(*digit - b'0');
-            rest = after;
-        }
+        let (value, delimiter, next) = parse_short_sgr_number::<b'm', b';'>(rest)?;
         *param = value;
-        match rest {
-            [b'm', ..] => return Some((body.len() - rest.len(), index + 1)),
-            [b';', after @ ..] => rest = after,
-            _ => return None,
+        rest = next;
+        if delimiter == b'm' {
+            return Some((body.len() - rest.len() - 1, index + 1));
         }
     }
     None

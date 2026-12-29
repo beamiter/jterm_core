@@ -1763,28 +1763,27 @@ pub(crate) fn apply_hosted_short_sgr(
         };
         return;
     }
-    let rgb = match params {
-        [plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, false)),
-        [1, plane @ (38 | 48 | 58), 2, red, green, blue] => Some((plane, red, green, blue, true)),
+    // Complete, in-range indexed and RGB colors share the same pen
+    // update. Incomplete or invalid operands still use Hosted policy.
+    let color = match params {
+        [plane @ (38 | 48 | 58), 5, index @ 0..=255]
+        | [1, plane @ (38 | 48 | 58), 5, index @ 0..=255] => {
+            Some((*plane, Color::Indexed(*index as u8)))
+        }
+        [plane @ (38 | 48 | 58), 2, red, green, blue]
+        | [1, plane @ (38 | 48 | 58), 2, red, green, blue]
+            if red | green | blue <= 255 =>
+        {
+            Some((*plane, Color::Rgb(*red as u8, *green as u8, *blue as u8)))
+        }
         _ => None,
     };
-    if let Some((plane, red, green, blue, bold)) = rgb {
-        if red | green | blue <= 255 {
-            if bold {
-                screen.current_flags.set_bold(true);
-            }
-            let color = Color::Rgb(*red as u8, *green as u8, *blue as u8);
-            match plane {
-                38 => screen.current_fg = color,
-                48 => screen.current_bg = color,
-                _ => {
-                    if let Some(pen) = underline {
-                        pen.current = color;
-                    }
-                }
-            }
-            return;
+    if let Some((plane, color)) = color {
+        if params[0] == 1 {
+            screen.current_flags.set_bold(true);
         }
+        Rendition::from_screen(screen, underline.map(|pen| &mut pen.current)).color(plane, color);
+        return;
     }
     let pair = match params {
         [38, 2, fr, fg, fb, 48, 2, br, bg, bb] => Some((fr, fg, fb, br, bg, bb, false)),

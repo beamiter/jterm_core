@@ -9,6 +9,28 @@ use operation_clock::OperationClock;
 use std::{hint::black_box, sync::Arc};
 
 fn fixture(name: &str) -> (Vec<u8>, String) {
+    // Exercise common short SGR widths, color planes, and a mixed run.
+    let sgr = match name {
+        "named" => "32",
+        "indexed" => "38;5;143",
+        "indexed_bold" => "1;38;5;229",
+        "indexed_bg" => "48;5;99",
+        "indexed_ul" => "58;5;13",
+        "rgb" => "38;2;112;223;4",
+        "rgb_pair" => "1;38;2;12;63;124;48;2;7;23;45",
+        "several" => "1;3;4;7;35;44",
+        _ => "",
+    };
+    if !sgr.is_empty() {
+        let text = "test ";
+        let repetitions = 4096 / text.len();
+        return (
+            format!("\x1b[{sgr}m{text}\x1b[0m")
+                .repeat(repetitions)
+                .into_bytes(),
+            text.repeat(repetitions),
+        );
+    }
     let text = match name {
         "ascii_code" => "pub fn example() { value + 1 } ",
         "chinese" => "中文终端公开文本 ",
@@ -67,6 +89,12 @@ fn record(
 }
 
 fn main() {
+    if std::env::args().any(|arg| matches!(arg.as_str(), "-h" | "--help")) {
+        println!("Usage: unicode_operation_baseline [--smoke] [--cjk | --wide-ascii | --styled-wide | --marks | --sgr]");
+        println!("  --sgr    Compare named, indexed and RGB colors on short ASCII labels");
+        println!("  --smoke  Run two samples per corpus instead of one hundred");
+        return;
+    }
     let smoke = std::env::args().any(|argument| argument == "--smoke");
     let samples = if smoke { 2 } else { 100 };
     println!("corpus,operation,sample,nanoseconds,thread_cpu_ns,input_bytes,expected_copy_bytes,rows,cols,retained_history_bytes");
@@ -90,6 +118,17 @@ fn main() {
             "styled_plain",
             "styled_keycap",
             "styled_ascii",
+        ]
+    } else if std::env::args().any(|argument| argument == "--sgr") {
+        &[
+            "named",
+            "indexed",
+            "indexed_bold",
+            "indexed_bg",
+            "indexed_ul",
+            "rgb",
+            "rgb_pair",
+            "several",
         ]
     } else if std::env::args().any(|argument| argument == "--marks") {
         &[
