@@ -87,8 +87,11 @@ than the restored window contains, so it need not count a long transcript
 on each restore or draft edit. An imported truncation marker still reports
 older history. Saving checks the original pairs for overlap before appending
 new messages, even if the visible snapshot omitted an invalid pair.
-Ordinary loads and post-write replies reuse the validated SQLite window's
-turns. For borrowed histories, snapshot construction checks the role sequence
+The history reader builds turns directly for the active window. Only paged
+history keeps sequence numbers and role strings. If an answer alone would
+exceed the remaining budget, the reader waits for its matching question
+before stopping, so an orphan answer cannot hide older pairs.
+For borrowed histories, snapshot construction checks the role sequence
 before selecting the newest complete pairs that fit both the turn and byte
 limits. Only the retained texts are copied.
 Saving and starting a submission still check the stored row, template,

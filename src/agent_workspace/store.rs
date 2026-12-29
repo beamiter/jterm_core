@@ -740,18 +740,14 @@ impl Store {
                 "CLI history remains in its provider; open the terminal to continue".into(),
             );
         }
-        let turns: Vec<_> = self
-            .history(id, None, 100)?
-            .into_iter()
-            .map(|m| Turn {
-                role: if m.role == "user" {
-                    Role::User
-                } else {
-                    Role::Assistant
-                },
-                text: m.text,
-            })
-            .collect();
+        let turns = self.history_items(id, None, 100, |_, role, text| Turn {
+            role: if role == "user" {
+                Role::User
+            } else {
+                Role::Assistant
+            },
+            text: text.to_owned(),
+        })?;
         let template = text(6)?;
         // A save already validated its input. Reuse only that exact JSON,
         // including on readback where a trigger could have changed it.
@@ -873,6 +869,22 @@ impl Store {
         before: Option<u64>,
         limit: usize,
     ) -> Result<Vec<StoredMessage>, String> {
+        self.history_items(id, before, limit, |sequence, role, text| StoredMessage {
+            sequence,
+            role: role.to_owned(),
+            text: text.to_owned(),
+        })
+    }
+
+    // Project the same newest complete pairs into either paged messages or
+    // chat turns. The latter never need an owned role or a sequence number.
+    fn history_items<T>(
+        &self,
+        id: &ConversationId,
+        before: Option<u64>,
+        limit: usize,
+        item: impl Fn(u64, &str, &str) -> T,
+    ) -> Result<Vec<T>, String> {
         let mut stmt = self
             .db
             .prepare_cached(
@@ -880,41 +892,59 @@ impl Store {
                  WHERE conversation_id=?1 AND sequence<?2 ORDER BY sequence DESC LIMIT ?3",
             )
             .map_err(err)?;
-        let result = stmt
-            .query_map(
-                params![
-                    id.0,
-                    before.map(to_i64).transpose()?.unwrap_or(i64::MAX),
-                    limit.min(100) as i64
-                ],
-                |r| {
-                    Ok(StoredMessage {
-                        sequence: r.get::<_, i64>(0)? as u64,
-                        role: r.get(1)?,
-                        text: r.get(2)?,
-                    })
-                },
-            )
+        let mut records = stmt
+            .query(params![
+                id.0,
+                before.map(to_i64).transpose()?.unwrap_or(i64::MAX),
+                limit.min(100) as i64
+            ])
             .map_err(err)?;
+        const WINDOW_BYTES: usize = 1024 * 1024;
+        enum Answer<T> {
+            Fits(T, usize),
+            TooLarge,
+        }
         let mut messages = Vec::new();
         let mut bytes = 0;
         let mut assistant = None;
-        for message in result {
-            let message = message.map_err(err)?;
-            if message.role == "assistant" {
-                assistant = Some(message);
+        while let Some(record) = records.next().map_err(err)? {
+            let sequence = record.get::<_, i64>(0).map_err(err)? as u64;
+            // Borrow valid text until the next step. Use the typed read on
+            // malformed columns to preserve SQLite's column-specific errors.
+            let text = |i: usize| {
+                record
+                    .get_ref(i)?
+                    .as_str()
+                    .map(std::borrow::Cow::Borrowed)
+                    .or_else(|_| record.get::<_, String>(i).map(std::borrow::Cow::Owned))
+            };
+            let role = text(1).map_err(err)?;
+            let body = text(2).map_err(err)?;
+            if role == "assistant" {
+                // An oversized answer may be unpaired or replaced by another
+                // answer. Defer stopping until its user arrives, without
+                // copying text that cannot fit. Always keep the first pair.
+                assistant = Some(
+                    if !messages.is_empty() && bytes + body.len() > WINDOW_BYTES {
+                        Answer::TooLarge
+                    } else {
+                        Answer::Fits(item(sequence, &role, &body), body.len())
+                    },
+                );
                 continue;
             }
-            let Some(answer) = assistant.take() else {
-                continue;
+            let (answer, len) = match assistant.take() {
+                None => continue,
+                Some(Answer::TooLarge) => break,
+                Some(Answer::Fits(answer, len)) => (answer, len),
             };
-            let pair_bytes = message.text.len() + answer.text.len();
-            if !messages.is_empty() && bytes + pair_bytes > 1024 * 1024 {
+            let pair_bytes = body.len() + len;
+            if !messages.is_empty() && bytes + pair_bytes > WINDOW_BYTES {
                 break;
             }
             bytes += pair_bytes;
             messages.push(answer);
-            messages.push(message);
+            messages.push(item(sequence, &role, &body));
         }
         messages.reverse();
         Ok(messages)
@@ -1610,6 +1640,67 @@ mod tests {
                 loads[7], saves[7], drafts[7]
             );
         }
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn history_and_chat_skip_orphans_without_stopping_at_an_unpaired_large_answer() {
+        let (mut s, paths) = store();
+        let id = create(&mut s).row.id;
+        let huge = "x".repeat(1024 * 1024);
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body) VALUES
+             (?1,'user','old'),(?1,'assistant',?2),
+             (?1,'user','a'),(?1,'assistant','答'),(?1,'assistant',?2),
+             (?1,'user','b'),(?1,'assistant','two'),(?1,'user','pending')",
+            params![id.0, huge],
+        )
+        .unwrap();
+        let page = s.history(&id, None, 100).unwrap();
+        let text: Vec<_> = page.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(text, ["a", "答", "b", "two"]);
+        let loaded = s.load(&id).unwrap();
+        assert!(loaded.has_older);
+        let snapshot = ConversationSnapshot::from_json(&loaded.snapshot_json).unwrap();
+        assert_eq!(
+            snapshot
+                .turns()
+                .iter()
+                .map(|t| t.text.as_str())
+                .collect::<Vec<_>>(),
+            text
+        );
+        // The older page still takes its first complete pair unconditionally.
+        let older = s.history(&id, Some(page[0].sequence), 100).unwrap();
+        assert_eq!(older.len(), 2);
+        assert_eq!(older[1].text, huge);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn malformed_unpaired_history_still_aborts_draft_readback() {
+        let (mut s, paths) = store();
+        let chat = create(&mut s);
+        let id = &chat.row.id;
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body) VALUES(?1,'user',CAST(x'ff' AS TEXT))",
+            [&id.0],
+        )
+        .unwrap();
+        let error = s.history(id, None, 100).unwrap_err();
+        assert_eq!(s.load(id).unwrap_err(), error);
+        assert_eq!(
+            s.set_draft(id, chat.draft_revision, "edited").unwrap_err(),
+            error
+        );
+        s.db.execute("DELETE FROM messages WHERE conversation_id=?1", [&id.0])
+            .unwrap();
+        let restored = s.load(id).unwrap();
+        assert_eq!(restored.draft_revision, chat.draft_revision);
+        assert_eq!(restored.revision, chat.revision);
+        assert_eq!(restored.snapshot_json, chat.snapshot_json);
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
     }

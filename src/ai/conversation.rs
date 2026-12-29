@@ -332,7 +332,19 @@ impl ConversationSnapshot {
     /// Restore a single chat directly to its wire format. A fitting encoding
     /// is already the reply, so avoid measuring it with another serialization.
     pub(crate) fn chat_json(chat: ChatSnapshot) -> Option<String> {
-        let mut snapshot = Self::bounded_chats(chat.id(), vec![chat])?;
+        // Per-chat budgets already satisfy the collection limits. Let
+        // to_json validate the single chat once, then compact if escaping
+        // made the encoded wire representation exceed its separate limit.
+        const {
+            assert!(MAX_CHAT_TURN_TEXT_BYTES <= MAX_ALL_CHAT_TURN_TEXT_BYTES);
+            assert!(MAX_BLOCK_CONTEXT_BYTES <= MAX_ALL_BLOCK_CONTEXT_BYTES);
+            assert!(MAX_CHAT_DRAFT_BYTES <= MAX_ALL_CHAT_DRAFT_BYTES);
+        }
+        let mut snapshot = Self {
+            version: CONVERSATION_SNAPSHOT_VERSION,
+            active_chat_id: chat.id(),
+            chats: vec![chat],
+        };
         match snapshot.to_json() {
             Err(ConversationSnapshotError::EncodedTooLarge) => {
                 snapshot.compact_after_overflow(
@@ -474,6 +486,14 @@ impl ConversationSnapshot {
         }
         if self.active_chat_id == 0 {
             return Err(ConversationSnapshotError::InvalidChatId);
+        }
+
+        // A single matching chat cannot contain duplicate IDs or lack
+        // the active row. Keep the general path for mismatched IDs.
+        if let [chat] = self.chats.as_slice() {
+            if chat.id == self.active_chat_id {
+                return chat.validate();
+            }
         }
 
         let mut ids = HashSet::with_capacity(self.chats.len());
