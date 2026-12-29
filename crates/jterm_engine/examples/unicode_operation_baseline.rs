@@ -21,6 +21,13 @@ fn fixture(name: &str) -> (Vec<u8>, String) {
         "single_emoticon" => "🙂 ready. ",
         "single_labels" => "年 2026 月 12 日 31 \u{1f600} ready. \u{20000} ok ",
         "single_isolated" => "界 ready. ",
+        "styled_han" => "状态 200",
+        "styled_kana" => "タスク ready ",
+        "styled_emoji" => "🙂 running ",
+        "styled_hangul" => "완료 32ms ",
+        "styled_plain" => "安装完成",
+        "styled_keycap" => "状态 A1\u{fe0f}\u{20e3} ",
+        "styled_ascii" => "status 200 ",
         "combining" => "e\u{301} a\u{308} n\u{303} ",
         "combining_dense" => "a\u{300}o\u{308}e\u{301}n\u{303}",
         "combining_prose" => "Cafe\u{301} de\u{301}ja\u{300} re\u{301}serve\u{301}, the\u{301} a\u{300} volonte\u{301}. ",
@@ -34,7 +41,8 @@ fn fixture(name: &str) -> (Vec<u8>, String) {
     };
     let repetitions = 4096 / text.len();
     let expected = text.repeat(repetitions);
-    let input = if matches!(name, "mixed_styles" | "single_isolated") {
+    let input = if name.starts_with("styled_") || matches!(name, "mixed_styles" | "single_isolated")
+    {
         format!("\x1b[1;31m{text}\x1b[0m").repeat(repetitions)
     } else {
         expected.clone()
@@ -72,6 +80,16 @@ fn main() {
             "single_emoticon",
             "single_labels",
             "single_isolated",
+        ]
+    } else if std::env::args().any(|argument| argument == "--styled-wide") {
+        &[
+            "styled_han",
+            "styled_kana",
+            "styled_emoji",
+            "styled_hangul",
+            "styled_plain",
+            "styled_keycap",
+            "styled_ascii",
         ]
     } else if std::env::args().any(|argument| argument == "--marks") {
         &[

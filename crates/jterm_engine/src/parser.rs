@@ -931,6 +931,20 @@ impl Parser {
         true
     }
 
+    /// Inspect a complete reset after admitted ground text without
+    /// committing the byte offset before the grid accepts the write.
+    #[inline]
+    pub(crate) fn hosted_sgr_reset_len(&self, tail: &[u8]) -> Option<usize> {
+        if !self.bounded || !self.admits_hosted_utf8() {
+            return None;
+        }
+        match tail {
+            [0x1b, b'[', b'm', ..] => Some(3),
+            [0x1b, b'[', b'0', b'm', ..] => Some(4),
+            _ => None,
+        }
+    }
+
     /// Take a fitting printable ASCII span and its complete visual reset.
     /// The terminal has already admitted the preceding palette SGR.
     #[inline]
@@ -946,12 +960,7 @@ impl Parser {
         if len < 2 {
             return None;
         }
-        let reset = match &tail[len..] {
-            [0x1b, b'[', b'm', ..] => 3,
-            [0x1b, b'[', b'0', b'm', ..] => 4,
-            _ => return None,
-        };
-        let total = len + reset;
+        let total = len + self.hosted_sgr_reset_len(&tail[len..])?;
         self.consume_hosted_ground_text(total);
         Some((len, total))
     }

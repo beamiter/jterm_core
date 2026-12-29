@@ -2167,6 +2167,116 @@ fn singleton_ascii_runs_match_scalar_writes_at_every_split() {
 }
 
 #[test]
+fn styled_wide_admits_only_a_complete_reset_before_the_margin() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    let mut t = batch_terminal(3, 24, true, 16);
+    t.feed(b"\x1b[1;31m").unwrap();
+    let label = "状态 200";
+    let prefix = format!("{label}\x1b[0m");
+    let input = format!("{prefix}\x1b[3b!");
+    assert_eq!(
+        t.dispatch_hosted_utf8_text(input.as_bytes(), 0, None, true),
+        prefix.len()
+    );
+    assert_eq!(t.vt.screen.cursor_col, 8);
+    assert_eq!(t.vt.screen.current_fg, Color::Default);
+    assert!(!t.vt.screen.current_flags.bold());
+    assert_eq!(t.vt.screen.last_printed_char, Some('0'));
+    assert!(!t.vt.parser.has_repeat_source());
+    assert!(t.graphemes.as_ref().unwrap().active.is_none());
+    t.feed(&input.as_bytes()[prefix.len()..]).unwrap();
+    assert_eq!(t.vt.screen.grid.get(2, 8).character, '!');
+
+    for (cols, reset) in [
+        (8, "\x1b[m"),
+        (24, "\x1b[0"),
+        (24, "\x1b[31m"),
+        (24, "\x1b[0;m"),
+    ] {
+        let mut t = batch_terminal(3, cols, true, 16);
+        t.feed(b"\x1b[1;31m").unwrap();
+        let before = t.frame().unwrap();
+        assert_eq!(t.try_print_styled_wide(label, reset.as_bytes()), None);
+        assert_eq!(t.frame().unwrap(), before);
+        assert!(t.vt.screen.current_flags.bold());
+    }
+}
+
+#[test]
+fn styled_wide_matches_scalar_dispatch_at_every_split() {
+    let mut stream = concat!(
+        "\x1b[1;31m状态 200\x1b[0m\x1b[3b\x1b[6n\r\n",
+        "\x1b[4;58;5;33mタスク ready\x1b[m\x1b[34m🙂 X\x1b[0m\x1b[6n\r\n",
+        "\x1b[1\"q\x1b]8;;https://example.test/path\x07\x1b[31m𠀀한글\x1b[m",
+        "\x1b[91m界\x1b[0m\x1b[1;32m𰀀 7\x1b[0m\u{301}\x1b[b\r\n",
+        "旧旧旧旧旧旧\r\x1b[33m東京 ab\x1b[m\x1b]8;;\x07\x1b[0\"q\r\n",
+        "\x1b[1;31m状态 A1\u{fe0f}\u{20e3}\x1b[0m\x1b[32m🙂\u{fe0e} ok\x1b[m\r\n",
+        "\x1b[31m한글가\u{11a8}\x1b[0m\x1b[4h\x1b[32m状態 ok\x1b[m\x1b[4l",
+        "\x1b(0\x1b[31m中文 qqq\x1b[m\x1b(B\x1b[6n\r\n",
+    )
+    .as_bytes()
+    .to_vec();
+    stream.extend_from_slice(b"\x1b[31m\xe7\x95\x8c A\xff\x1b[0m\x1b[6n");
+    let now = Instant::now();
+    for cols in [8, 40] {
+        for cut in 0..=stream.len() {
+            let setup = || {
+                let mut t = batch_terminal(3, cols, true, 16);
+                t.enable_hyperlinks(|_, _| true);
+                t
+            };
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            for part in [&stream[..cut], &stream[cut..]] {
+                let reply = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(fast.feed_at(part, now).unwrap(), reply.bytes, "split {cut}");
+                assert_batch_state(&fast, &scalar);
+                assert_eq!(
+                    fast.vt.parser.pending_kind(),
+                    scalar.vt.parser.pending_kind()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn styled_wide_keeps_observed_offsets_and_overlong_labels_on_the_streaming_path() {
+    let now = Instant::now();
+    for n in [15, 16, 17] {
+        let text = format!(
+            "\x1b]133;A\x07$ \x1b]133;B\x07run\r\n\x1b]133;C;id=one;cmdline_url=run\x07\x1b[31m{} 123\x1b[0m\x1b[32m東京 ok\x1b[m\r\n\x1b]133;D;0;id=one\x07",
+            "カ".repeat(n)
+        );
+        for observe in [false, true] {
+            let setup = || {
+                let mut t = Terminal::new(4, 80).unwrap();
+                t.enable_grapheme_clusters();
+                if observe {
+                    t.observe_command_blocks();
+                }
+                t
+            };
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            let reply = ordinary_feed(&mut scalar, text.as_bytes(), now);
+            assert_eq!(fast.feed_at(text.as_bytes(), now).unwrap(), reply.bytes);
+            assert_batch_state(&fast, &scalar);
+            if observe {
+                let a = &fast.completed_command_blocks().unwrap()[0];
+                let b = &scalar.completed_command_blocks().unwrap()[0];
+                assert!(a.output.is_ok());
+                assert_eq!(a.output, b.output);
+                assert_eq!(a.output_source, b.output_source);
+                assert_eq!(a.output_annotations, b.output_annotations);
+            }
+        }
+    }
+}
+
+#[test]
 fn hosted_short_sgr_matches_ordinary_dispatch_at_every_split() {
     let stream = b"\x1b[1\"q\x1b]133;A\x07\x1b]133;B\x07\x1b]133;C;id=one;command=probe\x07\
         \x1b[1;4;38;2;0;122;51;48;2;11;0;17mA\x1b[58;2;23;45;67;21mB\

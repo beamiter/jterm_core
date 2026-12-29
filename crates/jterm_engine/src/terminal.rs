@@ -6519,6 +6519,47 @@ impl Terminal {
         true
     }
 
+    // An inactive grapheme proves the initial boundary. The final
+    // reset closes a trailing keycap base and clears the repeat source.
+    #[inline(never)]
+    fn try_print_styled_wide(&mut self, text: &str, tail: &[u8]) -> Option<usize> {
+        let screen = &self.vt.screen;
+        if self.command_blocks.is_some()
+            || screen.pending_wrap
+            || screen.insert_mode
+            || self
+                .graphemes
+                .as_ref()
+                .is_some_and(|input| input.active.is_some())
+            || screen.has_partial_horizontal_margins()
+        {
+            return None;
+        }
+        let reset = self.vt.parser.hosted_sgr_reset_len(tail)?;
+        let mut chars = text.chars();
+        let first = chars.next()?;
+        if !graphemes::is_fixed_wide_cjk(first) && !graphemes::is_fixed_wide_emoticon(first) {
+            return None;
+        }
+        let mut glyphs = [first; 16];
+        let (extra, bytes) = Self::collect_cjk(&mut glyphs[1..], chars.as_str());
+        let count = 1 + extra;
+        let suffix = &chars.as_str().as_bytes()[bytes..];
+        let limit = screen.write_column_limit();
+        if suffix.is_empty()
+            || !suffix.is_ascii()
+            || !self.place_wide_ascii(&glyphs[..count], suffix, limit)
+        {
+            return None;
+        }
+        let consumed = text.len() + reset;
+        self.vt.parser.consume_hosted_ground_text(consumed);
+        self.finish_grapheme();
+        semantics::reset_hosted_sgr(&mut self.vt.screen, self.underline_pen.as_mut());
+        self.vt.parser.set_repeat_source(false);
+        Some(consumed)
+    }
+
     #[inline(never)]
     fn dispatch_hosted_utf8_text(
         &mut self,
@@ -6573,6 +6614,15 @@ impl Terminal {
         // the existing separate ASCII and scalar events.
         let mixed_ascii =
             !observing && self.vt.screen.ascii_graphics() && !self.vt.screen.single_shift_pending();
+        if input.get(text.len()) == Some(&0x1b)
+            && mixed_ascii
+            && replay_start.is_none()
+            && text.as_bytes().last().is_some_and(u8::is_ascii)
+        {
+            if let Some(consumed) = self.try_print_styled_wide(text, &input[text.len()..]) {
+                return consumed;
+            }
+        }
         let mut at = 0;
         let mut preceding_fixed_width = 0;
         let mut known_break = false;
