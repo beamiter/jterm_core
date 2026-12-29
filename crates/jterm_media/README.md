@@ -134,14 +134,16 @@ row in the index scratch allocation, at most 4 KiB extra. Full-width
 clears remove covered rows from the set. Two column bounds also track
 the horizontal span of kept patches.
 
-On canvases at least 2,048 pixels wide, if this span fits within a
-quarter of the width, the decoder copies only that part of each occupied
-row and clips pending clears to the same columns. A narrow image that
-touches every row can still leave large areas blank.
+On canvases at least 2,048 pixels wide, each bit in that byte marks one
+of eight horizontal bands of the row. If at most half the bands across
+the canvas may contain pixels, the decoder copies just those bands. It
+clips each copy to the horizontal span of kept patches and intersects
+pending clears with the copied columns. Distant sprites can leave a
+large gap even when they touch every row.
 
-Otherwise, if at most half the rows may contain pixels after disposal,
-the decoder copies contiguous runs of those rows into the next canvas.
-On denser canvases it skips copying pixels inside a pending
+On narrower canvases, if at most half the rows may contain pixels after
+disposal, the decoder copies contiguous runs of those rows. On denser
+canvases of either size it skips copying pixels inside a pending
 `Background` clear if its visible rectangle spans at least half the width
 and a quarter of the height. It copies the surrounding pixels into a
 zeroed canvas, allowing untouched pages to remain shared. For smaller
@@ -162,9 +164,11 @@ All 16 canvases count toward the 32 MiB budget even when the OS can
 share untouched zero pages.
 
 On a 4096 × 128 canvas, `wide-column` keeps a 32 × 128 patch that
-moves five columns per frame. The `wide-sprite` and `wide-keep` modes
-use the same motion and disposal as `sprite` and `keep` on this wider
-canvas.
+moves five columns per frame. Use `wide-sides` to alternate between
+two 32 × 128 patches near opposite edges. The `wide-sprite` and
+`wide-keep` modes use the same motion and disposal as `sprite` and
+`keep` on this wider canvas. The `medium-keep` fixture repeats `keep`
+on a 2048 × 256 canvas.
 
 Use `quarter` to clear a full-width band of 128 rows, `strip` to clear
 one row, `half-width` for the middle 512 columns over 504 rows or `inset`

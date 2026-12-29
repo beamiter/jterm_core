@@ -198,6 +198,76 @@ fn narrow_columns_survive_partial_clears_and_repeated_restores() {
 }
 
 #[test]
+fn distant_kept_bands_survive_partial_clears_and_dense_transitions() {
+    use DisposalMethod::{Any, Background, Keep, Previous};
+
+    for w in [2047u16, 2048, 2049, 4095, 4096] {
+        // Start with distant bands on every row, grow to exactly four
+        // bands per row, then exceed that threshold by one band on one
+        // row. A full-width clear makes the next copy sparse again.
+        let band = w.div_ceil(8);
+        let patches = [
+            (3, 0, 9, 7, Keep),
+            (w - 6, 0, 12, 7, Any),
+            (2 * band - 1, 0, 2, 7, Keep),
+            (6, 1, w - 9, 4, Background),
+            (band, 3, 4, 3, Previous),
+            (w - 4, 2, 1, 2, Previous),
+            (5 * band, 0, 1, 1, Keep),
+            (0, 1, w, 4, Background),
+            (w - 3, 1, 4, 7, Keep),
+            (0, 3, w, 4, Keep),
+            (w, 0, 1, 7, Previous),
+        ];
+        let mut frames = patches.map(|(left, top, width, height, dispose)| Frame {
+            left,
+            top,
+            width,
+            height,
+            dispose,
+            transparent: (dispose == Background).then_some(1),
+            buffer: vec![1; usize::from(width * height)].into(),
+            ..Frame::default()
+        });
+        assert_pixels_match_image(w, 7, &frames);
+        let budget = usize::from(w) * 7 * 4 * frames.len();
+        // The patches are solid colors. Compare the interlaced encoding
+        // against a full canvas without any occupancy tracking.
+        for frame in &mut frames {
+            frame.interlaced = true;
+        }
+        let bytes = encode(w, 7, &frames);
+        let actual = decode(&bytes, budget).unwrap();
+        assert_eq!(actual.frame_count(), frames.len());
+        assert!(decode(&bytes, budget - 1).is_none());
+        let mut base = vec![[0u8; 4]; usize::from(w) * 7];
+        for ((rgba, _), (left, top, width, height, dispose)) in actual.frames().zip(patches) {
+            let mut canvas = base.clone();
+            for y in top..(top + height).min(7) {
+                for x in left..(left + width).min(w) {
+                    canvas[usize::from(y * w + x)] = if dispose == Background {
+                        [0; 4]
+                    } else {
+                        [210, 215, 220, 255]
+                    };
+                }
+            }
+            // The transparent Background frame shows the old canvas and
+            // clears the rectangle only after display.
+            let visible = if dispose == Background {
+                &base
+            } else {
+                &canvas
+            };
+            assert!(rgba == visible.as_flattened());
+            if dispose != Previous {
+                base = canvas;
+            }
+        }
+    }
+}
+
+#[test]
 fn kept_rows_survive_clipping_clears_and_temporary_overlays() {
     use DisposalMethod::{Any, Background, Keep, Previous};
 

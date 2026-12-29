@@ -72,37 +72,64 @@ impl Rect {
     }
 }
 
-// A kept patch marks the rows where it can leave pixels after disposal.
-// Copy contiguous runs of these rows when at least half the canvas is blank.
+// Use the row flag as an eight-bit occupancy mask on wide canvases.
+// A bit represents a horizontal band of at most 512 pixels.
+const WIDE: usize = 2048;
+
+// Kept patches can span most of the canvas but leave large gaps
+// within each row. Copy only the bands that may contain pixels.
+fn copy_bands(
+    previous: &[u8],
+    occupied: &[u8],
+    width: usize,
+    columns: &Range<usize>,
+    clear: Option<Rect>,
+) -> Option<Vec<u8>> {
+    // Above half occupancy the contiguous copy is usually cheaper.
+    let bands: u32 = occupied.iter().map(|mask| mask.count_ones()).sum();
+    if bands > 4 * occupied.len() as u32 {
+        return None;
+    }
+    let mut pixels = vec![0; previous.len()];
+    let step = width.div_ceil(8);
+    let clear_rows = clear.map_or(0..0, |rect| rect.rows(occupied.len()));
+    for (y, &used) in occupied.iter().enumerate() {
+        let mut bits = used;
+        while bits != 0 {
+            let band = bits.trailing_zeros() as usize * step;
+            bits &= bits - 1;
+            // A narrow sprite can occupy only a few columns of a band.
+            let left = band.max(columns.start);
+            let right = (band + step).min(columns.end);
+            let row = (y * width + left) * 4..(y * width + right) * 4;
+            pixels[row.clone()].copy_from_slice(&previous[row]);
+            if let Some(rect) = clear.filter(|_| clear_rows.contains(&y)) {
+                let start = left.max(rect.left);
+                let stop = right.min(rect.left + rect.width);
+                if start < stop {
+                    pixels[(y * width + start) * 4..(y * width + stop) * 4].fill(0);
+                }
+            }
+        }
+    }
+    Some(pixels)
+}
+
+// Narrow canvases use whole row flags. Wide canvases use band masks.
 fn copy_canvas(
     previous: &[u8],
     occupied: &[u8],
     width: usize,
     columns: &Range<usize>,
-    mut clear: Option<Rect>,
+    clear: Option<Rect>,
 ) -> Vec<u8> {
     let stride = width * 4;
     let height = occupied.len();
-    // A narrow sprite on a wide canvas can touch every row but leave
-    // entire pages in each row blank. Never copy or clear those pages.
-    let copied = if width >= 2048 && columns.len() * 4 <= width {
-        let mut pixels = vec![0; previous.len()];
-        for (y, &used) in occupied.iter().enumerate() {
-            if used != 0 {
-                let row = y * stride + columns.start * 4..y * stride + columns.end * 4;
-                pixels[row.clone()].copy_from_slice(&previous[row]);
-            }
+    let copied = if width >= WIDE {
+        if let Some(pixels) = copy_bands(previous, occupied, width, columns, clear) {
+            return pixels;
         }
-        clear = clear.and_then(|rect| {
-            let left = rect.left.max(columns.start);
-            let right = (rect.left + rect.width).min(columns.end);
-            (left < right).then(|| Rect {
-                left,
-                width: right - left,
-                ..rect
-            })
-        });
-        Some(pixels)
+        None
     } else {
         super::sparse_canvas(previous, occupied, stride)
     };
@@ -207,8 +234,7 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
     };
 
     let mut frames: Vec<(Vec<u8>, Duration)> = Vec::with_capacity(count);
-    // Use one scratch allocation for the index batch and one flag per row.
-    // Each flag is 0 or 1, indicating possible pixels after disposal.
+    // One byte per row flags potentially occupied pixels after disposal.
     let mut scratch = vec![0; batch_bytes + h as usize];
     let (indices, occupied) = scratch.split_at_mut(batch_bytes);
     // Bound all potentially occupied columns across the kept rows.
@@ -285,7 +311,20 @@ pub(super) fn decode(bytes: &[u8], budget: usize) -> Option<InlineRaster> {
                         columns.start.min(rect.left)
                     };
                     columns.end = columns.end.max((rect.left + rect.width).min(w as usize));
-                    occupied[rect.rows(h as usize)].fill(1);
+                    let rows = &mut occupied[rect.rows(h as usize)];
+                    if w as usize >= WIDE {
+                        let step = (w as usize).div_ceil(8);
+                        let start = rect.left / step;
+                        let end = (rect.left + rect.width).min(w as usize).div_ceil(step);
+                        // Include both partial edge bands. A visible patch
+                        // spans at least one band, so both shifts are below 8.
+                        let mask = (u8::MAX << start) & (u8::MAX >> (8 - end));
+                        for row in rows {
+                            *row |= mask;
+                        }
+                    } else {
+                        rows.fill(1);
+                    }
                 }
                 Some((frames.len(), None))
             }
