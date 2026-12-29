@@ -1008,7 +1008,7 @@ fn attach_exited(
     generation: Option<u32>,
 ) -> Result<(), String> {
     if let Some(generation) = generation {
-        let frame = retained_viewport(&runtime.output.lock(), &snapshot, generation)?;
+        let frame = retained_viewport(runtime, &snapshot, generation)?;
         return output
             .try_send(Response::ViewportAttached {
                 snapshot,

@@ -10,11 +10,18 @@ use jterm_engine::{
     Color, CursorShape, StyleFlags, TerminalCell,
 };
 
+/// Check the grid and return its wire (revision, layout) without allocating rows.
+/// A producer can use this before deciding whether a snapshot is due.
+pub fn snapshot_stamp(frame: &CellFrame) -> Result<(u32, u32), String> {
+    validate_grid(frame)?;
+    let revision = revision(frame.stamp().revision)?;
+    let layout = u32::try_from(frame.stamp().layout).map_err(|_| "layout exhausted")?;
+    Ok((revision, layout))
+}
+
 /// Resolve a host-owned immutable frame into paint-only values. No ANSI reaches JS.
 pub fn from_engine(frame: &CellFrame, session: &str, epoch: u32) -> Result<WireFrame, String> {
-    validate_grid(frame)?;
-    let revision = u32::try_from(frame.stamp().revision).map_err(|_| "revision exhausted")?;
-    let layout = u32::try_from(frame.stamp().layout).map_err(|_| "layout exhausted")?;
+    let (revision, layout) = snapshot_stamp(frame)?;
     let colors = cell_colors(frame);
     Ok(WireFrame {
         version: protocol::VERSION,
@@ -436,6 +443,42 @@ pub(crate) fn revision(value: u64) -> Result<u32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_stamp_checks_wire_bounds_before_projecting_rows() {
+        use jterm_engine::frame::{Limits, Stamp};
+
+        let terminal = jterm_engine::terminal::Terminal::new(1, 4).unwrap();
+        let base = terminal.frame().unwrap();
+        let max = u64::from(u32::MAX);
+        let frame = |revision, layout| {
+            CellFrame::new(
+                Stamp {
+                    revision,
+                    layout,
+                    ..base.stamp()
+                },
+                base.cols(),
+                base.shared_rows(),
+                base.cursor(),
+                Limits {
+                    max_rows: 1,
+                    max_cols: 4,
+                    max_cells: 4,
+                },
+            )
+            .unwrap()
+        };
+        let last = frame(max, max);
+        assert_eq!(snapshot_stamp(&last), Ok((u32::MAX, u32::MAX)));
+        for (bad, message) in [
+            (frame(max + 1, 1), "revision exhausted"),
+            (frame(1, max + 1), "layout exhausted"),
+        ] {
+            assert_eq!(snapshot_stamp(&bad).unwrap_err(), message);
+            assert_eq!(from_engine(&bad, "pane", 1).unwrap_err(), message);
+        }
+    }
 
     #[test]
     fn v3_marks_screen_transitions_and_reads_older_unstamped_updates() {

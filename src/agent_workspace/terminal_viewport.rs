@@ -457,16 +457,55 @@ impl ViewportDelivery {
     }
 }
 
+fn retained_frame(output: &RuntimeOutput) -> Result<&CellFrame, String> {
+    output
+        .viewport
+        .as_ref()
+        .ok_or_else(|| "Final viewport is unavailable".into())
+}
+
 pub(super) fn retained_viewport(
-    output: &RuntimeOutput,
+    runtime: &RuntimeHandle,
     snapshot: &RuntimeSnapshot,
     generation: u32,
 ) -> Result<WireFrame, String> {
-    let frame = output
-        .viewport
-        .as_ref()
-        .ok_or("Final viewport is unavailable")?;
-    engine_projection::from_engine(frame, &wire_session(snapshot), generation)
+    let frame = retained_frame(&runtime.output.lock())?.clone();
+    engine_projection::from_engine(&frame, &wire_session(snapshot), generation)
+}
+
+fn poll_retained(
+    runtime: &RuntimeHandle,
+    snapshot: &RuntimeSnapshot,
+    generation: u32,
+    awaiting_ack: bool,
+    accepted: Option<u32>,
+) -> Result<WorkspaceViewportReply, String> {
+    // Exit publishes one immutable frame. Check its wire bounds even
+    // when only status is due, and project cells outside the output lock.
+    let pending = {
+        let output = runtime.output.lock();
+        let frame = retained_frame(&output)?;
+        let (revision, _) = engine_projection::snapshot_stamp(frame)?;
+        (!awaiting_ack && accepted != Some(revision)).then(|| frame.clone())
+    };
+    let frame = match pending {
+        Some(frame) => Some(Update::Snapshot {
+            frame: engine_projection::from_engine(&frame, &wire_session(snapshot), generation)?,
+        }),
+        None => None,
+    };
+    let status = match snapshot.exit_code {
+        Some(code) => format!("Workspace provider exited with status {code}."),
+        None => "Workspace provider exited.".into(),
+    };
+    Ok(WorkspaceViewportReply::Polled {
+        update: WorkspaceViewportPoll {
+            frame,
+            writable: false,
+            status,
+            finished: !awaiting_ack,
+        },
+    })
 }
 
 pub(super) fn viewport_connection(
@@ -546,29 +585,13 @@ pub(super) fn viewport_connection(
                 let snapshot = runtime.snapshot.lock().clone();
                 if snapshot.state == RuntimeState::Exited {
                     result = match pending {
-                        Some(Operation::Poll) => {
-                            retained_viewport(&runtime.output.lock(), &snapshot, generation).map(
-                                |frame| {
-                                    let awaiting_ack = offered.is_some();
-                                    let frame = (!awaiting_ack && accepted != Some(frame.revision))
-                                        .then_some(Update::Snapshot { frame });
-                                    let status = match snapshot.exit_code {
-                                        Some(code) => {
-                                            format!("Workspace provider exited with status {code}.")
-                                        }
-                                        None => "Workspace provider exited.".into(),
-                                    };
-                                    WorkspaceViewportReply::Polled {
-                                        update: WorkspaceViewportPoll {
-                                            frame,
-                                            writable: false,
-                                            status,
-                                            finished: !awaiting_ack,
-                                        },
-                                    }
-                                },
-                            )
-                        }
+                        Some(Operation::Poll) => poll_retained(
+                            &runtime,
+                            &snapshot,
+                            generation,
+                            offered.is_some(),
+                            accepted,
+                        ),
                         Some(Operation::Ack { revision })
                             if offered == Some(revision)
                                 || (offered.is_none() && accepted == Some(revision)) =>
@@ -891,10 +914,38 @@ mod tests {
         assert!(update.finished && !update.writable);
         let revision = update.frame.unwrap().revision();
         assert!(revision > initial_revision);
+        // A second poll cannot retransmit the unacknowledged final frame.
         assert!(matches!(
-            execute(Operation::Ack { revision }),
-            Ok(WorkspaceViewportReply::Receipt)
+            execute(Operation::Poll),
+            Ok(WorkspaceViewportReply::Polled {
+                update: WorkspaceViewportPoll {
+                    frame: None,
+                    writable: false,
+                    finished: false,
+                    ..
+                },
+            })
         ));
+        assert!(execute(Operation::Ack {
+            revision: initial_revision
+        })
+        .is_err());
+        for operation in [
+            Operation::Paste {
+                text: "late input".into(),
+            },
+            Operation::Resize { rows: 5, cols: 12 },
+        ] {
+            assert!(execute(operation).is_err());
+        }
+        // Neither a stale acknowledgement nor rejected input consumes
+        // the final revision. A retry of its receipt is idempotent.
+        for _ in 0..2 {
+            assert!(matches!(
+                execute(Operation::Ack { revision }),
+                Ok(WorkspaceViewportReply::Receipt)
+            ));
+        }
         assert!(matches!(
             execute(Operation::Poll),
             Ok(WorkspaceViewportReply::Polled {
