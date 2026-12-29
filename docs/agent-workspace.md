@@ -172,6 +172,13 @@ operations also have to come from the socket that currently owns the PTY.
 Reusing a client name does not transfer pending operations to the new
 connection. A late detach can release only its original attachment.
 
+After the provider exits, the host keeps one read-only terminal frame.
+A viewport poll returns the exit status and includes the final frame
+only when no acknowledgement is pending and the client has yet to
+accept that revision. While waiting for an acknowledgement the host
+reports `finished: false`. It [checks the frame revision](benchmarks/search-media-20261227/round-23.md#workspace-viewport-polls)
+before converting cells for delivery.
+
 The host keeps the most recent 128 KiB of raw output for validation.
 When the buffer fills, it discards the oldest bytes before adding a new
 chunk and marks the capture as truncated. This limit is independent of

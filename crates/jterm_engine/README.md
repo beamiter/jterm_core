@@ -188,6 +188,12 @@ such a pair, or a possible uppercase letter at the end of a row,
 disable this check for the window. A possible match still needs the
 ordinary search, including any overlap across window boundaries.
 
+On x86-64 with AVX2, the [reverse search](../../docs/benchmarks/search-media-20261227/round-23.md#history-search)
+checks the first, middle and last query bytes at 32 possible starts per
+block. Each candidate still needs an exact byte comparison. After eight
+false candidates the standard library searches the remaining prefix,
+including any overlap with the last candidate.
+
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement
 terminal invalidates the search even with identical row coordinates and
@@ -287,6 +293,10 @@ final keycap base stays available for the next read.
 Run `unicode_operation_baseline`
 with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-19.md#wide-characters)
 to check labels, keycaps and text separated by style changes.
+
+Hosted handles a [two-field SGR](../../docs/benchmarks/search-media-20261227/round-23.md#styled-labels)
+such as `ESC[1;31m` directly when bold, dim or italic precedes one
+of the 16 named foreground colors.
 
 After a short SGR, Hosted can write a label such as `状态 200` or
 `安装完成` together with its reset. The label can start with up to 16
