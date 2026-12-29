@@ -302,37 +302,59 @@ fn packed_fields_are_optional_and_cannot_rule_out_soft_wraps() {
 
 #[cfg(target_arch = "x86_64")]
 #[test]
-fn field_words_match_scalar_at_every_lane_and_tail() {
+fn field_words_match_scalar_for_uniform_rows_and_soft_wraps() {
     if !is_x86_feature_detected!("avx2") {
         return;
     }
-    let text: Vec<_> = (0..160)
-        .map(|i| match i % 11 {
-            0 => b'=',
-            5 => b':',
-            _ => 128 + (i % 127) as u8,
-        })
-        .collect();
-    for start in 0..32 {
-        for len in 0..=128 {
-            let text = &text[start..start + len];
-            let mut expected = [0; FIELD_BYTES];
-            for word in text.windows(7) {
-                if matches!(word[3], b'=' | b':') {
-                    let (index, bit) = field_position(word);
-                    expected[usize::from(index)] |= bit;
-                }
-            }
-            // SAFETY: the host supports AVX2.
-            let actual = unsafe { byte_set_avx2::field_words(text) };
-            assert_eq!(actual, expected, "offset {start}, len {len}");
-        }
-    }
-    // A dense block after a sparse one must discard the partial index.
-    let dense = [b"abc=123 ".repeat(5), vec![b':'; 64]].concat();
     // SAFETY: the host supports AVX2.
-    let actual = unsafe { byte_set_avx2::field_words(&dense) };
-    assert_eq!(actual, [u8::MAX; FIELD_BYTES]);
+    let collect = |text: &[u8]| unsafe { byte_set_avx2::field_words(text) };
+    let scalar = |text: &[u8]| {
+        let mut expected = [0; FIELD_BYTES];
+        for word in text.windows(7) {
+            if matches!(word[3], b'=' | b':') {
+                let (slot, bit) = field_position(word);
+                expected[usize::from(slot)] |= bit;
+            }
+        }
+        expected
+    };
+    for width in 32..=255 {
+        let start = width % 32;
+        let mut storage = vec![0; start + width * SEARCH_ROWS];
+        let text = &mut storage[start..];
+        for (i, row) in text.chunks_exact_mut(width).enumerate() {
+            for (col, byte) in row.iter_mut().enumerate() {
+                // Exercise every center lane, including fields crossing
+                // row boundaries and changes in just the final row.
+                *byte = match (col + width) % 16 {
+                    0 => b'=',
+                    8 if i != SEARCH_ROWS - 1 => b':',
+                    9 if i == SEARCH_ROWS - 1 => b'=',
+                    3 if i == SEARCH_ROWS - 1 && col % 32 < 16 => b'9',
+                    12 => i as u8 + 128,
+                    _ => (col % 127) as u8 + 128,
+                };
+            }
+        }
+        assert_eq!(collect(text), scalar(text), "width {width}");
+    }
+
+    // A moving separator can cover many columns while each individual
+    // row stays sparse. Keep the index for this case.
+    let mut dense = vec![b'x'; 64 * SEARCH_ROWS];
+    for (i, row) in dense.chunks_exact_mut(64).enumerate() {
+        row[5] = b'=';
+        row[40 + i % 12] = b':';
+    }
+    assert_eq!(collect(&dense), scalar(&dense));
+
+    // One genuinely dense block in the last row must invalidate the
+    // whole index, including all evidence from earlier blocks.
+    let end = dense.len();
+    dense[end - 12..end - 3].fill(b'=');
+    for text in [&dense[..], &dense[..31 * SEARCH_ROWS], &dense[1..]] {
+        assert_eq!(collect(text), [u8::MAX; FIELD_BYTES]);
+    }
 }
 
 #[test]

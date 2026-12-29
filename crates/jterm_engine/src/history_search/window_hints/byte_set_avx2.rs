@@ -1,4 +1,4 @@
-//! Skip stores for bytes already seen in a long history window.
+//! Collect byte and field sets for long history windows.
 use std::arch::x86_64::*;
 
 /// # Safety
@@ -63,40 +63,74 @@ pub(super) unsafe fn collect(text: &[u8]) -> [u64; super::BYTE_WORDS] {
 /// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
 pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
+    const FALLBACK: [u8; super::FIELD_BYTES] = [u8::MAX; super::FIELD_BYTES];
+    let width = text.len() / super::SEARCH_ROWS;
+    if width < 32 || text.len() != super::SEARCH_ROWS * width {
+        return FALLBACK;
+    }
     let mut bits = [0; super::FIELD_BYTES];
-    if text.len() < 7 {
-        return bits;
-    }
-    let mut mark = |i: usize| {
-        let (index, bit) = super::field_position(&text[i..i + 7]);
-        bits[usize::from(index)] |= bit;
+    let mut mark = |word: &[u8]| {
+        let (slot, bit) = super::field_position(word);
+        bits[usize::from(slot)] |= bit;
     };
-    // Only complete words are eligible. Offset zero in this middle
-    // slice is the separator of the seven-byte word starting at zero.
-    let mut offset = 0;
-    let mut blocks = text[3..text.len() - 3].chunks_exact(32);
-    for block in blocks.by_ref() {
-        // SAFETY: Each complete chunk contains exactly 32 readable bytes.
-        let bytes = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
-        let mask = _mm256_or_si256(
-            _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'=' as i8)),
-            _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b':' as i8)),
-        );
-        let mut fields = _mm256_movemask_epi8(mask) as u32;
-        // Long runs of punctuation are expensive to hash and unlikely
-        // to help. Discard any partial index so every probe still passes.
-        if fields.count_ones() > 8 {
-            return [u8::MAX; super::FIELD_BYTES];
+    // Each 32-column block has 26 centers with three bytes on either
+    // side. Clamp the last block to the row end and mask out any overlap.
+    for start in (0..width - 6).step_by(26) {
+        let offset = start.min(width - 32);
+        // SAFETY: offset + 32 <= width and the first row is complete.
+        let first = unsafe { _mm256_loadu_si256(text.as_ptr().add(offset).cast()) };
+        let mut diffs = _mm256_setzero_si256();
+        let mut by_row = [0u32; super::SEARCH_ROWS];
+        let mut fields = 0;
+        for (row, mask) in text.chunks_exact(width).zip(&mut by_row) {
+            // SAFETY: each row contains width bytes, including this block.
+            let bytes = unsafe { _mm256_loadu_si256(row.as_ptr().add(offset).cast()) };
+            diffs = _mm256_or_si256(diffs, _mm256_xor_si256(first, bytes));
+            let marks = _mm256_or_si256(
+                _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'=' as i8)),
+                _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b':' as i8)),
+            );
+            *mask = _mm256_movemask_epi8(marks) as u32;
+            fields |= *mask;
         }
-        while fields != 0 {
-            mark(offset + fields.trailing_zeros() as usize);
-            fields &= fields - 1;
+        // A separator may move to a different column on every row.
+        // Reject dense punctuation only in an individual row, never
+        // just because the union of the separator positions is dense.
+        if fields.count_ones() > 8 && by_row.iter().any(|mask| mask.count_ones() > 8) {
+            return FALLBACK;
         }
-        offset += 32;
-    }
-    for (i, &byte) in blocks.remainder().iter().enumerate() {
-        if matches!(byte, b'=' | b':') {
-            mark(offset + i);
+        let same = _mm256_movemask_epi8(_mm256_cmpeq_epi8(diffs, _mm256_setzero_si256())) as u32;
+        if start != 0 {
+            fields &= u32::MAX << (start - offset + 3);
+        }
+        if offset != width - 32 {
+            fields &= u32::MAX >> 3;
+        }
+        // Only hash a word once when all seven columns are identical
+        // across every row. The outer three lanes can never qualify.
+        let pairs = same & (same >> 1);
+        let quads = pairs & (pairs >> 2);
+        let stable = (quads & (quads >> 3)) << 3;
+        let mut fixed = fields & stable;
+        while fixed != 0 {
+            let column = offset + fixed.trailing_zeros() as usize;
+            mark(&text[column - 3..column + 4]);
+            fixed &= fixed - 1;
+        }
+        // Use the row masks to visit only the remaining separators.
+        // A soft-wrapped field can span two rows inside the window.
+        let variable = fields & !stable;
+        if variable != 0 {
+            for (i, &mask) in by_row.iter().enumerate() {
+                let mut present = mask & variable;
+                while present != 0 {
+                    let center = i * width + offset + present.trailing_zeros() as usize;
+                    if center >= 3 && center < text.len() - 3 {
+                        mark(&text[center - 3..center + 4]);
+                    }
+                    present &= present - 1;
+                }
+            }
         }
     }
     bits

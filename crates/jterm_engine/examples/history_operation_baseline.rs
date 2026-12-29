@@ -500,7 +500,7 @@ fn log_series(smoke: bool, shared_prefix: bool) {
 // A timestamped log starts each new line with '2'. A query ending in '2'
 // or '202' could straddle that boundary only if the line was soft-wrapped.
 // Compare the same probes with and without one new row between searches.
-fn rolling_log_series(smoke: bool) {
+fn rolling_log_series(smoke: bool, shifted: bool) {
     let rows = if smoke { 512 } else { 32_000 };
     query_header();
     for (corpus, append) in [("stable", false), ("rolling", true)] {
@@ -508,9 +508,17 @@ fn rolling_log_series(smoke: bool) {
         t.set_history_row_limit(rows);
         let feed = |t: &mut Terminal, i: usize| {
             let id = (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            // Keep row widths constant while moving one separator
+            // through twelve different columns of the same block.
+            let field = if shifted {
+                let offset = i % 12;
+                format!("{}:{} ", "a".repeat(offset), "b".repeat(20 - offset))
+            } else {
+                String::new()
+            };
             t.feed(
                 format!(
-                    "2026-12-29T04:00:00Z INFO row={i:07} status=200 worker=1 trace={id:016x}\r\n"
+                    "2026-12-29T04:00:00Z INFO row={i:07} status=200 worker=1 {field}trace={id:016x}\r\n"
                 )
                 .as_bytes(),
             )
@@ -913,8 +921,9 @@ fn main() {
         retained_text(smoke);
         return;
     }
-    if std::env::args().any(|argument| argument == "--rolling-log-series") {
-        rolling_log_series(smoke);
+    let shifted = std::env::args().any(|argument| argument == "--shifted-log-series");
+    if shifted || std::env::args().any(|argument| argument == "--rolling-log-series") {
+        rolling_log_series(smoke, shifted);
         return;
     }
     let shared_prefix = std::env::args().any(|argument| argument == "--log-prefix-series");
