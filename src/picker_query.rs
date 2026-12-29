@@ -215,12 +215,19 @@ impl<'a> PickerQuery<'a> {
             }
             // The matrix ignores all characters before the first possible
             // match except its immediate predecessor (boundary bonus).
-            // Hash collisions only replace entries. Check the complete key.
             let (begin, _) = text[..start].char_indices().next_back()?;
             let key = &text[begin..];
-            let slot =
-                &mut recent[(key.len() ^ usize::from(key.as_bytes()[key.len() / 2])) % SLOTS];
-            if let Some((previous, value)) = *slot {
+            // Equal-length suffixes such as 报表.rs, 据表.rs and 据表.md
+            // share a middle byte. Let up to four such keys coexist.
+            // Replace the home slot if the whole probe range is full.
+            let slot = (key.len() ^ usize::from(key.as_bytes()[key.len() / 2])) % SLOTS;
+            let mut insert = slot;
+            for offset in 0..4 {
+                let index = (slot + offset) % SLOTS;
+                let Some((previous, value)) = recent[index] else {
+                    insert = index;
+                    break;
+                };
                 if previous == key {
                     misses = 0;
                     return value;
@@ -228,7 +235,7 @@ impl<'a> PickerQuery<'a> {
             }
             misses += 1;
             let value = score();
-            *slot = Some((key, value));
+            recent[insert] = Some((key, value));
             value
         }
     }
@@ -842,6 +849,35 @@ mod tests {
                     .element_limit(4096)
                     .fuzzy_match(text, query);
                 assert_eq!(score(text, i % 2 == 1), expected, "{query} {text}");
+            }
+        }
+    }
+
+    #[test]
+    fn project_suffix_collisions_keep_distinct_scores_and_misses() {
+        // The middle byte of 文 hashes these nine-byte keys to slot 15,
+        // exercising wraparound, replacement and hits after a miss.
+        for pattern in ["表.RS", "文.RS"] {
+            let head = pattern.chars().next().unwrap();
+            let paths: Vec<_> = [
+                ("据", "rs"),
+                ("报", "md"),
+                ("据", "RS"),
+                ("报", "rS"),
+                ("甲", "Rs"),
+                ("乙", "md"),
+            ]
+            .into_iter()
+            .map(|(before, ext)| format!("dir/{before}{head}.{ext}"))
+            .collect();
+            let query = PickerQuery::ignore_case(pattern);
+            let mut score = query.project_scores();
+            for i in [0, 1, 2, 3, 1, 0, 3, 2, 4, 5, 0, 3, 2, 1] {
+                let path = &paths[i];
+                let expected = SkimMatcherV2::default()
+                    .ignore_case()
+                    .fuzzy_match(path, pattern);
+                assert_eq!(score(path, i % 2 == 0), expected, "{pattern} {path}");
             }
         }
     }
