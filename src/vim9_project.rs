@@ -163,7 +163,7 @@ impl Vim9ProjectSnapshot {
                 FilenameBonus::None if path_only => Some(FilenameBonus::None),
                 FilenameBonus::None => None,
             };
-            let Some(score) = scorer.score(&file.relative) else {
+            let Some(score) = scorer.project_score(&file.relative, cutoff.is_some()) else {
                 continue;
             };
             let hit = (file, checked.unwrap_or_else(bonus), score);

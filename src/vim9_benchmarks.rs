@@ -131,6 +131,13 @@ fn large_project_picker() {
             "数据",
             "no-hit",
             "worker",
+            "workspace/mod",
+            "world",
+            "worker_19999",
+            "wk",
+            "wkr",
+            "worke",
+            "WoRkEr",
             "sss",
             "workspace",
             "数据表",
@@ -170,6 +177,16 @@ fn multilingual_project_picker() {
             "工作区",
             "表.RS",
             "工作区模块数表",
+            "数出报表",
+            "数据Z表",
+            "工作层数表",
+            "数不知道表",
+            "数据工",
+            "数户",
+            "工作区数表",
+            "模块_",
+            "模块_002",
+            "工作区/模块",
             "rs",
             "no-hit",
         ],
@@ -184,7 +201,14 @@ fn measure_picker(files: Vec<Vim9ProjectFile>, queries: &[&str]) {
     for &query in queries {
         let rank = || snapshot.matches(black_box(query), 24);
         let expected = rank();
-        assert_eq!(expected.len(), if query == "no-hit" { 0 } else { 24 });
+        let expected_len = match query {
+            "no-hit" | "数据Z表" | "工作层数表" | "数不知道表" | "数据工" | "数户" => {
+                0
+            }
+            "worker_19999" => 1,
+            _ => 24,
+        };
+        assert_eq!(expected.len(), expected_len, "{query}");
         let samples = std::array::from_fn(|_| cpu_us(4, rank));
         assert_eq!(expected, rank());
         println!("query={query} picker_cpu_us={:.2}", median(samples));

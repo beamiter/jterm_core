@@ -96,7 +96,30 @@ impl<'a> PickerQuery<'a> {
             .as_bytes()
             .first()
             .is_some_and(|b| b.eq_ignore_ascii_case(&self.pattern.as_bytes()[0]));
+        // If the shortlist already reaches the column-one ceiling, even
+        // an exact prefix can only tie. Avoid probing the prefix again.
+        let initial =
+            initial && (cutoff >= i64::from(self.cap(true)) || self.initial_can_beat_head(text));
         Some(i64::from(self.cap(initial)))
+    }
+
+    fn initial_can_beat_head(&self, text: &str) -> bool {
+        let MatrixScoring::Indexed(index) = &self.matrix else {
+            return true;
+        };
+        // With Skim's defaults the first column is worth 8 extra points.
+        // Across a gap of d >= 1 scalars the largest bonus is 8 - 3 - d,
+        // losing at least d - 1 against the 4-point consecutive bonus.
+        // With at most n - 1 gaps, a match skipping n + 7 scalars cannot
+        // beat a literal word head. Only inspect the first 2n + 6 scalars.
+        let limit = 2 * index.len + 6;
+        if text.len() <= limit {
+            return true;
+        }
+        let mut prefix = text.chars().take(limit);
+        index.letters[..index.len]
+            .iter()
+            .all(|needle| prefix.any(|ch| ch.eq_ignore_ascii_case(needle)))
     }
 
     fn bounded_matrix(&self, text: &str) -> bool {
@@ -120,6 +143,15 @@ impl<'a> PickerQuery<'a> {
     /// Preserve every hit and miss, but only scores strictly above the
     /// cutoff need to be exact. Use this when a tie cannot displace a row.
     pub(crate) fn score_with_cutoff(&self, text: &str, cutoff: i64) -> Option<i64> {
+        self.score_impl(text, cutoff, false)
+    }
+
+    /// Project paths still need exact scores for both tie breakers.
+    pub(crate) fn project_score(&self, text: &str, shortlist_full: bool) -> Option<i64> {
+        self.score_impl(text, i64::MIN, shortlist_full)
+    }
+
+    fn score_impl(&self, text: &str, cutoff: i64, shortlist_full: bool) -> Option<i64> {
         if self.pattern.len() > text.len() {
             return None;
         }
@@ -162,6 +194,14 @@ impl<'a> PickerQuery<'a> {
             // A reverse search locates the second character. Only the
             // linear fallback benefits from a separate forward probe.
             MatrixScoring::Pair if text.len() < self.columns => {}
+            // Once enough paths match, a second forward scan of a short
+            // UTF-8 suffix is often wasted. The indexed scorer checks the
+            // entire subsequence, including misses and mask collisions.
+            MatrixScoring::Indexed(positions)
+                if shortlist_full
+                    && positions.len != self.pattern.len()
+                    && text.len() < self.columns
+                    && candidate.len() <= 128 => {}
             // Only an ASCII pattern has one byte per indexed scalar.
             MatrixScoring::Indexed(positions) if positions.len == self.pattern.len() => {
                 // ASCII bytes cannot occur inside multibyte characters.
@@ -605,6 +645,57 @@ mod tests {
             assert!(PickerQuery::ignore_case(long)
                 .score_ceiling(long, i64::MAX)
                 .is_none());
+        }
+    }
+
+    #[test]
+    fn first_column_bonus_expires_only_after_enough_gap_characters() {
+        // At word heads each of these two gaps costs one less point than
+        // its length. Nine skipped scalars leave one point of the initial
+        // eight. Ten skipped scalars let the later literal tie.
+        for (pattern, base, tail) in [("abc", 'a', 'c'), ("数b表", '数', '表')] {
+            let scorer = PickerQuery::ignore_case(pattern);
+            let head = scorer.score(&format!("dir/{pattern}")).unwrap();
+            for (length, bonus) in [(3, 2), (4, 1), (5, 0), (6, 0)] {
+                let gap = "界".repeat(length);
+                let text = format!("{base}.../b{gap}/{tail} /{pattern}");
+                let actual = SkimMatcherV2::default()
+                    .ignore_case()
+                    .fuzzy_match(&text, pattern)
+                    .unwrap();
+                assert_eq!(actual, head + bonus);
+                let cap = scorer.score_ceiling(&text, head).unwrap();
+                assert!(actual <= cap);
+                if bonus == 0 {
+                    assert_eq!(cap, head);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn project_scoring_keeps_misses_and_utf8_suffixes_at_probe_limits() {
+        for pattern in ["数丐表", "数t表", "数T表", "数a丐b表", "数据数据"] {
+            let scorer = PickerQuery::ignore_case(pattern);
+            for len in [127, 128, 129, 2047, 2048] {
+                for suffix in ["一表", "丐表", "t表", "Ta丐b表", "据数据", "a丠b表"] {
+                    let text = format!(
+                        "数{}{suffix}",
+                        "x".repeat(len - '数'.len_utf8() - suffix.len())
+                    );
+                    let expected = SkimMatcherV2::default()
+                        .ignore_case()
+                        .element_limit(4096)
+                        .fuzzy_match(&text, pattern);
+                    for full in [false, true] {
+                        assert_eq!(
+                            scorer.project_score(&text, full),
+                            expected,
+                            "{pattern}, {len}, {suffix}"
+                        );
+                    }
+                }
+            }
         }
     }
 
