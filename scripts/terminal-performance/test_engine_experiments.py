@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 import runpy
+import signal
 import sys
 import tempfile
 import unittest
@@ -91,17 +92,49 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(result['sources']['candidate']['nanoseconds.p50']['count'], 1)
         self.assertEqual(result['candidate_over_baseline']['nanoseconds.p50'], .5)
 
-    def test_exact_child_failure_and_timeout_keep_raw_output(self):
-        for name, code, timeout in [('failure', 'print("partial", flush=True); raise SystemExit(3)', 2),
-                                    ('timeout', 'import time; print("partial", flush=True); time.sleep(5)', .1)]:
-            directory = self.directory / name
-            directory.mkdir()
-            result = MODULE['run_trial'](Path(sys.executable), ['-c', code], directory, timeout)
-            self.assertNotEqual(result['exit_code'], 0)
-            self.assertEqual(result['timed_out'], name == 'timeout')
-            self.assertEqual((directory / 'samples.csv').read_text(), 'partial\n')
-            self.assertGreater(result['child_max_rss_bytes'], 0)
-            self.assertEqual(result['raw_sha256'], MODULE['sha256'](directory / 'samples.csv'))
+    def assert_trial_output(self, result, expected):
+        path = self.directory / 'samples.csv'
+        self.assertEqual(path.read_bytes(), expected)
+        self.assertGreater(result['child_max_rss_bytes'], 0)
+        self.assertEqual(result['raw_sha256'], MODULE['sha256'](path))
+
+    def test_exact_child_failure_keeps_raw_output(self):
+        code = 'print("partial", flush=True); raise SystemExit(3)'
+        result = MODULE['run_trial'](Path(sys.executable), ['-c', code], self.directory, 5)
+        self.assertEqual(result['exit_code'], 3)
+        self.assertFalse(result['timed_out'])
+        self.assert_trial_output(result, b'partial\n')
+
+    def test_exact_child_timeout_keeps_raw_output(self):
+        # Interpreter startup can exceed a short deadline on a busy host.
+        # Advance only the trial clock once the real child has flushed stdout.
+        path = self.directory / 'samples.csv'
+
+        real_time = MODULE['time']
+        timeout = 5
+
+        def trial_time():
+            now = real_time.monotonic_ns()
+            if path.exists() and path.stat().st_size:
+                return now + timeout * 1_000_000_000
+            return now
+
+        clock = mock.Mock(wraps=real_time)
+        clock.monotonic_ns.side_effect = trial_time
+        code = 'import time; print("partial", flush=True); time.sleep(10)'
+        with mock.patch.dict(MODULE['run_trial'].__globals__, {'time': clock}):
+            result = MODULE['run_trial'](Path(sys.executable), ['-c', code], self.directory, timeout)
+        self.assertEqual(result['exit_code'], -signal.SIGKILL)
+        self.assertTrue(result['timed_out'])
+        self.assert_trial_output(result, b'partial\n')
+
+    def test_timeout_before_first_sample_retains_empty_output(self):
+        code = 'import time; time.sleep(5)'
+        result = MODULE['run_trial'](Path(sys.executable), ['-c', code], self.directory, .1)
+        self.assertTrue(result['timed_out'])
+        self.assertEqual(result['exit_code'], -signal.SIGKILL)
+        self.assertGreaterEqual(result['wall_ns'], 100_000_000)
+        self.assert_trial_output(result, b'')
 
     def test_catalog_has_all_eight_scoped_experiments_with_unrun_status(self):
         catalog = json.loads(Path(__file__).with_name('experiments.json').read_text())
