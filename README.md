@@ -136,7 +136,9 @@ v2 is selected only for a peer that has already advertised v2 support.
   runtime preserves the user's vimrc and plugins; PTY input and editing remain
   owned by Vim. [Quick Open](docs/benchmarks/search-media-20261227/round-7.md#quick-open)
   keeps ties in the same order across project rescans, including queries
-  with repeated letters. A [replay example](docs/benchmarks/search-media-20261227/round-13.md#quick-open-filenames)
+  with repeated letters. For short queries it can
+  [skip paths that cannot enter the result list](docs/benchmarks/search-media-20261227/round-17.md#quick-open-ranking)
+  even with their highest possible score. A [replay example](docs/benchmarks/search-media-20261227/round-13.md#quick-open-filenames)
   measures lookup time and checks result order on a fixed list of paths.
   Quick Open, the command palette and workflows score
   [one- and two-character queries](docs/benchmarks/search-media-20261227/round-10.md#short-queries-and-filename-matches)

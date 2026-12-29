@@ -147,14 +147,15 @@ exercise opposite orders. The remaining 16 queries are identical.
 Use `--log-prefix-series` for the same initial queries followed by six
 misses with an absent byte after the shared prefix, one miss using only
 common bytes and two hits.
-
-Use `--rolling-log-series` to compare 32,000 timestamped rows with and
-without one new row between queries. Appends can move a search boundary
-inside a cached window. If a query ends with the first bytes of the next
-row, the engine checks the actual wrap flag before decoding the window.
-A hard line break rules out a match spanning those rows.
 The [paired measurements](../../docs/benchmarks/history-navigation-20261227/README.md)
 separate the first query from later searches of the same archive.
+
+Use [`--rolling-log-series`](../../docs/benchmarks/search-media-20261227/round-17.md#log-search-during-output)
+to compare 32,000 timestamped rows with and without one new row between
+queries. Appends can move a search boundary inside a cached window.
+If a query ends with the first bytes of the next row, the engine
+checks the actual wrap flag before decoding the window.
+A hard line break rules out a match spanning those rows.
 
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement

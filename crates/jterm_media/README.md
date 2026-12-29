@@ -188,7 +188,8 @@ The `dense` fixture repeats a row with varying alpha throughout each frame.
 Use `strips` to change rows every eight lines, `varied` to change every
 line or `opaque` for repeated rows with full alpha. In `backdrop`, each
 temporary foreground repeats a row over a background that changes every
-line. These fixtures use the same dimensions and budget as `dense`.
+line. These [scanline comparisons](../../docs/benchmarks/search-media-20261227/round-17.md#full-frame-apng-blending)
+use the same dimensions and budget as `dense`.
 
 Temporary APNG overlays using `Previous` restore the canvas as it stood
 after any earlier `Background` clear, even across overlapping patches.

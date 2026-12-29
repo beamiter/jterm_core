@@ -28,6 +28,8 @@ retention, alternating redraws and GIF background clears with `38f52a9`.
 terminal scrolling and GIF row tracking against `673f27e`.
 [Round 16](round-16.md) covers scoped document search, log queries with
 long shared prefixes, CJK text feeds and sparse APNG frames against `c65761a`.
+[Round 17](round-17.md) covers search during live output, full-frame APNG
+blending, Quick Open ranking and combining marks against `2a5997f`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
