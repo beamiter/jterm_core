@@ -307,7 +307,7 @@ fn field_words_match_scalar_for_uniform_rows_and_soft_wraps() {
         return;
     }
     // SAFETY: the host supports AVX2.
-    let collect = |text: &[u8]| unsafe { byte_set_avx2::field_words(text) };
+    let collect = |text: &[u8]| unsafe { byte_set_avx2::field_words(text) }.0;
     let scalar = |text: &[u8]| {
         let mut expected = [0; FIELD_BYTES];
         for word in text.windows(7) {
@@ -354,6 +354,65 @@ fn field_words_match_scalar_for_uniform_rows_and_soft_wraps() {
     dense[end - 12..end - 3].fill(b'=');
     for text in [&dense[..], &dense[..31 * SEARCH_ROWS], &dense[1..]] {
         assert_eq!(collect(text), [u8::MAX; FIELD_BYTES]);
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn fixed_uppercase_pairs_survive_soft_boundaries_and_index_upgrades() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    let text: String = (0..SEARCH_ROWS)
+        .map(|i| format!("INFO event={i:056x}\n"))
+        .collect();
+    let widths = RowWidths([(text.len() / SEARCH_ROWS) as u8; SEARCH_ROWS]);
+    let end = SEARCH_ROWS as u64;
+    let (page, slot) = WindowHints::slot(end);
+    for short_first in [false, true] {
+        let hints = WindowHints::default();
+        if short_first {
+            hints.remember(end, true, &text, widths, 1);
+        }
+        hints.remember(end, true, &text, widths, 12);
+        let mut entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+        assert!(entry.coverage == Coverage::SampledAsciiPairs);
+        assert!(entry.missing(b"IO"));
+        assert!(!entry.missing(b"INFO"));
+        assert!(!entry.missing(b"FO"));
+        assert!(entry.missing("界".as_bytes()));
+        entry.hard_end = false;
+        assert!(!entry.excludes(b"IO", b"O", None));
+        let fields = entry.widths.0[FIELD_START..].to_owned();
+        entry.refine(&text);
+        assert_eq!(&entry.widths.0[RUN_START..FIELD_START], &[0; RUN_BYTES]);
+        assert_eq!(&entry.widths.0[FIELD_START..], fields);
+        assert!(!entry.missing(b"INFO"));
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn uppercase_pair_columns_cover_block_edges_and_reject_unstable_positions() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    // SAFETY: the host supports AVX2.
+    let pairs = |text: &[u8]| unsafe { byte_set_avx2::field_words(text) }.1;
+    for width in [32, 58, 59, 96, 127, 255] {
+        let mut row = vec![b'x'; width];
+        for i in 0..width - 2 {
+            row[i..i + 2].copy_from_slice(b"AZ");
+            let mut text = row.repeat(SEARCH_ROWS);
+            assert_eq!(pairs(&text), 1u128 << pair_position(b"AZ"));
+            text[width * (SEARCH_ROWS - 1) + i + 1] = b'Y';
+            assert_eq!(pairs(&text), u128::MAX);
+            row[i..i + 2].fill(b'x');
+        }
+        // A field is allowed to span the physical join between soft wraps.
+        row[width - 1] = b'A';
+        row[0] = b'Z';
+        assert_eq!(pairs(&row.repeat(SEARCH_ROWS)), u128::MAX);
     }
 }
 

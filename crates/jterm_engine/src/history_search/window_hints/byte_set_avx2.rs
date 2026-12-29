@@ -49,6 +49,10 @@ pub(super) unsafe fn collect(text: &[u8]) -> [u64; super::BYTE_WORDS] {
         let mut bits = _mm256_loadu_si256(slots.as_ptr().cast());
         let mut seen = [0; super::BYTE_WORDS];
         for word in seen.iter_mut().rev() {
+            // Every uppercase ASCII letter has bit 6 set and bit 5
+            // clear. Their column masks may overestimate possible pairs.
+            // Keep the proof only when every such pair is constant, and
+            // no pair can start in the last column of a soft wrap.
             let upper = _mm256_movemask_epi8(bits) as u32;
             bits = _mm256_add_epi8(bits, bits);
             let lower = _mm256_movemask_epi8(bits) as u32;
@@ -62,12 +66,13 @@ pub(super) unsafe fn collect(text: &[u8]) -> [u64; super::BYTE_WORDS] {
 /// # Safety
 /// The CPU must support AVX2.
 #[target_feature(enable = "avx2")]
-pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
+pub(super) unsafe fn field_words(text: &[u8]) -> ([u8; super::FIELD_BYTES], u128) {
     const FALLBACK: [u8; super::FIELD_BYTES] = [u8::MAX; super::FIELD_BYTES];
     let width = text.len() / super::SEARCH_ROWS;
     if width < 32 || text.len() != super::SEARCH_ROWS * width {
-        return FALLBACK;
+        return (FALLBACK, u128::MAX);
     }
+    let mut upper_pairs = 0u128;
     let mut bits = [0; super::FIELD_BYTES];
     let mut mark = |word: &[u8]| {
         let (slot, bit) = super::field_position(word);
@@ -79,13 +84,15 @@ pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
         let offset = start.min(width - 32);
         // SAFETY: offset + 32 <= width and the first row is complete.
         let first = unsafe { _mm256_loadu_si256(text.as_ptr().add(offset).cast()) };
-        let mut diffs = _mm256_setzero_si256();
+        let mut union = first;
+        let mut common = first;
         let mut by_row = [0u32; super::SEARCH_ROWS];
         let mut fields = 0;
         for (row, mask) in text.chunks_exact(width).zip(&mut by_row) {
             // SAFETY: each row contains width bytes, including this block.
             let bytes = unsafe { _mm256_loadu_si256(row.as_ptr().add(offset).cast()) };
-            diffs = _mm256_or_si256(diffs, _mm256_xor_si256(first, bytes));
+            union = _mm256_or_si256(union, bytes);
+            common = _mm256_and_si256(common, bytes);
             let marks = _mm256_or_si256(
                 _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b'=' as i8)),
                 _mm256_cmpeq_epi8(bytes, _mm256_set1_epi8(b':' as i8)),
@@ -97,9 +104,26 @@ pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
         // Reject dense punctuation only in an individual row, never
         // just because the union of the separator positions is dense.
         if fields.count_ones() > 8 && by_row.iter().any(|mask| mask.count_ones() > 8) {
-            return FALLBACK;
+            return (FALLBACK, u128::MAX);
         }
-        let same = _mm256_movemask_epi8(_mm256_cmpeq_epi8(diffs, _mm256_setzero_si256())) as u32;
+        // Equal OR and AND prove that all rows share this byte.
+        let same = _mm256_movemask_epi8(_mm256_cmpeq_epi8(union, common)) as u32;
+        // Every uppercase ASCII letter has bit 6 set and bit 5
+        // clear. Their column masks may overestimate possible pairs.
+        // Keep the proof only when every such pair is constant, and
+        // no pair can start in the last column of a soft wrap.
+        let upper = _mm256_movemask_epi8(_mm256_slli_epi16::<1>(union)) as u32
+            & !(_mm256_movemask_epi8(_mm256_slli_epi16::<2>(common)) as u32);
+        let mut starts = upper & (upper >> 1);
+        if (starts | (starts << 1)) & !same != 0 || (offset == width - 32 && upper >> 31 != 0) {
+            upper_pairs = u128::MAX;
+        } else {
+            while starts != 0 {
+                let col = offset + starts.trailing_zeros() as usize;
+                upper_pairs |= 1u128 << super::pair_position(&text[col..col + 2]);
+                starts &= starts - 1;
+            }
+        }
         if start != 0 {
             fields &= u32::MAX << (start - offset + 3);
         }
@@ -133,7 +157,7 @@ pub(super) unsafe fn field_words(text: &[u8]) -> [u8; super::FIELD_BYTES] {
             }
         }
     }
-    bits
+    (bits, upper_pairs)
 }
 
 /// # Safety
@@ -201,4 +225,27 @@ pub(super) unsafe fn letter_runs_and_fields(
         mark_field(word);
     }
     (bits, fields)
+}
+
+/// # Safety
+/// The CPU must support AVX2.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn pack_bytes<const N: usize>(flags: &[u8]) -> [u64; N] {
+    let mut words = [0; N];
+    for (word, bytes) in words.iter_mut().zip(flags.chunks_exact(64)) {
+        // Each input flag is 0 or 1. Move its comparison bit directly
+        // to the corresponding lane in the compact signature.
+        let one = _mm256_set1_epi8(1);
+        // SAFETY: the chunk holds two full 32-byte vectors.
+        let (a, b) = unsafe {
+            (
+                _mm256_loadu_si256(bytes.as_ptr().cast()),
+                _mm256_loadu_si256(bytes.as_ptr().add(32).cast()),
+            )
+        };
+        let low = _mm256_movemask_epi8(_mm256_cmpeq_epi8(a, one)) as u32;
+        let high = _mm256_movemask_epi8(_mm256_cmpeq_epi8(b, one)) as u32;
+        *word = (u64::from(high) << 32) | u64::from(low);
+    }
+    words
 }
