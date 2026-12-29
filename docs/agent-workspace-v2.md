@@ -88,16 +88,21 @@ on each restore or draft edit. An imported truncation marker still reports
 older history. Saving checks the original pairs for overlap before appending
 new messages, even if the visible snapshot omitted an invalid pair.
 The history reader builds turns directly for the active window. Only paged
-history keeps sequence numbers and role strings. If an answer alone would
-exceed the remaining budget, the reader waits for its matching question
-before stopping, so an orphan answer cannot hide older pairs.
+history keeps sequence numbers and role strings. The reader uses `simdutf8`
+to validate SQLite message fields, catalog JSON, templates and drafts when
+the field has at least 512 bytes. Malformed values go through the original
+SQLite conversion to preserve the error and byte offset. If an answer alone
+would exceed the remaining budget, the reader waits for its matching
+question before stopping, so an orphan answer cannot hide older pairs.
 For borrowed histories, snapshot construction checks the role sequence
 before selecting the newest complete pairs that fit both the turn and byte
 limits. Only the retained texts are copied.
 Saving and starting a submission still check the stored row, template,
-messages and job state. They skip building a display snapshot and checking
-for an older page before the write. A save builds the reply from the
-post-write window before committing the transaction.
+messages and job state. Submitting checks the same complete pairs and
+window limits as loading, without copying each message body. Both operations
+skip building a display snapshot and checking for an older page before the
+write. A save builds the reply from the post-write window before committing
+the transaction.
 During a save, the host reuses the validated input to restore block context
 only when the stored template matches it byte for byte. It validates any
 different template separately and still reads the message window from SQLite.

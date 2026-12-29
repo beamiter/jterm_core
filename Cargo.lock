@@ -458,6 +458,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "sha2",
+ "simdutf8",
  "toml",
  "unicode-segmentation",
  "unicode-width",

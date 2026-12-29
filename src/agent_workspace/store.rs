@@ -31,11 +31,11 @@ pub(super) struct Store {
 
 // The raw window is authoritative for overlap checks. Keep the draft and
 // block context borrowed while SQLite and the decoded template are alive.
-struct ChatWindow<'a> {
+struct ChatWindow<'a, T> {
     row: WorkspaceRow,
     revision: u64,
     numeric: u64,
-    turns: Vec<Turn>,
+    turns: Vec<T>,
     draft: &'a str,
     context: Option<&'a crate::ai::BlockContext>,
     truncated: bool,
@@ -43,6 +43,29 @@ struct ChatWindow<'a> {
     epoch: u64,
     api_job: Option<super::api::ApiSnapshot>,
     read_position: Option<ReadPosition>,
+}
+
+fn history_turn(_: u64, role: &str, text: &str) -> Turn {
+    Turn {
+        role: if role == "user" {
+            Role::User
+        } else {
+            Role::Assistant
+        },
+        text: text.to_owned(),
+    }
+}
+
+// SQLite TEXT can contain malformed bytes. Validate larger fields in
+// parallel chunks and defer malformed or non-text values to rusqlite so
+// the caller still gets the same conversion errors and UTF-8 offsets.
+fn chat_text(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<&str> {
+    match value {
+        rusqlite::types::ValueRef::Text(bytes) if bytes.len() >= 512 => {
+            simdutf8::basic::from_utf8(bytes).or_else(|_| value.as_str())
+        }
+        _ => value.as_str(),
+    }
 }
 
 fn workspace_schema_version(path: &Path) -> Result<i64, String> {
@@ -707,11 +730,12 @@ impl Store {
         self.load_validated(id, None)
     }
 
-    fn with_chat_window<T>(
+    fn with_chat_window<I, T>(
         &self,
         id: &ConversationId,
         validated: Option<(&str, &ConversationSnapshot)>,
-        use_window: impl FnOnce(ChatWindow<'_>) -> Result<T, String>,
+        item: impl Fn(u64, &str, &str) -> I,
+        use_window: impl FnOnce(ChatWindow<'_, I>) -> Result<T, String>,
     ) -> Result<T, String> {
         // Read the draft, submission identity and live job together. Decode
         // JSON directly from SQLite while the statement owns the row.
@@ -730,7 +754,7 @@ impl Store {
             .next()
             .map_err(err)?
             .ok_or_else(|| err(rusqlite::Error::QueryReturnedNoRows))?;
-        let text = |index: usize| record.get_ref(index).map_err(err)?.as_str().map_err(err);
+        let text = |index: usize| chat_text(record.get_ref(index).map_err(err)?).map_err(err);
         let row: WorkspaceRow = serde_json::from_str(text(1)?).map_err(err)?;
         if row.id != *id {
             return Err("Catalog row belongs to another workspace conversation".into());
@@ -740,14 +764,7 @@ impl Store {
                 "CLI history remains in its provider; open the terminal to continue".into(),
             );
         }
-        let turns = self.history_items(id, None, 100, |_, role, text| Turn {
-            role: if role == "user" {
-                Role::User
-            } else {
-                Role::Assistant
-            },
-            text: text.to_owned(),
-        })?;
+        let turns = self.history_items(id, None, 100, item)?;
         let template = text(6)?;
         // A save already validated its input. Reuse only that exact JSON,
         // including on readback where a trigger could have changed it.
@@ -824,7 +841,7 @@ impl Store {
         id: &ConversationId,
         validated: Option<(&str, &ConversationSnapshot)>,
     ) -> Result<StoredChat, String> {
-        self.with_chat_window(id, validated, |window| {
+        self.with_chat_window(id, validated, history_turn, |window| {
             let chat = ChatSnapshot::from_history(
                 window.numeric,
                 &window.row.title,
@@ -912,9 +929,7 @@ impl Store {
             // Borrow valid text until the next step. Use the typed read on
             // malformed columns to preserve SQLite's column-specific errors.
             let text = |i: usize| {
-                record
-                    .get_ref(i)?
-                    .as_str()
+                chat_text(record.get_ref(i)?)
                     .map(std::borrow::Cow::Borrowed)
                     .or_else(|_| record.get::<_, String>(i).map(std::borrow::Cow::Owned))
             };
@@ -1003,7 +1018,7 @@ impl Store {
         // Validate the existing row and template before any write. Only the
         // post-write window needs a display snapshot and older-page probe.
         let (mut row, revision, expected_numeric, old_turns) =
-            self.with_chat_window(id, validated, |window| {
+            self.with_chat_window(id, validated, history_turn, |window| {
                 Ok((window.row, window.revision, window.numeric, window.turns))
             })?;
         if chat.id() != expected_numeric {
@@ -1060,18 +1075,25 @@ impl Store {
         if text.trim().is_empty() {
             return Err("Message cannot be empty".into());
         }
-        let (mut row, epoch) = self.with_chat_window(id, None, |window| {
-            if window.row.archived {
-                return Err("Unarchive this conversation before sending".into());
-            }
-            if window.revision != revision || window.draft_revision != draft_revision {
-                return Err(
-                    "Submission revision conflict: the exact draft has not been acknowledged"
-                        .into(),
-                );
-            }
-            Ok((window.row, window.epoch))
-        })?;
+        // Admission must validate the same rows and stop at the same pair
+        // as a load. Project to unit so it never copies the message bodies.
+        let (mut row, epoch) = self.with_chat_window(
+            id,
+            None,
+            |_, _, _| (),
+            |window| {
+                if window.row.archived {
+                    return Err("Unarchive this conversation before sending".into());
+                }
+                if window.revision != revision || window.draft_revision != draft_revision {
+                    return Err(
+                        "Submission revision conflict: the exact draft has not been acknowledged"
+                            .into(),
+                    );
+                }
+                Ok((window.row, window.epoch))
+            },
+        )?;
         let nonce = uuid::Uuid::new_v4().to_string();
         if !process_matches(owner.0, &owner.1) {
             return Err("Submitting frontend exited before the request was accepted".into());
@@ -1560,13 +1582,14 @@ mod tests {
     fn chat_window_benchmark() {
         use std::time::Instant;
         let (mut s, paths) = store();
-        for (count, width) in [
-            (2, 32),
-            (100, 32),
-            (100, 8192),
-            (2048, 32),
-            (10_000, 32),
-            (100_000, 32),
+        for (count, width, body) in [
+            (2, 32, None),
+            (100, 32, None),
+            (100, 8192, None),
+            (100, 8190, Some("中".repeat(2730))),
+            (2048, 32, None),
+            (10_000, 32, None),
+            (100_000, 32, None),
         ] {
             let id = create(&mut s).row.id;
             // Include the real indexes and triggers, but time only the
@@ -1577,8 +1600,8 @@ mod tests {
                  )
                  INSERT INTO messages(conversation_id,role,body)
                  SELECT ?1,CASE i%2 WHEN 1 THEN 'user' ELSE 'assistant' END,
-                        printf('%0*d',?3,i) FROM n ORDER BY i",
-                params![id.0, count, width],
+                        coalesce(?4,printf('%0*d',?3,i)) FROM n ORDER BY i",
+                params![id.0, count, width, body],
             )
             .unwrap();
             let initial = s.load(&id).unwrap();
@@ -1587,7 +1610,7 @@ mod tests {
             assert_eq!(snapshot.turns().len(), count.min(100) as usize);
             assert_eq!(
                 snapshot.turns().last().unwrap().text,
-                format!("{count:0width$}")
+                body.unwrap_or_else(|| format!("{count:0width$}"))
             );
             let mut loads = Vec::new();
             let mut saves = Vec::new();
@@ -1640,6 +1663,57 @@ mod tests {
                 loads[7], saves[7], drafts[7]
             );
         }
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn chat_text_preserves_sqlite_type_and_utf8_errors_at_chunk_boundaries() {
+        use rusqlite::types::ValueRef;
+        for len in [511, 512, 513, 1024, 8192] {
+            let mut bytes = "中".repeat(len / 3).into_bytes();
+            bytes.resize(len, b'x');
+            for i in [0, 63, 64, len - 1] {
+                let saved = bytes[i];
+                for byte in [saved, 0xff, 0xf0] {
+                    bytes[i] = byte;
+                    for value in [ValueRef::Text(&bytes), ValueRef::Blob(&bytes)] {
+                        assert_eq!(chat_text(value).map_err(err), value.as_str().map_err(err));
+                    }
+                }
+                bytes[i] = saved;
+            }
+        }
+    }
+
+    #[test]
+    fn submission_validates_unpaired_large_text_before_recording_a_nonce() {
+        let (mut s, paths) = store();
+        let initial = create(&mut s);
+        let id = &initial.row.id;
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body)
+             VALUES(?1,'user',CAST(?2 || x'f09f' AS TEXT))",
+            params![id.0, "中".repeat(341)],
+        )
+        .unwrap();
+        let error = s.history(id, None, 100).unwrap_err();
+        assert_eq!(
+            s.command(WorkspaceCommand::BeginSubmission {
+                id: id.clone(),
+                expected_revision: initial.revision,
+                draft_revision: initial.draft_revision,
+                text: "question".into(),
+            })
+            .unwrap_err(),
+            error
+        );
+        let unchanged: bool = s.db.query_row(
+            "SELECT active_nonce IS NULL AND epoch=?2 AND revision=?3 FROM conversations WHERE id=?1",
+            params![id.0, initial.epoch, initial.revision],
+            |row| row.get(0),
+        ).unwrap();
+        assert!(unchanged);
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
     }
