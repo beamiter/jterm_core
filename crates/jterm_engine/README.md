@@ -116,6 +116,9 @@ updates to individual bits. A full scan that misses a one-, two- or
 three-byte query records the exact set of bytes in the window. For example,
 a window containing only `cafè` can exclude `é` because 0xA9 is absent,
 even though both characters start with 0xC3.
+Each cursor builds a 32-byte bitset for its entire query once. Comparing
+at most four 64-bit words per cached byte set catches missing bytes even
+after a long shared prefix such as `response=200 trace=`.
 When all bytes are present, their order still needs to be checked.
 Repeated rows can share the work of indexing their common suffixes.
 In sampled windows of at least 4096 bytes where each row contributes
@@ -141,6 +144,9 @@ on Linux. Each query reports the first match or end and both clocks.
 Use `--log-series` to alternate short and long queries on 32,000 log
 rows with distinct request IDs. The first two queries in each series
 exercise opposite orders. The remaining 16 queries are identical.
+Use `--log-prefix-series` for the same initial queries followed by six
+misses with an absent byte after the shared prefix, one miss using only
+common bytes and two hits.
 The [paired measurements](../../docs/benchmarks/history-navigation-20261227/README.md)
 separate the first query from later searches of the same archive.
 

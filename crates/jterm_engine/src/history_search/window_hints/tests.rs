@@ -2,6 +2,37 @@ use super::*;
 use crate::history_search::{HistorySearch, HistorySearchProgress, WorkStep};
 use crate::terminal::Terminal;
 
+// Unit probes build their own mask. A real cursor shares one across all steps.
+impl Entry {
+    fn missing(&self, query: &[u8]) -> bool {
+        self.missing_literal(query, &QueryBytes::new(query))
+    }
+
+    fn excludes(&self, query: &[u8], newer: &[u8], adjacent: Option<&Self>) -> bool {
+        self.excludes_literal(query, &QueryBytes::new(query), newer, adjacent)
+    }
+}
+
+impl WindowHints {
+    fn excluded_bytes(
+        &self,
+        end: u64,
+        following: bool,
+        cap: usize,
+        query: &str,
+        newer: &str,
+    ) -> Option<usize> {
+        self.excluded_window_bytes(
+            end,
+            following,
+            cap,
+            query,
+            &QueryBytes::new(query.as_bytes()),
+            newer,
+        )
+    }
+}
+
 #[test]
 fn every_interior_and_straddling_utf8_match_remains_possible() {
     let mut text = String::from("abc! e\u{301} 京 👩\u{200d}🔬 an overlapping ababababababa ");
@@ -281,6 +312,39 @@ fn sparse_samples_retain_their_bytes_when_refined_after_a_short_query() {
         hints.excluded_bytes(end, false, text.len(), "cda", ""),
         Some(text.len())
     );
+}
+
+#[test]
+fn long_shared_prefixes_check_the_whole_query_but_preserve_soft_wraps() {
+    let text = "a".repeat(SEARCH_ROWS * 64);
+    let mut sampled =
+        Entry::build(64, true, &text, RowWidths::default(), IndexFor::Longer).unwrap();
+    // Saturate the word index so only the byte evidence can exclude a match.
+    sampled.bits.fill(u64::MAX);
+    let mut folded = sampled;
+    folded.index_short_bytes(text.as_bytes());
+    let mut packed = sampled;
+    packed.widths = RowWidths([64; SEARCH_ROWS]);
+    assert!(packed
+        .widths
+        .store_if_uniform(|| Entry::collect_bytes(text.as_bytes())));
+    for absent in ["!", "界"] {
+        for offset in 8..=128 - absent.len() {
+            let query = format!(
+                "{}{absent}{}",
+                "a".repeat(offset),
+                "a".repeat(128 - offset - absent.len())
+            );
+            for entry in [folded, packed] {
+                assert!(entry.excludes(query.as_bytes(), b"", None), "{query}");
+                assert!(!entry.excludes(query.as_bytes(), &query.as_bytes()[offset..], None));
+                assert!(!entry.missing(&text.as_bytes()[..query.len()]));
+            }
+            if !absent.is_ascii() {
+                assert!(sampled.missing(query.as_bytes()));
+            }
+        }
+    }
 }
 
 #[test]

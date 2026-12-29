@@ -20,6 +20,24 @@ pub(super) const MIN_QUERY: usize = 3;
 const SAMPLE_BYTES: usize = 4;
 pub(super) const INDEXED_ROWS: usize = SEARCH_ROWS * SLOTS;
 
+// A shared log prefix can be much longer than eight bytes. Check the whole
+// literal without walking it again for each window or retaining it in the index.
+pub(super) struct QueryBytes([u64; BYTE_WORDS]);
+
+impl QueryBytes {
+    pub(super) fn new(query: &[u8]) -> Self {
+        let mut required = [0; BYTE_WORDS];
+        for &byte in query {
+            required[usize::from(byte / 64)] |= 1u64 << (byte % 64);
+        }
+        Self(required)
+    }
+
+    fn non_ascii(&self) -> bool {
+        self.0[2] | self.0[3] != 0
+    }
+}
+
 // A shifted range may straddle adjacent visits. Count the exact bytes
 // contributed by each physical row, including its hard line break. A
 // pending soft-wrap space can be discarded by a later hard break. Disable
@@ -65,12 +83,15 @@ impl RowWidths {
         true
     }
 
-    fn missing_byte(&self, query: &[u8]) -> bool {
+    fn missing_byte(&self, required: &QueryBytes) -> bool {
         self.packed()
-            && query
-                .iter()
-                .take(8)
-                .any(|&byte| self.0[2 + usize::from(byte / 8)] & (1 << (byte % 8)) == 0)
+            && self.0[2..]
+                .chunks_exact(8)
+                .zip(required.0)
+                .any(|(bytes, mask)| {
+                    let seen = u64::from_le_bytes(bytes.try_into().unwrap());
+                    mask & !seen != 0
+                })
     }
 
     fn prefix(&self, count: usize) -> usize {
@@ -379,18 +400,19 @@ impl Entry {
         self.bits[..BYTE_WORDS].copy_from_slice(&seen);
     }
 
-    fn missing(&self, query: &[u8]) -> bool {
-        if self.coverage == Coverage::SampledAscii && !query[..query.len().min(8)].is_ascii() {
+    fn missing_literal(&self, query: &[u8], required: &QueryBytes) -> bool {
+        if self.coverage == Coverage::SampledAscii && required.non_ascii() {
             return true;
         }
-        if self.widths.missing_byte(query) {
+        if self.widths.missing_byte(required) {
             return true;
         }
         if self.coverage.has_bytes()
-            && query
+            && self
+                .bits
                 .iter()
-                .take(8)
-                .any(|&byte| self.bits[usize::from(byte / 64)] & (1u64 << (byte % 64)) == 0)
+                .zip(required.0)
+                .any(|(&seen, mask)| mask & !seen != 0)
         {
             return true;
         }
@@ -415,8 +437,14 @@ impl Entry {
         }
     }
 
-    fn excludes(&self, query: &[u8], newer: &[u8], adjacent: Option<&Self>) -> bool {
-        let missing = self.missing(query)
+    fn excludes_literal(
+        &self,
+        query: &[u8],
+        required: &QueryBytes,
+        newer: &[u8],
+        adjacent: Option<&Self>,
+    ) -> bool {
+        let missing = self.missing_literal(query, required)
             && adjacent.is_none_or(|b| {
                 // A match touching both old windows necessarily contains
                 // the pair at their join. Keep only a nibble of each hash.
@@ -425,7 +453,7 @@ impl Entry {
                     || !query
                         .windows(2)
                         .any(|q| (Self::nibble(q[0]) << 4) | Self::nibble(q[1]) == pair))
-                    && b.missing(query)
+                    && b.missing_literal(query, required)
             });
         if !missing {
             return false;
@@ -450,12 +478,13 @@ impl WindowHints {
         (index / PAGE, index % PAGE)
     }
 
-    pub(super) fn excluded_bytes(
+    pub(super) fn excluded_window_bytes(
         &self,
         end: u64,
         following: bool,
         cap: usize,
         query: &str,
+        required: &QueryBytes,
         newer: &str,
     ) -> Option<usize> {
         let entries = self.0.try_lock().ok()?;
@@ -496,7 +525,7 @@ impl WindowHints {
             return None;
         }
         entry
-            .excludes(query.as_bytes(), newer.as_bytes(), second)
+            .excludes_literal(query.as_bytes(), required, newer.as_bytes(), second)
             .then_some(bytes)
     }
 

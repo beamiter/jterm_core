@@ -430,7 +430,7 @@ fn query_series(smoke: bool, short: bool) {
 
 // Distinct request IDs keep the final bytes of each row independent. Search
 // the same log in both orders to exercise changes in index coverage.
-fn log_series(smoke: bool) {
+fn log_series(smoke: bool, shared_prefix: bool) {
     let rows = if smoke { 512 } else { 32_000 };
     query_header();
     for (corpus, initial) in [
@@ -452,6 +452,17 @@ fn log_series(smoke: bool) {
             .unwrap();
         }
         assert_eq!(t.history_rows(), rows);
+        let prefix_probes = [
+            "response=ERR",
+            "response=200 trace=?",
+            "response=200 trace=失败",
+            "response=200 trace=0123456789abcdef!",
+            "row=0000009 WARN",
+            "INFO response=200 trace=!",
+            "INFO response=200 trace=0000000000000000",
+            "row=0000033 INFO response=200",
+            "INFO response=200",
+        ];
         let probes = [
             "ERR",
             "GET",
@@ -470,7 +481,16 @@ fn log_series(smoke: bool) {
             "trace=",
             "id",
         ];
-        for (index, query) in initial.into_iter().chain(probes).enumerate() {
+        let probes: &[&str] = if shared_prefix {
+            &prefix_probes
+        } else {
+            &probes
+        };
+        for (index, query) in initial
+            .into_iter()
+            .chain(probes.iter().copied())
+            .enumerate()
+        {
             time_query(&t, corpus, index, query);
         }
     }
@@ -844,8 +864,9 @@ fn main() {
         retained_text(smoke);
         return;
     }
-    if std::env::args().any(|argument| argument == "--log-series") {
-        log_series(smoke);
+    let shared_prefix = std::env::args().any(|argument| argument == "--log-prefix-series");
+    if shared_prefix || std::env::args().any(|argument| argument == "--log-series") {
+        log_series(smoke, shared_prefix);
         return;
     }
     if std::env::args().any(|argument| argument == "--viewport-scroll") {

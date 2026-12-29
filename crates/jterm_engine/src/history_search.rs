@@ -268,6 +268,7 @@ fn find_literal_back_sse2(text: &str, query: &str) -> Option<usize> {
 /// the search; matches always refer to the archive that the first step saw.
 pub struct HistorySearch {
     query: String,
+    query_bytes: window_hints::QueryBytes,
     max_window_bytes: usize,
     source: Option<SearchSource>,
     offset: usize,
@@ -289,6 +290,7 @@ impl HistorySearch {
             return Err("history search window is smaller than the query".into());
         }
         Ok(Self {
+            query_bytes: window_hints::QueryBytes::new(query.as_bytes()),
             query,
             max_window_bytes,
             source: None,
@@ -351,11 +353,12 @@ impl HistorySearch {
             return None;
         }
         let following = self.offset > 0;
-        let bytes = terminal.history_hints().excluded_bytes(
+        let bytes = terminal.history_hints().excluded_window_bytes(
             absolute_start + end as u64,
             following,
             max_bytes,
             &self.query,
+            &self.query_bytes,
             &self.newer_prefix,
         )?;
         let take = self.query.len() - 1;
