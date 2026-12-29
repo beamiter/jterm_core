@@ -173,7 +173,10 @@ also records the [first five digits](../../docs/benchmarks/search-media-20261227
 of long decimal values in sampled ASCII windows. They share a 128-bit
 mask with uppercase letter pairs. A missing bit can rule out a match.
 When all nine columns agree across 64 rows, the scanner hashes both
-signatures just once. It checks changing fields at each separator.
+signatures just once. If only the three key bytes and separator are
+constant, the scanner can [reuse their hash](../../docs/benchmarks/search-media-20261227/round-26.md#history-search)
+and combine the values in that column. Keys that move between columns
+still use the row-by-row check.
 Use `--shifted-log-series` for the same queries with a colon that moves
 between twelve columns on successive rows.
 
@@ -310,6 +313,12 @@ colors respectively. Use
 [`--sgr`](../../docs/benchmarks/search-media-20261227/round-24.md#short-sgr-and-styled-text)
 with `unicode_operation_baseline` to compare named, indexed and RGB
 colors on short labels.
+
+The Hosted parser uses the first eight bytes of an available CSI body
+to recognize [two-digit SGR fields](../../docs/benchmarks/search-media-20261227/round-26.md#short-sgr-and-styled-text)
+such as `32m`. When two digits precede the final `m`, the parser
+can reuse the field width from that scan. A named foreground alone
+uses the same color update as one preceded by bold, dim or italic.
 
 In grapheme mode, Hosted can write a [printable ASCII label](../../docs/benchmarks/search-media-20261227/round-25.md#short-sgr-and-styled-text)
 and its complete reset together after a short SGR, including RGB

@@ -17,7 +17,9 @@ An attachment requires a live CLI epoch and a valid host receipt.
 The first stdout line has `schema` set to `jterm-workspace-terminal/v1`, `kind`
 set to `attached` and `frame` containing the host's full version 3 WireFrame.
 The wire epoch is generated for this view. Rust retains the host's client and
-lease identity inside the attachment.
+lease identity inside the attachment. The [relay](../src/agent_workspace/browser_terminal.rs)
+serializes the frame directly. Parse the fields by name because their order
+in a JSON object can change.
 
 After rendering that frame, acknowledge its actual revision before sending
 input. Each stdin line contains a strictly increasing positive `request_id`
@@ -58,7 +60,9 @@ as a full snapshot.
 ## Bounds and lifecycle
 
 - Initial and resized grids use 1–120 rows and 1–256 columns.
-- A stdin line, including its terminating newline, is at most 32 KiB.
+- Each stdin line, including its terminating newline, is at most 32 KiB.
+  If the relay reads 32 KiB without a newline it releases the view
+  [without waiting for more input](benchmarks/search-media-20261227/round-26.md#browser-terminal-and-native-pipes).
 - Text and paste are at most 4096 UTF-8 bytes. Key names are at most 64 bytes.
 - A stdout line is at most 16 MiB. Existing host frames retain their 12 MiB cap.
 - Poll status text is redacted and rendered safely within 256 UTF-8 bytes.
@@ -82,7 +86,7 @@ the runtime under the host's ownership.
 ## Focused checks
 
 ```sh
-cargo test --locked --bin jterm-sessiond --test agent_workspace_host browser_terminal -- --test-threads=1
+cargo test --locked --lib --test agent_workspace_host browser_terminal -- --test-threads=1
 cargo test --locked --test agent_workspace_host -- --test-threads=4
 ```
 

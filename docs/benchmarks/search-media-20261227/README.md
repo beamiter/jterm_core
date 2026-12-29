@@ -51,6 +51,9 @@ and indexed colors against `2f2afe4`.
 [Round 25](round-25.md) compares Unicode path ranking, batched SSH
 messages, binary APNG masks, numeric log fields and styled ASCII
 against `9dfa560`. It also covers concealed continuation cells.
+[Round 26](round-26.md) compares browser viewport serialization,
+two-character file searches, APNG overlays on cleared backgrounds,
+repeated log keys and named foregrounds against `88bbb74`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

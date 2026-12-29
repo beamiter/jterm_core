@@ -373,6 +373,15 @@ branch, base commit and runtime incarnation again when the prepared attachment
 returns to the owner. Declines and follow-ups retain their current task sequence
 checks and follow-up sharing consent.
 
+Both browser pipes count the final newline in the
+[JSON frame limit](benchmarks/search-media-20261227/round-26.md#browser-terminal-and-native-pipes).
+Project selections and terminal operations allow 32 KiB. Native
+task operations allow 128 KiB. A request that fills its limit without
+a newline closes the view without waiting for another byte. Responses
+allow 16 MiB for a terminal and 512 KiB for a native task. The relay
+checks each whole line before writing. Read JSON objects by field
+name because serialization order can change.
+
 Detach the first window with **Ctrl+]** and connect to the machine that owns
 the Workspace host using your existing SSH account. From any terminal,
 including an Aether SSH shell, list the running provider terminals and select
