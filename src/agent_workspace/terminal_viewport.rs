@@ -490,6 +490,7 @@ pub(super) fn viewport_connection(
                 Control::Detach {
                     client: client.clone(),
                     epoch: epoch.clone(),
+                    closed: closed.clone(),
                 },
                 Duration::from_millis(100),
             );
@@ -671,7 +672,8 @@ mod tests {
         assert!(closed.load(Ordering::Relaxed));
         assert!(matches!(
             controls.try_recv(),
-            Ok(Control::Detach { client, epoch }) if client == "view" && epoch == snapshot.epoch
+            Ok(Control::Detach { client, epoch, closed: flag })
+                if client == "view" && epoch == snapshot.epoch && Arc::ptr_eq(&flag, &closed)
         ));
     }
 

@@ -219,6 +219,7 @@ pub(super) enum Control {
     Detach {
         client: String,
         epoch: String,
+        closed: Arc<AtomicBool>,
     },
     Stop,
 }
@@ -1302,7 +1303,11 @@ fn connection(mut stream: UnixStream, host: HostSender) -> Result<(), String> {
                 }
             }
             let _ = runtime.control.send_timeout(
-                Control::Detach { client, epoch },
+                Control::Detach {
+                    client,
+                    epoch,
+                    closed: writer_closed.clone(),
+                },
                 Duration::from_millis(100),
             );
             writer_closed.store(true, Ordering::Relaxed);
@@ -1600,6 +1605,25 @@ struct Attachment {
     viewport: Option<ViewportDelivery>,
 }
 
+// A viewport marks itself closed before sending Detach. Release it
+// immediately so an Attach later in this batch can take its place.
+// A reconnect can reuse both names, but gets a fresh per-socket flag.
+fn detach_connection(
+    owner: &mut Option<Attachment>,
+    client: &str,
+    epoch: &str,
+    runtime_epoch: &str,
+    closed: &Arc<AtomicBool>,
+) {
+    if epoch == runtime_epoch
+        && owner
+            .as_ref()
+            .is_some_and(|current| current.client == client && Arc::ptr_eq(&current.closed, closed))
+    {
+        *owner = None;
+    }
+}
+
 fn release_closed_owner(owner: &mut Option<Attachment>) {
     if owner
         .as_ref()
@@ -1610,9 +1634,8 @@ fn release_closed_owner(owner: &mut Option<Attachment>) {
 }
 
 fn state_after_controls(state: RuntimeState, owner: &mut Option<Attachment>) -> RuntimeState {
-    // A viewport can close after an ACK and enqueue Detach in the same
-    // batch. valid_owner rejects closed clients, so that wake may already
-    // be consumed by the time an idle worker goes back to sleep.
+    // A socket may close while we drain controls, even if sending
+    // its Detach timed out on a full queue.
     release_closed_owner(owner);
     if state == RuntimeState::Stopping {
         state
@@ -1927,10 +1950,12 @@ fn runtime_loop(
                     );
                     let _ = reply.try_send(observed);
                 }
-                Control::Detach { client, epoch }
-                    if valid_owner(&owner, &client, &epoch, &record.runtime) =>
-                {
-                    owner = None;
+                Control::Detach {
+                    client,
+                    epoch,
+                    closed,
+                } => {
+                    detach_connection(&mut owner, &client, &epoch, &record.runtime.epoch, &closed);
                 }
                 Control::Stop if record.runtime.state != RuntimeState::Stopping => {
                     if let Err(error) = actor.signal_host_stop(false) {
@@ -2174,6 +2199,34 @@ fn external_owner(
 mod runtime_screen_tests {
     use super::*;
     use jterm_protocol::{engine_projection, terminal::Update};
+
+    #[test]
+    fn detach_releases_a_closed_socket_but_never_its_replacement() {
+        let connection = || Attachment {
+            client: "view".into(),
+            output: bounded(1).0,
+            closed: Arc::new(AtomicBool::new(false)),
+            viewport: None,
+        };
+        let old = connection();
+        let closed = old.closed.clone();
+        let mut owner = Some(old);
+        closed.store(true, Ordering::Relaxed);
+        detach_connection(&mut owner, "other", "now", "now", &closed);
+        assert!(owner.is_some());
+        detach_connection(&mut owner, "view", "old", "now", &closed);
+        assert!(owner.is_some());
+        detach_connection(&mut owner, "view", "now", "now", &closed);
+        assert!(owner.is_none());
+
+        owner = Some(connection());
+        detach_connection(&mut owner, "view", "now", "now", &closed);
+        let current = owner.as_ref().unwrap().closed.clone();
+        assert!(!current.load(Ordering::Relaxed));
+        // A native reader can send Detach before the writer closes.
+        detach_connection(&mut owner, "view", "now", "now", &current);
+        assert!(owner.is_none());
+    }
 
     #[test]
     fn close_during_control_batch_releases_owner_before_idle_wait() {
