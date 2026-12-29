@@ -84,6 +84,39 @@ impl<'a> PickerQuery<'a> {
         self.score_with_cutoff(text, i64::MIN)
     }
 
+    /// Return a matrix score ceiling only when it may rule out a hit.
+    /// The linear fallback and longer patterns have no bound here.
+    pub(crate) fn score_ceiling(&self, text: &str, cutoff: i64) -> Option<i64> {
+        if cutoff < i64::from(self.head_score) || !self.bounded_matrix(text) {
+            return None;
+        }
+        // Comparing the leading byte can overestimate a Unicode match,
+        // which is safe. Only the first column gets the doubled head bonus.
+        let initial = text
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.eq_ignore_ascii_case(&self.pattern.as_bytes()[0]));
+        Some(i64::from(self.cap(initial)))
+    }
+
+    fn bounded_matrix(&self, text: &str) -> bool {
+        text.len() < self.columns
+            && matches!(
+                self.matrix,
+                MatrixScoring::Single | MatrixScoring::Pair | MatrixScoring::Indexed(_)
+            )
+    }
+
+    fn cap(&self, initial: bool) -> i32 {
+        let config = SkimScoreConfig::default();
+        self.head_score
+            + if initial {
+                config.bonus_head * (config.bonus_first_char_multiplier - 1)
+            } else {
+                0
+            }
+    }
+
     /// Preserve every hit and miss, but only scores strictly above the
     /// cutoff need to be exact. Use this when a tie cannot displace a row.
     pub(crate) fn score_with_cutoff(&self, text: &str, cutoff: i64) -> Option<i64> {
@@ -103,12 +136,7 @@ impl<'a> PickerQuery<'a> {
         // A literal word at the first possible position already reaches
         // the ceiling. Never apply this shortcut to the linear scorer.
         let config = SkimScoreConfig::default();
-        let cap = self.head_score
-            + if start == 0 {
-                config.bonus_head * (config.bonus_first_char_multiplier - 1)
-            } else {
-                0
-            };
+        let cap = self.cap(start == 0);
         if matches!(self.matrix, MatrixScoring::Indexed(_))
             && text.len() < self.columns
             && candidate.starts_with(self.pattern)
@@ -122,13 +150,7 @@ impl<'a> PickerQuery<'a> {
         // If even the best word-head score cannot enter its shortlist,
         // test the entire subsequence. The linear scorer has a different
         // ceiling, so only skip scoring when the original width fits.
-        if cutoff >= i64::from(cap)
-            && text.len() < self.columns
-            && matches!(
-                self.matrix,
-                MatrixScoring::Single | MatrixScoring::Pair | MatrixScoring::Indexed(_)
-            )
-        {
+        if cutoff >= i64::from(cap) && self.bounded_matrix(text) {
             let mut rest = &candidate[first.len_utf8()..];
             for ch in chars {
                 rest = &rest[self.find(rest, ch)? + ch.len_utf8()..];
@@ -544,6 +566,45 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn quick_open_ceiling_bounds_short_matrix_scores_only() {
+        for pattern in [
+            "a",
+            "aB",
+            "aa",
+            "aAa",
+            "界",
+            "数据",
+            "x/y",
+            "a-b",
+            "abcdefghijklmnop",
+        ] {
+            let scorer = PickerQuery::ignore_case(pattern);
+            for prefix in ["", "src/", "📁", "数", "_", "a-"] {
+                for text in [
+                    format!("{prefix}{pattern}"),
+                    format!("{prefix}{}", pattern.to_ascii_uppercase()),
+                ] {
+                    let ceiling = scorer.score_ceiling(&text, i64::MAX).unwrap();
+                    let actual = SkimMatcherV2::default()
+                        .ignore_case()
+                        .fuzzy_match(&text, pattern)
+                        .unwrap();
+                    assert!(actual <= ceiling, "{pattern:?} {text:?}");
+                }
+            }
+        }
+        let short = PickerQuery::ignore_case("aa");
+        assert!(short.score_ceiling("aa", i64::MIN).is_none());
+        assert!(short.score_ceiling(&"a".repeat(2047), i64::MAX).is_some());
+        assert!(short.score_ceiling(&"a".repeat(2048), i64::MAX).is_none());
+        for long in ["abcdefghijklmnopq", "aaaaaaaaaaaaaaaaa"] {
+            assert!(PickerQuery::ignore_case(long)
+                .score_ceiling(long, i64::MAX)
+                .is_none());
         }
     }
 

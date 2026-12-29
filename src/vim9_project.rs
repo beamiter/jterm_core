@@ -57,12 +57,22 @@ impl Vim9ProjectFile {
     }
 }
 
-fn filename_bonus(name: &OsStr, query: &str) -> (bool, bool) {
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+enum FilenameBonus {
+    None,
+    Subsequence,
+    Exact,
+}
+
+fn filename_bonus(name: &OsStr, query: &str) -> FilenameBonus {
     // ASCII case folding preserves UTF-8 length. At equal lengths the
     // only possible subsequence is the entire name.
     if name.len() <= query.len() {
-        let exact = name.eq_ignore_ascii_case(OsStr::new(query));
-        return (exact, exact);
+        return if name.eq_ignore_ascii_case(OsStr::new(query)) {
+            FilenameBonus::Exact
+        } else {
+            FilenameBonus::None
+        };
     }
     let matched = if query.is_ascii() {
         // Reject misses before decoding. An invalid filename must not
@@ -80,7 +90,11 @@ fn filename_bonus(name: &OsStr, query: &str) -> (bool, bool) {
                 .all(|needle| chars.any(|ch| ch.eq_ignore_ascii_case(&needle)))
         })
     };
-    (false, matched)
+    if matched {
+        FilenameBonus::Subsequence
+    } else {
+        FilenameBonus::None
+    }
 }
 
 impl Vim9ProjectSnapshot {
@@ -99,11 +113,12 @@ impl Vim9ProjectSnapshot {
             return self.files.iter().take(limit).cloned().collect();
         }
         let scorer = PickerQuery::ignore_case(query);
-        type Hit<'a> = (&'a Vim9ProjectFile, bool, bool, i64);
+        // A single path component cannot match a directory separator.
+        let path_only = query.contains(std::path::MAIN_SEPARATOR);
+        type Hit<'a> = (&'a Vim9ProjectFile, FilenameBonus, i64);
         let compare = |a: &Hit<'_>, b: &Hit<'_>| {
             b.1.cmp(&a.1)
                 .then_with(|| b.2.cmp(&a.2))
-                .then_with(|| b.3.cmp(&a.3))
                 .then_with(|| a.0.relative.len().cmp(&b.0.relative.len()))
                 .then_with(|| a.0.relative.cmp(&b.0.relative))
         };
@@ -112,30 +127,46 @@ impl Vim9ProjectSnapshot {
         let mut ranked = Vec::new();
         let mut cutoff: Option<Hit<'_>> = None;
         for file in self.files.iter() {
-            // Check the filename first only once every retained result
-            // has a filename bonus. Otherwise reject path misses first.
-            let bonus = || filename_bonus(file.filename(), query);
-            let checked = if cutoff.is_some_and(|worst| worst.1) {
-                // Only exact filenames can enter an all-exact shortlist.
-                // Compare the OS strings without decoding every filename.
-                if !file.filename().eq_ignore_ascii_case(OsStr::new(query)) {
-                    continue;
+            // If even the maximum path score loses (including both tie
+            // breakers), this file needs a strictly better filename bonus.
+            // The path and display text may differ, so any survivor still
+            // needs a complete path match.
+            let minimum = if let Some(worst) = cutoff {
+                let needs_better_bonus = scorer
+                    .score_ceiling(&file.relative, worst.2)
+                    .is_some_and(|score| compare(&(file, worst.1, score), &worst).is_ge());
+                match (worst.1, needs_better_bonus) {
+                    (bonus, false) => bonus,
+                    (FilenameBonus::None, true) if path_only => continue,
+                    (FilenameBonus::None, true) => FilenameBonus::Subsequence,
+                    (FilenameBonus::Subsequence, true) => FilenameBonus::Exact,
+                    (FilenameBonus::Exact, true) => continue,
                 }
-                Some((true, true))
-            } else if cutoff.is_some_and(|worst| worst.2) {
-                let category = bonus();
-                if !category.1 {
-                    continue;
-                }
-                Some(category)
             } else {
-                None
+                FilenameBonus::None
+            };
+            let bonus = || filename_bonus(file.filename(), query);
+            let checked = match minimum {
+                FilenameBonus::Exact => {
+                    if !file.filename().eq_ignore_ascii_case(OsStr::new(query)) {
+                        continue;
+                    }
+                    Some(FilenameBonus::Exact)
+                }
+                FilenameBonus::Subsequence => {
+                    let category = bonus();
+                    if category == FilenameBonus::None {
+                        continue;
+                    }
+                    Some(category)
+                }
+                FilenameBonus::None if path_only => Some(FilenameBonus::None),
+                FilenameBonus::None => None,
             };
             let Some(score) = scorer.score(&file.relative) else {
                 continue;
             };
-            let (exact, in_filename) = checked.unwrap_or_else(bonus);
-            let hit = (file, exact, in_filename, score);
+            let hit = (file, checked.unwrap_or_else(bonus), score);
             if cutoff
                 .as_ref()
                 .is_some_and(|worst| compare(&hit, worst).is_ge())
@@ -553,10 +584,13 @@ mod tests {
             ] {
                 assert_eq!(
                     filename_bonus(OsStr::new(filename), query),
-                    (
-                        filename.eq_ignore_ascii_case(query),
-                        matcher.fuzzy_match(filename, query).is_some()
-                    ),
+                    if filename.eq_ignore_ascii_case(query) {
+                        FilenameBonus::Exact
+                    } else if matcher.fuzzy_match(filename, query).is_some() {
+                        FilenameBonus::Subsequence
+                    } else {
+                        FilenameBonus::None
+                    },
                     "{filename:?} / {query:?}"
                 );
             }
@@ -618,6 +652,48 @@ mod tests {
     }
 
     #[test]
+    fn score_ceiling_keeps_better_categories_and_late_path_ties() {
+        let pick = |files: &[(&str, &str)], query| {
+            let snapshot = Vim9ProjectSnapshot {
+                files: Arc::new(
+                    files
+                        .iter()
+                        .map(|(relative, name)| Vim9ProjectFile {
+                            relative: relative.to_string(),
+                            path: PathBuf::from(name),
+                        })
+                        .collect(),
+                ),
+                ..Default::default()
+            };
+            snapshot.matches(query, 1).remove(0).relative
+        };
+
+        // With one visible slot, two hits establish a cutoff. A weaker
+        // display match can still win by basename, but it must match.
+        let mut files = vec![("abc/z", "z"), ("abc/y", "y")];
+        files.push(("a----b---c", "abc.txt"));
+        assert_eq!(pick(&files, "abc"), "a----b---c");
+        files.extend([("abc/abc.txt", "abc.txt"), ("a----b----c", "ABC")]);
+        files.push(("missing", "abc"));
+        assert_eq!(pick(&files, "abc"), "a----b----c");
+
+        let files = [
+            ("b/abc", "abc"),
+            ("z/abc", "abc"),
+            ("too/long/abc", "abc"),
+            ("a/abc", "abc"),
+        ];
+        assert_eq!(pick(&files, "abc"), "a/abc");
+        assert_eq!(pick(&files, "/abc"), "a/abc");
+        // Column one can beat a word head even with a longer path.
+        assert_eq!(
+            pick(&[files[0], files[1], ("abc/longer", "abc")], "abc"),
+            "abc/longer"
+        );
+    }
+
+    #[test]
     fn exact_filename_cutoff_still_ranks_later_case_variants_by_path() {
         let root = Path::new("/project");
         let files = [
@@ -636,9 +712,12 @@ mod tests {
         // The first two entries fill the first batch when the cap is one.
         // The later path has the same bonus and a better match score.
         assert_eq!(snapshot.matches("版本.rs", 1), [files[4].clone()]);
-        assert!(filename_bonus(OsStr::new("图像Md"), "md").1);
+        assert_eq!(
+            filename_bonus(OsStr::new("图像Md"), "md"),
+            FilenameBonus::Subsequence
+        );
         // Bytes 0xc3 and 0xa9 occur separately in this string.
-        assert!(!filename_bonus(OsStr::new("êΩ"), "é").1);
+        assert_eq!(filename_bonus(OsStr::new("êΩ"), "é"), FilenameBonus::None);
     }
 
     #[test]
