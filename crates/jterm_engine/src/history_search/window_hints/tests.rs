@@ -569,6 +569,100 @@ fn packed_byte_filter_matches_every_bit_pattern_at_every_position() {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn letter_run_masks_match_every_alignment_and_tail() {
+    if !is_x86_feature_detected!("avx2") {
+        return;
+    }
+    let data = b"helloABCDEF!abcDExyZ_abcdefghi!@ABCD[abcd`zzyzx{zz".repeat(4);
+    for start in 0..32 {
+        for len in 0..=128 {
+            let bytes = &data[start..start + len];
+            let mut expected = [0u8; RUN_BYTES];
+            for word in bytes.windows(RUN_LEN).filter(|w| letter_run(w)) {
+                let (index, bit) = run_position(word);
+                expected[usize::from(index)] |= bit;
+            }
+            // SAFETY: the host supports AVX2.
+            let actual = unsafe { byte_set_avx2::letter_runs(bytes) };
+            assert_eq!(actual, expected, "start {start}, length {len}");
+        }
+    }
+}
+
+#[test]
+fn dense_ascii_also_needs_a_diverse_alphabet_for_letter_runs() {
+    let width = 128;
+    for alphabet in [64, 65] {
+        let mut rng = 31u32;
+        let text: String = (0..width * SEARCH_ROWS)
+            .map(|_| {
+                rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                char::from(32 + ((rng >> 8) % alphabet) as u8)
+            })
+            .collect();
+        let hints = WindowHints::default();
+        let end = SEARCH_ROWS as u64;
+        hints.remember(end, true, &text, RowWidths([width as u8; SEARCH_ROWS]), 16);
+        let (page, slot) = WindowHints::slot(end);
+        let entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+        assert!(entry.widths.packed() && entry.dense());
+        if alphabet == 64 {
+            assert!(entry.coverage == Coverage::SampledAscii);
+        }
+        #[cfg(target_arch = "x86_64")]
+        if alphabet == 65 && is_x86_feature_detected!("avx2") {
+            assert!(entry.coverage == Coverage::SampledAsciiRuns);
+        }
+    }
+}
+
+#[test]
+fn dense_ascii_keeps_byte_and_field_proofs_with_letter_runs() {
+    let mut rng = 0x6149_6e25u32;
+    let width = 120;
+    let mut text = vec![0u8; width * SEARCH_ROWS];
+    for byte in &mut text {
+        rng ^= rng << 13;
+        rng ^= rng >> 17;
+        rng ^= rng << 5;
+        *byte = (32 + rng % 95) as u8;
+    }
+    for row in text.chunks_exact_mut(width) {
+        row[..12].copy_from_slice(b"label=ACTIVE");
+    }
+    text[width - 2..width + 3].copy_from_slice(b"hello");
+    let text = std::str::from_utf8(&text).unwrap();
+    let end = SEARCH_ROWS as u64;
+    let widths = RowWidths([width as u8; SEARCH_ROWS]);
+    let (page, slot) = WindowHints::slot(end);
+    for short_first in [false, true] {
+        let hints = WindowHints::default();
+        if short_first {
+            hints.remember(end, true, text, widths, 1);
+        }
+        for len in [16, 1, 16] {
+            hints.remember(end, true, text, widths, len);
+            let entry = hints.0.lock().unwrap()[page].as_ref().unwrap()[slot];
+            assert!(entry.widths.packed() && entry.dense());
+            #[cfg(target_arch = "x86_64")]
+            if is_x86_feature_detected!("avx2") {
+                assert!(entry.coverage == Coverage::SampledAsciiRuns);
+            }
+            for byte in 0..=u8::MAX {
+                assert_eq!(entry.missing(&[byte]), !text.as_bytes().contains(&byte));
+            }
+            for query in text.as_bytes().windows(12) {
+                assert!(!entry.missing(query));
+            }
+            assert!(!entry.excludes(b"helloWorld", b"World", None));
+            assert!(!entry.missing(b"hello"));
+            assert!(entry.missing("hello界".as_bytes()));
+        }
+    }
+}
+
 #[test]
 fn long_byte_filter_preserves_each_lane_and_partial_tail() {
     let check = |bytes: &[u8]| {

@@ -18,6 +18,10 @@ const SUFFIX_BYTES: usize = 16;
 // bytes can store fifteen independent 16-bit sets for key/value pairs.
 const FIELD_START: usize = 2 + 8 * BYTE_WORDS;
 const FIELD_BYTES: usize = SEARCH_ROWS - FIELD_START;
+// For proven ASCII windows the upper half of the byte set is unused.
+const RUN_BYTES: usize = 128 / 8;
+const RUN_START: usize = FIELD_START - RUN_BYTES;
+const RUN_LEN: usize = 5;
 const _: () = assert!(FIELD_BYTES >= 2 && FIELD_BYTES & 1 == 0 && FIELD_BYTES <= u8::MAX as usize);
 // Full coverage includes one Han scalar or a three-letter query. For
 // sampled windows keep four-byte words to avoid saturating the filter.
@@ -30,6 +34,7 @@ pub(super) const INDEXED_ROWS: usize = SEARCH_ROWS * SLOTS;
 pub(super) struct QueryBytes {
     bits: [u64; BYTE_WORDS],
     field: Option<(u8, u8)>,
+    letters: Option<(u8, u8)>,
 }
 
 impl QueryBytes {
@@ -45,6 +50,10 @@ impl QueryBytes {
             .map(field_position);
         Self {
             bits: required,
+            letters: query
+                .windows(RUN_LEN)
+                .find(|w| letter_run(w))
+                .map(run_position),
             field,
         }
     }
@@ -52,6 +61,19 @@ impl QueryBytes {
     fn non_ascii(&self) -> bool {
         self.bits[2] | self.bits[3] != 0
     }
+}
+
+// Disjoint samples often saturate on high-entropy ASCII data. Five
+// letters in the same case are common in search terms but much rarer
+// in random printable text. Probe one such run at any alignment.
+fn letter_run(bytes: &[u8]) -> bool {
+    bytes.iter().all(u8::is_ascii_lowercase) || bytes.iter().all(u8::is_ascii_uppercase)
+}
+
+fn run_position(word: &[u8]) -> (u8, u8) {
+    let key = u32::from_le_bytes(word[..4].try_into().unwrap()) ^ u32::from(word[4]);
+    let index = Entry::word_index(key) % (8 * RUN_BYTES);
+    ((index / 8) as u8, 1 << (index % 8))
 }
 
 // Disjoint four-byte samples can miss a differing last byte. Also index
@@ -120,6 +142,14 @@ impl RowWidths {
         seen & ((1 << b'=') | (1 << b':')) != 0
     }
 
+    // An already narrow alphabet (such as hex-encoded IDs) is cheap
+    // to filter by missing bytes. Only consider the extra pass when
+    // over half the ASCII alphabet has been seen.
+    #[cfg(target_arch = "x86_64")]
+    fn diverse_ascii(&self) -> bool {
+        u128::from_le_bytes(self.0[2..RUN_START].try_into().unwrap()).count_ones() > 64
+    }
+
     fn missing_byte_or_field(&self, required: &QueryBytes) -> bool {
         if !self.packed() {
             return false;
@@ -163,6 +193,7 @@ enum Coverage {
     ShortBytes,
     Sampled,
     SampledAscii,
+    SampledAsciiRuns,
     SampledWithShortBytes,
     Full,
     FullWithShortBytes,
@@ -172,7 +203,10 @@ impl Coverage {
     fn sampled(self) -> bool {
         matches!(
             self,
-            Self::Sampled | Self::SampledAscii | Self::SampledWithShortBytes
+            Self::Sampled
+                | Self::SampledAscii
+                | Self::SampledAsciiRuns
+                | Self::SampledWithShortBytes
         )
     }
 
@@ -444,8 +478,23 @@ impl Entry {
         self.bits[..BYTE_WORDS].copy_from_slice(&seen);
     }
 
+    fn dense(&self) -> bool {
+        self.bits.iter().map(|n| n.count_ones()).sum::<u32>() >= (FILTER_BITS / 2) as u32
+    }
+
     fn missing_literal(&self, query: &[u8], required: &QueryBytes) -> bool {
-        if self.coverage == Coverage::SampledAscii && required.non_ascii() {
+        if self.coverage == Coverage::SampledAsciiRuns {
+            if let Some((index, bit)) = required.letters {
+                if self.widths.0[RUN_START + usize::from(index)] & bit == 0 {
+                    return true;
+                }
+            }
+        }
+        if matches!(
+            self.coverage,
+            Coverage::SampledAscii | Coverage::SampledAsciiRuns
+        ) && required.non_ascii()
+        {
             return true;
         }
         if self.widths.missing_byte_or_field(required) {
@@ -602,9 +651,7 @@ impl WindowHints {
         if same_window && (short || slot.coverage != Coverage::ShortBytes) {
             // A sampled window that needed a second complete scan can
             // cover every query alignment while its filter is still sparse.
-            if slot.coverage.sampled()
-                && slot.bits.iter().map(|n| n.count_ones()).sum::<u32>() < (FILTER_BITS / 2) as u32
-            {
+            if slot.coverage.sampled() && !slot.dense() {
                 slot.refine(text);
             }
             // Even a dense sample can reject a missing byte on the next
@@ -650,6 +697,18 @@ impl WindowHints {
                     // enough bytes for complete seven-byte fields.
                     let fields = unsafe { byte_set_avx2::field_words(text.as_bytes()) };
                     entry.widths.0[FIELD_START..].copy_from_slice(&fields);
+                }
+                #[cfg(target_arch = "x86_64")]
+                if entry.coverage == Coverage::SampledAscii
+                    && entry.widths.packed()
+                    && entry.widths.diverse_ascii()
+                    && entry.dense()
+                    && is_x86_feature_detected!("avx2")
+                {
+                    // SAFETY: the CPU check covers all vector instructions.
+                    let runs = unsafe { byte_set_avx2::letter_runs(text.as_bytes()) };
+                    entry.widths.0[RUN_START..FIELD_START].copy_from_slice(&runs);
+                    entry.coverage = Coverage::SampledAsciiRuns;
                 }
                 *slot = entry;
             }
