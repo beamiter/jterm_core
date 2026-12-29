@@ -39,6 +39,9 @@ searches in random ASCII, GIF background disposal and CJK words
 interleaved with ASCII against `088fb7e`.
 [Round 21](round-21.md) compares Quick Open filename checks, APNG overlays
 after a clear, ASCII history search and styled labels against `abe58c5`.
+[Round 22](round-22.md) compares workspace queue sizes, numbered Quick
+Open paths, moving APNG overlays, uppercase log pairs and styled CJK
+labels against `9cb2cda`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

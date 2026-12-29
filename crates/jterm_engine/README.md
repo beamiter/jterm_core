@@ -180,6 +180,14 @@ before the separator are letters of the same case. Other keys skip the
 field check. Use `--stable-series` and `--append-series` to compare
 unchanged history and history with new output.
 
+In other uniform, sampled ASCII windows the field scanner can use the
+same 128 bits for [uppercase pairs](../../docs/benchmarks/search-media-20261227/round-22.md#history-search).
+For example, a log containing `INFO` has both letters of `IO` but may
+never contain them side by side. Changing columns that could contain
+such a pair, or a possible uppercase letter at the end of a row,
+disable this check for the window. A possible match still needs the
+ordinary search, including any overlap across window boundaries.
+
 For a bounded search, `BudgetedHistorySearch::check_source` checks that all
 the original rows still belong to the same terminal archive. A replacement
 terminal invalidates the search even with identical row coordinates and
@@ -280,12 +288,15 @@ Run `unicode_operation_baseline`
 with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-19.md#wide-characters)
 to check labels, keycaps and text separated by style changes.
 
-After a short SGR, Hosted can write a label such as `状态 200` and
-consume its reset together. The label must end in printable ASCII,
-fit within 128 bytes and end before the right margin. A split reset
-or an active command observer keeps the ordinary dispatch path. Use
-[`--styled-wide`](../../docs/benchmarks/search-media-20261227/round-21.md#styled-labels)
-for these labels and controls without a printable ASCII suffix.
+After a short SGR, Hosted can write a label such as `状态 200` or
+`安装完成` together with its reset. The label can start with up to 16
+fixed-width CJK characters. An eligible emoticon can take the first
+position. A label without a printable ASCII suffix needs at least
+two wide characters. The text must fit within 128 bytes and end before
+the right margin. A split reset or an active command observer keeps
+the ordinary dispatch path. Use
+[`--styled-wide`](../../docs/benchmarks/search-media-20261227/round-22.md#styled-labels)
+to compare labels with and without an ASCII suffix.
 
 In grapheme mode, Hosted can write a sequence of accented ASCII letters
 and the ordinary text between them in one row operation. For example,
