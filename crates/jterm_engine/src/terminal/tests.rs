@@ -1419,6 +1419,71 @@ fn hosted_cjk_runs_keep_combining_marks_jamo_and_command_offsets_at_every_cut() 
 }
 
 #[test]
+fn cjk_ascii_keeps_a_trailing_keycap_base_and_declines_the_margin() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    let mut t = Terminal::new(2, 20).unwrap();
+    t.enable_grapheme_clusters();
+    let rest = "文 a7";
+    assert_eq!(t.try_print_following_cjk('中', rest, 3, None), "文 a".len());
+    assert_eq!(t.vt.screen.cursor_col, 6);
+    assert_eq!(t.vt.screen.last_printed_char, Some('a'));
+    t.feed("\u{301}7".as_bytes()).unwrap();
+    t.feed("\u{fe0f}\u{20e3}".as_bytes()).unwrap();
+    let frame = t.frame().unwrap();
+    assert_eq!(frame.cluster_text(0, 5), Some("a\u{301}"));
+    assert_eq!(frame.cluster_text(0, 6), Some("7\u{fe0f}\u{20e3}"));
+
+    let mut t = Terminal::new(2, 5).unwrap();
+    assert_eq!(t.try_print_following_cjk('中', "文 ", 3, None), "文".len());
+    assert_eq!(t.vt.screen.last_printed_char, Some('文'));
+}
+
+#[test]
+fn cjk_ascii_matches_scalar_at_all_input_cuts() {
+    let now = Instant::now();
+    let text = concat!(
+        "\x1b[1;38;2;12;34;56m中文 e\u{301} \x1b[b\x1b[6n\r\n",
+        "端口 22 状态 A1\u{fe0f}\u{20e3} 한국 ok!\r\n",
+        "\x1b]8;;https://example.test/path\x07\x1b[1\"q🙂𠀀한 #\u{fe0f}\u{20e3}\x1b[2b\r\n",
+        "\x1b]8;;\x07\x1b[0\"q\x1b[4;58;5;11m更新 success\x1b[0m\r\n",
+        "界界界界界\r\x1b[C東京 abc\x1b[6n\r\n",
+        "\x1b(0東京 qqq\x1b(B\x1b[4h東京 label\x1b[4l\r\n",
+        "\x1b[?69h\x1b[2;7s\x1b[2;2H中文 log\x1b[6n"
+    );
+    for cols in [7, 24] {
+        for split in 0..=text.len() {
+            let setup = || {
+                let mut t = Terminal::new(3, cols).unwrap();
+                t.enable_grapheme_clusters();
+                t.enable_primary_reflow();
+                t.enable_underline_colors();
+                t.enable_hyperlinks(|_, _| true);
+                t.set_history_row_limit(16);
+                t
+            };
+            let (mut fast, mut scalar) = (setup(), setup());
+            scalar.vt.parser.set_ascii_batching(false);
+            let (head, tail) = text.as_bytes().split_at(split);
+            for part in [head, tail] {
+                let reply = ordinary_feed(&mut scalar, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    reply.bytes,
+                    "split {split}"
+                );
+                assert_batch_state(&fast, &scalar);
+                assert_eq!(
+                    fast.frame().unwrap().retained_delivery_bytes(),
+                    scalar.frame().unwrap().retained_delivery_bytes()
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn text_and_line_end_batching_matches_ordinary_dispatch_at_every_split() {
     let mut stream = concat!(
         "\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n\x1b]133;C;id=one;cmdline_url=cmd\x07",

@@ -15,6 +15,10 @@ fn fixture(name: &str) -> (Vec<u8>, String) {
         "chinese_punctuation" => "正在加载，请稍候。已更新（３２）项！",
         "japanese" => "ターミナルで日本語を表示します。",
         "korean" => "터미널에서 한글을 표시합니다. ",
+        "cjk_labels" => "构建完成 ok 所用时间 33ms 退出码 success ",
+        "cjk_keycaps" => "端口 22 状态 A1\u{fe0f}\u{20e3} ",
+        "single_han" => "界 ready. ",
+        "single_emoticon" => "🙂 ready. ",
         "combining" => "e\u{301} a\u{308} n\u{303} ",
         "combining_dense" => "a\u{300}o\u{308}e\u{301}n\u{303}",
         "combining_prose" => "Cafe\u{301} de\u{301}ja\u{300} re\u{301}serve\u{301}, the\u{301} a\u{300} volonte\u{301}. ",
@@ -58,6 +62,8 @@ fn main() {
     println!("corpus,operation,sample,nanoseconds,thread_cpu_ns,input_bytes,expected_copy_bytes,rows,cols,retained_history_bytes");
     let corpora: &[&str] = if std::env::args().any(|argument| argument == "--cjk") {
         &["chinese", "chinese_punctuation", "japanese", "korean"]
+    } else if std::env::args().any(|argument| argument == "--wide-ascii") {
+        &["cjk_labels", "cjk_keycaps", "single_han", "single_emoticon"]
     } else if std::env::args().any(|argument| argument == "--marks") {
         &[
             "combining",

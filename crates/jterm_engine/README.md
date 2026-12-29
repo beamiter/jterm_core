@@ -252,6 +252,12 @@ where required. See the
 [Hosted and native measurements](../../docs/benchmarks/native-and-hosted-redraw-20261217/README.md)
 and the [ordinary native feed and erase results](../../docs/benchmarks/native-print-and-erase-20261217/README.md).
 
+Hosted can also write a run of two or more wide CJK characters and the
+following printable ASCII text together when they fit before the right
+margin. It leaves a possible final keycap base available for the next
+read. Run `unicode_operation_baseline` with [`--wide-ascii`](../../docs/benchmarks/search-media-20261227/round-18.md#mixed-width-input)
+to check labels, keycaps and single wide characters.
+
 In grapheme mode, Hosted can write a sequence of accented ASCII letters
 and the ordinary text between them in one row operation. For example,
 `Cafe\u{301} de\u{301}ja\u{300}` retains the original combining marks at

@@ -2949,12 +2949,14 @@ impl TerminalGrid {
         &mut self,
         row: usize,
         col: usize,
-        character: char,
+        glyphs: &[char],
         bytes: &[u8],
         rendition: TerminalCell,
         blank: TerminalCell,
     ) -> bool {
-        let end = col + 2 + bytes.len();
+        debug_assert!(!glyphs.is_empty() && !bytes.is_empty());
+        let width = 2 * glyphs.len();
+        let end = col + width + bytes.len();
         if end >= self.cols
             || self.fresh_copy_rows.get(row) == Some(&true)
             || self.copy_padding.get(row).is_some_and(Option::is_some)
@@ -2979,7 +2981,6 @@ impl TerminalGrid {
         self.extend_archive_content(row, end);
         self.mark_row_changed(row);
         let mut lead = rendition;
-        lead.character = character;
         lead.flags.set_wide(true);
         lead.flags.set_wide_continuation(false);
         let mut continuation = blank;
@@ -2989,9 +2990,13 @@ impl TerminalGrid {
             .set_protected(rendition.flags.protected());
         continuation.hyperlink_id = rendition.hyperlink_id;
         let target = &mut self.cells.storage[offset + col..offset + end];
-        target[..2].copy_from_slice(&[lead, continuation]);
+        let (wide, suffix) = target.split_at_mut(width);
+        for (pair, &ch) in wide.chunks_exact_mut(2).zip(glyphs) {
+            lead.character = ch;
+            pair.copy_from_slice(&[lead, continuation]);
+        }
         Self::write_ascii_cells::<false>(
-            &mut target[2..],
+            suffix,
             bytes,
             rendition,
             self.track_printed_spaces,

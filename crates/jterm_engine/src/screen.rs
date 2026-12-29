@@ -2592,12 +2592,13 @@ impl ScreenState {
 
     pub(crate) fn try_write_hosted_wide_ascii(
         &mut self,
-        ch: char,
+        glyphs: &[char],
         bytes: &[u8],
         limit: usize,
     ) -> bool {
         let col = self.cursor_col;
-        if col + 2 + bytes.len() >= limit {
+        let width = 2 * glyphs.len() + bytes.len();
+        if col + width >= limit {
             return false;
         }
         let blank = self.create_blank_cell();
@@ -2608,14 +2609,18 @@ impl ScreenState {
             flags: self.current_flags,
             hyperlink_id: self.current_hyperlink,
         };
-        if !self
-            .grid
-            .try_overwrite_wide_ascii(self.cursor_row, col, ch, bytes, rendition, blank)
-        {
+        if !self.grid.try_overwrite_wide_ascii(
+            self.cursor_row,
+            col,
+            glyphs,
+            bytes,
+            rendition,
+            blank,
+        ) {
             return false;
         }
         self.hosted_cir_column = None;
-        self.cursor_col += 2 + bytes.len();
+        self.cursor_col += width;
         true
     }
 

@@ -5712,6 +5712,21 @@ impl Terminal {
         if count < 2 {
             return 0;
         }
+        let tail = &rest.as_bytes()[consumed..];
+        if matches!(tail.first(), Some(b' '..=b'~'))
+            && !self.needs_text_observation()
+            && screen.ascii_graphics()
+            && !screen.single_shift_pending()
+            && !screen.has_partial_horizontal_margins()
+        {
+            let mut len = crate::parser::printable_ascii_prefix(tail);
+            if graphemes::ascii_may_grow(tail[len - 1]) {
+                len -= 1;
+            }
+            if len != 0 && self.place_wide_ascii(&glyphs[..count], &tail[..len], limit) {
+                return consumed + len;
+            }
+        }
         self.commit_fixed_run::<2>(&glyphs[..count], limit, first_end, source_base);
         consumed
     }
@@ -6330,27 +6345,36 @@ impl Terminal {
         if !stable {
             return 0;
         }
+        if self.place_wide_ascii(&[ch], &rest.as_bytes()[..len], limit) {
+            len
+        } else {
+            0
+        }
+    }
+
+    fn place_wide_ascii(&mut self, glyphs: &[char], bytes: &[u8], limit: usize) -> bool {
         let (row, col) = (self.vt.screen.cursor_row, self.vt.screen.cursor_col);
         if !self
             .vt
             .screen
-            .try_write_hosted_wide_ascii(ch, &rest.as_bytes()[..len], limit)
+            .try_write_hosted_wide_ascii(glyphs, bytes, limit)
         {
-            return 0;
+            return false;
         }
+        let end = self.vt.screen.cursor_col;
         if let Some(input) = &mut self.graphemes {
             input.active = Some(GraphicPosition {
                 row,
-                col: col + 1 + len,
+                col: end - 1,
                 width: 1,
             });
             input.clear_provisional();
             input.clear_last_cluster();
         }
-        self.apply_row_underline(row, col..col + 2 + len);
-        self.vt.screen.last_printed_char = Some(char::from(rest.as_bytes()[len - 1]));
+        self.apply_row_underline(row, col..end);
+        self.vt.screen.last_printed_char = Some(char::from(bytes[bytes.len() - 1]));
         self.vt.parser.set_repeat_source(true);
-        len
+        true
     }
 
     #[inline(never)]
