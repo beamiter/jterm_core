@@ -203,6 +203,10 @@ fn find_literal_back(text: &str, query: &str) -> Option<usize> {
     }
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     if query.len() > 1 && text.len() >= query.len() + 31 {
+        if is_x86_feature_detected!("avx2") {
+            // SAFETY: the host supports all instructions used by the matcher.
+            return unsafe { find_literal_back_avx2(text, query) };
+        }
         return find_literal_back_sse2(text, query);
     }
     text.rfind(query)
@@ -214,10 +218,8 @@ fn find_literal_back_sse2(text: &str, query: &str) -> Option<usize> {
         _mm_and_si128, _mm_cmpeq_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
     };
 
-    let bytes = text.as_bytes();
     let needle = query.as_bytes();
     let tail = needle.len() - 1;
-    let mut remaining = bytes.len() - tail;
     // This function is compiled only for targets that enable SSE2.
     let (first, last) = unsafe {
         (
@@ -225,22 +227,74 @@ fn find_literal_back_sse2(text: &str, query: &str) -> Option<usize> {
             _mm_set1_epi8(needle[tail] as i8),
         )
     };
-    let mut misses = 0;
-    'blocks: for (starts, ends) in bytes[..remaining]
-        .rchunks_exact(16)
-        .zip(bytes[tail..].rchunks_exact(16))
-    {
-        remaining -= 16;
-        // Each chunk covers a complete unaligned load. A candidate can
-        // start only where both its first and last bytes match.
-        let mut candidates = unsafe {
+    find_literal_blocks::<16>(text, query, |starts, _, ends| {
+        // SAFETY: both slices contain a full unaligned vector.
+        unsafe {
             let heads = _mm_loadu_si128(starts.as_ptr().cast());
             let tails = _mm_loadu_si128(ends.as_ptr().cast());
             _mm_movemask_epi8(_mm_and_si128(
                 _mm_cmpeq_epi8(heads, first),
                 _mm_cmpeq_epi8(tails, last),
             )) as u32
-        };
+        }
+    })
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[target_feature(enable = "avx2")]
+unsafe fn find_literal_back_avx2(text: &str, query: &str) -> Option<usize> {
+    use std::arch::x86_64::*;
+    let needle = query.as_bytes();
+    let first = _mm256_set1_epi8(needle[0] as i8);
+    let last = _mm256_set1_epi8(needle[needle.len() - 1] as i8);
+    // A log full of similar identifiers can have many matching
+    // endpoints. Reject those with a different middle byte before
+    // verifying a candidate or counting it toward the fallback.
+    let middle = _mm256_set1_epi8(needle[needle.len() / 2] as i8);
+    find_literal_blocks::<32>(text, query, |starts, centers, ends| {
+        // SAFETY: each slice holds 32 bytes, CPU support was checked by the caller.
+        unsafe {
+            let heads = _mm256_loadu_si256(starts.as_ptr().cast());
+            let tails = _mm256_loadu_si256(ends.as_ptr().cast());
+            let centers = _mm256_loadu_si256(centers.as_ptr().cast());
+            _mm256_movemask_epi8(_mm256_and_si256(
+                _mm256_cmpeq_epi8(heads, first),
+                _mm256_and_si256(
+                    _mm256_cmpeq_epi8(tails, last),
+                    _mm256_cmpeq_epi8(centers, middle),
+                ),
+            )) as u32
+        }
+    })
+}
+
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+#[inline(always)]
+fn find_literal_blocks<const N: usize>(
+    text: &str,
+    query: &str,
+    mut mask: impl FnMut(&[u8; N], &[u8; N], &[u8; N]) -> u32,
+) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let needle = query.as_bytes();
+    let tail = needle.len() - 1;
+    let mut remaining = bytes.len() - tail;
+    // Compare the middle byte too on AVX2. For two-byte needles it
+    // coincides with the last byte. Each slice covers the same number
+    // of possible starts and is within bounds because mid <= tail.
+    let mid = needle.len() / 2;
+    let mut misses = 0;
+    'blocks: for ((starts, centers), ends) in bytes[..remaining]
+        .rchunks_exact(N)
+        .zip(bytes[mid..mid + remaining].rchunks_exact(N))
+        .zip(bytes[tail..].rchunks_exact(N))
+    {
+        remaining -= N;
+        let mut candidates = mask(
+            starts.try_into().unwrap(),
+            centers.try_into().unwrap(),
+            ends.try_into().unwrap(),
+        );
         while candidates != 0 {
             let bit = candidates.ilog2();
             let start = remaining + bit as usize;
@@ -605,6 +659,34 @@ mod tests {
                 "XYZ",
             ] {
                 assert_eq!(find_literal_back(prefix, query), prefix.rfind(query));
+            }
+        }
+    }
+
+    #[test]
+    fn reverse_literal_checks_every_lane_and_dense_middle_matches() {
+        let longest = format!("界{}é", "x".repeat(MAX_QUERY_BYTES - 5));
+        for query in ["ab", "aXa", "0bcd0", "a界b", "🙂界", &longest] {
+            // Move both the match and its distance from the right edge
+            // through every alignment, including the initial scalar tail.
+            for pad in 0..64 {
+                let text = format!("{}{}{}", "-".repeat(pad), query, "-".repeat(63 - pad));
+                for prefix in ["", "一二三", query] {
+                    let text = format!("{prefix}{text}");
+                    let expected = text.rfind(query);
+                    assert_eq!(find_literal_back(&text, query), expected);
+                    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
+                    assert_eq!(find_literal_back_sse2(&text, query), expected);
+                }
+            }
+        }
+
+        // All three anchor bytes match. After eight rejected candidates,
+        // the fallback must still find a real match at an earlier offset.
+        for count in [7, 8, 9, 64] {
+            let text = format!("界0bcd0{}", "0xcd0".repeat(count));
+            for query in ["0bcd0", "0ycd0", "0xcd0"] {
+                assert_eq!(find_literal_back(&text, query), text.rfind(query));
             }
         }
     }
