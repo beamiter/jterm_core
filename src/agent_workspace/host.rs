@@ -1600,6 +1600,29 @@ struct Attachment {
     viewport: Option<ViewportDelivery>,
 }
 
+fn release_closed_owner(owner: &mut Option<Attachment>) {
+    if owner
+        .as_ref()
+        .is_some_and(|owner| owner.closed.load(Ordering::Relaxed))
+    {
+        *owner = None;
+    }
+}
+
+fn state_after_controls(state: RuntimeState, owner: &mut Option<Attachment>) -> RuntimeState {
+    // A viewport can close after an ACK and enqueue Detach in the same
+    // batch. valid_owner rejects closed clients, so that wake may already
+    // be consumed by the time an idle worker goes back to sleep.
+    release_closed_owner(owner);
+    if state == RuntimeState::Stopping {
+        state
+    } else if owner.is_some() {
+        RuntimeState::Attached
+    } else {
+        RuntimeState::Running
+    }
+}
+
 struct RuntimeScreen {
     terminal: Terminal,
     legacy: ScreenReplay,
@@ -1666,12 +1689,7 @@ fn runtime_loop(
     let mut tail = ExitTail::Complete;
 
     let exit = 'running: loop {
-        if owner
-            .as_ref()
-            .is_some_and(|owner| owner.closed.load(Ordering::Relaxed))
-        {
-            owner = None;
-        }
+        release_closed_owner(&mut owner);
         for event in next_event
             .take()
             .into_iter()
@@ -1931,13 +1949,7 @@ fn runtime_loop(
                 log::warn!("Could not escalate provider stop: {error}");
             }
         }
-        if record.runtime.state != RuntimeState::Stopping {
-            record.runtime.state = if owner.is_some() {
-                RuntimeState::Attached
-            } else {
-                RuntimeState::Running
-            };
-        }
+        record.runtime.state = state_after_controls(record.runtime.state, &mut owner);
         *view.lock() = record.runtime.clone();
         let timeout = kill_at.map_or(Duration::from_secs(60), |deadline| {
             deadline.saturating_duration_since(Instant::now())
@@ -2162,6 +2174,36 @@ fn external_owner(
 mod runtime_screen_tests {
     use super::*;
     use jterm_protocol::{engine_projection, terminal::Update};
+
+    #[test]
+    fn close_during_control_batch_releases_owner_before_idle_wait() {
+        let closed = Arc::new(AtomicBool::new(false));
+        let mut owner = Some(Attachment {
+            client: "view".into(),
+            output: bounded(1).0,
+            closed: closed.clone(),
+            viewport: None,
+        });
+        release_closed_owner(&mut owner);
+        assert_eq!(
+            state_after_controls(RuntimeState::Running, &mut owner),
+            RuntimeState::Attached
+        );
+
+        // Model the socket closing after the loop's initial check and
+        // the worker consuming its wake before publishing the snapshot.
+        release_closed_owner(&mut owner);
+        closed.store(true, Ordering::Relaxed);
+        assert_eq!(
+            state_after_controls(RuntimeState::Attached, &mut owner),
+            RuntimeState::Running
+        );
+        assert!(owner.is_none());
+        assert_eq!(
+            state_after_controls(RuntimeState::Stopping, &mut owner),
+            RuntimeState::Stopping
+        );
+    }
 
     #[test]
     fn output_capture_keeps_the_exact_tail_without_growing_past_its_budget() {
