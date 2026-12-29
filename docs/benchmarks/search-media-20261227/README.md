@@ -48,6 +48,9 @@ history search and two-field SGRs against `e7adad8`.
 [Round 24](round-24.md) compares live preview allocations, Unicode
 suffix collisions, translucent APNG overlays, history window boundaries
 and indexed colors against `2f2afe4`.
+[Round 25](round-25.md) compares Unicode path ranking, batched SSH
+messages, binary APNG masks, numeric log fields and styled ASCII
+against `9dfa560`. It also covers concealed continuation cells.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,

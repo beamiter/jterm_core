@@ -174,8 +174,10 @@ connection. A late detach can release only its original attachment.
 
 A read-only [live preview](benchmarks/search-media-20261227/round-24.md#live-viewport-observations)
 writes a space for each concealed character or grapheme without copying
-its original text into the reply. This preserves wide cells and the
-position of later text. Ordinary attached terminal updates still
+its original text into the reply. This also covers a
+[concealed continuation cell](benchmarks/search-media-20261227/round-25.md#ssh-frames-and-read-only-previews)
+in a custom frame. Cell widths and the position of later text stay
+the same. Ordinary attached terminal updates still
 carry the underlying text and its concealment flag.
 
 After the provider exits, the host keeps one read-only terminal frame.

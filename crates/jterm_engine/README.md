@@ -169,8 +169,11 @@ in the unused part of the row width table. It checks three bytes on
 either side of `=` and `:`. This adds work on the first search and
 can reduce later scans for values such as `status=502`.
 The [field scanner](../../docs/benchmarks/search-media-20261227/round-19.md#log-indexing)
-hashes a seven-byte field just once if those columns are identical
-across all 64 rows. It checks changing fields at each separator.
+also records the [first five digits](../../docs/benchmarks/search-media-20261227/round-25.md#history-search)
+of long decimal values in sampled ASCII windows. They share a 128-bit
+mask with uppercase letter pairs. A missing bit can rule out a match.
+When all nine columns agree across 64 rows, the scanner hashes both
+signatures just once. It checks changing fields at each separator.
 Use `--shifted-log-series` for the same queries with a colon that moves
 between twelve columns on successive rows.
 
@@ -307,6 +310,12 @@ colors respectively. Use
 [`--sgr`](../../docs/benchmarks/search-media-20261227/round-24.md#short-sgr-and-styled-text)
 with `unicode_operation_baseline` to compare named, indexed and RGB
 colors on short labels.
+
+In grapheme mode, Hosted can write a [printable ASCII label](../../docs/benchmarks/search-media-20261227/round-25.md#short-sgr-and-styled-text)
+and its complete reset together after a short SGR, including RGB
+and indexed colors. The label needs at least two bytes and must
+fit on the current row. Similar-row templates keep separate text
+spans for these colors so they can track the columns that change.
 
 After a short SGR, Hosted can write a label such as `状态 200` or
 `安装完成` together with its reset. The label can start with up to 16

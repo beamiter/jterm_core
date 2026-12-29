@@ -330,8 +330,12 @@ Workspace frame limits include the final newline. The general limit is
 12 MiB, with an 8 KiB SSH greeting and a 32 KiB limit on interactive
 project-terminal requests. Writers check the encoded size before sending
 any bytes. Readers scan incoming fragments once and reject a full frame
-budget without a newline. The read-only bridge accepts one reply and
-rejects trailing data, including output arriving in a later pipe read.
+budget without a newline. When one read supplies several
+[terminal requests](benchmarks/search-media-20261227/round-25.md#ssh-frames-and-read-only-previews),
+the decoder advances through complete frames in place. Each request
+still has its own size limit and sequence check. The read-only bridge
+accepts one reply and rejects trailing data, including output arriving
+in a later pipe read.
 
 ## Continue a running provider terminal on another device
 
