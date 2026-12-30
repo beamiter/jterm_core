@@ -109,3 +109,34 @@ same capacity accounting as inserting each text entry in order. Images
 remain attached to their live coordinates. Capacity left by edits on the
 live grid does not inflate the archive's memory charge. The allocation
 counts describe the engine fixture only.
+
+## Frost initial redraw
+
+A later 220-row trial at 2fc9dcd showed just three positions with a gap
+of 1,181 ms between samples. The wheel animation could settle straight
+from its first preview after a single second-long stall. An initial
+one-step allowance in cf9e2ae still failed a trial in which motion was
+first observed at 2,535 ms. These sampling intervals cannot tell us when
+the application began or finished drawing.
+
+In cbe1d9a the one-step allowance checks when Iced started the first
+redraw after the input. The delivery time still drives integration.
+This distinguishes a preview whose paint began promptly from resuming
+a window that had not started drawing within two seconds. With the same
+2,535 ms delivery delay, the two cases now take different paths. The
+isolated motion harness passed 34 tests. The two full CLI trials of this
+build recorded six and five wheel positions and returned to the last
+row on their first drag check. A separate 10,000-row run recorded five
+positions and zero anchor drift but failed a supplementary 720 ms wheel
+probe. The results do not establish a latency bound.
+
+For an independent X11 input control, add `--disable-x11-repeat` to the
+stream command above. The probe verifies server state and records
+injected and observed key codes. In one regular run the server-side
+observer counted 131 presses for 130 requested taps and the terminal
+received 131 bytes. The extra byte was also seen upstream in the event
+count. The exact extra key code was unavailable in that original run.
+Four controls with repeat disabled delivered the exact requested bytes
+and key codes. The final build's mixed stream received 115 of 115 bytes,
+with P95 foreground delivery of 1,205 ms across the 114 data keys.
+All counts include the final probe except the latency sample count.
