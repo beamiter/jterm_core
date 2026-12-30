@@ -521,9 +521,7 @@ def run_probe(args, *, long_history=False, reader_test=None):
         raise AssertionError('timed out waiting for ' + description)
 
     def decode(frame):
-        if args.app == 'aether' and not args.direct:
-            return visible_rows(frame, 165, 750)
-        return visible_rows(frame)
+        return visible_rows(frame, 165, 750) if args.app == 'aether' else visible_rows(frame)
 
     def consecutive(ids):
         expected = range(ids[0], ids[0] + len(ids))
@@ -718,6 +716,29 @@ def run_probe(args, *, long_history=False, reader_test=None):
             result['write_seconds'] = launch['write_seconds']
             frame = wait_for(at_edge, 'painted final row', 30)
             result['flush_to_observed_edge_ms'] = (time.monotonic() - launch['flushed']) * 1000
+            if args.app == 'aether' and args.direct and args.provider == 'codex':
+                # The command tab can open the Codex summary above a short
+                # live terminal. Test the original terminal, not the summary.
+                # This button is in the header of our fixed 1100x760 window.
+                # The first complete PTY frame can precede the summary.
+                # Let the command UI settle before choosing the viewport.
+                time.sleep(2)
+                frame = wait_for(at_edge, 'settled command tab')
+                initial_bars = decode(frame)
+                if initial_bars and initial_bars[0]['y'] > 380:
+                    frame.save(out / 'command-summary.png')
+                    xdo('mousemove', 851, 112)
+                    xdo('click', 1)
+                    result['original_terminal_requested'] = True
+
+                    def expanded():
+                        current = at_edge()
+                        if current is not None and decode(current)[0]['y'] < 380:
+                            return current
+
+                    frame = wait_for(expanded, 'expanded original command terminal')
+                    time.sleep(.5)
+                    frame = wait_for(expanded, 'settled original command terminal')
             initial = rows('initial', frame)
         else:
             time.sleep(1)

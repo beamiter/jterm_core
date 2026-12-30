@@ -3451,3 +3451,10 @@ python3 "$history" aether execute --binary "$b/tauri-terminal-lab" \
 Inspect the entire result, including skipped checks, frame counts and
 teardown. A screenshot gap may miss a short excursion. A successful trace
 does not guarantee that the monitor displayed every frame.
+
+When the Codex summary occupies the top half of the Aether command
+tab, the probe selects "Use original terminal" in the fixed-size test
+window. It requires the numbered markers to move into the top half and
+the final edge to remain visible. The initial edge time excludes this UI
+transition. A change to the command header may require recalibrating the
+button position. A run here says nothing about integrated jsh startup.
