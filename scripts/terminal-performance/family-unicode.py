@@ -27,6 +27,10 @@ COLUMNS = (
     ('flag', '🇨🇳', 2, 2),
     ('variation', '♥\ufe0f', 2, 1),
     ('joined-overflow', '👩\u200d' * 24 + '🚒🙂X', 9, 53),
+    ('bare-keycap', '1\u20e3', 1, 1),
+    ('emoji-keycap', '1\ufe0f\u20e3', 2, 1),
+    ('modified-zwj', '👩🏽\u200d💻', 2, 6),
+    ('family', '👨\u200d👩\u200d👧\u200d👦', 2, 8),
 )
 CPR = re.compile(rb'\x1b\[([0-9]+);([0-9]+)R')
 MIN_COLUMNS = max(max(default, vte) for _, _, default, vte in COLUMNS) + 2
