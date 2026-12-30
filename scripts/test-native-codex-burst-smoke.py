@@ -145,7 +145,10 @@ class RedrawTests(unittest.TestCase):
     def test_watchdog_ends_abandoned_pulse(self):
         for hold_ms, timeout_ms in ((45, 180), (450, 800)):
             self.start_helper(hold_ms)
-            (self.root / "pulse.request").write_text("42")
+            # Publish only the complete token, just like clear_during_redraw.
+            request = self.root / "pulse.new"
+            request.write_text("42")
+            request.replace(self.root / "pulse.request")
             self.read_exact(b"\x1b[?2026h\x1b[?2026l")
             path = self.root / "42.done"
             burst.sidebar.wait_for(path.exists, "receipt", self.helper, timeout=1)
