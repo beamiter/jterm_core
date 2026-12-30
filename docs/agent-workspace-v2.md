@@ -89,7 +89,7 @@ older history. Saving checks the original pairs for overlap before appending
 new messages, even if the visible snapshot omitted an invalid pair.
 The history reader builds turns directly for the active window. Only paged
 history keeps sequence numbers and role strings. The reader uses `simdutf8`
-to validate SQLite message fields, catalog JSON, templates and drafts when
+to validate SQLite message fields, catalog JSON, uncached templates and drafts when
 the field has at least 512 bytes. Malformed values go through the original
 SQLite conversion to preserve the error and byte offset. If an answer alone
 would exceed the remaining budget, the reader waits for its matching
@@ -104,8 +104,15 @@ skip building a display snapshot and checking for an older page before the
 write. A save builds the reply from the post-write window before committing
 the transaction.
 During a save, the host reuses the validated input to restore block context
-only when the stored template matches it byte for byte. It validates any
-different template separately and still reads the message window from SQLite.
+only when the stored template matches it byte for byte. For repeated
+loads and draft edits, each open store can retain one validated template
+of 8 KiB to 1 MiB and its active block context (up to 512 KiB). Reuse
+requires SQLite TEXT with the same bytes, even at the same revision.
+Deleting a conversation with the workspace delete command drops the
+entry and its context. The first read pays for a copy. A different
+nonempty template goes through the bounded decoder. The host still
+reads the current messages, draft, metadata and job from SQLite for
+every reply.
 For single-chat replies and imports, the host keeps the first validated JSON
 encoding if it fits the 8 MiB limit. If escaping pushes it over the limit,
 the host applies the usual snapshot compaction order before encoding again.

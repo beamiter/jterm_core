@@ -27,6 +27,7 @@ pub(super) struct Store {
     paths: Paths,
     native_catalog_hint: Option<std::fs::File>,
     trace_native_draft_commit: bool,
+    template_cache: std::cell::RefCell<TemplateCache>,
 }
 
 // The raw window is authoritative for overlap checks. Keep the draft and
@@ -43,6 +44,14 @@ struct ChatWindow<'a, T> {
     epoch: u64,
     api_job: Option<super::api::ApiSnapshot>,
     read_position: Option<ReadPosition>,
+}
+
+// Only the context is needed from a validated template. The host reads
+// the current messages, draft and revision from SQLite on every request.
+#[derive(Default)]
+struct TemplateCache {
+    json: String,
+    context: Option<crate::ai::BlockContext>,
 }
 
 fn history_turn(_: u64, role: &str, text: &str) -> Turn {
@@ -203,6 +212,7 @@ impl Store {
         let store = Self {
             db,
             _writer: writer,
+            template_cache: std::cell::RefCell::default(),
             paths: paths.clone(),
             native_catalog_hint: private_file(&paths.native_catalog_hint()).ok(),
             trace_native_draft_commit: std::env::var_os("JTERM_WORKSPACE_NATIVE_TIMING").as_deref()
@@ -512,6 +522,9 @@ impl Store {
                 self.db
                     .execute("DELETE FROM conversations WHERE id=?1", [&id.0])
                     .map_err(err)?;
+                // The single cache entry can contain the deleted conversation.
+                // Drop the allocation as well as the decoded context.
+                *self.template_cache.get_mut() = TemplateCache::default();
                 Ok(WorkspaceReply::Ack)
             }
             WorkspaceCommand::History { id, before, limit } => {
@@ -765,15 +778,38 @@ impl Store {
             );
         }
         let turns = self.history_items(id, None, 100, item)?;
-        let template = text(6)?;
-        // A save already validated its input. Reuse only that exact JSON,
-        // including on readback where a trigger could have changed it.
+        // Only SQLite TEXT can match a previously validated UTF-8 string.
+        // Compare every byte: even the same revision can contain a different
+        // template after a trigger. Other values retain the usual errors.
+        use rusqlite::types::ValueRef;
+        let template = record.get_ref(6).map_err(err)?;
         let previous;
-        let context = match validated {
-            Some((json, snapshot)) if template == json => snapshot.block_context(),
-            _ if template.is_empty() => None,
+        let mut cache;
+        let context = match (validated, template) {
+            (Some((json, snapshot)), ValueRef::Text(bytes)) if bytes == json.as_bytes() => {
+                snapshot.block_context()
+            }
+            (_, ValueRef::Text([])) => None,
+            // Keep one entry for repeated large restores and draft updates.
+            // The separate context already has a 512 KiB validation limit.
+            (_, ValueRef::Text(bytes)) if (8 * 1024..=1024 * 1024).contains(&bytes.len()) => {
+                cache = self.template_cache.borrow_mut();
+                if cache.json.as_bytes() != bytes {
+                    let json = chat_text(template).map_err(err)?;
+                    cache.context = ConversationSnapshot::from_json(json)
+                        .map_err(err)?
+                        .block_context()
+                        .cloned();
+                    // Reuse storage across edits without geometric growth.
+                    cache.json.clear();
+                    cache.json.reserve_exact(json.len());
+                    cache.json.push_str(json);
+                }
+                cache.context.as_ref()
+            }
             _ => {
-                previous = ConversationSnapshot::from_json(template).map_err(err)?;
+                previous = ConversationSnapshot::from_json(chat_text(template).map_err(err)?)
+                    .map_err(err)?;
                 previous.block_context()
             }
         };
@@ -1940,6 +1976,109 @@ mod tests {
             )
             .unwrap();
         assert!(unchanged);
+        drop(s);
+        std::fs::remove_dir_all(paths.state).unwrap();
+    }
+
+    #[test]
+    fn restored_templates_require_exact_sqlite_text_and_never_replace_live_data() {
+        let (mut s, paths) = store();
+        let initial = create(&mut s);
+        let id = &initial.row.id;
+        s.db.execute(
+            "INSERT INTO messages(conversation_id,role,body)
+             VALUES(?1,'user','question'),(?1,'assistant','answer')",
+            [&id.0],
+        )
+        .unwrap();
+        let current = ConversationSnapshot::from_json(&s.load(id).unwrap().snapshot_json).unwrap();
+        let context = crate::ai::BlockContext {
+            cmd: "pwd".into(),
+            output: "alpha".into(),
+            cwd: None,
+            exit_code: 0,
+            truncated: false,
+        };
+        let chat = ChatSnapshot::from_completed_history(
+            current.active_chat_id(),
+            "title",
+            false,
+            current.turns(),
+            Some(&context),
+            "old",
+        );
+        let template = ConversationSnapshot::chat_json(chat).unwrap();
+        let put = |json: &str| {
+            s.db.execute(
+                "UPDATE conversations SET template=?1 WHERE id=?2",
+                params![json, id.0],
+            )
+            .unwrap();
+        };
+        let padded = |len: usize| template.clone() + &" ".repeat(len - template.len());
+        put(&padded(8191));
+        s.load(id).unwrap();
+        assert!(s.template_cache.borrow().json.is_empty());
+        let cached = padded(8192);
+        put(&cached);
+        s.load(id).unwrap();
+        assert_eq!(s.template_cache.borrow().json, cached);
+
+        s.db.execute(
+            "UPDATE messages SET body='latest' WHERE conversation_id=?1 AND role='assistant'",
+            [&id.0],
+        )
+        .unwrap();
+        let WorkspaceReply::Chat { chat } = s.set_draft(id, 0, "new").unwrap() else {
+            panic!("expected draft reply");
+        };
+        let actual = ConversationSnapshot::from_json(&chat.snapshot_json).unwrap();
+        assert_eq!(actual.block_context(), Some(&context));
+        assert_eq!(actual.turns()[1].text, "latest");
+        assert_eq!(actual.active_chat().unwrap().draft(), "new");
+
+        let replacement = cached.replace("alpha", "bravo");
+        put(&replacement);
+        let actual = ConversationSnapshot::from_json(&s.load(id).unwrap().snapshot_json).unwrap();
+        assert_eq!(actual.block_context().unwrap().output, "bravo");
+        s.db.execute(
+            "UPDATE conversations SET template=CAST(template AS BLOB) WHERE id=?1",
+            [&id.0],
+        )
+        .unwrap();
+        assert!(s.load(id).is_err());
+        let mut malformed = replacement.as_bytes().to_vec();
+        *malformed.last_mut().unwrap() = 0xff;
+        s.db.execute(
+            "UPDATE conversations SET template=CAST(?1 AS TEXT) WHERE id=?2",
+            params![malformed, id.0],
+        )
+        .unwrap();
+        let expected = rusqlite::types::ValueRef::Text(&malformed)
+            .as_str()
+            .unwrap_err();
+        assert_eq!(s.load(id).unwrap_err(), expected.to_string());
+        let invalid = format!("{}!", &replacement[..replacement.len() - 1]);
+        put(&invalid);
+        let error = ConversationSnapshot::from_json(&invalid)
+            .unwrap_err()
+            .to_string();
+        assert_eq!(s.set_draft(id, 1, "bad").unwrap_err(), error);
+        put(&replacement);
+        assert_eq!(s.load(id).unwrap().draft_revision, 1);
+        put(&padded(1024 * 1024));
+        s.load(id).unwrap();
+        assert_eq!(s.template_cache.borrow().json.len(), 1024 * 1024);
+        put(&padded(1024 * 1024 + 1));
+        s.load(id).unwrap();
+        assert_eq!(s.template_cache.borrow().json.len(), 1024 * 1024);
+
+        assert!(s.template_cache.borrow().context.is_some());
+        s.command(WorkspaceCommand::Delete { id: id.clone() })
+            .unwrap();
+        assert!(s.load(id).is_err());
+        assert_eq!(s.template_cache.borrow().json.capacity(), 0);
+        assert!(s.template_cache.borrow().context.is_none());
         drop(s);
         std::fs::remove_dir_all(paths.state).unwrap();
     }
