@@ -805,8 +805,9 @@ impl Parser {
 
     /// Consume only complete three-byte Han ideographs at Ground. The
     /// caller checks the available columns, host width and incoming anchor.
-    /// Always leave a final scalar for ordinary grapheme admission, even
-    /// when the next byte belongs to a later feed.
+    /// A printable ASCII byte in the same feed also proves a break after
+    /// a plain Han scalar. Otherwise keep the last head for a possible
+    /// extension, including when a UTF-8 sequence crosses a feed cut.
     pub(crate) fn take_native_han_prefix(
         &mut self,
         input: &[u8],
@@ -826,10 +827,18 @@ impl Parser {
             *next = ch;
             count += 1;
         }
-        if count < 3 || !accept(&chars[..count - 1]) {
+        // The caller reserves one slot for lookahead. At capacity the
+        // last ideograph may reach the right margin and must stay scalar.
+        // The ASCII byte itself stays with the normal scanner and capture.
+        let heads = if count < chars.len() && matches!(input.get(3 * count), Some(b' '..=b'~')) {
+            count
+        } else {
+            count.saturating_sub(1)
+        };
+        if heads < 2 || !accept(&chars[..heads]) {
             return 0;
         }
-        let bytes = 3 * (count - 1);
+        let bytes = 3 * heads;
         self.feed_start = false;
         self.feed_offset += bytes;
         bytes
@@ -2906,6 +2915,67 @@ mod hot_path_parity {
                     0
                 );
             }
+        }
+    }
+
+    #[test]
+    fn native_han_prefix_uses_ascii_lookahead_without_consuming_it() {
+        if !crate::graphemes::is_fixed_wide_ideograph('界') {
+            return;
+        }
+        let limits = ParserLimits {
+            pending_bytes: 32,
+            kitty_recovery_bytes: 8,
+        };
+        for profile in [ParserProfile::EmberV1, ParserProfile::FrostLegacyV1] {
+            for byte in 0..=255u8 {
+                let mut parser = Parser::with_bounded_profile(limits, profile).unwrap();
+                parser.begin_feed();
+                let mut input = "路径".as_bytes().to_vec();
+                input.push(byte);
+                let mut heads = [' '; 3];
+                let len = parser.take_native_han_prefix(&input, 0, profile, &mut heads, |run| {
+                    assert_eq!(run, ['路', '径']);
+                    true
+                });
+                if !(b' '..=b'~').contains(&byte) {
+                    assert_eq!(len, 0, "{profile:?} {byte:?}");
+                    assert_eq!(parser.next(&input).event, Some(Event::Print('路')));
+                    continue;
+                }
+                assert_eq!(len, 6);
+                let step = parser.next(&input[len..]);
+                assert_eq!(step.consumed, 1);
+                assert!(
+                    matches!(step.event, Some(Event::Ascii(bytes)) if bytes == [byte])
+                        || matches!(step.event, Some(Event::Print(ch)) if ch == char::from(byte))
+                );
+                if profile == ParserProfile::FrostLegacyV1 {
+                    let Some(CaptureEnd::Complete {
+                        token: Some(token), ..
+                    }) = step.capture.and_then(|c| c.end)
+                    else {
+                        panic!("missing ASCII capture");
+                    };
+                    assert_eq!(token.input_range, 6..7);
+                }
+            }
+
+            let mut parser = Parser::with_bounded_profile(limits, profile).unwrap();
+            parser.begin_feed();
+            let bytes = "春夏秋/".as_bytes();
+            let mut heads = [' '; 3];
+            // Neither a refused span nor a lookahead at capacity may
+            // consume the final head.
+            assert_eq!(
+                parser.take_native_han_prefix(bytes, 0, profile, &mut heads, |_| false),
+                0
+            );
+            assert_eq!(
+                parser.take_native_han_prefix(bytes, 0, profile, &mut heads, |_| true),
+                6
+            );
+            assert_eq!(parser.next(&bytes[6..]).event, Some(Event::Print('秋')));
         }
     }
 

@@ -445,7 +445,7 @@ impl VtState {
         width: impl Fn(char) -> usize,
     ) -> usize {
         if !matches!(bytes.first(), Some(0xe4..=0xe9))
-            || bytes.len() < 9
+            || bytes.len() < 7
             || !host.permits_grapheme_han_prefix()
         {
             return 0;
@@ -4108,6 +4108,14 @@ mod tests {
             };
             for text in [
                 "春夏秋冬\u{fe0f}九\x1b[2b",
+                "路径/测试-42 文件名.txt",
+                "输出1\u{fe0f}\u{20e3}键帽#\u{20e3}",
+                "汉字e\u{301}终端~\u{fe0f}",
+                "文件\u{301}路径\u{fe0f}文件夹!",
+                "\u{600}春夏秋x汉字A",
+                "\x1b(0路径q\x1b(B测试y",
+                "\x1b[?7l路径/五端 A\x1b[?7h完成!",
+                "汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字汉字~/",
                 "\u{600}春夏秋冬\u{301}尾",
                 "e\u{301}汉字测试\u{fe0f}1\u{fe0f}\u{20e3}",
                 "路径\u{301}文件位置\r汉字测试",
