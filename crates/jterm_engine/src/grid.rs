@@ -1065,17 +1065,21 @@ impl TerminalGrid {
         col: usize,
         text: &str,
     ) -> Option<Arc<str>> {
-        self.set_shared_cluster_text(row, col, &Arc::from(text))
+        self.set_native_cluster_text(row, col, &Arc::<str>::from(text).into())?
+            .as_shared()
+            .cloned()
     }
 
-    pub(crate) fn set_shared_cluster_text(
+    pub(crate) fn set_native_cluster_text(
         &mut self,
         row: usize,
         col: usize,
-        text: &Arc<str>,
-    ) -> Option<Arc<str>> {
+        text: &ClusterText,
+    ) -> Option<ClusterText> {
         let write = self.prepare_cluster_text_write(row, col, text.len())?;
-        self.write_cluster_text(row, col, write, text.clone().into());
+        // Native callbacks can clear and recreate identical text. A checkpoint
+        // distinguishes those rows by annotation identity, even for short text.
+        self.write_cluster_text_impl::<false>(row, col, write, text.clone());
         Some(text.clone())
     }
 
@@ -1115,6 +1119,16 @@ impl TerminalGrid {
         write: TextWrite,
         text: ClusterText,
     ) {
+        self.write_cluster_text_impl::<true>(row, col, write, text);
+    }
+
+    fn write_cluster_text_impl<const REUSE_INLINE: bool>(
+        &mut self,
+        row: usize,
+        col: usize,
+        write: TextWrite,
+        text: ClusterText,
+    ) {
         self.retire_fresh_copy_origin(row);
         self.mark_row_changed(row);
         if self.annotations.len() != self.rows {
@@ -1123,7 +1137,7 @@ impl TerminalGrid {
         let slot = &mut self.annotations[row];
         if let Some(line) = slot {
             Arc::make_mut(line).write_text(write, col, text);
-        } else if matches!(&text, ClusterText::Inline(_)) {
+        } else if REUSE_INLINE && matches!(&text, ClusterText::Inline(_)) {
             let cached = self
                 .recent_inline_annotation
                 .upgrade()

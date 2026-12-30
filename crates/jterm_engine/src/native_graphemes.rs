@@ -14,6 +14,7 @@
 use crate::{
     graphemes,
     graphic_write::GraphicProfile,
+    row_annotations::ClusterText,
     screen::{RowMutation, ScreenState},
     RawRowId, TerminalCell,
 };
@@ -102,7 +103,7 @@ pub struct Extension {
     row: usize,
     column: usize,
     previous: AnchorText,
-    text: Arc<str>,
+    text: ClusterText,
     width: usize,
     change: WidthChange,
 }
@@ -123,7 +124,7 @@ impl Extension {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum AnchorText {
     Scalar(char),
-    Cluster(Arc<str>),
+    Cluster(ClusterText),
 }
 
 impl AnchorText {
@@ -498,7 +499,7 @@ impl NativeGraphemeInput {
         let cells = SmallVec::from_slice(&screen.grid[row][column..column + 2]);
         let stored = screen
             .grid
-            .set_shared_cluster_text(row, column, &extension.text)
+            .set_native_cluster_text(row, column, &extension.text)
             .expect("preflight row annotation budget");
         self.active = Some(Anchor {
             scope,
@@ -584,7 +585,7 @@ impl NativeGraphemeInput {
         let row = mutation.row;
         let stored = screen
             .grid
-            .set_shared_cluster_text(row, column, &extension.text)
+            .set_native_cluster_text(row, column, &extension.text)
             .expect("preflight edge annotation budget");
         self.active = Some(Anchor {
             scope,
@@ -787,7 +788,7 @@ impl NativeGraphemeInput {
         self.invalidate();
         let stored = screen
             .grid
-            .set_shared_cluster_text(row, column, &extension.text)
+            .set_native_cluster_text(row, column, &extension.text)
             .expect("preflight contraction annotations");
         self.active = Some(Anchor {
             scope,
@@ -970,7 +971,7 @@ impl NativeGraphemeInput {
         self.invalidate();
         let text = screen
             .grid
-            .set_shared_cluster_text(row, column, &extension.text)
+            .set_native_cluster_text(row, column, &extension.text)
             .expect("preflight nowrap annotations");
         self.active = Some(Anchor {
             scope,
@@ -1254,7 +1255,7 @@ impl NativeGraphemeInput {
             row: anchor.row,
             column: anchor.column,
             previous: anchor.text.clone(),
-            text: Arc::from(text),
+            text: ClusterText::short(text).unwrap_or_else(|| Arc::<str>::from(text).into()),
             width,
             change,
         })
@@ -1292,7 +1293,7 @@ impl NativeGraphemeInput {
             .then(|| screen.grid.row_annotations(anchor.row).cloned());
         let stored = screen
             .grid
-            .set_shared_cluster_text(anchor.row, anchor.column, &extension.text)
+            .set_native_cluster_text(anchor.row, anchor.column, &extension.text)
             .ok_or(AdmissionError::AnnotationBudget)?;
         if let Some(before) = before {
             // A virama or joiner may extend a still-narrow glyph before later
@@ -1427,8 +1428,16 @@ mod tests {
                     break;
                 }
                 let changed = input.commit_unchanged(scope(), &mut s, &plan).unwrap();
-                let annotated = s.grid.row_annotations(0).unwrap().shared_text(0).unwrap();
-                assert!(Arc::ptr_eq(&plan.text, annotated), "{name}");
+                let annotated = s.grid.row_annotations(0).unwrap().cluster_text(0).unwrap();
+                assert_eq!(annotated, &plan.text, "{name}");
+                if let Some(shared) = plan.text.as_shared() {
+                    assert!(
+                        Arc::ptr_eq(shared, annotated.as_shared().unwrap()),
+                        "{name}"
+                    );
+                } else {
+                    assert!(annotated.as_shared().is_none(), "{name}");
+                }
                 assert_eq!(changed.printed, Some(0..width));
                 assert_eq!(s.grid[0], cells[..]);
                 assert_eq!((s.cursor_row, s.cursor_col, s.pending_wrap), cursor);
@@ -1444,6 +1453,63 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn native_cluster_storage_preserves_original_bytes_and_archive_charge_across_inline_limit() {
+        // Odd and even byte counts exercise both sides of the inline boundary.
+        for head in ['e', 'é'] {
+            let mut s = screen();
+            let mut input = NativeGraphemeInput::default();
+            let mut text = head.to_string();
+            let written = write(&mut s, head, GraphicProfile::FrostLegacy);
+            input.observe_written(scope(), &s, &written).unwrap();
+            for _ in 0..size_of::<Arc<str>>() / 2 {
+                text.push('\u{301}');
+                let plan = extension(&mut input, &s, '\u{301}');
+                input.commit_unchanged(scope(), &mut s, &plan).unwrap();
+                let AnchorText::Cluster(active) = &input.active.as_ref().unwrap().text else {
+                    panic!("committed annotation must remain the active cluster")
+                };
+                let archived = s.grid.archive_frost_rich_text_row_with(0, None);
+                let retained = archived.row_annotations().unwrap();
+                let mut reference = crate::row_annotations::RowAnnotations::default();
+                reference.set(0, Arc::from(text.as_str()));
+                assert_eq!(retained.retained_bytes(), reference.retained_bytes());
+                for value in [
+                    &plan.text,
+                    active,
+                    s.grid.row_annotations(0).unwrap().cluster_text(0).unwrap(),
+                    retained.cluster_text(0).unwrap(),
+                ] {
+                    assert_eq!(value.as_ref(), text.as_str());
+                    if text.len() < size_of::<Arc<str>>() {
+                        assert!(value.as_shared().is_none());
+                    } else {
+                        assert!(Arc::ptr_eq(
+                            value.as_shared().unwrap(),
+                            plan.text.as_shared().unwrap()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn replacing_identical_inline_text_invalidates_the_native_print_checkpoint() {
+        let mut s = screen();
+        let mut input = NativeGraphemeInput::default();
+        let written = write(&mut s, 'e', GraphicProfile::FrostLegacy);
+        input.observe_written(scope(), &s, &written).unwrap();
+        let plan = extension(&mut input, &s, '\u{301}');
+        input.commit_unchanged(scope(), &mut s, &plan).unwrap();
+        let before = s.grid.checkpoint_print(0, 0, 1, false);
+        assert!(s.grid.print_checkpoint_matches(0, &before));
+        s.grid.erase_annotations(0, 0..1);
+        s.grid.set_native_cluster_text(0, 0, &plan.text).unwrap();
+        assert_eq!(s.grid.cluster_text(0, 0), Some(plan.text()));
+        assert!(!s.grid.print_checkpoint_matches(0, &before));
+    }
+
     #[test]
     fn plans_cannot_replay_or_cross_boundaries_or_owner_incarnations() {
         let mut s = screen();

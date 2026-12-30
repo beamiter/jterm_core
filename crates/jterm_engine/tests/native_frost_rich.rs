@@ -681,6 +681,64 @@ fn feed_partitioned(
 }
 
 #[test]
+fn mixed_short_and_long_annotations_survive_history_eviction_and_live_resize() {
+    let clusters = ["👨‍👩‍👧‍👦", "👩🏽‍💻", "1️⃣", "🇨🇳"];
+    let rows: Vec<_> = (0..24)
+        .map(|i| {
+            format!(
+                "{}{}e\u{301}",
+                char::from(b'A' + i),
+                clusters[i as usize % 4]
+            )
+        })
+        .collect();
+    let mut text = String::new();
+    for row in &rows {
+        // Create several annotations and replace them before archiving.
+        text.push_str("o\u{308}o\u{308}o\u{308}\r\x1b[2K");
+        text.push_str(row);
+        text.push_str("\r\n");
+    }
+    text.push_str("\r\n");
+    for limit in [1024, 2048, 4096] {
+        let mut expected = None;
+        for partition in 0..3 {
+            let budget = Arc::new(HistoryBudget::new(limit));
+            let mut h = Host::new(true);
+            h.history = RetainedHistory::with_process_budget(4096, budget.clone());
+            let mut input = NativeGraphemeInput::default();
+            let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+            let report = feed_partitioned(
+                &mut h,
+                &mut input,
+                &mut scope,
+                &text,
+                partition,
+                NativeTerminal::feed_frost_graphemes_reversible_with_wrap,
+            );
+            assert_eq!(report, Default::default());
+            let kept = h.history.len();
+            let charge = h.history.retained_bytes();
+            assert!((1..=8).contains(&kept));
+            assert!(charge > 0 && charge <= limit);
+            assert_eq!(budget.usage().retained_bytes, charge);
+            assert_eq!(*expected.get_or_insert((kept, charge)), (kept, charge));
+            input.invalidate();
+            h.vt.screen
+                .resize_geometry(2, 2, 0, RawRowId::allocate_process_unique)
+                .unwrap();
+            for (i, original) in rows[rows.len() - kept..].iter().enumerate() {
+                let retained = NativeRichRow::retained(&h.history[i], 4).unwrap();
+                assert_eq!(retained.copy_columns(0..4, 64).unwrap(), *original);
+                assert_eq!(retained.copy_columns(3..4, 64).unwrap(), "e\u{301}");
+            }
+            h.history.clear();
+            assert_eq!(budget.usage().retained_bytes, 0);
+        }
+    }
+}
+
+#[test]
 fn reversible_penultimate_contraction_restores_the_former_tail() {
     for wrap in [true, false] {
         for partition in 0..3 {
