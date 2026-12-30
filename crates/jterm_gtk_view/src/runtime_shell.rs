@@ -60,6 +60,7 @@ struct State {
     // A new input may authorize one refresh. Repeated inputs cannot
     // accumulate credits or allocate a second queue slot.
     refresh_live_once: bool,
+    live_refresh_interval: Duration,
     #[cfg(test)]
     counts: ViewportCounts,
 }
@@ -76,6 +77,29 @@ struct ViewportCounts {
 // limit is reached only GTK can request more work for this slot.
 const MAX_INPUT_REPLACEMENTS: u8 = 2;
 const LIVE_REFRESH_INTERVAL: Duration = Duration::from_millis(2);
+
+// GTK budgets half a refresh period for preparation. Allow a quarter
+// of that budget for coalescing output on faster monitors. Cap extra
+// capture work at one replacement per millisecond on this path. The
+// initial response, explicit requests and input hints keep their rules.
+fn live_refresh_interval(paint_budget: Option<Duration>) -> Duration {
+    paint_budget.map_or(LIVE_REFRESH_INTERVAL, |budget| {
+        (budget / 4).clamp(Duration::from_millis(1), LIVE_REFRESH_INTERVAL)
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn live_refresh_pacing_is_bounded_at_high_refresh_and_unchanged_at_60hz() {
+    use crate::runtime_timing::preparation_budget;
+    let interval = |rate| live_refresh_interval(Some(preparation_budget(rate)));
+    assert_eq!(live_refresh_interval(None), Duration::from_millis(2));
+    assert_eq!(interval(0), Duration::from_millis(2));
+    assert_eq!(interval(60_000), Duration::from_millis(2));
+    assert_eq!(interval(120_000), Duration::from_nanos(1_041_666));
+    assert_eq!(interval(144_000), Duration::from_millis(1));
+    assert_eq!(interval(360_000), Duration::from_millis(1));
+}
 
 struct CapturedViewport {
     live_replacements: u8,
@@ -412,6 +436,7 @@ impl RuntimeShell {
                 viewport_budget: Arc::clone(process_frame_budget()),
                 viewport_retry_at: None,
                 refresh_live_once: false,
+                live_refresh_interval: LIVE_REFRESH_INTERVAL,
                 #[cfg(test)]
                 counts: ViewportCounts::default(),
             })),
@@ -907,9 +932,16 @@ impl RuntimeShell {
         self.pending_stale.get()
     }
 
-    pub(crate) fn prepare_viewport(&self, request: ViewportRequest, refresh_stale: bool) {
+    pub(crate) fn prepare_viewport(
+        &self,
+        request: ViewportRequest,
+        refresh_budget: Option<Duration>,
+    ) {
         if let Ok(mut state) = self.state.try_lock() {
-            self.queue_viewport(&mut state, request, refresh_stale);
+            // Only affect future captures: a busy stream cannot postpone
+            // the existing deadline when moving between monitors.
+            state.live_refresh_interval = live_refresh_interval(refresh_budget);
+            self.queue_viewport(&mut state, request, refresh_budget.is_some());
             #[cfg(test)]
             if state.pending_stale_viewport(request) {
                 self.pending_stale
@@ -1149,7 +1181,7 @@ impl State {
             .map_or(0, |old| old.live_replacements.saturating_add(1));
         self.captured_viewport = Some(CapturedViewport {
             live_replacements,
-            refresh_after: (live_replacements != 0).then_some(now + LIVE_REFRESH_INTERVAL),
+            refresh_after: (live_replacements != 0).then_some(now + self.live_refresh_interval),
             request,
             revision: self.view_revision,
             frame,
@@ -1894,7 +1926,7 @@ exit 17"#;
         });
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            owner.prepare_viewport(LIVE_VIEWPORT, true);
+            owner.prepare_viewport(LIVE_VIEWPORT, Some(Duration::from_millis(8)));
             let state = owner.lock().unwrap();
             if state
                 .captured_viewport

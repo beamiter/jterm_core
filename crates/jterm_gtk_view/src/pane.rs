@@ -1454,8 +1454,9 @@ impl<P: Pty> TerminalPane<P> {
         if self.can_paint() && self.view.widget.is_mapped() {
             // A newer snapshot can require a larger GTK update. Its cost
             // must fit half the current monitor's reported refresh period.
-            let refresh_stale = self.recent_paint_cost.get() <= self.paint_budget.get();
-            owner.prepare_viewport(self.viewport_request(), refresh_stale);
+            let budget = self.paint_budget.get();
+            let refresh = (self.recent_paint_cost.get() <= budget).then_some(budget);
+            owner.prepare_viewport(self.viewport_request(), refresh);
             // Apply the first available update following local input before
             // GTK's next layout pass. Sustained output remains frame paced.
             if (update.output_changed || update.viewport_ready)
@@ -2275,7 +2276,7 @@ impl<P: Pty> TerminalPane<P> {
                     .filter(|_| self.can_paint() && self.view.widget.is_mapped())
                 {
                     // Start fetching the viewport while GTK waits for the next update.
-                    owner.prepare_viewport(self.viewport_request(), false);
+                    owner.prepare_viewport(self.viewport_request(), None);
                 }
             }
         }
