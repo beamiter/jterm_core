@@ -142,3 +142,5 @@ The root readback observed the new pixel 201.2 ms later. The observer
 itself had a 438 ms gap between polls during this sample. Frost's slowest
 new transition took 405.2 ms, including 320.2 ms before PTY receipt.
 These observations cannot explain the three original timeouts.
+
+See [the software Glow and native allocation measurements](retained-glow.md) for subsequent experiments.
