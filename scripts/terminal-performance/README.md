@@ -3505,6 +3505,20 @@ Inspect the entire result, including skipped checks, frame counts and
 teardown. A screenshot gap may miss a short excursion. A successful trace
 does not guarantee that the monitor displayed every frame.
 
+For a separate X11 regression test, queue the end of a captured drag over
+the input strip. The private probe pauses only its own frontend after the
+third move, waits for the child to stop, then sends moves four through eight
+and releases the mouse before resuming the child. Inspect
+`drag-latest.batch.positions` and the last decoded row of each sample.
+Only the original check starting at 400 ms can pass. A late arrival at the
+live edge stays a failure. Keep these runs separate from ordinary scrolling.
+
+```bash
+python3 scripts/native-cli-reading-smoke.py frost block --direct \
+    --binary "$b/frost" --output "$out/frost-queued-drag" \
+    --workload mixed --queue-drag-tail
+```
+
 Each additional `--wheel-trials` measurement tracks the same numbered row
 after 400 ms of idle time. The 720 ms deadline starts before dispatch.
 Only X11 reads completed strictly before that deadline contribute positions.

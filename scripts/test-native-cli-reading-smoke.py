@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import runpy
 import select
+import signal
 import subprocess
 import sys
 import tempfile
@@ -129,6 +130,41 @@ class WheelTrials(unittest.TestCase):
 
 
 class ReadingTests(unittest.TestCase):
+    def test_drag_keeps_original_points_and_queues_only_the_return_tail_on_request(self):
+        drag = probe['drag_motion']
+        for queued in (False, True):
+            events = []
+            app = SimpleNamespace(pid=7, send_signal=events.append)
+            report = dict(grab=[1082, 501], target_y=758)
+            with patch.object(os, 'waitid', return_value=True) as wait, patch.object(time, 'sleep'):
+                drag(app, lambda *args: events.append(args), report, queue_tail=queued)
+            expected = [('mousemove', 1082, y) for y in (533, 565, 597, 630, 662, 694, 726, 758)]
+            expected.append(('mouseup', 1))
+            if queued:
+                wait.assert_called_once_with(os.P_PID, 7, os.WSTOPPED | os.WNOHANG)
+                expected.insert(3, signal.SIGSTOP)
+                expected.append(signal.SIGCONT)
+                self.assertEqual(report['batch']['positions'], [630, 662, 694, 726, 758])
+                self.assertLessEqual(report['batch']['stopped_ns'], report['batch']['resume_ns'])
+            else:
+                wait.assert_not_called()
+                self.assertNotIn('batch', report)
+            self.assertEqual(events, expected)
+
+    def test_drag_resumes_frontend_on_wait_or_dispatch_failure(self):
+        for fail_wait in (False, True):
+            events = []
+            app = SimpleNamespace(pid=7, send_signal=events.append)
+            def move(*args):
+                if events:
+                    raise OSError('injection')
+            report = dict(grab=[1082, 501], target_y=758)
+            failure = OSError('wait') if fail_wait else None
+            with patch.object(os, 'waitid', side_effect=failure), patch.object(time, 'sleep'):
+                with self.assertRaisesRegex(OSError, 'wait' if fail_wait else 'injection'):
+                    probe['drag_motion'](app, move, report, queue_tail=True)
+            self.assertEqual(events, [signal.SIGSTOP, signal.SIGCONT])
+
     def test_aether_command_tab_is_not_an_integrated_shell(self):
         main = probe['main']
         launch = lambda args, long_history: (args.app, args.mode, args.direct, long_history)

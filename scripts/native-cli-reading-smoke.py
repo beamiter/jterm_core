@@ -14,6 +14,7 @@ import runpy
 import select
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -241,6 +242,37 @@ def anchor_displacement(anchor, visible):
     return points[0] - anchor['y'] if len(points) == 1 else None
 
 
+def drag_motion(app, xdo, report, *, queue_tail=False):
+    """Optionally accumulate the last five motions and release in the X11 queue."""
+    x, y = report['grab']
+    target = report['target_y']
+    paused = False
+    try:
+        for i in range(1, 9):
+            if queue_tail and i == 4:
+                time.sleep(0.4)
+                # Only signal the child launched by this dedicated probe.
+                app.send_signal(signal.SIGSTOP)
+                paused = True
+                until = time.monotonic() + 3
+                while not os.waitid(os.P_PID, app.pid, os.WSTOPPED | os.WNOHANG):
+                    if time.monotonic() >= until:
+                        raise TimeoutError('frontend did not stop before queued motion')
+                    time.sleep(0.01)
+                report['batch'] = dict(stopped_ns=time.monotonic_ns(), positions=[])
+            pos = round(y + (target - y) * i / 8)
+            xdo('mousemove', x, pos)
+            if paused:
+                report['batch']['positions'].append(pos)
+            time.sleep(0.015)
+        xdo('mouseup', 1)
+    finally:
+        if paused:
+            app.send_signal(signal.SIGCONT)
+            if 'batch' in report:
+                report['batch']['resume_ns'] = time.monotonic_ns()
+
+
 def observe_latest_drag(capture, decode, consecutive, expected, report, late_path):
     """Return only the original 400 ms frame, even if later pixels reach the edge."""
     released = time.monotonic_ns()
@@ -416,6 +448,9 @@ def main(argv=None, *, long_history=False):
                         help='verify session-only history, repaint exclusion and wheel ownership')
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    if not long_history:
+        parser.add_argument('--queue-drag-tail', action='store_true',
+                            help='pause the test frontend to queue motions 4 to 8 and release on the return drag')
     if long_history:
         parser.add_argument('--lines', type=int, default=100000)
         parser.add_argument('--frost-renderer', choices=('tiny-skia', 'wgpu'),
@@ -658,11 +693,9 @@ def run_probe(args, *, long_history=False, reader_test=None):
         # Give the host one real frame between press, movement and release.
         xdo('mousedown', 1)
         time.sleep(0.08)
-        for i in range(1, 9):
-            xdo('mousemove', x, round(y + (target_y - y) * i / 8))
-            time.sleep(0.015)
         result[name] = {'grab': [x, y], 'target_y': target_y}
-        xdo('mouseup', 1)
+        drag_motion(app, xdo, result[name],
+                    queue_tail=name == 'drag-latest' and getattr(args, 'queue_drag_tail', False))
         if expected_last_id is None:
             time.sleep(0.4)
             after = rows(name + '-after')
