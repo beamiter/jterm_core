@@ -3473,3 +3473,40 @@ VK_DRIVER_FILES="$LVP_ICD" WGPU_BACKEND=vulkan \
 The requested backend is an input parameter. Confirm the GPU driver and
 whether it is software separately before comparing results. For the X11
 key probe set ICED_BACKEND=wgpu alongside the same two environment settings.
+
+## Unicode projection against libvte
+
+Use a fresh output directory and an available CPU. This example assumes Linux,
+GTK 3, vte-2.91 headers, an X11 display provided by Xvfb, and a checkout with
+locked Cargo dependencies. Run from the jterm_core root.
+
+~~~sh
+set -eu
+out=$(mktemp -d)
+tools=scripts/terminal-performance
+export CARGO_TARGET_DIR="$out/target"
+cargo build --release --locked --manifest-path crates/jterm_engine/Cargo.toml
+rustc --edition=2021 -O "$tools/libvte-unicode-native.rs" \
+    --extern jterm_engine="$CARGO_TARGET_DIR/release/libjterm_engine.rlib" \
+    -L dependency="$CARGO_TARGET_DIR/release/deps" -o "$out/native"
+cc -O2 "$tools/libvte-unicode-peer.c" $(pkg-config --cflags --libs vte-2.91) \
+    -lutil -o "$out/vte"
+cpu=$(python3 -c 'import os; print(min(os.sched_getaffinity(0)))')
+for profile in vte default
+do
+    xvfb-run -a python3 -B "$tools/libvte-unicode-compare.py" \
+        --jterm "$out/native" --libvte "$out/vte" --cpu "$cpu" \
+        --mib 1 --trials 2 --profile "$profile" --output "$out/$profile.json"
+done
+~~~
+
+The default profile deliberately differs on column allocation and history.
+The comparator returns 1 on differences and saves both observations. Inspect
+the status and all workloads, including negative receipts. The VTE profile
+uses the same payloads and strict comparison of cursor, row text, nonblank
+heads and retained row counts. It subtracts the 40 visible rows from VTE's
+ring capacity to obtain the saved-row limit. Both actual arguments are in
+the report. No rows are removed from either observation. See the
+[engine notes](../../crates/jterm_engine/README.md#unicode-profiles-and-history)
+for the implications of retaining cleared screens. This component check
+does not measure GUI glyph quality or interactive latency.

@@ -91,6 +91,13 @@ int main(int argc, char **argv) {
     gtk_widget_set_size_request(GTK_WIDGET(terminal), width, height);
     gtk_window_resize(GTK_WINDOW(window), width, height);
     drain(50);
+    /* ConfigureNotify can be delayed on a busy X server. Wait outside
+     * measurement and still require the exact grid before feeding bytes. */
+    uint64_t resize_deadline = now_ns(CLOCK_MONOTONIC) + UINT64_C(2000000000);
+    while ((vte_terminal_get_column_count(terminal) != COLS ||
+            vte_terminal_get_row_count(terminal) != ROWS) &&
+           now_ns(CLOCK_MONOTONIC) < resize_deadline)
+        drain(5);
     require(vte_terminal_get_column_count(terminal) == COLS && vte_terminal_get_row_count(terminal) == ROWS,
             "widget allocation did not establish requested grid");
     int master, slave;
