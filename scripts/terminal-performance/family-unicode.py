@@ -35,6 +35,8 @@ COLUMNS = (
 CPR = re.compile(rb'\x1b\[([0-9]+);([0-9]+)R')
 MIN_COLUMNS = max(max(default, vte) for _, _, default, vte in COLUMNS) + 2
 EDGE_MIN_GRID = (8, 2)
+# The launcher and PTY child must select the same suite as the collector.
+WITNESS_MODES = {'witness': None, 'witness-edge': 'vs15', 'witness-edge-growth': 'vs16'}
 # CUP is clamped to the visible grid. Home again before the first payload.
 GRID_QUERY = b'\x1b[9999;9999H\x1b[6n\x1b[H'
 
@@ -43,14 +45,26 @@ def cases(width, right_edge):
     if not right_edge:
         return [(name, text, default + 1, vte + 1, None) for name, text, default, vte in COLUMNS]
 
-    # VS15 contracts the provisional wide watch. With no scroll, the default
-    # profile can restore it at the right edge and wrap only the following X.
-    # VTE retains the wide placement. Always send the selector with the head.
+    # Always send the selector with the head. X makes pending wrap observable.
     def case(name, column, text, default, vte):
         request = ('\x1b[?7h\x1b[1;1H\x1b[2K\x1b[2;1H\x1b[2K'
                    f'\x1b[1;{column}H{text}\x1b[6n').encode()
         return name, text, default, vte, request
 
+    if right_edge == 'vs16':
+        # VS16 widens a narrow head in the default profile. The whole
+        # cluster moves to row two. With scalar widths only X wraps.
+        return (
+            case('edge-vs16', width, '✈\ufe0fX', (2, 4), (2, 2)),
+            case('edge-narrow', width, '✈X', (2, 2), (2, 2)),
+            case('interior-vs16', 1, '✈\ufe0fX', (1, 4), (1, 3)),
+            case('edge-emoji-keycap', width, '1\ufe0f\u20e3X', (2, 4), (2, 2)),
+            case('edge-bare-keycap', width, '1\u20e3X', (2, 2), (2, 2)),
+        )
+
+    # VS15 contracts the provisional wide watch. With no scroll, the default
+    # profile can restore it at the right edge and wrap only the following X.
+    # VTE retains the wide placement.
     return (
         case('edge-vs15', width, '⌚\ufe0eX', (2, 2), (2, 4)),
         case('edge-wide', width, '⌚X', (2, 4), (2, 4)),
@@ -140,7 +154,7 @@ def startup_grid(*, right_edge=False):
     raise TimeoutError('PTY did not settle on a usable grid')
 
 
-def witness(folder, *, right_edge=False):
+def witness(folder, *, right_edge=None):
     # The PTY child receives identical inputs for both profiles. The collector
     # derives expected columns independently, without trusting the child.
     data = dict(rows=[])
@@ -180,14 +194,14 @@ def stop(proc):
             proc.wait(timeout=4)
 
 
-def worker(app, binary, profile, folder, *, right_edge=False):
+def worker(app, binary, profile, folder, *, right_edge=None):
     # Only adopt descendants in this dedicated process. Never reap sibling
     # applications or the Xvfb / D-Bus processes owned by the outer runner.
     if Path(sys.argv[0]).resolve() != THIS or HELPERS['owned_child_pids']():
         raise RuntimeError('requires a dedicated worker with no children')
     folder.mkdir(mode=0o700)
     env = environment(folder, profile)
-    mode = 'witness-edge' if right_edge else 'witness'
+    mode = next(name for name, suite in WITNESS_MODES.items() if suite == right_edge)
     command = FAMILY['launch'](app, binary, folder, env,
                                [sys.executable, '-B', str(THIS), mode, str(folder)])
     HELPERS['enable_subreaper']()
@@ -209,7 +223,7 @@ def worker(app, binary, profile, folder, *, right_edge=False):
         save(folder / 'teardown.json', HELPERS['reap_owned_helpers']())
 
 
-def check(data, profile, result, *, right_edge=False):
+def check(data, profile, result, *, right_edge=None):
     errors = result['errors']
     if 'error' in data:
         errors.append(f"witness: {data['error']}")
@@ -249,7 +263,7 @@ def check(data, profile, result, *, right_edge=False):
             errors.append(f'{name}: column {col}, expected {expected}')
 
 
-def trial(app, binary, profile, root, *, expected_sha256=None, right_edge=False):
+def trial(app, binary, profile, root, *, expected_sha256=None, right_edge=None):
     folder = root / f'{app}-{profile}'
     result = dict(app=app, profile=profile, binary=str(binary), sha256=None,
                   rows=[], errors=[], teardown=None, ok=False)
@@ -262,7 +276,7 @@ def trial(app, binary, profile, root, *, expected_sha256=None, right_edge=False)
                    'dbus-run-session', '--', sys.executable, '-B', str(THIS),
                    '--single', '--profile', profile, '--output', str(folder), f'{app}={binary}']
         if right_edge:
-            command.append('--right-edge')
+            command.append('--right-edge-growth' if right_edge == 'vs16' else '--right-edge')
         with folder.with_suffix('.log').open('x') as log:
             code = subprocess.run(command, stdout=log, stderr=log).returncode
         result['returncode'] = code
@@ -289,8 +303,11 @@ def main(argv):
     parser.add_argument('apps', nargs='+', type=target, metavar='app=binary')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--profile', choices=(*PROFILES, 'both'), default='both')
-    parser.add_argument('--right-edge', action='store_true',
+    margin = parser.add_mutually_exclusive_group()
+    margin.add_argument('--right-edge', action='store_const', const='vs15',
                         help='run only the VS15 right-margin case and its two controls')
+    margin.add_argument('--right-edge-growth', dest='right_edge', action='store_const', const='vs16',
+                        help='run only the VS16 right-margin airplane and keycap cases and controls')
     parser.add_argument('--single', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     folder = args.output.resolve()
@@ -322,7 +339,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] in ('witness', 'witness-edge'):
-        witness(Path(sys.argv[2]), right_edge=sys.argv[1] == 'witness-edge')
+    if len(sys.argv) == 3 and sys.argv[1] in WITNESS_MODES:
+        witness(Path(sys.argv[2]), right_edge=WITNESS_MODES[sys.argv[1]])
     else:
         sys.exit(main(sys.argv[1:]))

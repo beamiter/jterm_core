@@ -37,6 +37,23 @@ def edge_responses(profile):
     return dict(grid=[17, 2], rows=rows)
 
 
+def growth_responses(profile):
+    clear = b'\x1b[?7h\x1b[1;1H\x1b[2K\x1b[2;1H\x1b[2K'
+    last, first = clear + b'\x1b[1;8H', clear + b'\x1b[1;1H'
+    wide = profile == 'default'
+    rows = []
+    for name, start, text, reply in (
+        ('edge-vs16', last, '✈\ufe0fX', b'\x1b[2;4R' if wide else b'\x1b[2;2R'),
+        ('edge-narrow', last, '✈X', b'\x1b[2;2R'),
+        ('interior-vs16', first, '✈\ufe0fX', b'\x1b[1;4R' if wide else b'\x1b[1;3R'),
+        ('edge-emoji-keycap', last, '1\ufe0f\u20e3X', b'\x1b[2;4R' if wide else b'\x1b[2;2R'),
+        ('edge-bare-keycap', last, '1\u20e3X', b'\x1b[2;2R'),
+    ):
+        rows.append(dict(name=name, text=text, raw=reply.hex(),
+                         request=(start + text.encode() + b'\x1b[6n').hex()))
+    return dict(grid=[8, 2], rows=rows)
+
+
 class FamilyUnicode(unittest.TestCase):
     def test_profiles_clear_both_native_overrides_for_every_app(self):
         stale = dict(EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES='0', FROST_NATIVE_GRAPHEME_PROFILE='off',
@@ -173,6 +190,53 @@ class FamilyUnicode(unittest.TestCase):
             self.assertEqual([r['ok'] for r in receipt['rows']], [False, True, True])
             self.assertEqual(receipt['rows'][0]['raw'], b'\x1b[2;3R'.hex())
             self.assertEqual(receipt['rows'][0]['expected_raw'], b'\x1b[2;2R'.hex())
+
+    def test_growth_cli_runs_both_profiles_through_the_margin_witness(self):
+        def simulate(command, **kwargs):
+            code = PANEL['main'](command[command.index('--single'):])
+            return subprocess.CompletedProcess(command, code)
+
+        def launch(app, binary, folder, env, witness):
+            self.assertEqual(witness[-2], 'witness-edge-growth')
+            data = growth_responses(env.get('JTERM_UNICODE_PROFILE', 'default'))
+            grid = os.terminal_size(data['grid'])
+            replies = [bytes.fromhex(row['raw']) for row in data['rows']]
+            send = Mock(side_effect=[b'\x1b[2;8R'] * 2 + replies)
+            with (patch('os.isatty', return_value=True), patch('os.tcgetpgrp', return_value=os.getpgrp()),
+                  patch('termios.tcgetattr'), patch('termios.tcsetattr'), patch('tty.setraw'),
+                  patch('time.sleep'), patch('os.get_terminal_size', return_value=grid),
+                  patch.dict(PANEL['witness'].__globals__, query=Mock(return_value=b'\x1b[1;1R'),
+                             query_bytes=send)):
+                PANEL['witness'](folder, right_edge=PANEL['WITNESS_MODES'][witness[-2]])
+            self.assertEqual(json.loads((folder / 'ready.json').read_text()), data)
+            self.assertEqual([call.args[0].hex() for call in send.call_args_list],
+                             [b'\x1b[9999;9999H\x1b[6n\x1b[H'.hex()] * 2 +
+                             [row['request'] for row in data['rows']])
+            return [str(binary)]
+
+        with (tempfile.TemporaryDirectory() as tmp, patch.object(sys, 'argv', [str(SCRIPT)]),
+              patch.dict(PANEL['HELPERS'], owned_child_pids=lambda: [], enable_subreaper=Mock(),
+                         reap_owned_helpers=lambda: dict(remaining=[])),
+              patch.dict(PANEL['FAMILY'], launch=launch), patch('subprocess.Popen'),
+              patch('subprocess.run', side_effect=simulate), patch('builtins.print')):
+            out = Path(tmp) / 'run'
+            args = ['--right-edge-growth', '--output', str(out), 'anvil=/bin/sh']
+            with patch('sys.stderr'), self.assertRaises(SystemExit):
+                PANEL['main'](['--right-edge', *args])
+            self.assertEqual(PANEL['main'](args), 0)
+            default, vte = json.loads((out / 'summary.json').read_text())
+            self.assertEqual(default['coordinates'], [[2, 4], [2, 2], [1, 4], [2, 4], [2, 2]])
+            self.assertEqual(vte['coordinates'], [[2, 2], [2, 2], [1, 3], [2, 2], [2, 2]])
+
+    def test_growth_rejects_scalar_widths_in_default_and_wrong_request(self):
+        data = growth_responses('vte')
+        result = dict(errors=[], rows=[])
+        PANEL['check'](data, 'default', result, right_edge='vs16')
+        self.assertEqual([row['ok'] for row in result['rows']], [False, True, False, False, True])
+        data['rows'][3]['request'] = data['rows'][4]['request']
+        result = dict(errors=[], rows=[])
+        PANEL['check'](data, 'vte', result, right_edge='vs16')
+        self.assertEqual(result['errors'], ['edge-emoji-keycap: missing or different request'])
 
     def test_rejects_incomplete_changed_or_malformed_observations(self):
         for change in (
