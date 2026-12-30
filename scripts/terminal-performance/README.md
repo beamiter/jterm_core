@@ -3433,6 +3433,27 @@ output latency or IME behavior. Keep results separate from GPU and Wayland
 tests. Use `scripts/native-pty-parallel-smoke.py` with `--require-live-input`
 for concurrent streams and `scripts/native-long-history-smoke.py` for scrolling.
 
+On Linux with Mesa software GL, run the following independent correctness
+check against a candidate Ember binary. It needs Pillow with XCB support,
+Xvfb, xdotool and dbus-run-session.
+
+```bash
+python3 -B "$p/ember-glow-compare.py" --binary "$b/ember" --output "$out/glow"
+```
+
+This starts two isolated Block sessions with the same binary, script, font
+and static wallpaper. Both disable the asynchronous workspace discovery
+label. The control sets `EMBER_DISABLE_GLOW_DAMAGE=1`.
+The second session must exercise at least one nonempty partial redraw.
+The check sends real keys to advance the foreground PTY through twelve
+states including insertion, deletion, wrapping, recoloring, clearing and a
+window resize. It compares every RGB pixel of the settled Xvfb images and
+verifies that deleting a suffix restores the previous frame. The new output
+directory holds PNG files, hashes, differing pixel counts, scissor sizes
+and process cleanup records. Use a fresh directory for every attempt.
+This check measures settled images only. Run the latency and scrolling
+probes separately with motion enabled.
+
 For engine comparisons build the same `actual_frame_replay` example in
 two clean checkouts with separate target directories. For each checkout:
 

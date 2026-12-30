@@ -26,6 +26,23 @@ class StreamingTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.out = Path(directory.name)
 
+    def test_frost_renderer_is_explicit_in_private_child_only(self):
+        for n, (app, choice, expected) in enumerate((
+            ("frost", None, None),
+            ("frost", "tiny-skia", "tiny-skia"),
+            ("frost", "wgpu", "wgpu"),
+            ("ember", "tiny-skia", None),
+        )):
+            args = SimpleNamespace(stream_lines=1024, rounds=1, job_control=False,
+                                   workload="mixed", mode="block", backend="x11",
+                                   ember_renderer="glow", frost_renderer=choice)
+            with mock.patch.dict(os.environ, {"ICED_BACKEND": "inherited"}), \
+                 mock.patch.object(raw.sidebar, "native_app", side_effect=InterruptedError) as launch:
+                with self.assertRaises(InterruptedError):
+                    raw.run(app, "unused", self.out / str(n), args)
+                self.assertEqual(launch.call_args.args[3].get("ICED_BACKEND"), expected)
+                self.assertEqual(os.environ["ICED_BACKEND"], "inherited")
+
     def test_stream_line_count_must_be_positive_before_launching_a_desktop(self):
         for value in ("0", "-1", "3,0", "7,-1,2"):
             argv = ["smoke", "--output", str(self.out), "--stream-lines", value, "bad"]

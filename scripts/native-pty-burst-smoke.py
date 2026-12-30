@@ -8,6 +8,8 @@ Use --stream-lines 8192 --timeout 90 for a separate primary-screen test
 that types during colored output and verifies the final painted marker.
 For a changing load, try --stream-lines 1024,32768,4096 --workload mixed
 --cadence-ms 25. Each round measures keys sent while the writer was active.
+Use --frost-renderer tiny-skia to select the CPU backend in the isolated
+child. The default leaves backend selection to Frost.
 X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
 xdotool, ImageMagick import and xset. For native Wayland pass --backend wayland
 --pointer-client /path/to/native-pointer with native-keyboard in the same
@@ -631,6 +633,8 @@ def run(name, binary, out, args):
     integrated = name == "aether" and (args.stream_lines or args.job_control) and args.mode != "vte"
     env, work = prepare(out, args.stream_lines, args.rounds, workload=args.workload,
                         integrated_mode=args.mode if integrated else None, job_control=args.job_control)
+    if name == "frost" and args.frost_renderer:
+        env["ICED_BACKEND"] = args.frost_renderer
     if args.job_control:
         import native_job_control
         binary = native_job_control.launcher(out, binary)
@@ -735,6 +739,7 @@ def main():
     parser.add_argument("--timeout", type=int, default=12, help="seconds per PTY drain or final frame")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
+    parser.add_argument("--frost-renderer", choices=("wgpu", "tiny-skia"))
     parser.add_argument("frontends", nargs="+", metavar="NAME=PATH")
     args = parser.parse_args()
     if isinstance(args.stream_lines, list):
@@ -797,6 +802,10 @@ def check_targets(targets, output, args):
             for chunk in iter(lambda: executable.read(1024 * 1024), b""):
                 digest.update(chunk)
         summary = run(name, binary, output / name, args)
+        if name == "frost":
+            summary["requested_backend"] = args.frost_renderer or "auto"
+        elif name == "ember":
+            summary["requested_backend"] = args.ember_renderer
         results[name] = dict(summary, binary_sha256=digest.hexdigest())
         (output / "summary.json").write_text(json.dumps(results, indent=2) + "\n")
     return int(any(s["passed"] != s["total"] for s in results.values()))
