@@ -104,6 +104,32 @@ class FamilyUnicode(unittest.TestCase):
                     self.assertEqual(row['columns'], COLUMNS[row['profile']])
                     self.assertEqual(receipt['rows'][-1]['raw'], responses(row['profile'])['rows'][-1]['raw'])
 
+    def test_rejects_a_binary_changed_during_valid_cursor_reports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / 'ember'
+            app.write_bytes(b'incomplete')
+
+            def finish_copy(command, **kwargs):
+                folder = Path(command[command.index('--output') + 1])
+                folder.mkdir()
+                PANEL['save'](folder / 'ready.json', responses(command[command.index('--profile') + 1]))
+                PANEL['save'](folder / 'teardown.json', dict(remaining=[]))
+                app.write_bytes(b'completed')
+                return subprocess.CompletedProcess(command, 0)
+
+            with patch('subprocess.run', side_effect=finish_copy):
+                report = PANEL['trial']('ember', app, 'default', root)
+            self.assertFalse(report['ok'])
+            self.assertIn('binary changed during trial', report['errors'])
+            self.assertNotEqual(report['sha256'], report['sha256_after'])
+            self.assertEqual([r['column'] for r in report['rows']], COLUMNS['default'])
+            with patch('subprocess.run', side_effect=finish_copy):
+                second = PANEL['trial']('ember', app, 'vte', root, expected_sha256=report['sha256'])
+            self.assertFalse(second['ok'])
+            self.assertEqual(second['errors'], ['binary changed between profiles'])
+            self.assertEqual(second['sha256'], second['sha256_after'])
+
     def test_timeout_waits_for_host_before_reaping_adopted_children(self):
         proc = Mock()
         proc.poll.return_value = None

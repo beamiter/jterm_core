@@ -187,19 +187,24 @@ def check(data, profile, result):
             errors.append(f'{name}: column {col}, expected {expected}')
 
 
-def trial(app, binary, profile, root):
+def trial(app, binary, profile, root, *, expected_sha256=None):
     folder = root / f'{app}-{profile}'
     result = dict(app=app, profile=profile, binary=str(binary), sha256=None,
                   rows=[], errors=[], teardown=None, ok=False)
     errors = result['errors']
     try:
         result['sha256'] = FAMILY['NATIVE']['digest'](binary)
+        if expected_sha256 is not None and result['sha256'] != expected_sha256:
+            errors.append('binary changed between profiles')
         command = ['xvfb-run', '-a', '-s', '-noreset -screen 0 2560x1600x24',
                    'dbus-run-session', '--', sys.executable, '-B', str(THIS),
                    '--single', '--profile', profile, '--output', str(folder), f'{app}={binary}']
         with folder.with_suffix('.log').open('x') as log:
             code = subprocess.run(command, stdout=log, stderr=log).returncode
         result['returncode'] = code
+        result['sha256_after'] = FAMILY['NATIVE']['digest'](binary)
+        if result['sha256'] != result['sha256_after']:
+            errors.append('binary changed during trial')
         if code:
             errors.append(f'worker failed ({code}), see {folder.name}.log')
         if (folder / 'teardown.json').is_file():
@@ -233,8 +238,11 @@ def main(argv):
     folder.mkdir(parents=True, mode=0o700)
     summary = []
     for app, binary in args.apps:
+        first_digest = None
         for profile in profiles:
-            result = trial(app, binary, profile, folder)
+            result = trial(app, binary, profile, folder, expected_sha256=first_digest)
+            if first_digest is None:
+                first_digest = result['sha256']
             cols = [row['column'] for row in result['rows']]
             summary.append(dict(app=app, profile=profile, columns=cols, ok=result['ok'],
                                 errors=result['errors'], sha256=result['sha256']))
