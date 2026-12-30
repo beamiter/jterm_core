@@ -281,9 +281,17 @@ impl SessionSearchIndex {
         library: Option<&SessionLibrarySnapshot>,
         filter: SessionLibraryFilter,
     ) -> Vec<usize> {
-        let Ok(terms) = parse_query(query.text, &self.projects) else {
+        let Ok(mut terms) = parse_query(query.text, &self.projects) else {
             return Vec::new();
         };
+        // All terms are conjunctive, and scores add. Run cheap metadata
+        // filters before touching potentially long previews, even when
+        // a user appends a filter at the end of an existing query.
+        terms.sort_by_key(|term| match term.field {
+            SearchField::Provider | SearchField::Status | SearchField::Is => 0,
+            SearchField::Any => 2,
+            _ => 1,
+        });
         let normalized = query.text.trim().to_lowercase();
         // An explicit positive is:archived searches the archive even when the
         // initial browsing view is Active. Other filters still intersect.
@@ -433,6 +441,9 @@ struct SearchTerm {
     value: String,
     project: Option<Range<usize>>,
     negative: bool,
+    // Validation and metadata-only hits need no searcher. Once needed,
+    // reuse the same searcher across the remainder of the catalog.
+    preview: std::cell::OnceCell<Box<memchr::memmem::Finder<'static>>>,
 }
 
 /// A small bounded query language, not a shell or regex. Unknown prefixes stay
@@ -508,6 +519,7 @@ fn parse_query(text: &str, projects: &[Project]) -> Result<Vec<SearchTerm>, Stri
             return Err("Use is:live, is:pinned, is:archived, or is:resumed.".into());
         }
         terms.push(SearchTerm {
+            preview: std::cell::OnceCell::new(),
             field,
             value,
             project,
@@ -581,16 +593,38 @@ impl SearchEntry {
         for term in terms {
             let value = term.value.as_str();
             let score = match term.field {
-                SearchField::Any => self
-                    .score("", &[value])
-                    .unwrap_or(0)
-                    .max(u64::from(field_score(alias, value, 40_000)))
-                    .max(
-                        tags.iter()
-                            .map(|tag| u64::from(field_score(tag, value, 10_000)))
-                            .max()
-                            .unwrap_or(0),
-                    ),
+                SearchField::Any => {
+                    // Every location/preview score is below the smallest
+                    // identity match. Tags can still outrank a title.
+                    let identity = field_score(&self.id, value, 100_000)
+                        .max(field_score(&self.title, value, 30_000))
+                        .max(field_score(alias, value, 40_000));
+                    let mut best = identity;
+                    if best < 40_000 {
+                        for tag in tags {
+                            best = best.max(field_score(tag, value, 10_000));
+                        }
+                    }
+                    if best < 20_000 {
+                        best = best
+                            .max(field_score(&self.cwd, value, 5_000))
+                            .max(field_score(&self.branch, value, 5_000));
+                    }
+                    if best == 0 {
+                        let finder = term.preview.get_or_init(|| {
+                            Box::new(memchr::memmem::Finder::new(value).into_owned())
+                        });
+                        best = preview_score(&self.preview, finder);
+                    }
+                    if best == 0 {
+                        best = field_score(&self.provider_name, value, 100).max(field_score(
+                            self.activity,
+                            value,
+                            100,
+                        ));
+                    }
+                    u64::from(best)
+                }
                 SearchField::Title => u64::from(
                     field_score(&self.title, value, 30_000).max(field_score(alias, value, 40_000)),
                 ),
@@ -637,49 +671,30 @@ impl SearchEntry {
         }
         Some(total)
     }
-    fn score(&self, query: &str, terms: &[&str]) -> Option<u64> {
-        let mut score = 0u64;
-        for term in terms {
-            // Tier minima exceed the next tier's maximum. Besides giving
-            // titles/IDs priority, this avoids rescanning long previews when
-            // a term already matched a stronger field.
-            let identity =
-                field_score(&self.id, term, 100_000).max(field_score(&self.title, term, 30_000));
-            let value = if identity > 0 {
-                identity
+}
+
+// Match the same non-overlapping occurrences as str::match_indices.
+// A nonempty UTF-8 needle in a valid str can only start at a scalar boundary.
+fn preview_score(field: &str, finder: &memchr::memmem::Finder<'_>) -> u32 {
+    let mut score = 0;
+    for index in finder.find_iter(field.as_bytes()) {
+        if index == 0 {
+            return if field.len() == finder.needle().len() {
+                2000
             } else {
-                let location =
-                    field_score(&self.cwd, term, 5_000).max(field_score(&self.branch, term, 5_000));
-                if location > 0 {
-                    location
-                } else {
-                    let preview = field_score(&self.preview, term, 500);
-                    if preview > 0 {
-                        preview
-                    } else {
-                        field_score(&self.provider_name, term, 100).max(field_score(
-                            self.activity,
-                            term,
-                            100,
-                        ))
-                    }
-                }
+                1500
             };
-            if value == 0 {
-                return None;
-            }
-            score += u64::from(value);
         }
-        if !query.is_empty() {
-            if self.id == query {
-                score += 1_000_000_000;
-            }
-            if self.title == query {
-                score += 100_000;
-            }
+        if field[..index]
+            .chars()
+            .next_back()
+            .is_some_and(|ch| !ch.is_alphanumeric())
+        {
+            return 1000;
         }
-        Some(score)
+        score = 500;
     }
+    score
 }
 fn field_score(field: &str, term: &str, weight: u32) -> u32 {
     if field == term {
@@ -753,6 +768,47 @@ mod tests {
             ..SessionCatalog::default()
         }
     }
+    #[test]
+    fn prepared_preview_matches_reference_for_boundaries_and_overlaps() {
+        for text in [
+            "",
+            "catcat cat",
+            "aaaba aa",
+            "aaabaaa",
+            "界é🚀界",
+            "δΣΣσς",
+            "项目/日志 项目",
+        ] {
+            for term in [
+                "cat", "aa", "aaa", "aba", "界", "🚀", "é", "Σ", "日志", "项目",
+            ] {
+                let finder = memchr::memmem::Finder::new(term);
+                assert_eq!(preview_score(text, &finder), field_score(text, term, 500));
+            }
+        }
+    }
+
+    #[test]
+    fn trailing_metadata_and_exclusions_preserve_preview_order() {
+        let mut hidden = session("hidden", "", "/work", "日志", 99);
+        hidden.provider = SessionProvider::Claude;
+        let index = SessionSearchIndex::new(&catalog(vec![
+            session("newer", "", "/work", "trace日志", 3),
+            session("older", "", "/work", "trace日志 /日志", 2),
+            hidden,
+            session("excluded", "", "/work", "日志 fail", 5),
+        ]));
+        for text in ["日志 -fail provider:codex", "provider:codex 日志 -fail"] {
+            assert_eq!(
+                index.query(&SessionQuery {
+                    text,
+                    ..Default::default()
+                }),
+                [1, 0]
+            );
+        }
+    }
+
     #[test]
     fn title_matches_beat_newer_project_and_preview_matches() {
         let catalog = catalog(vec![
