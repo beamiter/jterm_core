@@ -62,6 +62,9 @@ class StreamingTests(unittest.TestCase):
             (["--job-control", "--cadence-ms", "1"], "require --stream-lines"),
             (["--cadence-ms", "25"], "require --stream-lines"),
             (["--async-capture"], "require --stream-lines"),
+            (["--disable-x11-repeat"], "requires an X11 stream test"),
+            (["--backend", "wayland", "--stream-lines", "60", "--disable-x11-repeat"],
+             "requires an X11 stream test"),
         ]
         for options, message in cases:
             argv = ["smoke", "--output", str(self.out), *options, "bad"]
@@ -244,6 +247,20 @@ class StreamingTests(unittest.TestCase):
         self.assertTrue((self.out / "stream-2.reset").exists())
         self.assertEqual(end, 2)
         return row
+
+    def test_repeat_control_checks_server_state_and_keeps_event_mismatches(self):
+        desktop = mock.Mock()
+        desktop.command.return_value.stdout = "  auto repeat:  off    key click percent: 0"
+        raw.disable_stream_repeat(desktop)
+        self.assertEqual(desktop.command.call_args_list,
+                         [mock.call("xset", "r", "off"), mock.call("xset", "q")])
+        desktop.command.return_value.stdout = "auto repeat: on"
+        with self.assertRaisesRegex(RuntimeError, "auto-repeat"):
+            raw.disable_stream_repeat(desktop)
+        row = self.stream(native=False)
+        self.assertFalse(row["ok"])
+        self.assertEqual(row["x11_observed_codes"], [])
+        self.assertEqual(len(row["x11_expected_codes"]), row["physical_presses"])
 
     def test_async_capture_preserves_typing_across_slow_frames(self):
         row = self.stream(cadence_ms=25, capture_ms=150)

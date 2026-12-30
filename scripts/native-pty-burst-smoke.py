@@ -535,6 +535,15 @@ def write_key_ms(rows):
                         if row["write_started_ns"] <= stamp <= row["write_finished_ns"])
 
 
+def disable_stream_repeat(desktop):
+    # This control is only available for the private Xvfb stream probe. Do
+    # not change repeat in hold tests, where generated presses are expected.
+    desktop.command("xset", "r", "off")
+    status = desktop.command("xset", "q").stdout
+    if "auto repeat: off" not in " ".join(status.split()):
+        raise RuntimeError("Could not confirm X11 auto-repeat is disabled")
+
+
 def sample_marker(desktop, name):
     start = clock()
     image = desktop.screenshot(name)
@@ -634,6 +643,8 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
                expected_bytes=len(expected), received_bytes=len(got), sent_ns=stamps,
                received_ns=arrivals, visible_ns=visible, ok=valid and visible is not None)
     row["wayland_acks" if board.backend == "wayland" else "x11_presses"] = len(observed)
+    if board.backend == "x11":
+        row.update(x11_expected_codes=sent, x11_observed_codes=observed)
     row.update(timing)
     row.update(async_capture=async_capture, frame_samples=samples,
                key_interval_ms=quantiles_ms(round((b - a) / 1e6, 3)
@@ -720,6 +731,8 @@ def run(name, binary, out, args):
         path = out / "rx.jsonl"
         rows = []
         try:
+            if args.disable_x11_repeat:
+                disable_stream_repeat(desktop)
             _, sent, received = board.inject(["q"], False)
             if sent != received:
                 raise RuntimeError(f"Missing calibration event: {sent} != {received}")
@@ -753,7 +766,8 @@ def run(name, binary, out, args):
         if args.stream_lines:
             summary.update(stream_lines=args.stream_lines, mode=args.mode, workload=args.workload,
                            cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows),
-                           async_capture=args.async_capture)
+                           async_capture=args.async_capture,
+                           x11_repeat_disabled=args.disable_x11_repeat)
             if name == "aether":
                 check_aether_mode(out / "pty-ready.png", args.mode)
                 for row in rows:
@@ -784,6 +798,8 @@ def main():
     parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
     parser.add_argument("--async-capture", action="store_true",
                         help="measure final frames independently of streaming keyboard input")
+    parser.add_argument("--disable-x11-repeat", action="store_true",
+                        help="control for extra server-generated presses in private X11 stream runs")
     parser.add_argument("--timeout", type=int, default=12, help="seconds per PTY drain or final frame")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
@@ -802,6 +818,8 @@ def main():
         parser.error("--cadence-ms must be positive")
     if args.stream_lines is None and (args.workload or args.cadence_ms or args.async_capture):
         parser.error("--workload, --cadence-ms and --async-capture require --stream-lines")
+    if args.disable_x11_repeat and (args.stream_lines is None or args.backend != "x11"):
+        parser.error("--disable-x11-repeat requires an X11 stream test")
     args.workload = args.workload or "rgb"
     targets = {}
     for entry in args.frontends:
