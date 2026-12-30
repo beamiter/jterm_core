@@ -33,6 +33,21 @@ class ReadingTests(unittest.TestCase):
                 with self.assertRaises(SystemExit), patch('sys.stderr'):
                     main([*invalid, *options], long_history=True)
 
+    def test_renderer_choice_is_scoped_to_frost_history(self):
+        main = probe['main']
+        options = ['block', '--direct', '--output', 'temp', '--binary', 'terminal']
+
+        def selection(args, long_history):
+            return args.frost_renderer
+
+        with patch.dict(main.__globals__, {'run_probe': selection}):
+            self.assertIsNone(main(['frost', *options], long_history=True))
+            for backend in ('wgpu', 'tiny-skia'):
+                choice = ['--frost-renderer', backend]
+                self.assertEqual(main(['frost', *options, *choice], long_history=True), backend)
+                with self.assertRaises(SystemExit), patch('sys.stderr'):
+                    main(['ember', *options, *choice], long_history=True)
+
     def test_anchor_tracks_row_identity_across_transient_layout_changes(self):
         anchor = dict(id=745, y=445)
         delta = probe['anchor_displacement']

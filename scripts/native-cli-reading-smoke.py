@@ -368,6 +368,8 @@ def main(argv=None, *, long_history=False):
     parser.add_argument('--output', type=Path, required=True)
     if long_history:
         parser.add_argument('--lines', type=int, default=100000)
+        parser.add_argument('--frost-renderer', choices=('tiny-skia', 'wgpu'),
+                            help='select Frost backend for an explicit software renderer comparison')
         parser.add_argument('--trace-anchor', action='store_true',
                             help='check intermediate frames while new output arrives in history')
         parser.add_argument('--wheel-trials', type=int, default=0, choices=range(0, 31),
@@ -375,6 +377,8 @@ def main(argv=None, *, long_history=False):
     args = parser.parse_args(argv)
     if long_history and not 1000 <= args.lines <= 1000000:
         parser.error('--lines must be between 1000 and 1000000')
+    if getattr(args, 'frost_renderer', None) and args.app != 'frost':
+        parser.error('--frost-renderer applies to Frost only')
     if args.mode == 'execute':
         if args.app != 'aether' or args.session_scope:
             parser.error('execute probes the Aether command tab only, without shell session integration')
@@ -435,6 +439,10 @@ def run_probe(args, *, long_history=False, reader_test=None):
     for name in ['.bashrc', '.bash_profile']:
         (task_home / name).write_text(PROFILE)
     env = fixture_environment(out)
+    if args.app == 'frost' and getattr(args, 'frost_renderer', None):
+        env['ICED_BACKEND'] = args.frost_renderer
+        if args.frost_renderer == 'wgpu' and 'WGPU_BACKEND' in os.environ:
+            env['WGPU_BACKEND'] = os.environ['WGPU_BACKEND']
     if args.app == 'aether':
         env.update(WEBKIT_DISABLE_DMABUF_RENDERER='1')
         if args.direct:
@@ -496,6 +504,9 @@ def run_probe(args, *, long_history=False, reader_test=None):
               'history_retention': 'bounded by frontend configuration',
               'measurement': 'Xvfb software display, input dispatch through observed pixels',
               'binary_sha256': hashlib.sha256(args.binary.read_bytes()).hexdigest()}
+    if args.app == 'frost':
+        result['requested_backend'] = env['ICED_BACKEND']
+        result['requested_wgpu_backend'] = env.get('WGPU_BACKEND')
     processes, logs = [], []
 
     def run(*command, check=True):

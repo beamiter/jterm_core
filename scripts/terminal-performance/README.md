@@ -3458,3 +3458,18 @@ window. It requires the numbered markers to move into the top half and
 the final edge to remain visible. The initial edge time excludes this UI
 transition. A change to the command header may require recalibrating the
 button position. A run here says nothing about integrated jsh startup.
+
+For Frost the history probe defaults to Tiny Skia. To compare a separate
+Mesa software Vulkan run, set LVP_ICD to the installed Lavapipe ICD JSON
+file. Keep each renderer's results and executable hashes separate.
+
+```bash
+VK_DRIVER_FILES="$LVP_ICD" WGPU_BACKEND=vulkan \
+    python3 "$history" frost block --direct --frost-renderer wgpu \
+    --binary "$b/frost" --output "$out/frost-lavapipe" \
+    --workload mixed --lines 10000 --trace-anchor --wheel-trials 2
+```
+
+The requested backend is an input parameter. Confirm the GPU driver and
+whether it is software separately before comparing results. For the X11
+key probe set ICED_BACKEND=wgpu alongside the same two environment settings.
