@@ -3505,6 +3505,15 @@ Inspect the entire result, including skipped checks, frame counts and
 teardown. A screenshot gap may miss a short excursion. A successful trace
 does not guarantee that the monitor displayed every frame.
 
+Each additional `--wheel-trials` measurement tracks the same numbered row
+after 400 ms of idle time. The 720 ms deadline starts before dispatch.
+Only X11 reads completed strictly before that deadline contribute positions.
+An overrun is recorded in `late_read`. On failure, `wheel_trials.trials`
+keeps prior completed trials and `wheel_trials.failure` identifies the failed
+trial. If sampling began, inspect its `trace` and `longest_gap_ns` before
+attributing a delay to the application. No median is reported for an
+incomplete set.
+
 When the Codex summary occupies the top half of the Aether command
 tab, the probe selects "Use original terminal" in the fixed-size test
 window. It requires the numbered markers to move into the top half and

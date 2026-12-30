@@ -140,3 +140,46 @@ Four controls with repeat disabled delivered the exact requested bytes
 and key codes. The final build's mixed stream received 115 of 115 bytes,
 with P95 foreground delivery of 1,205 ms across the 114 data keys.
 All counts include the final probe except the latency sample count.
+
+## Subsequent queue and Unicode controls
+
+A diagnostic build at Frost cbe1d9a showed two groups of eight output
+messages ahead of successive keyboard updates. The second group took
+about 2.26 seconds of wall time in one mixed 8,192-line run. A prototype
+used per-PTY ingest cost to limit the next group, retaining full batches,
+source stamps and the eight-permit ceiling. The prototype was discarded.
+
+With X11 key repeat disabled, four pairs in ABBA and BAAB order returned
+exact key codes and PTY bytes. The table shows medians of the four trial
+statistics in milliseconds. The final marker took longer in **every**
+pair even though three pairs showed lower P95 input latency. Some runs
+overlapped Node tests. Aggregate guest steal ranged from 26% to 47%.
+The instrumented binary was excluded from this comparison.
+
+| Queue | Key P50 | Key P95 | Writer completion | Final visible marker |
+| --- | ---: | ---: | ---: | ---: |
+| Original | 787.0 | 1,959.3 | 2,036.1 | 5,139.6 |
+| Prototype | 569.0 | 1,643.5 | 2,742.1 | 6,015.5 |
+
+The release allocation control at engine 465925f uses the same host and
+method as above, with the previous shared-text result as its baseline.
+Short clusters now stay inline for up to 15 UTF-8 bytes on this x86-64
+host. Longer extensions share a single allocation. A native write keeps
+its own annotation identity even if the preceding checkpoint has the same
+text. The mixed history test checks byte partitions, eviction under three
+budgets, live resize and release of all retained charges.
+
+| Case | Previous requests | Current requests | Retained bytes, both |
+| --- | ---: | ---: | ---: |
+| ASCII | 51 | 51 | 576 |
+| Combining accent | 16,438 | 12,341 | 1,688 |
+| Flag | 16,445 | 12,348 | 1,448 |
+| Keycap | 20,542 | 12,348 | 1,416 |
+| Skin tone and ZWJ | 24,636 | 12,345 | 1,504 |
+| Family emoji | 36,928 | 24,637 | 1,584 |
+
+The independent libvte 0.80.1 comparison again matched the last 40 rows
+of visible text for all 20 workloads in each profile. The default matched
+cursor positions in 17, saved row counts in 14 and all measured fields
+in five. The VTE profile matched all 20 with equivalent saved-row limits.
+These results do not establish glyph shape or end-to-end latency.
