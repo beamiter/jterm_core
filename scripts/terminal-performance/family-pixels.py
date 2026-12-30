@@ -169,7 +169,22 @@ def main():
     if args.single:
         if len(paths) != 1:
             parser.error('trial requires a single app')
-        trial(*args.apps[0], folder, args.samples)
+        # A session host can start a new process group. Adopt descendants
+        # only in this dedicated worker and always wait for the GUI first.
+        if Path(sys.argv[0]).resolve() != Path(__file__).resolve():
+            raise RuntimeError('run single trials in a dedicated worker')
+        helper = runpy.run_path(str(HERE / 'native-resource-processes.py'))
+        if helper['owned_child_pids']():
+            raise RuntimeError('trial worker already has child processes')
+        helper['enable_subreaper']()
+        try:
+            trial(*args.apps[0], folder, args.samples)
+        finally:
+            teardown = helper['reap_owned_helpers']()
+            if folder.is_dir():
+                NATIVE['save'](folder / 'teardown.json', teardown)
+            if teardown['remaining']:
+                raise RuntimeError('trial helpers still running')
         return
     folder.mkdir(parents=True, mode=0o700)
     digests = {k: NATIVE['digest'](v) for k, v in paths.items()}

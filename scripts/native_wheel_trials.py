@@ -68,7 +68,7 @@ def measure(display_name, count, capture, decode, decode_crop):
                 previous = offset
             assert changes and previous > 0, 'wheel produced no visible history movement'
             assert all(b >= a - 1 for a, b in zip([0] + [p[1] for p in changes],
-                                                  [p[1] for p in changes])), 'backward wheel step'
+                                                  [p[1] for p in changes])), f'backward wheel step (trial {index}, row {anchor["id"]}, ms and px {changes})'
             samples.append(dict(trial=index, row=anchor['id'], changes_ms_px=changes,
                                 first_ms=changes[0][0], first_px=changes[0][1],
                                 final_px=previous, sampled_positions=len({0, *(p[1] for p in changes)}),
