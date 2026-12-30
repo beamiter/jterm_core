@@ -338,3 +338,78 @@ fn narrow_batch_metadata_matches_byte_path_through_recycle_and_resize() {
         }
     }
 }
+
+#[test]
+fn split_ascii_lines_keep_pending_wrap_history_and_command_boundaries() {
+    // Split before, at and after the right margin. Some batches recycle the
+    // entire screen, others leave the partially painted first row visible.
+    for (rows, cols) in [(3, 19), (12, 182)] {
+        for history in [0, 5, 64] {
+            for split in [1, cols - 1, cols, cols + 1, 2 * cols, 3 * cols - 1] {
+                let setup = || {
+                    let mut t = Terminal::new_host_viewport(rows, cols).unwrap();
+                    t.enable_grapheme_clusters();
+                    t.enable_primary_reflow();
+                    t.set_history_row_limit(history);
+                    t.track_transcript_rows();
+                    t.observe_command_blocks();
+                    t.feed(
+                        format!("\x1b[{rows}H\x1b]133;A\x07$ \x1b]133;B\x07cmd\r\n\x1b]133;C;id=test;cmdline_url=cmd\x07")
+                            .as_bytes(),
+                    )
+                    .unwrap();
+                    t
+                };
+                let (mut batch, mut scalar) = (setup(), setup());
+                let packet = format!(
+                    "{}\r\nsecond\r\n{}\r\nlast\r\n\x1b]133;D;0;id=test\x07\x1b[6n",
+                    "abc ".repeat(cols),
+                    "x".repeat(cols + 1)
+                );
+                for bytes in [&packet.as_bytes()[..split], &packet.as_bytes()[split..]] {
+                    assert_eq!(
+                        feed(&mut batch, bytes, usize::MAX),
+                        feed(&mut scalar, bytes, 1)
+                    );
+                    same(&batch, &scalar);
+                    sources(&batch, &scalar, rows);
+                }
+                let blocks = batch.completed_command_blocks().unwrap();
+                assert_eq!(blocks.len(), 1);
+                let expected = &scalar.completed_command_blocks().unwrap()[0];
+                assert!(blocks[0].output.is_ok());
+                assert_eq!(blocks[0].output, expected.output);
+                assert_eq!(blocks[0].output_source, expected.output_source);
+                for t in [&mut batch, &mut scalar] {
+                    t.resize(rows, cols - 4).unwrap();
+                }
+                same(&batch, &scalar);
+            }
+        }
+    }
+}
+
+#[test]
+fn partial_scroll_respects_cursor_offsets_and_wrap_mode() {
+    for prefix in [
+        "\x1b[8;6H",
+        "\x1b[8;6H\x1b[?7l",
+        "\x1b[8;120H#",
+        "\x1b[8;120H#\x1b[?7l",
+        "\x1b[8;119H界",
+        "\x1b[8;6H\x1b[31m",
+    ] {
+        for len in [8, 115, 116, 250] {
+            let mut batch = make(8, 16, false);
+            let mut scalar = make(8, 16, false);
+            let lines = format!("{}\r\nshort\r\nnext\r\n\x1b[6n", "a".repeat(len));
+            for bytes in [prefix.as_bytes(), lines.as_bytes()] {
+                assert_eq!(
+                    feed(&mut batch, bytes, usize::MAX),
+                    feed(&mut scalar, bytes, 1)
+                );
+                same(&batch, &scalar);
+            }
+        }
+    }
+}

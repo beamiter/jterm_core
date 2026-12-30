@@ -5020,7 +5020,6 @@ impl Terminal {
         // A scroll batch needs another line starting with printable text.
         if text != 0
             && line_end == 2
-            && self.vt.screen.cursor_col == 0
             && self.vt.screen.cursor_row == self.vt.screen.scroll_region_bottom
             && matches!(input.get(consumed), Some(b' '..=b'~'))
         {

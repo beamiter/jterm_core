@@ -228,12 +228,7 @@ impl Terminal {
         offset: usize,
         source_base: Option<u64>,
     ) -> Option<usize> {
-        if !self.full_ascii_scroll()
-            || self
-                .graphemes
-                .as_ref()
-                .is_some_and(|input| input.active.is_some())
-        {
+        if !self.full_ascii_region() {
             return None;
         }
         let first = &input[..text];
@@ -244,6 +239,20 @@ impl Terminal {
         let capture = self.history_admitted();
         let observe = self.needs_text_observation();
         let direct = !screen.use_alt_buffer && self.plain_ascii_scroll();
+        let occupied = if screen.pending_wrap {
+            cols
+        } else {
+            screen.cursor_col
+        };
+        if (occupied != 0 && (!direct || screen.hosted_cir_column.is_some()))
+            || (self
+                .graphemes
+                .as_ref()
+                .is_some_and(|input| input.active.is_some())
+                && (occupied == 0 || !screen.last_printed_char.is_some_and(|ch| ch.is_ascii())))
+        {
+            return None;
+        }
         let max_lines = match (capture, observe) {
             _ if direct => MAX_LINES,
             (false, false) => 64,
@@ -252,12 +261,23 @@ impl Terminal {
             (true, true) => (rows - 1).min(8),
         };
         let mut batch = Batch::default();
-        if first.len() > cols
-            && (!direct || !self.vt.protocol.modes().contains(&7) || first.len() > max_lines * cols)
-        {
-            return None;
+        // A PTY read can split a logical line anywhere, even at a pending
+        // wrap. Paint the remainder of that row in place and scroll it in
+        // the same batch as the complete rows that follow.
+        let room = cols - occupied;
+        if first.len() > room {
+            if !direct
+                || !self.vt.protocol.modes().contains(&7)
+                || first.len() > max_lines * cols - occupied
+            {
+                return None;
+            }
+            batch.any_wrap = true;
+            batch.ends.push(((room as u32) << 1) | 1);
+            batch.add_line(room, text - room, cols);
+        } else {
+            batch.add_line(0, text, cols);
         }
-        batch.add_line(0, text, cols);
         let mut tail = remaining;
         while batch.ends.len() < max_lines {
             let room = (max_lines - batch.ends.len()) * cols;
@@ -315,6 +335,7 @@ impl Terminal {
         // A zero-length soft prefix denotes the already painted bottom row.
         let clean = direct
             && !first.is_empty()
+            && self.vt.screen.cursor_col == 0
             && (capture || count < rows)
             && self.vt.screen.grid.known_default_row(rows - 1);
         if !clean && (count < rows || capture) {
