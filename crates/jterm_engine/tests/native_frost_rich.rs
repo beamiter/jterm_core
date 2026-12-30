@@ -1741,3 +1741,90 @@ fn a_scroll_control_retires_the_last_column_source() {
         "ABC✈"
     );
 }
+
+#[test]
+fn passive_observers_match_checked_callbacks_through_width_changes_and_history() {
+    fn assert_same(a: &Host, b: &Host) {
+        assert_eq!(a.events, b.events);
+        assert_eq!(a.idle_columns, b.idle_columns);
+        assert_eq!(a.echo_columns, b.echo_columns);
+        assert_eq!(a.changed_columns, b.changed_columns);
+        assert_eq!(a.replies, b.replies);
+        assert_eq!(a.history.len(), b.history.len());
+        assert_eq!(a.history.retained_bytes(), b.history.retained_bytes());
+        for i in 0..a.history.len() {
+            let line = |host: &Host| {
+                NativeRichRow::retained(&host.history[i], 4)
+                    .unwrap()
+                    .copy_columns(0..4, 128)
+                    .unwrap()
+            };
+            assert_eq!(line(a), line(b));
+            assert_eq!(a.history[i].decompress(), b.history[i].decompress());
+        }
+        let (a, b) = (&a.vt.screen, &b.vt.screen);
+        assert_eq!(a.cursor_row, b.cursor_row);
+        assert_eq!(a.cursor_col, b.cursor_col);
+        assert_eq!(a.pending_wrap, b.pending_wrap);
+        assert_eq!(a.last_printed_char, b.last_printed_char);
+        for row in 0..a.grid.rows() {
+            let line = |s: &ScreenState| {
+                NativeRichRow::live(&s.grid, row, 4)
+                    .unwrap()
+                    .copy_columns(0..4, 128)
+                    .unwrap()
+            };
+            assert_eq!(line(a), line(b));
+            assert_eq!(a.grid[row], b.grid[row]);
+            assert_eq!(a.grid.row_wrapped[row], b.grid.row_wrapped[row]);
+        }
+    }
+
+    for fixture in [
+        "ABC⌚\u{fe0e}X\r\n123\u{fe0f}\u{20e3}Z\r\n新e\u{301}\x1b[6n",
+        "\x1b[31m❤\u{fe0f}⌚\u{fe0e}\x1b[0m\r\n123❤\u{fe0f}X\x1b[6n",
+        "1234\r\nABC⌚\u{fe0e}Z\x1b[?7l\r123❤\u{fe0f}\x1b[?7h!",
+        "👩🏽‍💻\x1b[4h⌚\u{fe0e}\x1b[4l\r\n👨‍👩‍👧‍👦!",
+        "x\x1b[?1049h⌚\u{fe0e}x\x1b[?1049l\x1b[6n\r\nA❤\u{fe0f}",
+    ] {
+        let bytes = fixture.as_bytes();
+        for permit in [false, true] {
+            for cut in 0..=bytes.len() {
+                let (mut a, mut b) = (Host::new(true), Host::new(true));
+                a.permit_edge = permit;
+                b.permit_edge = permit;
+                let (mut ai, mut bi) = (
+                    NativeGraphemeInput::default(),
+                    NativeGraphemeInput::default(),
+                );
+                let mut sa = NativeGraphemeInput::fresh_scope().unwrap();
+                let mut sb = NativeGraphemeInput::fresh_scope().unwrap();
+                for chunk in [&bytes[..cut], &bytes[cut..], b"\r\nZ\r\nY\r\nX"] {
+                    let expected = NativeTerminal::feed_frost_graphemes_reversible_with_wrap(
+                        &mut a, chunk, None, &mut ai, &mut sa,
+                    );
+                    let actual = NativeTerminal::feed_frost_graphemes_with_passive_observers(
+                        &mut b, chunk, None, &mut bi, &mut sb,
+                    );
+                    assert_eq!(actual, expected, "{fixture:?} at {cut}");
+                    assert_same(&a, &b);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "passive Frost observer modified the print row")]
+fn passive_observer_contract_detects_unrelated_row_edits() {
+    let mut host = Host::new(true);
+    host.change_current_row_during_idle = true;
+    NativeTerminal::feed_frost_graphemes_with_passive_observers(
+        &mut host,
+        b"1",
+        None,
+        &mut NativeGraphemeInput::default(),
+        &mut NativeGraphemeInput::fresh_scope().unwrap(),
+    );
+}

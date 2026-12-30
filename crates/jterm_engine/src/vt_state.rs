@@ -33,6 +33,7 @@ enum FrostGraphemePlacement {
     InRowGrowth,
     ReversibleInRow,
     ReversibleWithWrap,
+    PassiveObservers,
 }
 
 enum FrostWidthReplay {
@@ -1006,6 +1007,31 @@ impl VtState {
             FrostGraphemePlacement::ReversibleWithWrap,
         )
     }
+    /// Same placement and effects as [Self::feed_frost_graphemes_reversible_with_wrap].
+    /// The host guarantees that its GraphicStep::ObserveIdle and GraphicStep::Written
+    /// callbacks are synchronous observers of the VT. They may update host-owned
+    /// metadata, but must never replace, reenter or mutate the terminal. Hosts
+    /// without this guarantee must use the checked entry point above.
+    ///
+    /// Only the transient copies across these two callbacks are elided. Placement
+    /// checkpoints retained across input or Wrap callbacks are still validated.
+    pub fn feed_frost_graphemes_with_passive_observers<H: NativeTerminalHost + FrostCsiHost>(
+        host: &mut H,
+        input: &[u8],
+        stream_start: Option<u64>,
+        rich: &mut crate::native_graphemes::NativeGraphemeInput,
+        scope: &mut std::num::NonZeroU64,
+    ) -> crate::native_graphemes::FeedReport {
+        Self::feed_frost_graphemes_policy(
+            host,
+            input,
+            stream_start,
+            rich,
+            scope,
+            FrostGraphemePlacement::PassiveObservers,
+        )
+    }
+
     fn feed_frost_graphemes_policy<H: NativeTerminalHost + FrostCsiHost>(
         host: &mut H,
         input: &[u8],
@@ -1500,7 +1526,8 @@ impl VtState {
             VtProfile::Native(NativeProfile::FrostLegacy)
         );
         let in_row_growth = placement != FrostGraphemePlacement::Stable;
-        let edge = placement == FrostGraphemePlacement::ReversibleWithWrap;
+        let passive = placement == FrostGraphemePlacement::PassiveObservers;
+        let edge = passive || placement == FrostGraphemePlacement::ReversibleWithWrap;
         let reversible = edge || placement == FrostGraphemePlacement::ReversibleInRow;
         let translated = terminal.screen.translate_graphic(ch);
         match input.admit(scope, &terminal.screen, translated) {
@@ -1699,7 +1726,11 @@ impl VtState {
                 GraphicStep::Written { mutation, .. } => Some(mutation.clone()),
                 _ => None,
             };
+            // Checking a callback that can edit an unrelated cell requires
+            // copying and comparing the entire row. Keep that check for all
+            // generic hosts, and audit the passive contract in debug builds.
             let checkpoint = if reversible
+                && (!passive || cfg!(debug_assertions))
                 && (provisional.is_some() || contraction.is_some() || nowrap.is_some())
                 && matches!(
                     &effect,
@@ -1726,6 +1757,7 @@ impl VtState {
                     || screen.grid.identity_revision() != revision
                     || !screen.grid.print_checkpoint_matches(row, &source)
                 {
+                    debug_assert!(!passive, "passive Frost observer modified the print row");
                     provisional = None;
                     contraction = None;
                     nowrap = None;
@@ -1869,7 +1901,7 @@ mod tests {
             &mut NativeGraphemeInput,
             &mut std::num::NonZeroU64,
         ) -> FeedReport;
-        let feeds: [(_, _, Feed); 5] = [
+        let feeds: [(_, _, Feed); 6] = [
             ("ember", Ember, VtState::feed_ember_graphemes),
             ("frost", FrostLegacy, VtState::feed_frost_graphemes),
             (
@@ -1886,6 +1918,11 @@ mod tests {
                 "with_wrap",
                 FrostLegacy,
                 VtState::feed_frost_graphemes_reversible_with_wrap,
+            ),
+            (
+                "passive",
+                FrostLegacy,
+                VtState::feed_frost_graphemes_with_passive_observers,
             ),
         ];
 
