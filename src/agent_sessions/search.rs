@@ -610,7 +610,12 @@ impl SearchEntry {
                             .max(field_score(&self.cwd, value, 5_000))
                             .max(field_score(&self.branch, value, 5_000));
                     }
-                    if best == 0 {
+                    if best == 0 && cfg!(debug_assertions) {
+                        // The debug memmem implementation is much slower
+                        // than std's precompiled search for long previews.
+                        // Both paths use identical non-overlapping matches.
+                        best = field_score(&self.preview, value, 500);
+                    } else if best == 0 {
                         let finder = term.preview.get_or_init(|| {
                             Box::new(memchr::memmem::Finder::new(value).into_owned())
                         });
