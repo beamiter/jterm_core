@@ -143,9 +143,18 @@ def summary(folder, plan):
         directory = folder / name
         row = dict(trial=name, label=label, sha256=digest, status='incomplete')
         path = directory / 'measurement.json'
-        if (directory / 'done').exists() and path.exists():
-            data = json.loads(path.read_text())
-            if data['status'] == 'ok' and data['expected_executable_sha256'] == digest:
+        if path.exists():
+            try:
+                data = json.loads(path.read_text())
+            except (OSError, ValueError):
+                data = {}
+            # The observer exits nonzero for a missed transition. Its receipt
+            # survives even though the worker never creates a success marker.
+            if not isinstance(data, dict) or data.get('expected_executable_sha256') != digest:
+                data = {}
+            if data.get('status') == 'failed' or 'failure' in data:
+                row.update(status='failed', error=data.get('error'), failure=data.get('failure'))
+            elif data.get('status') == 'ok' and (directory / 'done').exists():
                 row.update({k: data[k] for k in ('median_ms', 'p95_ms', 'p99_ms', 'status')})
                 row['samples'] = len(data['elapsed_ns'])
                 row['median_pty_ms'] = statistics.median(

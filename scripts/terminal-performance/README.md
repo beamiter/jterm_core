@@ -100,6 +100,38 @@ include X11 readback sampling and are scoped to Xvfb. The fixed 60 Hz device,
 compositor presentation timing, real Vim workloads, process-tree high-water
 memory and sustained flood response require separate measurements.
 
+Pass `--stage-timing` to both commands to include foreground PTY timestamps.
+`family-pixels.py` enables this automatically. Each transition must be
+observed strictly before the two-second deadline, including warm-up. A
+timeout fails the trial even if the matching pixel arrives during the
+additional five seconds of diagnostic polling. Failed trials contribute
+no percentiles. Inspect `measurement.json` or the trial's entry in
+`summary.json` for the `failure` object. It records timings and match flags
+without capturing input contents or sampled colors.
+
+* `index` starts at zero and includes the five warm-up events. Check that
+  `deadline_ns - key_injected_ns` equals 2,000,000,000 and
+  `last_observed_ns >= deadline_ns`. The last observed pixel change up to
+  that read is `last_change_ns`, or null for an unchanged pixel.
+  `longest_gap_ns` equals `gap_end_ns - gap_start_ns`. The first interval
+  includes injection, X11 synchronization and the first read. A long gap
+  means the observer could have missed an earlier change.
+* `final_observed_ns` and `final_change_ns` include diagnostic polling.
+  `late_seen_ns` is the first match at or after the deadline, or null.
+  These are X11 observations, not hardware presentation timestamps.
+* Use `failure.pty` only after checking `clock_verified` and `status`.
+  The Linux boot ID, clock implementation, time namespace when available,
+  grid and sample count must agree. The observer accepts an ordered prefix
+  of read, write-start and flush-completion times between injection and
+  capture. The status is `not_read`, `read`, `write_started` or `flushed`.
+  Missing, misordered or mismatched evidence cannot establish a stage delay.
+* The witness preallocates a shared mapping and stores only three timestamps
+  per input with no synchronous log writes during the loop. On failure,
+  inspect `pixel-stages.bin` at byte offset `24 * index` with Python
+  `struct.unpack_from('=3Q', data, 24 * index)` on the measuring host.
+  Zero means absent. The witness may advance after the observer's snapshot.
+  Successful trials retain the usual JSON traces and remove the mapping.
+
 ## Optional descendant RSS census (schema 2)
 
 Pass `--rss-scope process-tree` to sample the host and its current descendants

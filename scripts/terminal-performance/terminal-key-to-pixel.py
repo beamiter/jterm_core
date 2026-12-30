@@ -6,6 +6,7 @@ from ctypes import CDLL, POINTER, byref, c_int, c_ubyte, c_uint, c_ulong, c_void
 import hashlib
 from io import BytesIO
 import json
+import mmap
 import os
 from pathlib import Path
 import platform
@@ -22,6 +23,9 @@ import tty
 COLORS = ((17, 223, 87), (229, 39, 137))
 GRID = (120, 40)
 WARMUP = 5
+LIMIT_NS = 2_000_000_000
+GRACE_NS = 5_000_000_000
+PTY_FIELDS = ('pty_key_read_ns', 'pty_output_write_ns', 'pty_output_flushed_ns')
 
 
 def clock_identity():
@@ -29,6 +33,30 @@ def clock_identity():
         raise ValueError('cross-process stage joining requires the Linux clock identity check')
     return dict(boot_id=Path('/proc/sys/kernel/random/boot_id').read_text().strip(),
                 implementation=time.get_clock_info('perf_counter').implementation)
+
+
+def stage_buffer(directory, samples):
+    # A different slot per transition makes a missing read distinguishable
+    # from the previous sample. Touch all pages before announcing readiness.
+    size = (samples + WARMUP) * len(PTY_FIELDS) * 8
+    with (directory / 'pixel-stages.bin').open('xb+') as stream:
+        stream.truncate(size)
+        shared = mmap.mmap(stream.fileno(), size, access=mmap.ACCESS_WRITE)
+    shared[:] = bytes(size)
+    return shared
+
+
+def settings(samples, stage_timing):
+    state = dict(grid=list(GRID), samples=samples)
+    if stage_timing:
+        state.update(stage_timing=True, clock_identity=clock_identity())
+        # Even on the same boot, Linux time namespaces can offset CLOCK_MONOTONIC.
+        # Older kernels do not expose this namespace.
+        try:
+            state['time_namespace'] = os.readlink('/proc/self/ns/time')
+        except FileNotFoundError:
+            pass
+    return state
 
 
 def await_geometry_ready(directory):
@@ -49,19 +77,23 @@ def await_geometry_ready(directory):
 
 
 def inside_terminal(directory, samples, stage_timing=False, await_geometry=False):
-    def paint(index):
+    def paint(index, offset=None):
         red, green, blue = COLORS[index]
         output = ''.join(f'\x1b[{row};4H\x1b[48;2;{red};{green};{blue}m' + ' ' * 18
                          for row in range(3, 8)) + '\x1b[0m'
         before_write = time.perf_counter_ns() if stage_timing else None
+        if offset is not None:
+            stamps[offset + 1] = before_write
         sys.stdout.buffer.write(output.encode())
         sys.stdout.buffer.flush()
-        return before_write
 
     if (directory / 'pixel-ready').exists():
         raise ValueError('use a fresh witness directory for each run')
-    settings = termios.tcgetattr(0)
+    original = termios.tcgetattr(0)
+    shared = None
     try:
+        if os.tcgetpgrp(0) != os.getpgrp():
+            raise ValueError('pixel witness requires the foreground PTY')
         tty.setraw(0)
         if await_geometry:
             await_geometry_ready(directory)
@@ -71,30 +103,30 @@ def inside_terminal(directory, samples, stage_timing=False, await_geometry=False
         sys.stdout.buffer.write(b'\x1b[?25l\x1b[2J')
         paint(0)
         ready = directory / 'pixel-ready.tmp'
-        settings_report = dict(grid=GRID, samples=samples)
         if stage_timing:
-            settings_report['stage_timing'] = True
-            settings_report['clock_identity'] = clock_identity()
-        ready.write_text(json.dumps(settings_report))
+            shared = stage_buffer(directory, samples)
+            stamps = memoryview(shared).cast('Q')
+        ready.write_text(json.dumps(settings(samples, stage_timing)))
         ready.replace(directory / 'pixel-ready')
-        stages = []
         for index in range(samples + WARMUP):
+            offset = 3 * index if stage_timing else None
             if not select.select([0], [], [], 20)[0]:
                 raise TimeoutError(f'missing key event after {index} samples')
             if os.read(0, 1) != b'x':
                 raise ValueError(f'unexpected input at sample {index}')
-            received = time.perf_counter_ns() if stage_timing else None
-            before_write = paint((index + 1) % 2)
             if stage_timing:
-                stages.append(dict(pty_key_read_ns=received, pty_output_write_ns=before_write,
-                                   pty_output_flushed_ns=time.perf_counter_ns()))
+                stamps[offset] = time.perf_counter_ns()
+            paint((index + 1) % 2, offset)
+            if stage_timing:
+                stamps[offset + 2] = time.perf_counter_ns()
         if tuple(os.get_terminal_size(0)) != GRID:
             raise ValueError('terminal geometry changed during measurement')
         if stage_timing:
+            stages = [dict(zip(PTY_FIELDS, stamps[i:i + 3])) for i in range(0, len(stamps), 3)]
             (directory / 'pixel-stages.json').write_text(json.dumps(stages))
         (directory / 'pixel-consumed').touch()
         # Keep the last color visible until the observer records it.
-        deadline = time.monotonic() + 5
+        deadline = time.monotonic() + 10
         while not (directory / 'pixel-complete').exists() and time.monotonic() < deadline:
             time.sleep(0.01)
     except (OSError, ValueError) as error:
@@ -102,10 +134,13 @@ def inside_terminal(directory, samples, stage_timing=False, await_geometry=False
         raise
     finally:
         try:
+            if shared is not None:
+                stamps.release()
+                shared.close()
             sys.stdout.buffer.write(b'\x1b[0m\x1b[?25h\x1b[H\x1b[2J')
             sys.stdout.buffer.flush()
         finally:
-            termios.tcsetattr(0, termios.TCSANOW, settings)
+            termios.tcsetattr(0, termios.TCSANOW, original)
 
 
 def binding(library, name, return_type, *arguments):
@@ -146,10 +181,7 @@ def initial_coordinate(directory, samples, stage_timing=False):
         check_witness(directory)
         if (ready := directory / 'pixel-ready').is_file():
             state = json.loads(ready.read_text())
-            expected = dict(grid=list(GRID), samples=samples)
-            if stage_timing:
-                expected['stage_timing'] = True
-                expected['clock_identity'] = clock_identity()
+            expected = settings(samples, stage_timing)
             if state != expected:
                 raise ValueError(f'witness settings disagree with the observer: {state}')
             data = subprocess.check_output(['import', '-window', 'root', 'png:-'],
@@ -164,6 +196,93 @@ def initial_coordinate(directory, samples, stage_timing=False):
                 return interior[len(interior) // 2], y
         time.sleep(0.1)
     raise TimeoutError('initial terminal color did not reach the X11 root window')
+
+
+class PixelDeadline(TimeoutError):
+    def __init__(self, record):
+        self.record = record
+        super().__init__(f"pixel deadline at sample {record['index']}")
+
+
+def wait_for_pixel(read, initial, expected, began, index):
+    previous = began
+    color = initial
+    last_change = None
+    longest = polls = 0
+    gap_start = gap_end = began
+    while True:
+        current = read()
+        seen = time.perf_counter_ns()
+        if current == expected and seen - began < LIMIT_NS:
+            return seen
+        polls += 1
+        gap = seen - previous
+        if gap > longest:
+            longest, gap_start, gap_end = gap, previous, seen
+        previous = seen
+        if current != color:
+            color, last_change = current, seen
+        if seen - began >= LIMIT_NS:
+            break
+        time.sleep(0.0005)
+
+    # Freeze the failed observation before looking for a delayed transition.
+    # Neither raw pixel values nor key contents belong in the diagnostic.
+    record = dict(index=index, warmup=index < WARMUP, key_injected_ns=began,
+                  deadline_ns=began + LIMIT_NS, last_observed_ns=seen,
+                  last_change_ns=last_change, matched_at_timeout=color == expected,
+                  polls=polls, longest_gap_ns=longest, gap_start_ns=gap_start, gap_end_ns=gap_end)
+    end = seen + GRACE_NS
+    try:
+        while color != expected and time.perf_counter_ns() < end:
+            time.sleep(.005)
+            current = read()
+            seen = time.perf_counter_ns()
+            if current != color:
+                color, last_change = current, seen
+    except Exception as error:
+        record['late_read_error'] = type(error).__name__
+    record.update(final_observed_ns=seen, final_change_ns=last_change,
+                  late_seen_ns=seen if color == expected else None)
+    raise PixelDeadline(record)
+
+
+def failure_stages(directory, samples, record):
+    # No timed-path polling or flushing of the witness. A partial row is
+    # meaningful only if its timestamps form a monotonic prefix.
+    result = dict(clock_verified=False, status='unavailable')
+    try:
+        observer = settings(samples, True)
+        witness = json.loads((directory / 'pixel-ready').read_text())
+        result.update(observer_clock=observer['clock_identity'],
+                      witness_clock=witness.get('clock_identity'),
+                      observer_time_namespace=observer.get('time_namespace'),
+                      witness_time_namespace=witness.get('time_namespace'))
+        if observer != witness:
+            result['status'] = 'witness_settings_mismatch'
+            return result
+        result['clock_verified'] = True
+        index = record['index']
+        raw = (directory / 'pixel-stages.bin').read_bytes()
+        if not 0 <= index < samples + WARMUP or len(raw) != (samples + WARMUP) * 3 * 8:
+            raise ValueError('wrong stage buffer size or index')
+        start = index * 3
+        slots = list(memoryview(raw).cast('Q')[start:start + 3])
+        captured = time.perf_counter_ns()
+        result['captured_ns'] = captured
+        count = sum(bool(stamp) for stamp in slots)
+        prefix = slots[:count]
+        if (any(slots[count:]) or prefix != sorted(prefix)
+                or any(not record['key_injected_ns'] <= stamp <= captured for stamp in prefix)
+                or (record['late_seen_ns'] is not None and
+                    (count < 2 or prefix[1] > record['late_seen_ns']))):
+            result['status'] = 'invalid_timestamps'
+            return result
+        result.update(zip(PTY_FIELDS, prefix))
+        result['status'] = ('not_read', 'read', 'write_started', 'flushed')[count]
+    except (OSError, ValueError, AttributeError) as error:
+        result['error'] = type(error).__name__
+    return result
 
 
 def measure_pixels(directory, samples, window, pid, stage_timing=False):
@@ -223,18 +342,11 @@ def measure_pixels(directory, samples, window, pid, stage_timing=False):
             if not inject(display, keycode, True, 0) or not inject(display, keycode, False, 0):
                 raise RuntimeError('XTEST key injection was refused')
             sync(display, 0)
-            while True:
-                if read() == expected:
-                    if index >= WARMUP:
-                        visible = time.perf_counter_ns()
-                        elapsed_ns.append(visible - began)
-                        if stage_timing:
-                            pixels.append(dict(key_injected_ns=began, pixel_seen_ns=visible))
-                    break
-                if time.perf_counter_ns() - began > 2_000_000_000:
-                    check_witness(directory)
-                    raise TimeoutError(f'pixel did not change at sample {index}')
-                time.sleep(0.0005)
+            visible = wait_for_pixel(read, rgb[index % 2], expected, began, index)
+            if index >= WARMUP:
+                elapsed_ns.append(visible - began)
+                if stage_timing:
+                    pixels.append(dict(key_injected_ns=began, pixel_seen_ns=visible))
             time.sleep(0.02)
         consumed = directory / 'pixel-consumed'
         deadline = time.monotonic() + 1
@@ -314,6 +426,9 @@ def main():
             measured = measure_pixels(args.directory, args.samples, args.window_id, args.host_pid, args.stage_timing)
             if identity != process_identity(args.host_pid):
                 raise RuntimeError('desktop process identity changed')
+            if args.stage_timing:
+                # Complete trials already have the joined JSON trace.
+                (args.directory / 'pixel-stages.bin').unlink(missing_ok=True)
             # Let the foreground witness exit only after the host check. A
             # terminal that closes with its child can otherwise race /proc.
             (args.directory / 'pixel-complete').touch()
@@ -325,6 +440,11 @@ def main():
                     p99=report['p99_ms'] * 1e6 / args.refresh_interval_ns)
         except (Exception, KeyboardInterrupt) as error:
             report.update(status='failed', error=f'{type(error).__name__}: {error}')
+            if isinstance(error, PixelDeadline):
+                report['failure'] = error.record
+                error.record['witness_error'] = (args.directory / 'pixel-error').is_file()
+                if args.stage_timing:
+                    error.record['pty'] = failure_stages(args.directory, args.samples, error.record)
         report['load_after'] = list(os.getloadavg())
         output.write(json.dumps(report, indent=2) + '\n')
     return int(report['status'] != 'ok')
