@@ -79,14 +79,14 @@ def dsr_witness(args):
 def native_window(pid, deadline):
     while time.monotonic() < deadline:
         found = subprocess.run(['xdotool', 'search', '--onlyvisible', '--pid', str(pid)],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, timeout=max(.1, deadline - time.monotonic()))
         if found.returncode == 0:
             return found.stdout.splitlines()[-1]
         time.sleep(.05)
     raise TimeoutError('the native application window did not appear')
 
 
-def calibrate(window, geometry_file, deadline, split):
+def calibrate(window, geometry_file, deadline, split, *, wait_for_pty=False):
     stable = 0
     observations = []
     while time.monotonic() < deadline:
@@ -94,7 +94,8 @@ def calibrate(window, geometry_file, deadline, split):
             time.sleep(.05)
             continue
         columns, rows = json.loads(geometry_file.read_text())
-        geometry = subprocess.check_output(['xdotool', 'getwindowgeometry', '--shell', window], text=True)
+        geometry = subprocess.check_output(['xdotool', 'getwindowgeometry', '--shell', window],
+                                           text=True, timeout=max(.1, deadline - time.monotonic()))
         fields = dict(line.split('=', 1) for line in geometry.splitlines())
         width, height = int(fields['WIDTH']), int(fields['HEIGHT'])
         if (columns, rows) == (120, 40):
@@ -109,7 +110,15 @@ def calibrate(window, geometry_file, deadline, split):
             if not (500 <= width <= 3000 and 300 <= height <= 1700):
                 raise ValueError('the requested grid exceeds the configured virtual screen')
             observations.append({'grid': [columns, rows], 'next_window': [width, height]})
-            subprocess.run(['xdotool', 'windowsize', '--sync', window, str(width), str(height)], check=True)
+            subprocess.run(['xdotool', 'windowsize', '--sync', window, str(width), str(height)],
+                           check=True, timeout=max(.1, deadline - time.monotonic()))
+            if wait_for_pty and (abs(dx) > 2 or abs(dy) > 1):
+                # Don't apply a large correction twice while the host is
+                # still delivering its previous SIGWINCH to the PTY.
+                until = min(deadline, time.monotonic() + 2)
+                while (time.monotonic() < until
+                       and json.loads(geometry_file.read_text()) == [columns, rows]):
+                    time.sleep(.05)
         time.sleep(.15)
     raise TimeoutError('an actual stable 120x40 foreground PTY was not established')
 

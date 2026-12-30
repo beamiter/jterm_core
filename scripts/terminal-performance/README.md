@@ -3352,3 +3352,77 @@ input timestamp and report `last_input_to_presented` separately. The
 of a pending response and deliveries taken by GTK. See the
 [burst and stream comparison](../../docs/benchmarks/live-viewport-20261217/README.md)
 for the timing boundaries, raw observations and replay procedure.
+
+## Local candidate checks across the five hosts
+
+Run the candidate from sibling checkouts. Leave the published revisions
+and Cargo.lock files intact. `scripts/family-cargo.py` supports private
+candidate builds with an effective dependency receipt. It expects an
+offline Cargo cache with the locked dependencies and the native system
+libraries. From the core root, with a fresh output directory:
+
+```bash
+out=$(mktemp -d)
+for app in anvil forge ember frost aether-bridge aether; do
+    mkdir "$out/$app"
+    CARGO_TARGET_DIR="$out/target" python3 scripts/family-cargo.py \
+        --candidate-receipt "$out/$app/build.json" "$app" build --release || exit 1
+done
+```
+
+For a functional X11 run, use Linux with Xvfb, xauth, dbus-run-session,
+xdotool, XTEST and DejaVu Sans Mono. Use the executable paths from the
+receipts and keep any required helper programs beside their host.
+A path must identify the actual window owner, e.g. use wezterm-gui for
+WezTerm. Each invocation requires a new result directory.
+
+```bash
+p=scripts/terminal-performance
+b="$out/target/release"
+python3 "$p/family-pixels.py" --output "$out/pixels" --samples 100 --rounds 4 \
+    anvil.new="$b/anvil" forge.new="$b/forge" ember.new="$b/ember" \
+    frost.new="$b/frost" aether.new="$b/tauri-terminal-lab" \
+    xterm="$(command -v xterm)" kitty="$(command -v kitty)" \
+    alacritty="$(command -v alacritty)"
+```
+
+Add e.g. `anvil.old=/other/anvil` to the same run for paired comparisons.
+Each pair of runs reverses order. The first entry rotates after each pair.
+Use a multiple of twice the number of entries to balance all positions.
+The five request 14 px and 5,000 scrollback rows. Xterm, Alacritty, Kitty
+and Ghostty request 11 pt, WezTerm uses its own font defaults. Font raster
+sizes and actual histories are not guaranteed identical. The harness checks
+the PTY's 120 × 40 grid, host identity, keyboard focus, timestamp ordering
+and each color transition. A failed trial stays in summary.json and causes
+a nonzero exit. Inspect the per-run setup, application log and measurement.
+Keep the temporary profiles private. X11 root readback includes dispatch
+and software rendering. It cannot prove scanout, atlas throughput, sustained
+output latency or IME behavior. Keep results separate from GPU and Wayland
+tests. Use `scripts/native-pty-parallel-smoke.py` with `--require-live-input`
+for concurrent streams and `scripts/native-long-history-smoke.py` for scrolling.
+
+For engine comparisons build the same `actual_frame_replay` example in
+two clean checkouts with separate target directories. For each checkout:
+
+```bash
+cargo build --locked --release --manifest-path crates/jterm_engine/Cargo.toml \
+    --example actual_frame_replay
+```
+
+Set BEFORE and AFTER to the two absolute executable paths. Run
+`python3 scripts/terminal-performance/paired-replay.py "$BEFORE" "$AFTER" --output comparison.json`.
+Repeat with `--receiver` and a fresh output path for the live receiver.
+Six committed recordings run at three packet/grid settings. Full verification
+precedes timing. Any witness mismatch, missing/reordered packet, changed
+patch count or retained size invalidates a comparison. Each case discards
+one warm-up pair. The default ten timed pairs alternate order. Feed,
+capture, delta and apply times exclude rendering. Preserve the raw samples
+and repeat on an idle machine before interpreting a change.
+
+For the session index, run
+`cargo run --locked --release --example session_search_baseline -- --verify`
+in each checkout with the same example source and compare stdout byte for
+byte. Only then compare runs without `--verify`. All catalog entries are
+synthetic. The ten query cases reuse one immutable index, and timings do
+not include disk scanning. On non-Linux systems thread CPU time is unavailable
+and the CSV column contains zeros.

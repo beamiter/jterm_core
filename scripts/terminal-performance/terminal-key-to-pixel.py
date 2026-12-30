@@ -240,7 +240,6 @@ def measure_pixels(directory, samples, window, pid, stage_timing=False):
         if not consumed.is_file():
             check_witness(directory)
             raise RuntimeError('the pixel changed without a complete PTY key receipt')
-        (directory / 'pixel-complete').touch()
         ordered = sorted(elapsed_ns)
         report = dict(actual_grid=list(GRID), window=window, witness_xy=[x, y], colors=COLORS,
                       elapsed_ns=elapsed_ns, excluded_warmup=WARMUP,
@@ -312,6 +311,9 @@ def main():
             measured = measure_pixels(args.directory, args.samples, args.window_id, args.host_pid, args.stage_timing)
             if identity != process_identity(args.host_pid):
                 raise RuntimeError('desktop process identity changed')
+            # Let the foreground witness exit only after the host check. A
+            # terminal that closes with its child can otherwise race /proc.
+            (args.directory / 'pixel-complete').touch()
             report.update(measured, status='ok')
             if args.refresh_interval_ns is not None:
                 report['readback_refresh_cycles'] = dict(
