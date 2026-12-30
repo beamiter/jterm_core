@@ -11,6 +11,7 @@
 //! the hosted profile's reversible placement/history contract, not cursor edits.
 //! Native archive, copy, selection and renderer adapters remain unchanged; live
 //! sidecar admission alone does not make any native frontend cluster-aware.
+pub(crate) mod early_wrap;
 use crate::{
     graphemes,
     graphic_write::GraphicProfile,
@@ -215,6 +216,7 @@ pub struct NativeGraphemeInput {
     scalars: Box<graphemes::ScalarCache>,
     provisional: Option<Provisional>,
     contraction: Option<Contraction>,
+    pub(crate) early_wrap: Option<Box<early_wrap::EarlyWrap>>,
     nowrap: Option<NowrapGrowth>,
 }
 pub(crate) struct Contraction {
@@ -784,6 +786,20 @@ impl NativeGraphemeInput {
         screen.cursor_row = row;
         screen.cursor_col = column;
         screen.pending_wrap = false;
+        Ok(Some(self.finish_contracted_head(
+            scope, screen, extension, autowrap, profile, head,
+        )))
+    }
+    fn finish_contracted_head(
+        &mut self,
+        scope: NonZeroU64,
+        screen: &mut ScreenState,
+        extension: &Extension,
+        autowrap: bool,
+        profile: GraphicProfile,
+        head: char,
+    ) -> RowMutation {
+        let (row, column) = (screen.cursor_row, screen.cursor_col);
         let mutation = Self::rewrite_native_head(screen, head, 1, autowrap, profile);
         self.invalidate();
         let stored = screen
@@ -805,7 +821,7 @@ impl NativeGraphemeInput {
             cells: SmallVec::from_slice(&screen.grid[row][column..column + 1]),
             text: AnchorText::Cluster(stored),
         });
-        Ok(Some(mutation))
+        mutation
     }
 
     pub(crate) fn checkpoint_nowrap(
@@ -1126,6 +1142,7 @@ impl NativeGraphemeInput {
 
     pub fn invalidate(&mut self) {
         self.active = None;
+        self.early_wrap = None;
         self.provisional = None;
         self.contraction = None;
         self.nowrap = None;

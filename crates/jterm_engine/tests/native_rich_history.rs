@@ -25,6 +25,7 @@ struct Host {
     retired: Vec<RawRowId>,
     rejected: usize,
     mutations: Vec<RowMutation>,
+    permit_edge: bool,
 }
 impl Host {
     fn new(cols: usize, limit: usize, budget: Arc<HistoryBudget>) -> Self {
@@ -54,6 +55,7 @@ impl Host {
             retired: vec![],
             rejected: 0,
             mutations: vec![],
+            permit_edge: false,
         }
     }
     fn vertical(&mut self, motion: VerticalMotion) {
@@ -141,6 +143,9 @@ impl Host {
 impl NativeTerminalHost for Host {
     fn native_terminal(&mut self) -> &mut NativeTerminal {
         &mut self.vt
+    }
+    fn permits_frost_edge_growth(&self, row: RawRowId) -> bool {
+        self.permit_edge && self.vt.screen.grid.raw_row_id(self.vt.screen.cursor_row) == Some(row)
     }
     fn native_effect(&mut self, e: NativeEffect<'_>) {
         match e {
@@ -673,6 +678,82 @@ fn contraction_stale_tail_and_ris_do_not_replay_old_checkpoint() {
         *h.vt.screen.grid.get(0, 1),
         jterm_engine::TerminalCell::default()
     );
+}
+
+#[test]
+fn ember_right_margin_vs15_contracts_before_wrap_in_every_byte_partition() {
+    let bytes = "⌚\u{fe0e}X".as_bytes();
+    // Each bit inserts a feed boundary after that byte, including inside
+    // either UTF-8 scalar. Zero is one feed, all bits set is bytewise.
+    for cuts in 0..(1usize << (bytes.len() - 1)) {
+        let mut host = Host::new(4, 4, Arc::new(HistoryBudget::new(8192)));
+        host.permit_edge = true;
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        let feed = NativeTerminal::feed_ember_graphemes;
+        // Keep an archived line and a styled neighbour under the temporary
+        // wide tail. The final X must overwrite only the first cell of row 2.
+        let setup = b"OLD\r\n\r\n\x1b[2;2H\x1b[31mQ\x1b[0m\x1b[1;1HABC";
+        assert_eq!(
+            feed(&mut host, setup, None, &mut input, &mut owner),
+            Default::default()
+        );
+        let screen = &host.vt.screen;
+        assert_eq!((screen.cursor_row, screen.cursor_col), (0, 3));
+        assert!(!screen.pending_wrap);
+        let ids = screen.grid.row_ids().to_vec();
+        let neighbour = *screen.grid.get(1, 1);
+        assert_eq!(neighbour.character, 'Q');
+        assert_eq!(host.history.len(), 1);
+        let archived = host.history[0].raw_row_id();
+        let charge = host.history.retained_bytes();
+
+        let mut start = 0;
+        for end in 1..=bytes.len() {
+            if end < bytes.len() && cuts & (1 << (end - 1)) == 0 {
+                continue;
+            }
+            assert_eq!(
+                feed(&mut host, &bytes[start..end], None, &mut input, &mut owner),
+                Default::default(),
+                "cuts={cuts:06b} range={start}..{end}"
+            );
+            start = end;
+        }
+
+        let screen = &host.vt.screen;
+        assert_eq!(
+            (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            (1, 1, false),
+            "cuts={cuts:06b}"
+        );
+        assert_eq!(screen.grid.row_ids(), ids);
+        assert!(screen.grid.row_wrapped[0]);
+        assert!(!screen.grid.get(0, 3).flags.wide());
+        assert_eq!(
+            NativeRichRow::live_cluster(&screen.grid, 0, 3),
+            Some("⌚\u{fe0e}")
+        );
+        assert_eq!(
+            NativeRichRow::live(&screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "ABC⌚\u{fe0e}"
+        );
+        assert_eq!(screen.grid.get(1, 0).character, 'X');
+        assert_eq!(*screen.grid.get(1, 1), neighbour);
+        assert_eq!(host.history.len(), 1);
+        assert_eq!(host.history[0].raw_row_id(), archived);
+        assert_eq!(host.history.retained_bytes(), charge);
+        assert_eq!(
+            NativeRichRow::retained(&host.history[0], 4)
+                .unwrap()
+                .copy_columns(0..3, 64)
+                .unwrap(),
+            "OLD"
+        );
+    }
 }
 
 #[test]

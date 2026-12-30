@@ -1386,6 +1386,14 @@ impl TerminalGrid {
         }
     }
 
+    // Early native wrapping updates just this item in the source row's
+    // print checkpoint. All cells and other metadata still need to match.
+    pub(crate) fn accept_wrap_margin(&self, row: usize, print: &mut PrintCheckpoint) {
+        if row < self.rows {
+            print.margin_origin = self.margin_origin[row];
+        }
+    }
+
     pub(crate) fn checkpoint_wrap(&self, row: usize) -> WrapCheckpoint {
         WrapCheckpoint {
             row,

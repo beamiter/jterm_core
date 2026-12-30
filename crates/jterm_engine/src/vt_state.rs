@@ -1,5 +1,6 @@
 //! Shared authoritative VT storage and scanner entrypoint for hosted and native
 //! profiles. Reacquire it after callbacks: Ember RIS may replace the whole owner.
+use crate::native_graphemes::early_wrap::EarlyWrap;
 use crate::{
     ascii_write::{NativeAsciiStep, NativeAsciiWrite},
     ember_csi::EmberCsiHost,
@@ -91,8 +92,9 @@ pub trait NativeTerminalHost {
     fn permits_grapheme_han_prefix(&self) -> bool {
         false
     }
-    /// Certify before the narrow print and at relocation that this row's
-    /// provisional write has no host-side ownership to retract.
+    /// Certify that this row has no host-side print ownership to retract.
+    /// Both native profiles also check this before an early wide wrap and
+    /// again on the destination before undoing it for a narrow cluster.
     fn permits_frost_edge_growth(&self, _row: crate::RawRowId) -> bool {
         false
     }
@@ -1269,6 +1271,12 @@ impl VtState {
         match input.admit(scope, &terminal.screen, translated) {
             Admission::Extension(extension) => {
                 if extension.width_change() != WidthChange::Unchanged {
+                    if extension.width_change() == WidthChange::Contract
+                        && input.contract_early_wrap(h, scope, &extension, GraphicProfile::Ember)?
+                    {
+                        return Ok(WriteOutcome::Extended);
+                    }
+                    let terminal = h.native_terminal();
                     let wrap = terminal.protocol.modes().contains(&7);
                     if let Some(mutation) =
                         input.grow_in_row(scope, &mut terminal.screen, &extension, wrap)?
@@ -1349,7 +1357,7 @@ impl VtState {
         if crate::graphemes::is_fixed_wide_ideograph(translated)
             || !input.presentation_can_change(translated, width)
         {
-            return Self::write_scalar_graphic(h, input, scope, op);
+            return Self::write_scalar_graphic(h, input, scope, op, None);
         }
         let contraction = input.checkpoint_contraction(scope, &terminal.screen, translated, width);
         let nowrap = input.checkpoint_nowrap(
@@ -1361,7 +1369,8 @@ impl VtState {
         );
         let provisional = input.checkpoint_growth(scope, &terminal.screen, translated, width);
 
-        let result = Self::write_scalar_graphic(h, input, scope, op);
+        let early = (width == 2).then(|| EarlyWrap::capture(h)).flatten();
+        let result = Self::write_scalar_graphic(h, input, scope, op, early);
         input.retain_growth(provisional, &h.native_terminal().screen);
         input.retain_nowrap(nowrap, &h.native_terminal().screen);
         input.retain_contraction(contraction);
@@ -1376,6 +1385,7 @@ impl VtState {
         input: &mut crate::native_graphemes::NativeGraphemeInput,
         scope: std::num::NonZeroU64,
         mut op: GraphicWrite,
+        mut early: Option<Box<EarlyWrap>>,
     ) -> Result<crate::native_graphemes::WriteOutcome, crate::native_graphemes::AdmissionError>
     {
         use crate::native_graphemes::{AdmissionError, WriteOutcome};
@@ -1386,7 +1396,7 @@ impl VtState {
                 GraphicStep::Written { mutation, .. } => Some(mutation.clone()),
                 _ => None,
             };
-            h.native_effect(NativeEffect::Graphic(effect));
+            EarlyWrap::dispatch(&mut early, h, effect);
             if let Some(written) = written {
                 match input.observe_written(scope, &h.native_terminal().screen, &written) {
                     Ok(()) => anchored = true,
@@ -1400,6 +1410,7 @@ impl VtState {
         if !anchored {
             return Err(AdmissionError::InvalidWrite);
         }
+        input.early_wrap = early;
         Ok(WriteOutcome::Scalar)
     }
 
@@ -1495,7 +1506,19 @@ impl VtState {
         match input.admit(scope, &terminal.screen, translated) {
             Admission::Extension(extension) => {
                 if extension.width_change() != WidthChange::Unchanged {
+                    if edge
+                        && extension.width_change() == WidthChange::Contract
+                        && input.contract_early_wrap(
+                            h,
+                            scope,
+                            &extension,
+                            GraphicProfile::FrostLegacy,
+                        )?
+                    {
+                        return Ok(WriteOutcome::Extended);
+                    }
                     if in_row_growth {
+                        let terminal = h.native_terminal();
                         let wrap = terminal.protocol.modes().contains(&7);
                         let replay = match extension.width_change() {
                             WidthChange::Grow => {
@@ -1640,7 +1663,7 @@ impl VtState {
             && (crate::graphemes::is_fixed_wide_ideograph(translated)
                 || !input.presentation_can_change(translated, width))
         {
-            return Self::write_scalar_graphic(h, input, scope, op);
+            return Self::write_scalar_graphic(h, input, scope, op, None);
         }
         let capture_reversible = |input: &mut crate::native_graphemes::NativeGraphemeInput,
                                   terminal: &Self| {
@@ -1665,6 +1688,9 @@ impl VtState {
         } else {
             None
         };
+        let mut early = (edge && width == 2)
+            .then(|| EarlyWrap::capture(h))
+            .flatten();
         let mut anchored = false;
         let mut error = None;
         while let Some(effect) = op.step(&mut h.native_terminal().screen) {
@@ -1692,7 +1718,7 @@ impl VtState {
             } else {
                 None
             };
-            h.native_effect(NativeEffect::Graphic(effect));
+            EarlyWrap::dispatch(&mut early, h, effect);
             if let Some((row, id, revision, source)) = checkpoint {
                 let screen = &h.native_terminal().screen;
                 if screen.cursor_row != row
@@ -1734,6 +1760,7 @@ impl VtState {
         if !anchored {
             return Err(AdmissionError::InvalidWrite);
         }
+        input.early_wrap = early;
         Ok(WriteOutcome::Scalar)
     }
 

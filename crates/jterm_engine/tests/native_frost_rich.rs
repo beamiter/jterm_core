@@ -739,6 +739,268 @@ fn mixed_short_and_long_annotations_survive_history_eviction_and_live_resize() {
 }
 
 #[test]
+fn frost_right_margin_vs15_contracts_before_wrap_in_every_byte_partition() {
+    let bytes = "⌚\u{fe0e}X".as_bytes();
+    // Each bit inserts a feed boundary after that byte, including inside
+    // either UTF-8 scalar. Zero is one feed, all bits set is bytewise.
+    for cuts in 0..(1usize << (bytes.len() - 1)) {
+        let mut host = Host::new(true);
+        host.permit_edge = true;
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        let feed = NativeTerminal::feed_frost_graphemes_reversible_with_wrap;
+        // Keep an archived line and a styled neighbour under the temporary
+        // wide tail. The final X must overwrite only the first cell of row 2.
+        let setup = b"OLD\r\n\r\n\x1b[2;2H\x1b[31mQ\x1b[0m\x1b[1;1HABC";
+        assert_eq!(
+            feed(&mut host, setup, None, &mut input, &mut owner),
+            Default::default()
+        );
+        let screen = &host.vt.screen;
+        assert_eq!((screen.cursor_row, screen.cursor_col), (0, 3));
+        assert!(!screen.pending_wrap);
+        let ids = screen.grid.row_ids().to_vec();
+        let neighbour = *screen.grid.get(1, 1);
+        assert_eq!(neighbour.character, 'Q');
+        assert_eq!(host.history.len(), 1);
+        let archived = host.history[0].raw_row_id();
+        let charge = host.history.retained_bytes();
+
+        let mut start = 0;
+        for end in 1..=bytes.len() {
+            if end < bytes.len() && cuts & (1 << (end - 1)) == 0 {
+                continue;
+            }
+            assert_eq!(
+                feed(&mut host, &bytes[start..end], None, &mut input, &mut owner),
+                Default::default(),
+                "cuts={cuts:06b} range={start}..{end}"
+            );
+            start = end;
+        }
+
+        let screen = &host.vt.screen;
+        assert_eq!(
+            (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+            (1, 1, false),
+            "cuts={cuts:06b}"
+        );
+        assert_eq!(screen.grid.row_ids(), ids);
+        assert!(screen.grid.row_wrapped[0]);
+        assert!(!screen.grid.get(0, 3).flags.wide());
+        assert_eq!(
+            NativeRichRow::live_cluster(&screen.grid, 0, 3),
+            Some("⌚\u{fe0e}")
+        );
+        assert_eq!(
+            NativeRichRow::live(&screen.grid, 0, 4)
+                .unwrap()
+                .copy_columns(0..4, 64)
+                .unwrap(),
+            "ABC⌚\u{fe0e}"
+        );
+        assert_eq!(screen.grid.get(1, 0).character, 'X');
+        assert_eq!(*screen.grid.get(1, 1), neighbour);
+        assert_eq!(host.history.len(), 1);
+        assert_eq!(host.history[0].raw_row_id(), archived);
+        assert_eq!(host.history.retained_bytes(), charge);
+        assert_eq!(
+            NativeRichRow::retained(&host.history[0], 4)
+                .unwrap()
+                .copy_columns(0..3, 64)
+                .unwrap(),
+            "OLD"
+        );
+    }
+}
+
+#[test]
+fn frost_right_margin_vs15_without_owner_permission_keeps_the_wrapped_placement() {
+    for partition in 0..3 {
+        let mut host = Host::new(true);
+        host.permit_edge = false;
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        assert_eq!(
+            feed_late_wrap(
+                &mut host,
+                &mut input,
+                &mut owner,
+                "ABC⌚\u{fe0e}X",
+                partition,
+            ),
+            Default::default()
+        );
+        let screen = &host.vt.screen;
+        assert_eq!((screen.cursor_row, screen.cursor_col), (1, 2));
+        assert_eq!(screen.grid.get(0, 3).character, ' ');
+        assert_eq!(
+            NativeRichRow::live(&screen.grid, 1, 4)
+                .unwrap()
+                .copy_columns(0..2, 64)
+                .unwrap(),
+            "⌚\u{fe0e}X"
+        );
+        assert!(host.history.is_empty());
+        NativeTerminal::feed_frost(&mut host, b"\x1b[6n", None);
+        assert_eq!(host.replies, [b"\x1b[2;3R".to_vec()]);
+    }
+}
+
+#[test]
+fn frost_right_margin_vs15_preserves_callback_edits_on_either_row() {
+    for edit_source in [true, false] {
+        let mut host = Host::new(true);
+        host.permit_edge = true;
+        let mut input = NativeGraphemeInput::default();
+        let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+        let feed = NativeTerminal::feed_frost_graphemes_reversible_with_wrap;
+        assert_eq!(
+            feed(&mut host, b"ABC", None, &mut input, &mut owner),
+            Default::default()
+        );
+        let ids = host.vt.screen.grid.row_ids().to_vec();
+        // Wrap can populate the destination before its ordinary in-row
+        // checkpoint. ObserveIdle can instead edit the departed row.
+        host.write_neighbor_during_wrap = !edit_source;
+        host.change_during_idle = edit_source;
+        assert_eq!(
+            feed(
+                &mut host,
+                "⌚\u{fe0e}".as_bytes(),
+                None,
+                &mut input,
+                &mut owner
+            ),
+            Default::default()
+        );
+        let screen = &host.vt.screen;
+        assert_eq!(screen.grid.row_ids(), ids);
+        assert_eq!((screen.cursor_row, screen.cursor_col), (1, 1));
+        assert_eq!(
+            screen.grid.get(0, 3).character,
+            if edit_source { 'Z' } else { ' ' }
+        );
+        assert_eq!(
+            screen.grid.get(1, 1).character,
+            if edit_source { ' ' } else { 'Q' }
+        );
+        assert_eq!(
+            NativeRichRow::live_cluster(&screen.grid, 1, 0),
+            Some("⌚\u{fe0e}")
+        );
+        assert!(host.history.is_empty());
+    }
+}
+
+#[test]
+fn frost_right_margin_vs15_never_undoes_a_scroll_caused_by_the_wide_head() {
+    let mut host = Host::new(true);
+    host.permit_edge = true;
+    let mut input = NativeGraphemeInput::default();
+    let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+    let feed = NativeTerminal::feed_frost_graphemes_reversible_with_wrap;
+    assert_eq!(
+        feed(&mut host, b"OLD\r\nABC", None, &mut input, &mut owner),
+        Default::default()
+    );
+    let screen = &host.vt.screen;
+    assert_eq!(
+        (screen.cursor_row, screen.cursor_col, screen.pending_wrap),
+        (1, 3, false)
+    );
+    let outgoing = screen.grid.row_id(0);
+    let source = screen.grid.row_id(1);
+    assert_eq!(
+        feed(&mut host, "⌚".as_bytes(), None, &mut input, &mut owner),
+        Default::default()
+    );
+    assert_eq!(host.history.len(), 1);
+    let charge = host.history.retained_bytes();
+    let ids = host.vt.screen.grid.row_ids().to_vec();
+    assert_eq!(
+        feed(
+            &mut host,
+            "\u{fe0e}X".as_bytes(),
+            None,
+            &mut input,
+            &mut owner
+        ),
+        Default::default()
+    );
+    let screen = &host.vt.screen;
+    assert_eq!(screen.grid.row_ids(), ids);
+    assert_eq!(screen.grid.row_id(0), source);
+    assert_eq!(screen.grid.get(0, 3).character, ' ');
+    assert_eq!((screen.cursor_row, screen.cursor_col), (1, 2));
+    assert_eq!(
+        NativeRichRow::live(&screen.grid, 1, 4)
+            .unwrap()
+            .copy_columns(0..2, 64)
+            .unwrap(),
+        "⌚\u{fe0e}X"
+    );
+    assert_eq!(host.history.len(), 1);
+    assert_eq!(host.history[0].raw_row_id(), outgoing);
+    assert_eq!(host.history.retained_bytes(), charge);
+    assert_eq!(
+        NativeRichRow::retained(&host.history[0], 4)
+            .unwrap()
+            .copy_columns(0..3, 64)
+            .unwrap(),
+        "OLD"
+    );
+}
+
+#[test]
+fn frost_right_margin_vs15_preserves_a_wrap_already_pending_before_the_head() {
+    let mut host = Host::new(true);
+    host.permit_edge = true;
+    let mut input = NativeGraphemeInput::default();
+    let mut owner = NativeGraphemeInput::fresh_scope().unwrap();
+    let feed = NativeTerminal::feed_frost_graphemes_reversible_with_wrap;
+    assert_eq!(
+        feed(&mut host, b"ABCDWXYZ", None, &mut input, &mut owner),
+        Default::default()
+    );
+    assert!(host.vt.screen.pending_wrap);
+    let outgoing = host.vt.screen.grid.row_id(0);
+    let retained = host.vt.screen.grid.row_id(1);
+    assert_eq!(
+        feed(&mut host, "⌚".as_bytes(), None, &mut input, &mut owner),
+        Default::default()
+    );
+    assert_eq!(host.history.len(), 1);
+    let ids = host.vt.screen.grid.row_ids().to_vec();
+    let charge = host.history.retained_bytes();
+    assert_eq!(
+        feed(
+            &mut host,
+            "\u{fe0e}X".as_bytes(),
+            None,
+            &mut input,
+            &mut owner
+        ),
+        Default::default()
+    );
+    let screen = &host.vt.screen;
+    assert_eq!((screen.cursor_row, screen.cursor_col), (1, 2));
+    assert_eq!(screen.grid.row_ids(), ids);
+    assert_eq!(screen.grid.row_id(0), retained);
+    assert_eq!(screen.grid.get(0, 3).character, 'Z');
+    assert_eq!(host.history.len(), 1);
+    assert_eq!(host.history[0].raw_row_id(), outgoing);
+    assert_eq!(host.history.retained_bytes(), charge);
+    assert_eq!(
+        NativeRichRow::live(&screen.grid, 1, 4)
+            .unwrap()
+            .copy_columns(0..2, 64)
+            .unwrap(),
+        "⌚\u{fe0e}X"
+    );
+}
+
+#[test]
 fn reversible_penultimate_contraction_restores_the_former_tail() {
     for wrap in [true, false] {
         for partition in 0..3 {
