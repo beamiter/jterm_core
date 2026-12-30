@@ -3899,6 +3899,57 @@ mod tests {
         assert!(host.vt.parser.snapshot().pending_escape.is_empty());
     }
     #[test]
+    fn native_vte_widths_keep_suffixes_and_separate_spacing_scalars_across_feeds() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        use crate::native_rich_text::NativeRichRow;
+        for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {
+            let feed = match profile {
+                NativeProfile::Ember => VtState::feed_ember_graphemes::<Host>,
+                NativeProfile::FrostLegacy => {
+                    VtState::feed_frost_graphemes_reversible_with_wrap::<Host>
+                }
+            };
+            for (text, columns) in [
+                ("ABC", 3),
+                ("界e\u{301}", 3),
+                ("👩\u{200d}💻", 4),
+                ("🇨🇳", 2),
+                ("♥\u{fe0f}", 1),
+                ("⌚\u{fe0e}", 2),
+                ("👩🏽\u{200d}💻", 6),
+                (&format!("{}🚒🙂X", "👩\u{200d}".repeat(24)), 53),
+            ] {
+                for split in 0..=text.len() {
+                    let mut h = Host::rich(profile, 60, true);
+                    let mut input = NativeGraphemeInput::vte_widths();
+                    assert!(!input.presentation_can_change('♥', 1));
+                    let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+                    let (a, b) = text.as_bytes().split_at(split);
+                    for bytes in [a, b] {
+                        assert_eq!(
+                            feed(&mut h, bytes, None, &mut input, &mut scope),
+                            FeedReport::default(),
+                            "{profile:?} {text} at {split}"
+                        );
+                    }
+                    let screen = &h.vt.screen;
+                    assert_eq!(
+                        (screen.cursor_row, screen.cursor_col),
+                        (0, columns),
+                        "{profile:?} {text} at {split}"
+                    );
+                    let row = NativeRichRow::live(&screen.grid, 0, 60).unwrap();
+                    assert_eq!(
+                        row.copy_columns(0..columns, 512).unwrap(),
+                        text,
+                        "{profile:?} at {split}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn rich_ascii_keeps_a_last_column_keycap_across_a_scroll_and_split_utf8() {
         use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {

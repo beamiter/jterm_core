@@ -127,6 +127,22 @@ enum AnchorText {
 }
 
 impl AnchorText {
+    fn with_suffix<'a>(
+        &self,
+        next: char,
+        bytes: &'a mut [u8; MAX_NATIVE_GRAPHEME_BYTES + 4],
+    ) -> &'a str {
+        let len = match self {
+            Self::Scalar(base) => base.encode_utf8(bytes).len(),
+            Self::Cluster(text) => {
+                bytes[..text.len()].copy_from_slice(text.as_bytes());
+                text.len()
+            }
+        };
+        let end = len + next.encode_utf8(&mut bytes[len..]).len();
+        std::str::from_utf8(&bytes[..end]).expect("original head and scalar")
+    }
+
     fn extension<'a>(
         &self,
         scalars: &mut graphemes::ScalarCache,
@@ -192,6 +208,7 @@ impl Anchor {
 /// A retained proposal is rejected after any observed write or invalidation.
 #[derive(Default)]
 pub struct NativeGraphemeInput {
+    scalar_widths: bool,
     generation: u64,
     active: Option<Anchor>,
     scalars: Box<graphemes::ScalarCache>,
@@ -227,6 +244,16 @@ pub(crate) struct Provisional {
     frost_edge_after: Option<crate::grid::PrintCheckpoint>,
 }
 impl NativeGraphemeInput {
+    /// Keep original zero-width suffixes on their physical head, but advance
+    /// independently for each spacing scalar. Native hosts retain their own
+    /// screen, history and control policies. Set once before PTY dispatch.
+    pub fn vte_widths() -> Self {
+        Self {
+            scalar_widths: true,
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn checkpoint_frost_growth(
         &mut self,
         scope: NonZeroU64,
@@ -992,7 +1019,8 @@ impl NativeGraphemeInput {
     /// The consumer must capture any reversible placement checkpoint then;
     /// this helper never reconstructs overwritten cells or committed history.
     pub fn presentation_can_change(&mut self, translated: char, scalar_width: usize) -> bool {
-        matches!(scalar_width, 1 | 2)
+        !self.scalar_widths
+            && matches!(scalar_width, 1 | 2)
             && self
                 .scalars
                 .presentation_can_change(translated, scalar_width)
@@ -1161,8 +1189,8 @@ impl NativeGraphemeInput {
     }
 
     /// `translated` is the already charset-translated scalar, exactly once.
-    /// The same Unicode segmentation/selector rules and 64-byte cap as hosted
-    /// Terminal are used. No scalar/NFC normalization is performed.
+    /// By default use hosted segmentation and selector rules. Both policies
+    /// preserve original bytes and enforce the 64-byte limit.
     pub fn admit(
         &mut self,
         scope: NonZeroU64,
@@ -1177,9 +1205,13 @@ impl NativeGraphemeInput {
             return Admission::Rejected(AdmissionError::StaleAnchor);
         }
         let mut bytes = [0; MAX_NATIVE_GRAPHEME_BYTES + 4];
-        let candidate = anchor
-            .text
-            .extension(&mut self.scalars, translated, &mut bytes);
+        let candidate = if self.scalar_widths {
+            (translated.width() == Some(0)).then(|| anchor.text.with_suffix(translated, &mut bytes))
+        } else {
+            anchor
+                .text
+                .extension(&mut self.scalars, translated, &mut bytes)
+        };
         let Some(text) = candidate else {
             self.invalidate();
             return Admission::Scalar;
@@ -1201,7 +1233,9 @@ impl NativeGraphemeInput {
             return Admission::Scalar;
         }
         let physical = anchor.cells.len();
-        let width = if physical == 1 && graphemes::widens_cluster(text) {
+        let width = if self.scalar_widths {
+            physical
+        } else if physical == 1 && graphemes::widens_cluster(text) {
             2
         } else if physical == 2 && graphemes::has_narrow_text_presentation(text) {
             1

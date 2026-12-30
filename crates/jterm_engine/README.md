@@ -882,8 +882,17 @@ history. Existing copies in immutable pages, recordings or application logs
 have their own lifetimes. The public history row limit counts saved rows,
 while VTE includes visible rows in its capacity.
 
-Ember and Frost use their own native terminal profiles. The hosted environment
-setting does not change their clearing policy. All rich grapheme paths keep
+In the default Linux builds of Ember and Frost, the same environment variable
+requests **scalar widths only** via `NativeGraphemeInput::vte_widths()`.
+Combining marks and joiners stay with their original head. Each spacing
+scalar starts a new head, so a joined emoji can occupy more than two cells.
+This choice does not install the hosted history or DEC 2027 policies.
+Explicit `EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES` or
+`FROST_NATIVE_GRAPHEME_PROFILE` values take precedence. The native switch
+requires a build with the new engine. Older pinned builds log a warning
+and keep the default layout.
+
+All rich grapheme paths keep
 the 64-byte cluster and 3 KiB row annotation limits. When a joined
 pictograph no longer fits, it can start a new cell. In that case a
 single long grapheme can occupy multiple cells. A zero-width extension that
