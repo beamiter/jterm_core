@@ -75,6 +75,18 @@ async function run() {
     await choose("office", "Forge");
     assert.equal(await page.locator("#text").isVisible(), false);
     await shot("03-view");
+    await tap("#find");
+    await wait('#live[data-state="paused"]');
+    assert.equal(await page.locator("#arm").isVisible(), false);
+    await page.fill("#find-query", "HIDDEN_SECRET");
+    assert.equal(await page.innerText("#find-count"), "0 / 0");
+    await page.fill("#find-query", "readme.md");
+    assert.equal(await page.innerText("#find-count"), "1 / 1");
+    assert.equal(await page.locator("#rows mark").allTextContents().then(parts => parts.join("")), "README.md");
+    await shot("03-find");
+    await tap("#find-close");
+    await wait('#live[data-state="ok"]');
+    assert.equal(await page.inputValue("#find-query"), "");
     await arm();
     await page.setViewportSize({width: 320, height: 408});
     await page.waitForFunction(() => window.visualViewport.height <= 409 &&
@@ -87,12 +99,15 @@ async function run() {
     // Count encoded bytes, retain the draft and never send a partial line.
     const oversized = "字".repeat(1333) + "ab";
     await page.locator("#text").fill(oversized);
+    assert.equal(await page.getAttribute("#byte-count", "data-over"), "true");
     await tap("#send");
     await wait("#toast");
     assert.match(await page.innerText("#toast"), /4001.*4000/);
     assert.equal(await page.inputValue("#text"), oversized);
     assert.deepEqual(received("office","forge"), start);
     await page.locator("#text").fill("手机端确认");
+    assert.equal(await page.innerText("#byte-count"), "15 / 4000 B");
+    assert.equal(await page.getAttribute("#byte-count", "data-over"), "false");
     await shot("04-keyboard");
     await tap("#send");
     await page.waitForFunction(() => document.getElementById("screen").innerText.includes("手机端确认"));
@@ -106,6 +121,12 @@ async function run() {
     await shot("05-keys");
     await tap('#sheet [data-key="escape"]');
     await wait("#send:enabled");
+    await tap("#more");
+    await page.getByRole("button", {name: "固定方向与翻页键"}).tap();
+    await shot("05-navigation");
+    await tap('#keys [data-key="page_up"]:enabled');
+    await tap('#keys [data-key="page_down"]:enabled');
+    await wait("#send:enabled");
     await page.locator("#text").fill("discard me");
     await tap("#back");
     await choose("vault", "Ember");
@@ -117,7 +138,8 @@ async function run() {
     await arm();
     assert.equal(await page.inputValue("#text"), "");
     assert.equal((await page.locator("#submit-mode").getAttribute("aria-pressed")), "true");
-    const expected = Buffer.concat([start, Buffer.from("手机端确认\r + insert\x03\x1b")]);
+    assert.equal(await page.locator('#keys [data-key="page_up"]').count(), 0);
+    const expected = Buffer.concat([start, Buffer.from("手机端确认\r + insert\x03\x1b\x1b[5~\x1b[6~")]);
     assert.deepEqual(received("office","forge"), expected);
     // Drop a genuine reply, after the test PTY accepted the text. A failure
     // must disarm input and display uncertainty, without sending it twice.

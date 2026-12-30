@@ -15,6 +15,12 @@ jterm_core library gains no GTK, Tauri, browser, server or relay dependencies.
   process checks a same-UID socket in the private runtime directory. A weak
   slot expires with its owner. The worker wakes that specific owner and waits
   up to 900 ms. Only the owner can inspect a frame or submit input.
+  A timed-out read reports a busy terminal. If the owner already took
+  a write, a timeout leaves the result unconfirmed.
+  Each pane exposes a generation that changes when its broker connection,
+  native attachment generation or published write permission changes.
+  The UUID stays stable across reconnects. A write needs a matching frame
+  from the current connection even if a relay missed the interruption.
 * `screen.rs` limits work to 512 columns, 160 rows and at most 48 rows of
   recent physical history when provided by the owning backend. Concealed
   graphemes and display control characters are masked before serialization.
@@ -54,19 +60,37 @@ need `gtk.rs`. JWM consumes just the wire definitions under
 Rust 2021 and 2024 formatting. The phone UI and the HTTPS, pairing and broker
 code are in JWM's `tools/phone/terminal` directory.
 
+## Phone page and incremental frames
+
+The browser opts into row references only when the gateway advertises
+`delta` at pairing. The gateway stores one index of row fingerprints for
+the current view. A delta carries the previous revision and all new frame
+metadata. Each row is either a full run array or an index into the previous
+frame. Reuse requires matching owner, view, revision and generation. A
+missing base requires a fresh read. The local and relay v1 protocols stay
+unchanged. The browser can freeze this bounded projection for local search.
+
+For a GUI-independent UI check with Python Playwright and Chromium, run
+`python3 ../jwm/scripts/test-remote-phone-terminal.py` from the core root.
+
 ## End-to-end tests
 
 Point `BIN` at a flat directory of actual Linux executables named `anvil`,
 `forge`, `ember`, `frost`, `aether` (or `tauri-terminal-lab`) and `jwm-remote`.
-The harness uses a private D-Bus without activation, fresh home and runtime
-directories, a private display and loopback-only ports by default. The X11 suite needs
+The harness starts and stops the workspace host for each terminal. It uses
+a private D-Bus without activation, fresh home and runtime directories, a
+private display and loopback-only ports by default. The X11 suite needs
 Xvfb and xauth. The tab suite uses xdotool on its own Xvfb. The Wayland suite
-uses headless Sway with Xwayland disabled. The optional browser suite uses
+uses headless Sway with Xwayland disabled. It uses `swaymsg` on the private
+IPC socket to hide one Ember window before connecting the writable broker,
+so reading and sending input must work without compositor frame callbacks.
+The optional browser suite uses
 Node, a locally installed Playwright and its Chromium build. The independent
 WebKit test needs Python GObject introspection for GTK 3 and WebKit2 4.1.
 
 ```bash
 test_script=scripts/native-terminal-remote-smoke.py
+python3 "$test_script" --bin-dir "$BIN"
 python3 "$test_script" --bin-dir "$BIN" --browser
 python3 "$test_script" --bin-dir "$BIN" --webkit
 python3 "$test_script" --bin-dir "$BIN" --tabs
@@ -85,10 +109,16 @@ or direct client route. Only the relay has access to both the registration
 and HTTPS networks. No network configuration of the real machine is changed.
 
 Raw tests compare the exact PTY bytes at each destination, including all 24
-named keys and, without `--browser`, maximum-length input. Bash tests check
-the result of a command after the native prompt returned. Browser tests
-include a deliberately lost acknowledgement, a full-screen application,
-UTF-8 input, a narrow viewport, a read-only host, a complete relay restart
-and revocation. WebKit additionally checks gateway restart with a saved
-browser and re-pairing when the permission scope changes.
+named keys and, without `--browser`, maximum-length input. They reconstruct
+incremental frames and check that a reconnect keeps the PTY but invalidates
+the original input generation. Bash tests wait for the native prompt before
+submitting a command once and check its output after the next prompt.
+For Aether's integrated modes the fixture provides a private `jsh` launcher
+that starts Bash with the same OSC 133 markers as the other four terminals.
+It does not modify the user's shell or test jsh itself.
+Browser tests cover paused search, UTF-8 byte counts, pinned navigation,
+a deliberately lost acknowledgement, a full-screen application, a narrow
+viewport, a read-only host, a complete relay restart and revocation.
+WebKit additionally checks gateway restart with a saved browser and
+re-pairing when the permission scope changes.
 Use `--screenshots DIR` with `--browser` to save the isolated test pages.

@@ -60,12 +60,12 @@ def fixture(folder):
             os.write(1, echo.replace(b"\r", b"\r\n"))
 
 
-def eventually(check, reason, timeout=16):
+def eventually(check, reason, timeout=16, interval=.12):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if result := check():
             return result
-        time.sleep(.12)
+        time.sleep(interval)
     raise RuntimeError("Timeout waiting for " + reason)
 
 
@@ -186,9 +186,11 @@ class Harness:
         env[app.upper() + "_SHELL"] = str(shell)
         if access:
             env["JTERM_REMOTE"] = access
+        # The other three frontends use --no-restore below.
+        restore = "restore_session = false\n" if app in ("ember", "frost") else ""
         (conf / "config.toml").write_text(
             f'shell = {json.dumps(str(shell))}\nterminal_mode = "{mode}"\n'
-            'jsh_update_check = "never"\nrestore_session = false\n'
+            f'jsh_update_check = "never"\n{restore}'
             'show_welcome_on_startup = false\nagent_workspace_enabled = false\n'
             'ascii_organism_enabled = false\neva_companion_enabled = false\n'
             'font = "DejaVu Sans Mono 11"\nfont_scale = 1.0\n')
@@ -200,12 +202,33 @@ class Harness:
             if not binary.exists():
                 binary = self.args.bin_dir / "tauri-terminal-lab"
             env["AETHER_STARTUP"] = "terminal" if mode == "vte" else mode
+            if mode != "vte":
+                # Aether's integrated modes always launch "jsh", ignoring
+                # local_shell. Run the same Bash + OSC 133 fixture as the
+                # other frontends, isolated to this application's PATH.
+                launcher = out / "bin" / "jsh"
+                launcher.parent.mkdir(mode=0o700)
+                launcher.write_text("#!/bin/sh\nexec /bin/bash -i\n")
+                launcher.chmod(0o700)
+                env["PATH"] = str(launcher.parent) + os.pathsep + env["PATH"]
             prefs = {"shared_eva": False}
             if self.args.tabs or not raw:
                 prefs["local_shell"] = str(shell)
             (conf / "appearance.json").write_text(json.dumps(
                 {"theme": "aether-default", "preferences": prefs}))
             argv += ["--execute", str(shell)] if raw else ["--mode", self.args.mode]
+        # Own the workspace host. Allowing the GUI to start it on demand
+        # leaves a detached process behind after its test home is deleted.
+        host = self.start(machine + "-" + app + "-workspace", env, binary,
+                          "--jterm-session-host", cwd=out)
+        endpoint = Path(env["JTERM_WORKSPACE_STATE_DIR"]) / "run/host.sock"
+
+        def ready():
+            if host.poll() is not None:
+                raise RuntimeError(f"{machine}/{app} workspace host exited with {host.returncode}")
+            return endpoint.is_socket()
+
+        eventually(ready, f"{machine}/{app} workspace host")
         self.apps[machine, app] = self.start(machine + "-" + app, env, binary, *argv, cwd=out)
 
     def start_relay(self):
@@ -275,7 +298,10 @@ class Phone:
         self.fingerprint = pair["fingerprint"]
         self.token = ""
         self.view = self.seq = 0
-        self.token = self.post("pair", {"pin": pair["pin"]})["token"]
+        grant = self.post("pair", {"pin": pair["pin"]})
+        self.token = grant["token"]
+        self.delta = grant.get("delta", False)
+        self.delta_frames = 0
 
     def post(self, path, data=None, expected=200):
         # Use the out-of-band fingerprint for this short-lived fixture identity.
@@ -297,14 +323,20 @@ class Phone:
     def catalog(self):
         return {(m["id"], p["app"]): p for m in self.post("list")["machines"] for p in m["panes"]}
 
-    def choose(self, machine, pane):
+    def choose(self, machine, pane, ready=None):
         self.view += 1
         self.target = {"machine": machine, "pane": pane["id"], "view": self.view}
-        self.frame = eventually(self.read, f"frame from {machine}/{pane['app']}")
+
+        def selected():
+            frame = self.read()
+            return frame if frame and (ready is None or ready(frame)) else None
+
+        self.frame = eventually(selected, f"ready frame from {machine}/{pane['app']}")
         return self.frame
 
     def read(self):
-        reply = self.post("frame", self.target)
+        request = dict(self.target, delta=True) if self.delta else self.target
+        reply = self.post("frame", request)
         if reply["status"] in ("busy", "gone"):
             return None
         assert reply["status"] == "frame"
@@ -312,13 +344,35 @@ class Phone:
         assert "HIDDEN_SECRET" not in str(frame) and "private.invalid" not in str(frame)
         return frame
 
+    def echoed(self, value):
+        """Reconstruct a changed screen exactly as the phone would after input."""
+        previous = self.frame
+        reply = self.post("frame", dict(self.target, known=previous["revision"], delta=True))
+        if reply["status"] in ("busy", "unchanged"):
+            return False
+        assert reply["status"] in ("frame", "delta")
+        frame = reply["frame"]
+        if reply["status"] == "delta":
+            assert reply["base"] == previous["revision"]
+            assert frame["generation"] == previous["generation"]
+            for i, row in enumerate(frame["rows"]):
+                if isinstance(row, list):
+                    continue
+                assert type(row) is int and 0 <= row < len(previous["rows"])
+                frame["rows"][i] = previous["rows"][row]
+            self.delta_frames += 1
+        self.frame = frame
+        assert "HIDDEN_SECRET" not in str(frame) and "private.invalid" not in str(frame)
+        return value in text(frame).replace("\n", "")
+
     def packet(self, data):
         self.seq += 1
         return dict(self.target, seq=self.seq, generation=self.frame["generation"], input=data)
 
     def send(self, data):
         packet = self.packet(data)
-        assert self.post("input", packet)["status"] == "accepted"
+        status = self.post("input", packet)["status"]
+        assert status == "accepted", (self.target["machine"], packet["seq"], status)
         return packet
 
 
@@ -341,7 +395,41 @@ def check_direct(h):
     print("ok  direct / default read-only / socket removed", flush=True)
 
 
+def hide_wayland_ember(h):
+    # A covered surface may never receive another frame callback. Move this
+    # first instance out of sight before the input-enabled broker starts.
+    runtime = Path(h.env["relay"]["XDG_RUNTIME_DIR"])
+    ipc = eventually(lambda: next((p for p in runtime.glob("sway-ipc.*.sock") if p.is_socket()), None),
+                     "private Sway IPC")
+    pid = h.apps["studio", "ember"].pid
+
+    def sway(*args):
+        return json.loads(subprocess.check_output(
+            ["swaymsg", "-s", str(ipc), "-r", *args], env=h.env["relay"], timeout=5))
+
+    def find(node):
+        if node.get("pid") == pid:
+            return node
+        for child in node["nodes"] + node["floating_nodes"]:
+            if result := find(child):
+                return result
+
+    window = eventually(lambda: find(sway("-t", "get_tree")), "Ember Wayland window")
+    assert window["visible"]
+
+    assert all(r["success"] for r in sway("workspace number 2"))
+
+    def hidden():
+        view = find(sway("-t", "get_tree"))
+        return view and not view["visible"]
+
+    eventually(hidden, "hidden Ember workspace")
+    print("ok  Ember hidden before broker reconnect", flush=True)
+    return hidden
+
+
 def check_raw(h, phone, catalog):
+    assert phone.delta, "gateway did not advertise incremental frames"
     # All named keys available on the phone in normal cursor-key mode.
     # Compare at the receiving PTY, independently of the Rust encoders.
     keys = {
@@ -352,10 +440,11 @@ def check_raw(h, phone, catalog):
         **{f"ctrl_{ch}": bytes([ord(ch) & 31]) for ch in "acdeklruwz"},
     }
     for (host, app), pane in sorted(catalog.items()):
-        frame = phone.choose(host, pane)
-        assert app in text(frame), (host, app)
-        assert frame["writable"] == pane["writable"] == (host != "vault")
         report = h.path / host / app / "received"
+        eventually(report.is_file, f"{host}/{app} raw fixture")
+        frame = phone.choose(host, pane, lambda f: app in text(f) and "README.md" in text(f)
+                             and f["writable"] == (host != "vault"))
+        assert frame["writable"] == pane["writable"] == (host != "vault")
         if host == "vault":
             phone.post("input", phone.packet({"kind": "key", "key": "enter"}), 403)
             assert report.read_bytes() == b""
@@ -365,14 +454,26 @@ def check_raw(h, phone, catalog):
                    == "unchanged" or update_frame(phone, frame), "conditional read")
         value = f"{host}/{app} 你好"
         first = phone.send({"kind": "text", "text": value, "submit": True})
+        eventually(lambda: phone.echoed(value), f"{host}/{app} phone echo")
         phone.post("input", first, 409)
         stale = phone.packet({"kind": "key", "key": "enter"})
         stale["generation"] += 1
         phone.post("input", stale, 409)
-        for key in keys:
+        expected = value.encode() + b"\r"
+        refreshed = time.monotonic()
+        for key, encoded in keys.items():
+            # Admission can precede the GUI's FIFO flush. Verify delivery
+            # before the next key, and refresh the lease on slow renderers.
+            if time.monotonic() - refreshed > 3:
+                phone.frame = eventually(phone.read, f"{host}/{app} live view")
+                refreshed = time.monotonic()
             phone.send({"kind": "key", "key": key})
+            expected += encoded
+            eventually(lambda: len(report.read_bytes()) >= len(expected),
+                       f"{host}/{app} {key} delivery", interval=.01)
+            assert report.read_bytes() == expected, (host, app, key)
         phone.send({"kind": "text", "text": "insert", "submit": False})
-        expected = value.encode() + b"\r" + b"".join(keys.values()) + b"insert"
+        expected += b"insert"
         eventually(lambda: len(report.read_bytes()) >= len(expected), "PTY delivery")
         assert report.read_bytes() == expected, (host, app, report.read_bytes().hex())
         print("ok ", host, app, f"text + {len(keys)} keys / exactly once", flush=True)
@@ -389,9 +490,11 @@ def check_raw(h, phone, catalog):
             eventually(lambda: len(report.read_bytes()) >= len(expected), "full length input")
             assert report.read_bytes() == expected, (host, app)
             print("ok ", host, app, "4000 UTF-8 bytes + submit / oversize rejected", flush=True)
+    assert phone.delta_frames > 0, "no incremental frame from any of the five terminals"
+    print("ok  reconstructed", phone.delta_frames, "incremental frames", flush=True)
     # Reconnect the same app to a fresh host. A stale view cannot redirect a write.
     target = catalog["office", "forge"]
-    phone.choose("office", target)
+    previous = phone.choose("office", target)["generation"]
     before = phone.packet({"kind": "key", "key": "enter"})
     stop(h.hosts["office"])
     eventually(lambda: any(m["id"] == "office" and not m["online"] for m in
@@ -401,7 +504,11 @@ def check_raw(h, phone, catalog):
     h.host("office", invite=False)
     panes = h.await_apps(phone)
     assert panes["office", "forge"]["id"] == target["id"]
-    phone.choose("office", target)
+    current = phone.choose("office", target)["generation"]
+    assert current != previous, "reconnection reused the old writer"
+    stale = phone.packet({"kind": "key", "key": "enter"})
+    stale["generation"] = previous
+    phone.post("input", stale, 409)
     report = h.path / "office/forge/received"
     expected = report.read_bytes() + b"after"
     phone.send({"kind": "text", "text": "after", "submit": False})
@@ -422,12 +529,18 @@ def check_bash(h, phone, catalog):
     for (host, app), pane in sorted(catalog.items()):
         if host == "vault":
             continue
-        phone.choose(host, pane)
+        # Discovery can precede the shell's initialization and PTY attachment.
+        # Wait for a fresh writable view before making the one submission.
+        eventually((h.path / host / app / "ready").is_file, f"{host}/{app} bash prompt")
+        phone.choose(host, pane, lambda f: f["writable"])
         command = "printf 'JTERM_%s_中文\\n' 428"
         phone.send({"kind": "text", "text": command, "submit": True})
+        ready = h.path / host / app / "ready"
+        eventually(lambda: ready.read_text().strip() == "1", f"{host}/{app} command completed")
         eventually(lambda: "JTERM_428_中文" in text(phone.read()).replace("\n", ""), f"bash in {app}")
         time.sleep(.28)
-        assert "JTERM_428_中文" in text(phone.read()).replace("\n", ""), (host, app)
+        frame = eventually(phone.read, f"completed frame from {host}/{app}")
+        assert "JTERM_428_中文" in text(frame).replace("\n", ""), (host, app)
         print("ok ", host, app, h.args.mode, "completed command", flush=True)
 
 
@@ -451,15 +564,22 @@ def check_webkit(h):
     assert page.js("location.hash") == ""
     page.click("[data-machine=lab]")
     page.wait(connected)
+    page.wait("document.getElementById('screen').innerText.includes('README.md')")
     assert "HIDDEN_SECRET" not in page.js("document.getElementById('screen').innerText")
+    page.wait("document.querySelector('#arm:enabled')")
     page.click("#arm")
     page.wait("document.querySelector('#sheet[open] .primary')")
     page.click("#sheet .primary")
     page.wait("!document.getElementById('controls').hidden")
-    page.js("document.getElementById('text').value = 'WebKit 验证'")
+    page.js("document.getElementById('text').value = 'WebKit 验证';"
+            "document.getElementById('text').dispatchEvent(new Event('input'))")
+    assert page.js("document.getElementById('byte-count').innerText") == "13 / 4000 B"
+    page.wait("document.querySelector('#send:enabled')")
     page.click("#send")
+    report = h.path / "lab/forge/received"
+    eventually(lambda: report.stat().st_size > 0, "WebKit submission to Forge")
     page.wait("document.getElementById('screen').innerText.includes('WebKit 验证')")
-    assert (h.path / "lab/forge/received").read_bytes() == "WebKit 验证\r".encode()
+    assert report.read_bytes() == "WebKit 验证\r".encode()
     assert (h.path / "studio/ember/received").read_bytes() == b""
     page.click("#back")
     page.wait("document.getElementById('terminal').hidden")
@@ -588,10 +708,10 @@ def check_tabs(h):
         old = phone.packet({"kind": "key", "key": "enter"})
         stop(h.apps["studio", app])
         eventually(lambda: ("studio", app) not in phone.catalog(), "retirement of " + app)
+        assert phone.post("input", old)["status"] == "gone"
         h.launch("lab", app, "read")
         new = eventually(lambda: phone.catalog().get(("studio", app)), "new instance of " + app)
         assert new["id"] not in (first["id"], second["id"]) and not new["writable"]
-        assert phone.post("input", old)["status"] == "gone"
         assert not phone.choose("studio", new)["writable"]
         phone.post("input", phone.packet({"kind": "key", "key": "enter"}), 403)
         eventually((h.path / "lab" / app / "received").exists, "replacement PTY")
@@ -604,8 +724,11 @@ def check_tabs(h):
 def run(h):
     h.start_relay()
     h.launch("studio", "ember")
+    hidden = None
     if not h.net:
         check_direct(h)
+        if h.args.backend == "wayland":
+            hidden = hide_wayland_ember(h)
     for name, apps in HOSTS.items():
         h.host(name)
         for app in apps:
@@ -648,6 +771,12 @@ def run(h):
                 "--relay", "mobile@" + h.relay, check=True)
         assert browser.wait(timeout=8) == 0
         print("ok  remembered browser revoked while gateway running", flush=True)
+    if hidden:
+        assert hidden(), "Ember returned to the visible workspace"
+        app = h.apps["studio", "ember"]
+        stop(app)
+        assert app.returncode == 0, app.returncode
+        print("ok  covered Wayland window exited gracefully", flush=True)
 
 
 def main():
