@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 
 PREFIX = b'\x1b[0m\x1b[3J\x1b[2J\x1b[H'
+VISIBLE_ROWS = 40
 
 
 def workloads():
@@ -42,7 +43,15 @@ def workloads():
     return result
 
 
-def parse(data, *, columns=120, height=40):
+def history_arguments(limit, profile):
+    limits = dict(limit) if isinstance(limit, dict) else {'jterm': limit, 'libvte': limit}
+    if profile == 'vte':
+        # The VTE ring includes the live screen. Jterm budgets saved rows only.
+        limits['jterm'] = max(0, limits['libvte'] - VISIBLE_ROWS)
+    return limits
+
+
+def parse(data, *, columns=120, height=VISIBLE_ROWS):
     meta = None
     rows = {}
     heads = []
@@ -123,6 +132,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--jterm', type=Path, required=True)
     parser.add_argument('--libvte', type=Path, required=True)
+    parser.add_argument('--profile', choices=('default', 'vte'), default='default',
+                        help='default keeps grapheme clustering and the original limits. '
+                             'vte enables Jterm VTE compatibility and matches saved-row budgets')
     parser.add_argument('--cpu', type=int, required=True)
     parser.add_argument('--trials', type=int, default=7)
     parser.add_argument('--mib', type=int, default=4)
@@ -133,6 +145,9 @@ def main():
     os.sched_setaffinity(0, {args.cpu})
     binaries = {'jterm': args.jterm.resolve(), 'libvte': args.libvte.resolve()}
     report = {'schema': 'libvte-unicode-component/v1', 'status': 'failed',
+              'profile': args.profile,
+              'history_limit_policy': (f'jterm = max(0, libvte - {VISIBLE_ROWS} visible rows)'
+                                       if args.profile == 'vte' else 'original workload arguments'),
               'scope': 'regular jterm feed and realized VTE widget feed through ordered OSC completion; public UTF8 rows, nonblank logical-column selections and history bounds',
               'limits': 'Styles, rendered pixels, soft-wrap provenance and VTE private width/pending-wrap fields are unverified. Row text trims trailing ASCII spaces. Nonblank column selections expose glyph placement rather than raw cell attributes.',
               'cpu': args.cpu, 'cpu_affinity': sorted(os.sched_getaffinity(0)),
@@ -147,7 +162,7 @@ def main():
                     path.write_bytes(payload)
                     state_only = name.startswith('cursor-')
                     repeats = 1 if state_only else math.ceil(args.mib * 1048576 / len(payload))
-                    limits = {engine: limit[engine] if isinstance(limit, dict) else limit for engine in binaries}
+                    limits = history_arguments(limit, args.profile)
                     entry = report['workloads'][name] = {'payload_hex': payload.hex(),
                         'payload_sha256': hashlib.sha256(payload).hexdigest(),
                         'payload_bytes': len(payload), 'repeats': repeats,
@@ -159,8 +174,10 @@ def main():
                         for engine in order:
                             if engine in entry['negative_receipts']:
                                 continue
-                            result = subprocess.run([str(binaries[engine]), str(path), str(repeats), str(limits[engine])],
-                                                    text=True, capture_output=True, timeout=45)
+                            command = [str(binaries[engine]), str(path), str(repeats), str(limits[engine])]
+                            if engine == 'jterm' and args.profile == 'vte':
+                                command.extend(['--profile', 'vte'])
+                            result = subprocess.run(command, text=True, capture_output=True, timeout=45)
                             if result.returncode == 2 and (negative := re.fullmatch(r'UNSUPPORTED ([1-9][0-9]*)\s*', result.stderr)):
                                 entry['negative_receipts'][engine] = {
                                     'returncode': result.returncode, 'stderr': result.stderr,

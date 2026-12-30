@@ -35,9 +35,12 @@ fn row<'a>(number: usize, row: &Row, cluster: impl Fn(usize) -> Option<&'a str>)
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().collect();
-    if args.len() != 4 {
-        return Err("usage: native PAYLOAD REPEATS HISTORY_LIMIT".into());
-    }
+    const USAGE: &str = "usage: native PAYLOAD REPEATS HISTORY_LIMIT [--profile default|vte]";
+    let profile = match args.get(4..) {
+        Some([]) => "default",
+        Some([option, name]) if option == "--profile" => name.as_str(),
+        _ => return Err(USAGE.into()),
+    };
     let payload = fs::read(&args[1])?;
     let repeats: usize = args[2].parse()?;
     let history_limit: usize = args[3].parse()?;
@@ -45,7 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("invalid inputs".into());
     }
     let mut terminal = Terminal::new(40, 120)?;
-    terminal.enable_grapheme_clusters();
+    match profile {
+        "default" => terminal.enable_grapheme_clusters(),
+        "vte" => terminal.enable_vte_compatibility(),
+        _ => return Err("unknown profile".into()),
+    }
     terminal.set_history_row_limit(history_limit);
     let start = Instant::now();
     for _ in 0..repeats {
