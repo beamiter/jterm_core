@@ -965,3 +965,52 @@ fn full_edits_can_reuse_unchanged_sparse_decorations() {
     assert_eq!(result, Ok(after));
     assert_eq!(allocations, 0);
 }
+
+#[test]
+fn scrolled_annotations_require_both_the_original_cells_and_the_original_line() {
+    let limits = Limits {
+        max_rows: 12,
+        max_cols: 8,
+        max_cells: 96,
+    };
+    let mut terminal = Terminal::new(12, 8).unwrap();
+    terminal.enable_grapheme_clusters();
+    for (row, ch) in ('a'..='l').enumerate() {
+        terminal
+            .feed(format!("\x1b[{};1H{ch}\u{301}", row + 1).as_bytes())
+            .unwrap();
+    }
+    let before = terminal.frame().unwrap();
+    terminal.feed("\r\nZ\u{301}".as_bytes()).unwrap();
+    let after = terminal.frame().unwrap();
+    let delta = before.delta_to(&after).unwrap();
+    assert_eq!(delta.rows.len(), 12);
+    assert!(Arc::ptr_eq(&delta.rows[5].1.cells, &before.rows()[6].cells));
+
+    // Keep the moved annotation but replace its cells.
+    let mut changed_cells = delta.clone();
+    Arc::make_mut(&mut changed_cells.rows[5].1.cells)[0].character = 'X';
+
+    // Pair the original cells with a different annotation at that position.
+    terminal.feed("\x1b[6;1HQ\u{308}".as_bytes()).unwrap();
+    let rewritten = terminal.frame().unwrap();
+    let mut changed_line = before.delta_to(&rewritten).unwrap();
+    assert_eq!(changed_line.rows.len(), 12);
+    changed_line.rows[5].1 = before.rows()[6].clone();
+    changed_line.rows.reverse();
+
+    let mut missing = delta.clone();
+    missing.rows.remove(5);
+    let mut receiver = Receiver::new(before.stamp().epoch);
+    receiver.full(before.clone()).unwrap();
+    for invalid in [&changed_cells, &changed_line, &missing] {
+        assert_eq!(before.apply(invalid, limits), Err(Error::Bounds));
+        assert_eq!(receiver.delta(invalid, limits), Err(Error::Bounds));
+        assert_eq!(receiver.frame(), Some(&before));
+    }
+    let (accepted, allocations) = measured(|| receiver.delta(&delta, limits));
+    accepted.unwrap();
+    assert_eq!(allocations, 0);
+    assert_eq!(receiver.frame(), Some(&after));
+    assert_eq!(before.apply(&delta, limits), Ok(after));
+}

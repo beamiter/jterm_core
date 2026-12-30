@@ -612,6 +612,13 @@ the actual row edits even if the caller reorders them. Removing an edit
 that supplies metadata is invalid. Omitting an undecorated replacement
 leaves the original row and its decorations intact.
 
+For a complete annotation table, both application paths check whether
+each annotated row moved up one line. A row can reuse its previous
+validation only when the annotation and the cell slice are the same
+two immutable allocations as before. Otherwise the engine checks every
+grapheme and image against the incoming cells. A missing patch still
+rejects the update.
+
 A receiver can keep its private cell row table through consecutive
 one-line scrolls. It checks that a complete redraw is in order, then
 compares each shifted row's cell allocation and wrap bit with the

@@ -1466,10 +1466,25 @@ impl CellFrame {
         }) {
             return Err(Error::Bounds);
         }
-        if delta
-            .annotations
-            .any(|index, line| patch_at(index).is_none_or(|row| !line.valid_for(&row.cells)))
-        {
+        // On a one-line scroll a decoration and its cells can travel
+        // together. The previous frame already admitted that immutable
+        // pair. Check every other line against its actual public patch.
+        let previous = match &delta.annotations {
+            MetadataChanges::Full(_) => self.annotations.as_deref(),
+            MetadataChanges::Sparse(_) => None,
+        };
+        if delta.annotations.any(|index, line| {
+            patch_at(index).is_none_or(|row| {
+                let carried = previous
+                    .and_then(|lines| lines.get(index + 1))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|old| {
+                        Arc::ptr_eq(old, line)
+                            && Arc::ptr_eq(&self.rows[index + 1].cells, &row.cells)
+                    });
+                !carried && !line.valid_for(&row.cells)
+            })
+        }) {
             return Err(Error::Bounds);
         }
         Ok(())
