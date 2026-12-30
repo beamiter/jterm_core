@@ -1,5 +1,9 @@
 # Five desktop hosts on Xvfb
 
+This page preserves the first round, including failures. The
+[follow-up](follow-up.md) covers the subsequent wheel, heartbeat and
+Unicode checks.
+
 This is a functional test of local candidates on Linux x86-64. The
 applications were built against a private checkout of the shared engine.
 The repository pins still refer to 5271d1a. The core work started at
