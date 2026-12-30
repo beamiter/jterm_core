@@ -530,6 +530,28 @@ pub(super) fn encode_frame(
     limit: usize,
     overflow: &'static str,
 ) -> Result<Vec<u8>, String> {
+    encode_frame_reusing(Vec::new(), value, limit, overflow)
+}
+
+// The per-connection scratch buffer is returned only after a complete write.
+// Release unusually large snapshots rather than pinning their capacity for
+// the lifetime of an idle remote terminal.
+pub(super) fn recycle_frame(mut bytes: Vec<u8>) -> Vec<u8> {
+    if bytes.capacity() > 64 * 1024 {
+        return Vec::new();
+    }
+    bytes.clear();
+    bytes
+}
+
+pub(super) fn encode_frame_reusing(
+    mut bytes: Vec<u8>,
+    value: &impl Serialize,
+    limit: usize,
+    overflow: &'static str,
+) -> Result<Vec<u8>, String> {
+    bytes.clear();
+    bytes.reserve(128.min(limit));
     struct FrameWriter {
         bytes: Vec<u8>,
         limit: usize,
@@ -551,7 +573,7 @@ pub(super) fn encode_frame(
     }
 
     let mut frame = FrameWriter {
-        bytes: Vec::with_capacity(128.min(limit)),
+        bytes,
         limit,
         overflow,
     };
@@ -636,6 +658,20 @@ pub(super) fn read_frame_bounded<T: serde::de::DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reused_frames_keep_exact_limits_and_release_large_allocations() {
+        let initial = encode_frame(&"界".repeat(1024), 4096, "limit").unwrap();
+        let ptr = initial.as_ptr();
+        let small = encode_frame_reusing(recycle_frame(initial), &"a", 4, "limit").unwrap();
+        assert_eq!(small, b"\"a\"\n");
+        assert_eq!(small.as_ptr(), ptr);
+        assert_eq!(
+            encode_frame_reusing(small, &"a", 3, "limit").unwrap_err(),
+            "limit"
+        );
+        assert_eq!(recycle_frame(Vec::with_capacity(65537)).capacity(), 0);
+    }
 
     #[test]
     fn frame_budget_counts_the_delimiter_and_json_escaping() {

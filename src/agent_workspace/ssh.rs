@@ -6,7 +6,9 @@
 pub(super) mod terminal;
 pub use terminal::RemoteWorkspaceViewportAttachment;
 
-use super::protocol::{encode_frame, frame_end, read_frame, write_frame, MAX_FRAME_BYTES};
+use super::protocol::{
+    encode_frame_reusing, frame_end, read_frame, recycle_frame, write_frame, MAX_FRAME_BYTES,
+};
 use super::{WorkspaceCommand, WorkspaceReply, PROTOCOL_VERSION};
 use crate::supervised::SupervisedChild;
 use serde::{Deserialize, Serialize};
@@ -457,6 +459,7 @@ struct SshTransport {
     output: ChildStdout,
     errors: Option<ChildStderr>,
     pending: PendingFrame,
+    outgoing: Vec<u8>,
     diagnostics: Vec<u8>,
     deadline: Instant,
 }
@@ -482,6 +485,7 @@ impl SshTransport {
             output,
             errors: Some(errors),
             pending: PendingFrame::default(),
+            outgoing: Vec::new(),
             diagnostics: Vec::new(),
             deadline: Instant::now() + timeout,
         })
@@ -548,7 +552,8 @@ impl SshTransport {
         Ok(())
     }
     fn write_message(&mut self, request: &impl Serialize, limit: usize) -> Result<(), String> {
-        let bytes = encode_frame(
+        let bytes = encode_frame_reusing(
+            std::mem::take(&mut self.outgoing),
             request,
             limit,
             "Remote workspace request exceeds its frame budget",
@@ -576,6 +581,7 @@ impl SshTransport {
                 }
             }
         }
+        self.outgoing = recycle_frame(bytes);
         Ok(())
     }
     fn finish(&mut self) -> Result<(), String> {

@@ -3,7 +3,7 @@ use super::{
     wait_for_pipe, PendingFrame, RemoteHello, SshTransport, WorkspaceSshHost, HELLO_LIMIT,
     SSH_TIMEOUT, TERMINAL_STDIO_FLAG,
 };
-use crate::agent_workspace::protocol::{encode_frame, MAX_FRAME_BYTES};
+use crate::agent_workspace::protocol::{encode_frame_reusing, recycle_frame, MAX_FRAME_BYTES};
 use crate::agent_workspace::{
     local_host_id, ProjectTerminalTarget, RuntimeSnapshot, WorkspaceViewportAttachment,
     WorkspaceViewportOperation as Operation, WorkspaceViewportReply as Reply, PROTOCOL_VERSION,
@@ -416,6 +416,7 @@ struct StdioTransport {
     output: std::io::Stdout,
     original: Vec<(i32, i32)>,
     pending: PendingFrame,
+    outgoing: Vec<u8>,
 }
 
 impl StdioTransport {
@@ -425,6 +426,7 @@ impl StdioTransport {
             output: std::io::stdout(),
             original: Vec::new(),
             pending: PendingFrame::default(),
+            outgoing: Vec::new(),
         };
         for fd in [pipe.input.as_raw_fd(), pipe.output.as_raw_fd()] {
             let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
@@ -475,7 +477,8 @@ impl StdioTransport {
     }
 
     fn write(&mut self, value: &impl Serialize) -> Result<(), String> {
-        let bytes = encode_frame(
+        let bytes = encode_frame_reusing(
+            std::mem::take(&mut self.outgoing),
             value,
             MAX_FRAME_BYTES,
             "Project terminal response exceeds its frame budget",
@@ -506,6 +509,7 @@ impl StdioTransport {
                 Err(error) => return Err(error.to_string()),
             }
         }
+        self.outgoing = recycle_frame(bytes);
         Ok(())
     }
 }
