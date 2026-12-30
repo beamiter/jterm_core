@@ -106,6 +106,20 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(raw.write_key_ms(rows[2:]),
                          dict(count=0, p50=None, p95=None, p99=None, max=None))
 
+    def test_capture_latency_pools_keys_through_each_first_match(self):
+        # V6 traces have capture_ns but no separate host observation timestamp.
+        frame = dict(capture_ns=50, matched=True)
+        row = dict(ok=True, write_started_ns=10, sent_ns=[10, 50, 51, 60],
+                   key_ms=[5, 30, 999], frame_samples=[dict(capture_ns=20, matched=False), frame])
+        # The last probe is excluded even when its dispatch ties the cutoff.
+        tied = dict(row, sent_ns=[40, 50], key_ms=[20])
+        failed = dict(row, ok=False)
+        missing = dict(row, frame_samples=[])
+        self.assertEqual(raw.capture_key_ms([row, tied, failed, missing]),
+                         dict(count=3, p50=20, p95=30, p99=30, max=30))
+        self.assertEqual(raw.capture_key_ms([failed, missing]),
+                         dict(count=0, p50=None, p95=None, p99=None, max=None))
+
     def test_integrated_output_starts_in_the_requested_mode_with_a_launchable_fixture(self):
         for mode in ("block", "chat", "unified"):
             out = self.out / mode
@@ -185,13 +199,14 @@ class StreamingTests(unittest.TestCase):
                 child.terminate()
 
     def stream(self, backend="x11", *, native=True, change=bytes, marker=True, early=False,
-               cadence_ms=None, capture_ms=None):
+               cadence_ms=None, capture_ms=None, check_ms=0, observe_ms=0):
         path = self.out / "rx.jsonl"
         path.write_text('[0, "71"]\n')
         (self.out / "stream-2.started").touch()
         done = self.out / "stream-2.json"
         done.unlink(missing_ok=True)
         now = 0
+        captured = None
         typed = bytearray()
 
         def sleep(seconds):
@@ -206,7 +221,7 @@ class StreamingTests(unittest.TestCase):
                 # Scattered orange noise must not count as a solid painted bar.
                 for x in range(0, 110, 3):
                     image.paste(raw.sidebar.MARKS[1], (x, 0, x + 1, 10))
-                if marker and now >= 600_000_000:
+                if marker and (now if captured is None else captured) >= 600_000_000:
                     image.paste((220, 109, 29), (10, 15, 65, 24))
             file = self.out / f"{name}.png"
             image.save(file)
@@ -225,17 +240,29 @@ class StreamingTests(unittest.TestCase):
 
         board = SimpleNamespace(backend=backend, inject=inject)
         desktop = SimpleNamespace(app=SimpleNamespace(poll=lambda: None), screenshot=screenshot)
+        marker_check = raw.stream_marker
+
+        def check(image):
+            matched = marker_check(image)
+            if capture_ms is None and matched:
+                sleep(check_ms / 1000)
+            return matched
+
         def submit(func, *args):
+            nonlocal captured
             started = now
-            due = now + capture_ms * 1_000_000
+            captured = started + capture_ms * 1_000_000
+            checked = captured + check_ms * 1_000_000
+            due = checked + observe_ms * 1_000_000
             def result():
                 sleep(max(0, due - now) / 1e9)
                 sample = func(*args)
-                sample["start_ns"] = started
+                sample.update(start_ns=started, capture_ns=captured, checked_ns=checked)
                 return sample
             return SimpleNamespace(done=lambda: now >= due, result=result)
 
         with (mock.patch.object(raw, "clock", lambda: now), mock.patch.object(raw.time, "sleep", sleep),
+              mock.patch.object(raw, "stream_marker", check),
               mock.patch.object(raw, "ThreadPoolExecutor") as executor):
             executor.return_value.__enter__.return_value.submit.side_effect = submit
             row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2, cadence_ms=cadence_ms,
@@ -272,6 +299,43 @@ class StreamingTests(unittest.TestCase):
         self.assertLessEqual(row["sent_ns"][-2], row["visible_ns"])
         self.assertLessEqual(row["visible_ns"], row["sent_ns"][-1])
 
+    def test_async_capture_counts_keys_while_the_worker_checks_and_dispatcher_waits(self):
+        row = self.stream(cadence_ms=25, capture_ms=150, check_ms=55, observe_ms=75)
+        self.assertTrue(row["ok"])
+        capture = row["first_match_capture_ns"]
+        checked = row["first_match_checked_ns"]
+        observed = row["first_match_observed_ns"]
+        self.assertEqual(checked - capture, 55_000_000)
+        self.assertGreaterEqual(observed - checked, 75_000_000)
+        self.assertEqual(row["visible_ns"], observed)
+        self.assertTrue(all(f["start_ns"] <= f["capture_ns"] <= f["checked_ns"] <= f["observed_ns"]
+                            for f in row["frame_samples"]))
+        sent = row["sent_ns"][:-1]
+        self.assertTrue(any(capture < t <= checked for t in sent))
+        self.assertTrue(any(checked < t <= observed for t in sent))
+        count = sum(t <= capture for t in sent)
+        self.assertEqual(row["post_capture_keys"], len(sent) - count)
+        self.assertEqual(row["capture_key_ms"], raw.quantiles_ms(row["key_ms"][:count]))
+        self.assertEqual(row["all_key_ms"]["count"], len(sent))
+
+    def test_matching_frame_keeps_each_modes_original_deadline(self):
+        # Synchronous checks can finish past the deadline after a timely capture.
+        sync = self.stream(check_ms=1500)
+        self.assertTrue(sync["ok"])
+        self.assertEqual(sync["first_match_capture_ns"], sync["visible_ns"])
+        self.assertEqual(sync["first_match_checked_ns"], 2_100_000_000)
+        self.assertEqual(sync["first_match_observed_ns"], 2_100_000_000)
+        self.assertEqual(sync["post_capture_keys"], 0)
+        self.assertEqual(sync["capture_key_ms"], sync["all_key_ms"])
+        # A queued match observed too late still fails in asynchronous mode.
+        late = self.stream(cadence_ms=25, capture_ms=300, check_ms=40, observe_ms=1500)
+        self.assertFalse(late["ok"])
+        self.assertIsNone(late["visible_ns"])
+        self.assertLess(late["first_match_checked_ns"], 2_000_000_000)
+        self.assertGreater(late["first_match_observed_ns"], 2_000_000_000)
+        self.assertEqual(late["capture_key_ms"]["count"], 0)
+        self.assertGreater(late["all_key_ms"]["count"], 0)
+
     def test_late_async_match_and_invalid_keys_do_not_pass(self):
         row = self.stream(cadence_ms=25, capture_ms=1800)
         self.assertTrue(row["frame_samples"][-1]["matched"])
@@ -281,6 +345,12 @@ class StreamingTests(unittest.TestCase):
         self.assertFalse(row["ok"])
         self.assertEqual(row["all_key_ms"]["count"], 0)
         self.assertIsNone(row["all_key_ms"]["p95"])
+        self.assertEqual(row["capture_key_ms"]["count"], 0)
+        missing = self.stream(marker=False)
+        for field in ("first_match_capture_ns", "first_match_checked_ns",
+                      "first_match_observed_ns", "post_capture_keys"):
+            self.assertIsNone(missing[field])
+        self.assertIsNone(missing["capture_key_ms"]["p95"])
 
     def test_custom_key_interval_and_during_write_samples(self):
         row = self.stream(cadence_ms=23)

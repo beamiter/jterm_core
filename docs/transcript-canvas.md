@@ -533,6 +533,31 @@ case. Compare the total time as well as the delay after writing.
 A bounded output queue can shift waiting from the
 display to the writer. Timings include scheduling and screenshot overhead.
 
+With `--async-capture`, a worker takes each screenshot and checks its
+pixels while the driver keeps sending keys. Every entry in `frame_samples`
+records screenshot completion (`capture_ns`), pixel check completion
+(`checked_ns`) and receipt of the result by the driver (`observed_ns`).
+The trial repeats these timestamps for the first matching image as
+`first_match_capture_ns`, `first_match_checked_ns` and
+`first_match_observed_ns`. They are null if no image matched. These
+timestamps measure the probe's work and include time spent saving the
+screenshot. They cannot establish when a display physically presented it.
+
+The deadline and `visible_ns` use screenshot completion in synchronous mode
+and driver receipt in asynchronous mode. Compare runs using the same mode.
+A late match remains in the trace with `visible_ns` set to null.
+`post_capture_keys` counts data keys dispatched after the first matching
+screenshot completed, excluding the final verification key. It is null
+when there was no match.
+
+`capture_key_ms` in each trial and in `summary.json` reports the count,
+nearest-rank p50, p95, p99 and maximum dispatch-to-PTY latency for keys
+sent from the start of writing through `first_match_capture_ns`, inclusive.
+The summary pools keys from successful rounds. Later PTY reads still count.
+The final verification key, invalid receipts and rounds missing the frame
+deadline contribute no samples. Compare with `all_key_ms` to see how
+additional keys sent during pixel checking and scheduling affect the result.
+
 To check input while the cost of parsing each row changes, use
 `--stream-lines 1024,65536,4096 --workload mixed --cadence-ms 25`.
 This runs three sizes in one window. A single size with `--rounds N`

@@ -10,6 +10,8 @@ For a changing load, try --stream-lines 1024,32768,4096 --workload mixed
 --cadence-ms 25. Each round measures keys sent while the writer was active.
 Add --async-capture to keep typing while one worker samples the final frame.
 Compare only like sampling modes. The recorded intervals include scheduler jitter.
+The capture_key_ms summary counts successful data keys dispatched through
+completion of the first matching screenshot, including later PTY receipts.
 Use --frost-renderer tiny-skia to select the CPU backend in the isolated
 child. The default leaves backend selection to Frost.
 X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
@@ -535,6 +537,26 @@ def write_key_ms(rows):
                         if row["write_started_ns"] <= stamp <= row["write_finished_ns"])
 
 
+def first_match(row):
+    return next((sample for sample in row["frame_samples"] if sample["matched"]), None)
+
+
+def capture_key_ms(rows):
+    """Pool on-time rounds by dispatch cutoff, including older frame traces."""
+    def delays():
+        for row in rows:
+            if not row["ok"]:
+                continue
+            match = first_match(row)
+            if match is None:
+                continue
+            for stamp, delay in zip(row["sent_ns"][:-1], row["key_ms"]):
+                if row["write_started_ns"] <= stamp <= match["capture_ns"]:
+                    yield delay
+
+    return quantiles_ms(delays())
+
+
 def disable_stream_repeat(desktop):
     # This control is only available for the private Xvfb stream probe. Do
     # not change repeat in hold tests, where generated presses are expected.
@@ -593,6 +615,13 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     visible = None
     samples = []
     pending = None
+
+    def record(sample):
+        samples.append(sample)
+        # Only this thread observes completion. Keep the original deadline
+        # tests below, including the diagnostic join after a timeout.
+        sample["observed_ns"] = clock()
+
     # Only the external screenshot command and pixel check run off-thread.
     # Xlib and keyboard state stay on this thread. Never queue a second frame
     # behind a slow capture or catch up by injecting a burst of missed keys.
@@ -603,9 +632,9 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
             if pending is not None and pending.done():
                 sample = pending.result()
                 pending = None
-                samples.append(sample)
+                record(sample)
                 if sample["matched"]:
-                    observed_at = clock()
+                    observed_at = sample["observed_ns"]
                     if observed_at < deadline:
                         visible = observed_at
                     break
@@ -618,7 +647,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
                     pending = pool.submit(sample_marker, desktop, name.name)
                 else:
                     sample = sample_marker(desktop, name.name)
-                    samples.append(sample)
+                    record(sample)
                     if sample["matched"]:
                         if sample["capture_ns"] < deadline:
                             visible = sample["capture_ns"]
@@ -628,7 +657,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
                        min(interval, max(0, min(next_key, deadline) - clock()) / 1e9))
         if pending is not None:
             # Join before the distinct final probe. A late frame is diagnostic.
-            samples.append(pending.result())
+            record(pending.result())
 
     # The distinct final probe catches late, missing and duplicated bytes.
     key("z")
@@ -665,6 +694,12 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
             row["flush_to_visible_ms"] = round((visible - end) / 1e6, 3)
     row["write_key_ms"] = write_key_ms([row])
     row["all_key_ms"] = quantiles_ms(row.get("key_ms", []))
+    match = first_match(row)
+    for stage in ("capture_ns", "checked_ns", "observed_ns"):
+        row["first_match_" + stage] = match[stage] if match else None
+    row["post_capture_keys"] = (sum(t > match["capture_ns"] for t in stamps[:-1])
+                                if match else None)
+    row["capture_key_ms"] = capture_key_ms([row])
     return row, offset + len(chunks)
 
 
@@ -766,6 +801,7 @@ def run(name, binary, out, args):
         if args.stream_lines:
             summary.update(stream_lines=args.stream_lines, mode=args.mode, workload=args.workload,
                            cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows),
+                           capture_key_ms=capture_key_ms(rows),
                            async_capture=args.async_capture,
                            x11_repeat_disabled=args.disable_x11_repeat)
             if name == "aether":
