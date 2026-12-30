@@ -3426,3 +3426,28 @@ byte. Only then compare runs without `--verify`. All catalog entries are
 synthetic. The ten query cases reuse one immutable index, and timings do
 not include disk scanning. On non-Linux systems thread CPU time is unavailable
 and the CSV column contains zeros.
+
+### Mixed-script history while output continues
+
+For a private foreground command in Aether, use the explicit command tab. The
+integrated Block and Chat tests still need jsh. Do not combine their numbers
+with the command tab. These tests inspect X11 pixels and the PTY's marker
+stream. The final edge marker must be visible before paging. The optional
+anchor trace checks intermediate screenshots after another 24 output lines.
+Repeated wheel trials inspect the same numbered row and reject reversals.
+
+```bash
+history=scripts/native-long-history-smoke.py
+for app in anvil forge ember frost; do
+    python3 "$history" "$app" block --direct --binary "$b/$app" \
+        --output "$out/$app-history" --workload mixed --lines 10000 \
+        --trace-anchor --wheel-trials 2 || exit 1
+done
+python3 "$history" aether execute --binary "$b/tauri-terminal-lab" \
+    --output "$out/aether-history" --workload mixed --lines 10000 \
+    --trace-anchor --wheel-trials 2
+```
+
+Inspect the entire result, including skipped checks, frame counts and
+teardown. A screenshot gap may miss a short excursion. A successful trace
+does not guarantee that the monitor displayed every frame.

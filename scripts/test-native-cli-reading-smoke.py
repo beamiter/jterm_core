@@ -19,6 +19,20 @@ probe = runpy.run_path(str(Path(__file__).with_name('native-cli-reading-smoke.py
 
 
 class ReadingTests(unittest.TestCase):
+    def test_aether_command_tab_is_not_an_integrated_shell(self):
+        main = probe['main']
+        launch = lambda args, long_history: (args.app, args.mode, args.direct, long_history)
+        options = ['--output', 'temp', '--binary', 'terminal']
+        with patch.dict(main.__globals__, {'run_probe': launch}):
+            self.assertEqual(main(['aether', 'execute', *options], long_history=True),
+                             ('aether', 'execute', True, True))
+            self.assertEqual(main(['aether', 'block', *options], long_history=True),
+                             ('aether', 'block', False, True))
+            for invalid in (['anvil', 'execute'], ['aether', 'chat', '--direct'],
+                            ['aether', 'execute', '--session-scope']):
+                with self.assertRaises(SystemExit), patch('sys.stderr'):
+                    main([*invalid, *options], long_history=True)
+
     def test_anchor_tracks_row_identity_across_transient_layout_changes(self):
         anchor = dict(id=745, y=445)
         delta = probe['anchor_displacement']

@@ -356,7 +356,7 @@ def main(argv=None, *, long_history=False):
     if long_history:
         frontends.insert(0, 'aether')
     parser.add_argument('app', choices=frontends)
-    parser.add_argument('mode', choices=['block', 'chat'])
+    parser.add_argument('mode', choices=['block', 'chat', 'execute'] if long_history else ['block', 'chat'])
     parser.add_argument('--provider', choices=['codex', 'claude'], default='codex')
     parser.add_argument('--workload', choices=['plain', 'mixed'], default='plain',
                         help='mix CJK, joined emoji, combining marks and file locations into the rows')
@@ -375,8 +375,12 @@ def main(argv=None, *, long_history=False):
     args = parser.parse_args(argv)
     if long_history and not 1000 <= args.lines <= 1000000:
         parser.error('--lines must be between 1000 and 1000000')
-    if args.app == 'aether' and args.direct:
-        parser.error('Aether startup requires creating a shell tab, so --direct is unsupported')
+    if args.mode == 'execute':
+        if args.app != 'aether' or args.session_scope:
+            parser.error('execute probes the Aether command tab only, without shell session integration')
+        args.direct = True
+    elif args.app == 'aether' and args.direct:
+        parser.error('Aether Block and Chat require jsh. Use execute for a direct command tab.')
     return run_probe(args, long_history=long_history)
 
 
@@ -432,8 +436,12 @@ def run_probe(args, *, long_history=False, reader_test=None):
         (task_home / name).write_text(PROFILE)
     env = fixture_environment(out)
     if args.app == 'aether':
-        env.update(AETHER_STARTUP=args.mode, WEBKIT_DISABLE_DMABUF_RENDERER='1')
-        if not shutil.which('jsh', path=env['PATH']):
+        env.update(WEBKIT_DISABLE_DMABUF_RENDERER='1')
+        if args.direct:
+            env.update(AETHER_AGENT_WORKSPACE='0', GIO_USE_VFS='local')
+        else:
+            env['AETHER_STARTUP'] = args.mode
+        if not args.direct and not shutil.which('jsh', path=env['PATH']):
             raise RuntimeError('Aether Block and Chat checks require jsh on PATH')
     if args.provider == 'codex':
         env['JTERM_AGENT_SCROLLBACK'] = '1'
@@ -457,7 +465,8 @@ def run_probe(args, *, long_history=False, reader_test=None):
         # Launch by a short, fixed name. Only this fixture writes the PTY
         # workload, regardless of quoting or non-ASCII in the temporary path.
         launch_env = ['env', 'CLI_READING_PROBE=' + str(out),
-                      'CLI_READING_INITIAL_LINES=' + str(initial_lines), 'CLI_READING_EDGE=1']
+                      'CLI_READING_INITIAL_LINES=' + str(initial_lines), 'CLI_READING_EDGE=1',
+                      'CLI_READING_WORKLOAD=' + args.workload]
         if args.provider == 'claude':
             launch_env.append('CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1')
         launch = shlex.join(launch_env + [str(fixture)] +
@@ -512,7 +521,9 @@ def run_probe(args, *, long_history=False, reader_test=None):
         raise AssertionError('timed out waiting for ' + description)
 
     def decode(frame):
-        return visible_rows(frame, 165, 750) if args.app == 'aether' else visible_rows(frame)
+        if args.app == 'aether' and not args.direct:
+            return visible_rows(frame, 165, 750)
+        return visible_rows(frame)
 
     def consecutive(ids):
         expected = range(ids[0], ids[0] + len(ids))
@@ -618,7 +629,10 @@ def run_probe(args, *, long_history=False, reader_test=None):
                  'Xvfb client connection', 10)
         log = (out / 'app.log').open('w')
         logs.append(log)
-        app = subprocess.Popen([str(args.binary.resolve())], env=env, cwd=out, stdout=log, stderr=log)
+        command = [str(args.binary.resolve())]
+        if args.app == 'aether' and args.direct:
+            command += ['--working-directory', str(task_home), '--no-restore', '--execute', str(program)]
+        app = subprocess.Popen(command, env=env, cwd=out, stdout=log, stderr=log)
         processes.append(app)
 
         def find_window():
@@ -630,7 +644,7 @@ def run_probe(args, *, long_history=False, reader_test=None):
         xdo('windowmove', window, 0, 0)
         xdo('windowsize', window, 1100, 760)
         xdo('windowfocus', '--sync', window)
-        if args.app == 'aether':
+        if args.app == 'aether' and not args.direct:
             # The bottom prompt only appears once the first jsh is active.
             def ready():
                 pixels = np.asarray(capture().crop((300, 460, 490, 725)))
