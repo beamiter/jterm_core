@@ -301,9 +301,10 @@ class Phone:
         grant = self.post("pair", {"pin": pair["pin"]})
         self.token = grant["token"]
         self.delta = grant.get("delta", False)
+        self.versioned_catalog = grant.get("catalog", False)
         self.delta_frames = 0
 
-    def post(self, path, data=None, expected=200):
+    def post(self, path, data=None, expected=200, *, catalog_revision=None):
         # Use the out-of-band fingerprint for this short-lived fixture identity.
         conn = http.client.HTTPSConnection(self.address, context=ssl._create_unverified_context(), timeout=12)
         try:
@@ -312,10 +313,13 @@ class Phone:
             headers = {"Content-Type": "application/json", "Origin": "https://" + self.address}
             if self.token:
                 headers["Authorization"] = "Bearer " + self.token
+            if catalog_revision is not None:
+                headers["X-JTerm-Catalog"] = str(catalog_revision)
             conn.request("POST", "/" + path, json.dumps(data).encode() if data is not None else None, headers)
             reply = conn.getresponse()
             body = reply.read()
             assert reply.status == expected, (path, reply.status, expected)
+            self.body_size = len(body)
             return json.loads(body) if expected == 200 else {}
         finally:
             conn.close()
@@ -492,6 +496,19 @@ def check_raw(h, phone, catalog):
             print("ok ", host, app, "4000 UTF-8 bytes + submit / oversize rejected", flush=True)
     assert phone.delta_frames > 0, "no incremental frame from any of the five terminals"
     print("ok  reconstructed", phone.delta_frames, "incremental frames", flush=True)
+    # Compare the response bodies over the same authenticated HTTPS endpoint.
+    # This counts uncompressed JSON only, excluding HTTP headers and TLS.
+    assert phone.versioned_catalog, "gateway did not advertise conditional lists"
+    legacy = phone.post("list")
+    full_size = phone.body_size
+    snapshot = phone.post("list", catalog_revision=0)
+    assert legacy == {"machines": snapshot["machines"]}
+    revision = snapshot["revision"]
+    assert revision > 0
+    phone.post("list", expected=204, catalog_revision=revision)
+    assert phone.body_size == 0
+    print(f"ok  unchanged list / {len(legacy['machines'])} machines / {len(catalog)} panes / "
+          f"response body {full_size} -> 0 bytes", flush=True)
     # Reconnect the same app to a fresh host. A stale view cannot redirect a write.
     target = catalog["office", "forge"]
     previous = phone.choose("office", target)["generation"]
@@ -499,10 +516,16 @@ def check_raw(h, phone, catalog):
     stop(h.hosts["office"])
     eventually(lambda: any(m["id"] == "office" and not m["online"] for m in
                            phone.post("list")["machines"]), "peer going offline")
+    offline = phone.post("list", catalog_revision=revision)
+    assert offline["revision"] != revision
+    assert any(m["id"] == "office" and not m["online"] and not m["panes"] for m in offline["machines"])
     phone.choose("lab", catalog["lab", "anvil"])
     phone.post("input", before, 409)
     h.host("office", invite=False)
     panes = h.await_apps(phone)
+    restored = phone.post("list", catalog_revision=offline["revision"])
+    assert restored["revision"] != offline["revision"]
+    assert any(m["id"] == "office" and m["online"] and target in m["panes"] for m in restored["machines"])
     assert panes["office", "forge"]["id"] == target["id"]
     current = phone.choose("office", target)["generation"]
     assert current != previous, "reconnection reused the old writer"
@@ -754,6 +777,7 @@ def run(h):
             args.append(str(h.args.screenshots.resolve()))
         env = os.environ.copy()
         env["JTERM_TEST_PHONE_HOST"] = h.https.split(":")[0]
+        env["JTERM_TEST_LATENCY_SAMPLES"] = str(h.args.latency_samples)
         with subprocess.Popen(args, start_new_session=True, env=env) as client:
             try:
                 marker = h.path / "restart-relay"
@@ -763,7 +787,7 @@ def run(h):
                     time.sleep(2.4)
                     assert browser.poll() is None, "transient relay outage stopped terminal sharing"
                     h.start_relay()
-                assert client.wait(timeout=55) == 0
+                assert client.wait(timeout=55 + len(APPS) * h.args.latency_samples * 2) == 0
                 assert marker.is_file()
             finally:
                 stop(client)
@@ -786,6 +810,8 @@ def main():
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--mode", choices=("raw", "shell", "block", "chat", "unified"), default="raw")
     parser.add_argument("--browser", action="store_true", help="run the Node Playwright phone client")
+    parser.add_argument("--latency-samples", type=int, default=0,
+                        help="with --browser, measure 1 to 100 sends per terminal in Chromium")
     parser.add_argument("--netns", action="store_true",
                         help="separate the phone, relay, gateway and each host on Linux (Python 3.12+)")
     parser.add_argument("--webkit", action="store_true", help="test gateway restart with WebKitGTK 4.1")
@@ -802,6 +828,8 @@ def main():
             parser.error("--tabs and --webkit each run a standalone private Xvfb raw test")
     if args.browser and args.mode != "raw":
         parser.error("--browser requires the raw test fixture")
+    if not 0 <= args.latency_samples <= 100 or (args.latency_samples and not args.browser):
+        parser.error("--latency-samples requires --browser and at most 100 samples per terminal")
     if args.backend == "x11" and not os.environ.pop("JTERM_PRIVATE_PHONE_XVFB", ""):
         with tempfile.TemporaryDirectory(prefix="phone-xvfb-") as root:
             env = private_env(Path(root))

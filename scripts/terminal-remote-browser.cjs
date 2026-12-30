@@ -17,6 +17,55 @@ const root = path.dirname(invitationFile);
 function received(host, app) {
   return fs.readFileSync(path.join(root, host, app, "received"));
 }
+
+// Use one clock inside Chromium. HTTP responseEnd measures the receipt,
+// while the observer measures when the echoed line reaches the DOM.
+async function measureEcho(page, host, app, count) {
+  const initial = received(host, app);
+  const receipts = [], echoes = [];
+  let expected = "";
+  for (let i = 0; i < count; i++) {
+    const value = "jtr-" + String(i).padStart(3, "0") + "-回显";
+    expected += value + "\r";
+    await page.fill("#text", value);
+    await page.evaluate(value => {
+      performance.clearResourceTimings();
+      const rows = document.querySelector("#rows");
+      document.querySelector("#send").addEventListener("click", () => {
+        performance.mark("send");
+        const observer = new MutationObserver(() => {
+          if (!rows.textContent.includes(value)) return;
+          performance.mark("echo");
+          observer.disconnect();
+        });
+        observer.observe(rows, {childList:true, subtree:true, characterData:true});
+      }, {once:true, capture:true});
+    }, value);
+    await page.tap("#send:enabled");
+    const sample = await page.waitForFunction(() => {
+      const [entry] = performance.getEntriesByName(location.origin + "/input", "resource");
+      const [echo] = performance.getEntriesByName("echo", "mark");
+      if (!entry || !echo) return;
+      const [send] = performance.getEntriesByName("send", "mark");
+      performance.clearMarks("send");
+      performance.clearMarks("echo");
+      return [entry.responseEnd - send.startTime, echo.startTime - send.startTime];
+    });
+    const [receipt, echo] = await sample.jsonValue();
+    await sample.dispose();
+    assert(receipt >= 0 && echo >= 0);
+    receipts.push(receipt);
+    echoes.push(echo);
+  }
+  assert.deepEqual(received(host, app), Buffer.concat([initial, Buffer.from(expected)]));
+  function summary(times) {
+    times.sort((a, b) => a - b);
+    return [0.50, 0.95].map(q => times[Math.ceil(q * times.length) - 1].toFixed(1)).join("/");
+  }
+  console.log("ok  Chromium", app, "n=" + count, "p50/p95 ms",
+    "HTTP receipt", summary(receipts), "DOM echo", summary(echoes), "exact PTY bytes");
+}
+
 async function run() {
   const browser = await chromium.launch();
   try {
@@ -62,6 +111,14 @@ async function run() {
     assert.equal(page.url(), base);
     assert.equal(await page.locator(".machine").count(), 4);
     assert.equal(await page.locator(".session").count(), 7);
+    const [cached] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === "/list" &&
+        response.status() === 204),
+      tap("#refresh"),
+    ]);
+    assert.match(cached.request().headers()["x-jterm-catalog"], /^[1-9]\d*$/);
+    assert.equal(await page.locator(".session").count(), 7);
+    console.log("ok  conditional list / cached sessions kept after HTTP 204");
     await shot("02-machines");
     await tap("#search");
     await page.fill("#query", "Ember");
@@ -106,6 +163,7 @@ async function run() {
     assert.equal(await page.inputValue("#text"), oversized);
     assert.deepEqual(received("office","forge"), start);
     await page.locator("#text").fill("手机端确认");
+    assert.equal(await page.locator("#toast").isVisible(), false);
     assert.equal(await page.innerText("#byte-count"), "15 / 4000 B");
     assert.equal(await page.getAttribute("#byte-count", "data-over"), "false");
     await shot("04-keyboard");
@@ -205,6 +263,17 @@ async function run() {
     assert.equal(await page.locator("#rows").innerText(), "");
     await tap("#retry");
     await page.locator(".session").nth(6).waitFor();
+    const count = Number(process.env.JTERM_TEST_LATENCY_SAMPLES || 0);
+    if (count) {
+      await page.setViewportSize({width:393, height:852});
+      for (const [host, app] of [["lab", "Anvil"], ["office", "Forge"], ["lab", "Ember"],
+                                 ["office", "Frost"], ["office", "Aether"]]) {
+        await choose(host, app);
+        await arm();
+        await measureEcho(page, host, app.toLowerCase(), count);
+        await tap("#back");
+      }
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     console.log("ok  mobile pairing / 4 machines / keyboard / dropped acknowledgement / reload / disconnect");

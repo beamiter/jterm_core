@@ -24,6 +24,10 @@ jterm_core library gains no GTK, Tauri, browser, server or relay dependencies.
 * `screen.rs` limits work to 512 columns, 160 rows and at most 48 rows of
   recent physical history when provided by the owning backend. Concealed
   graphemes and display control characters are masked before serialization.
+  Plain ASCII rows without a cursor can be copied as a single trimmed run.
+  The adapter checks the entire row for style, color, geometry and retained
+  grapheme clusters before spending any frame budget. Other rows use the
+  full grapheme renderer.
   The change detector is a cache validator, never a secret or an input grant.
 * `gtk.rs` supplies the GTK main-context handoff for Anvil and Forge.
   The shell runtime uses a temporary observer of the published grid. Block
@@ -60,6 +64,16 @@ need `gtk.rs`. JWM consumes just the wire definitions under
 Rust 2021 and 2024 formatting. The phone UI and the HTTPS, pairing and broker
 code are in JWM's `tools/phone/terminal` directory.
 
+## Measuring frame projection
+
+Run the following command from Ember to compare both paths in one process.
+It reports median time per 96×240 frame, including the revision calculation,
+for short prompts and dense ASCII logs. It excludes networking and UI work.
+
+```bash
+cargo test --release --locked --lib compare_plain_projection -- --ignored --nocapture
+```
+
 ## Phone page and incremental frames
 
 The browser opts into row references only when the gateway advertises
@@ -69,6 +83,14 @@ metadata. Each row is either a full run array or an index into the previous
 frame. Reuse requires matching owner, view, revision and generation. A
 missing base requires a fresh read. The local and relay v1 protocols stay
 unchanged. The browser can freeze this bounded projection for local search.
+
+When the pairing response advertises `catalog`, the phone includes
+`X-JTerm-Catalog: 0` in its first `POST /list`. It sends the returned
+revision on subsequent polls in the same session. A matching revision
+returns HTTP 204 with no body. An owner change, new label, different write
+permission or a different set of panes invalidates the snapshot. The gateway
+authenticates every request and checks the live owner before every write.
+Omitting the header preserves the original full-list response.
 
 For a GUI-independent UI check with Python Playwright and Chromium, run
 `python3 ../jwm/scripts/test-remote-phone-terminal.py` from the core root.
@@ -92,6 +114,7 @@ WebKit test needs Python GObject introspection for GTK 3 and WebKit2 4.1.
 test_script=scripts/native-terminal-remote-smoke.py
 python3 "$test_script" --bin-dir "$BIN"
 python3 "$test_script" --bin-dir "$BIN" --browser
+python3 "$test_script" --bin-dir "$BIN" --browser --latency-samples 30
 python3 "$test_script" --bin-dir "$BIN" --webkit
 python3 "$test_script" --bin-dir "$BIN" --tabs
 python3 "$test_script" --bin-dir "$BIN" --backend wayland
@@ -122,3 +145,11 @@ viewport, a read-only host, a complete relay restart and revocation.
 WebKit additionally checks gateway restart with a saved browser and
 re-pairing when the permission scope changes.
 Use `--screenshots DIR` with `--browser` to save the isolated test pages.
+
+With `--latency-samples`, the touch-enabled Chromium client sends a unique
+line per sample and verifies the exact total bytes received by each PTY.
+It reports per-app p50/p95 times from the send button's click event to the
+end of the input HTTP response and to the echoed text reaching the DOM.
+Both use the browser's monotonic clock. These measurements cover the test
+relay and native applications. They exclude the handset keyboard, physical
+display, and real Wi-Fi or mobile network conditions.
