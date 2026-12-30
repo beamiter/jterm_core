@@ -37,6 +37,18 @@ class FamilyUnicode(unittest.TestCase):
                     self.assertEqual(env.get('JTERM_UNICODE_PROFILE'), 'vte' if profile == 'vte' else None)
                     self.assertEqual(Path(env['HOME']).parent, folder)
 
+    def test_wait_for_layout_before_reading_the_grid(self):
+        initial, final = os.terminal_size((80, 24)), os.terminal_size((96, 30))
+        query = Mock(return_value=b'\x1b[1;1R')
+        with (patch.dict(PANEL['startup_grid'].__globals__, query=query),
+              patch('os.get_terminal_size', side_effect=[initial, final, final, final]),
+              patch('time.sleep')):
+            self.assertEqual(PANEL['startup_grid'](), final)
+            self.assertEqual(query.call_count, 2)
+            query.return_value = b'\x1b[1;2R'
+            with self.assertRaisesRegex(RuntimeError, 'invalid startup cursor'):
+                PANEL['startup_grid']()
+
     def test_fragmented_report_and_timed_out_partial_bytes(self):
         payload = b'\r\x1b[2KABC\x1b[6n'
         with (patch('os.write', return_value=len(payload)) as write,

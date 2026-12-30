@@ -76,6 +76,23 @@ def query(text):
     return response
 
 
+def startup_grid():
+    # GTK and WebKit may attach a temporary PTY before the first layout.
+    # Cross an actual parser roundtrip before sampling the negotiated grid.
+    # A missing or malformed reply is a failure even during startup.
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        raw = query('')
+        match = CPR.fullmatch(raw)
+        if not match or int(match[2]) != 1:
+            raise RuntimeError(f'invalid startup cursor report {raw.hex()}')
+        grid = os.get_terminal_size(0)
+        time.sleep(.4)
+        if grid == os.get_terminal_size(0) and grid.columns >= MIN_COLUMNS and grid.lines:
+            return grid
+    raise TimeoutError('PTY did not settle on a usable grid')
+
+
 def witness(folder):
     # The PTY child receives identical inputs for both profiles. The collector
     # derives expected columns independently, without trusting the child.
@@ -86,11 +103,8 @@ def witness(folder):
         old = termios.tcgetattr(0)
         try:
             tty.setraw(0)
-            time.sleep(.7)
-            grid = os.get_terminal_size(0)
+            grid = startup_grid()
             data['grid'] = list(grid)
-            if grid.columns < MIN_COLUMNS or grid.lines < 1:
-                raise RuntimeError(f'need at least {MIN_COLUMNS} columns to exclude wrapping')
             for name, text, _, _ in COLUMNS:
                 raw = query(text)
                 data['rows'].append(dict(name=name, text=text, raw=raw.hex()))

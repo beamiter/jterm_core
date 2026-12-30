@@ -3534,7 +3534,10 @@ clears inherited `EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES`,
 `FROST_NATIVE_GRAPHEME_PROFILE` and `JTERM_UNICODE_PROFILE` values before
 setting `JTERM_UNICODE_PROFILE=vte` for the VTE trials.
 
-The foreground PTY child sends six identical probes in both profiles.
+The foreground PTY child first requests a cursor report on an empty
+line and waits for a stable size. Initial window layout can resize a temporary
+80 × 24 PTY. A grid change during any of the six measured probes still
+fails the trial. Both profiles receive the same six probes.
 Each starts in column one and requests a cursor report with CSI 6 n.
 The expected one-based columns for ASCII, CJK plus a combining mark,
 a ZWJ emoji, a flag, a variation selector and an overlong joined cluster
