@@ -9,13 +9,123 @@ import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from PIL import Image, ImageDraw
 
 
 probe = runpy.run_path(str(Path(__file__).with_name('native-cli-reading-smoke.py')))
+wheel = runpy.run_path(str(Path(__file__).with_name('native_wheel_trials.py')))
+
+
+class WheelTrials(unittest.TestCase):
+    def observe(self, frames, *, dispatch_ns=0, expected_error=None):
+        now = 100
+        pending = iter(frames)
+        trial = dict(trial=0, row=12)
+
+        def advance(ns):
+            nonlocal now
+            now += ns
+
+        def grab():
+            duration, offset = next(pending)
+            advance(duration)
+            if isinstance(offset, Exception):
+                raise offset
+            return 300 + offset
+
+        with (patch.object(time, 'monotonic_ns', lambda: now),
+              patch.object(time, 'sleep', lambda seconds: advance(round(seconds * 1e9)))):
+            args = (lambda: advance(dispatch_ns), grab, lambda y: y, 300, trial)
+            if expected_error:
+                with self.assertRaisesRegex((AssertionError, OSError), expected_error):
+                    wheel['observe_wheel'](*args)
+            else:
+                wheel['observe_wheel'](*args)
+        self.assertEqual(trial['dispatch_ns'], 100)
+        self.assertEqual(trial['deadline_ns'], 720_000_100)
+        return trial
+
+    def test_wheel_first_motion_must_complete_strictly_before_deadline(self):
+        good = self.observe([(719_999_999, 7), (2, 10)])
+        self.assertEqual(good['first_ms'], 719.999999)
+        self.assertEqual(good['final_px'], 7)
+        self.assertEqual(good['reads'], 1)
+        self.assertEqual(good['late_read']['dy'], 10)
+        for delay in (720_000_000, 720_000_001):
+            failed = self.observe([(delay, 7)], expected_error='no visible history movement')
+            self.assertEqual(failed['changes_ms_px'], [])
+            self.assertEqual(failed['reads'], 0)
+            self.assertIsNone(failed['last_in_time_ns'])
+            self.assertEqual(failed['last_gap_ns'], delay)
+            self.assertFalse(failed['trace'][0]['in_time'])
+            self.assertEqual(failed['late_read']['dy'], 7)
+            self.assertNotIn('first_ms', failed)
+
+    def test_wheel_late_read_cannot_rescue_an_unchanged_strip(self):
+        failed = self.observe([(1_000_000, 0), (719_000_000, 3)],
+                              expected_error='no visible history movement')
+        self.assertEqual(failed['reads'], 1)
+        self.assertEqual(failed['last_in_time_ns'], 1_000_100)
+        self.assertEqual(failed['last_read_ns'], 723_000_100)
+        self.assertEqual(failed['last_gap_ns'], 722_000_000)
+        self.assertEqual(failed['last_gap_ns'], failed['longest_gap_ns'])
+        self.assertEqual([p['dy'] for p in failed['trace']], [0, 3])
+        self.assertEqual(failed['late_read']['begin_ns'], 4_000_100)
+        self.assertEqual(failed['final_px'], 0)
+
+    def test_wheel_never_starts_a_read_at_or_after_deadline(self):
+        none = self.observe([], dispatch_ns=720_000_000, expected_error='no visible')
+        self.assertEqual(none['trace'], [])
+        self.assertIsNone(none['last_read_ns'])
+        full = self.observe([(0, 0)] * 180, expected_error='no visible')
+        self.assertEqual(full['reads'], 180)
+        self.assertEqual(full['last_read_ns'], 716_000_100)
+        self.assertEqual(full['last_gap_ns'], 4_000_000)
+        self.assertEqual(full['stopped_ns'], full['deadline_ns'])
+
+    def test_wheel_rejects_reversal_and_preserves_failed_reads(self):
+        failed = self.observe([(1, 4), (716_000_000 - 1, 2), (1, 2)], expected_error='backward')
+        self.assertEqual([px for _, px in failed['changes_ms_px']], [4, 2])
+        lost = self.observe([(2, 3), (1, OSError('closed'))], expected_error='closed')
+        self.assertEqual(lost['trace'][-1]['read_error'], 'closed')
+        self.assertEqual(lost['trace'][0]['dy'], 3)
+        self.assertEqual(lost['reads'], 1)
+
+    def test_wheel_failure_retains_prior_trials_without_aggregate(self):
+        conn = Mock()
+        screen = conn.screen.return_value
+        screen.root_depth, screen.width_in_pixels, screen.height_in_pixels = 24, 800, 600
+        screen.root.get_image.return_value.data = bytes(20 * 60 * 4)
+        xlib = SimpleNamespace(display=SimpleNamespace(Display=lambda name: conn), X=Mock())
+        modules = {'Xlib': xlib, 'Xlib.ext': SimpleNamespace(xtest=Mock())}
+        rows = [dict(id=i, x=10, y=10 * i, cell=1) for i in range(12)]
+        offsets = iter([0] + [4] * 180 + [0] * 181)
+        now = 0
+
+        def sleep(seconds):
+            nonlocal now
+            now += round(seconds * 1e9)
+
+        def decode_crop(*args):
+            return [dict(id=6, y=5 + next(offsets))]
+
+        report = {}
+        with (patch.dict(sys.modules, modules), patch.object(time, 'monotonic_ns', lambda: now),
+              patch.object(time, 'sleep', sleep), self.assertRaisesRegex(AssertionError, 'no visible')):
+            wheel['measure'](':fake', 3, lambda: rows, lambda r: r, decode_crop, report=report)
+        conn.close.assert_called_once()
+        self.assertEqual(conn.flush.call_count, 2)
+        saved = json.loads(json.dumps(report))
+        self.assertEqual(saved['requested_trials'], 3)
+        self.assertEqual([trial['trial'] for trial in saved['trials']], [0])
+        self.assertEqual(saved['trials'][0]['final_px'], 4)
+        self.assertEqual(saved['failure']['trial'], 1)
+        self.assertEqual(len(saved['failure']['trace']), 180)
+        self.assertNotIn('median_first_ms', saved)
 
 
 class ReadingTests(unittest.TestCase):

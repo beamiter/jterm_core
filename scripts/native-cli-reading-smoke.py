@@ -857,8 +857,9 @@ def run_probe(args, *, long_history=False, reader_test=None):
         sample_motion('wheel-up', lambda: xdo('mousedown', 4, 'mouseup', 4))
         if long_history and args.wheel_trials:
             from native_wheel_trials import measure
-            result['wheel_trials'] = measure(env['DISPLAY'], args.wheel_trials,
-                                              capture, decode, visible_rows)
+            result['wheel_trials'] = {}
+            measure(env['DISPLAY'], args.wheel_trials, capture, decode, visible_rows,
+                    report=result['wheel_trials'])
         assert result['wheel-up']['positions'] >= 4, 'wheel must paint intermediate pixel positions'
         if long_history:
             # This intentionally omits scrollbar and session-boundary checks on
