@@ -410,7 +410,11 @@ def run_probe(args, *, long_history=False, reader_test=None):
     interpreter.chmod(0o700)
     source = out / f'{args.provider}-fixture.py'
     source.write_text(FIXTURE)
-    fixture.write_text(f'#!/bin/sh\nexec {shlex.join([str(interpreter), str(source)])} "$@"\n')
+    # Relocated Python installations can discover their standard library
+    # relative to the original executable only. Supply the original prefix
+    # to this child alone, preserving its copied process identity.
+    fixture.write_text(f'#!/bin/sh\nexport PYTHONHOME={shlex.quote(sys.base_prefix)}\n'
+                       f'exec {shlex.join([str(interpreter), str(source)])} "$@"\n')
     fixture.chmod(0o700)
     prelude = out / 'bin/session-prelude'
     prelude.write_text(PRELUDE.replace('#!PYTHON', '#!' + sys.executable, 1))
@@ -634,7 +638,11 @@ def run_probe(args, *, long_history=False, reader_test=None):
             xdo('key', '--clearmodifiers', 'Return')
         else:
             ready = 'state.json' if args.direct else 'shell-ready'
-            wait_for(lambda: (out / ready).exists(), 'initial child readiness')
+            # Direct launches publish state.json only after writing the
+            # entire workload. Use the same bound as the raw-TTY check
+            # below, while keeping the separate shell startup bound.
+            wait_for(lambda: (out / ready).exists(), 'initial child readiness',
+                     90 if long_history and args.direct else 15)
             time.sleep(0.7)
             if args.app in ['ember', 'frost']:
                 # Startup may show the API-chat pane while the shell is ready in
