@@ -943,3 +943,30 @@ fn restored_tail_keeps_its_original_cluster_link_and_frozen_copy() {
     );
     assert_eq!(h.owners.index[0], [Owner { id: 1, span: 1..2 }]);
 }
+
+#[test]
+fn over_budget_zwj_restarts_without_retracting_or_duplicating_capture() {
+    let prefix = "👩\u{200d}".repeat(9);
+    let suffix = "💻\u{200d}🚀";
+    let text = format!("{prefix}{suffix}!");
+    for size in [text.len(), prefix.len(), 1] {
+        let mut h = Host::new(Mode::Command);
+        let mut input = RetractionInput::default();
+        let mut scope = h.owners.scope;
+        for part in text.as_bytes().chunks(size) {
+            let report = rt::feed(&mut h, part, None, &mut input, &mut scope);
+            assert_eq!(report.refused + report.unsupported, 0);
+            assert!(!report.scope_exhausted);
+        }
+        let s = &h.vt.screen;
+        assert_eq!((s.cursor_row, s.cursor_col), (0, 5));
+        assert_eq!(
+            NativeRichRow::live_cluster(&s.grid, 0, 0),
+            Some(prefix.as_str())
+        );
+        assert_eq!(NativeRichRow::live_cluster(&s.grid, 0, 2), Some(suffix));
+        let live = NativeRichRow::live(&s.grid, 0, 8).unwrap();
+        assert_eq!(live.copy_columns(0..5, text.len()).unwrap(), text);
+        assert_eq!(h.raw.bytes, text.as_bytes());
+    }
+}

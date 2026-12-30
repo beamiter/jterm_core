@@ -375,3 +375,110 @@ fn individual_and_row_text_budgets_keep_the_accepted_prefix() {
     assert_eq!(frame.cluster_text(0, 49), None);
     assert_eq!(frame.cursor().col, 52);
 }
+
+#[test]
+fn overlong_joiner_sequence_restarts_at_a_printable_head_and_preserves_rep() {
+    let prefix = "👩\u{200d}".repeat(9);
+    let input = format!("{prefix}🚒\x1b[b🙂X");
+    for cut in 0..=input.len() {
+        let mut t = terminal(2, 16);
+        t.feed(&input.as_bytes()[..cut]).unwrap();
+        t.feed(&input.as_bytes()[cut..]).unwrap();
+        assert_eq!(t.unsupported_count(), 0, "cut {cut}");
+        let f = t.frame().unwrap();
+        assert_eq!(f.cluster_text(0, 0), Some(prefix.as_str()));
+        let cells = &f.rows()[0].cells;
+        assert_eq!(cells[2].character, '🚒');
+        assert_eq!(cells[4].character, '🚒');
+        assert_eq!(cells[6].character, '🙂');
+        assert_eq!(cells[8].character, 'X');
+        assert_eq!(f.cursor().col, 9);
+    }
+}
+
+#[test]
+fn overlong_joiner_sequence_round_trips_through_wrap_selection_and_history() {
+    let text = format!("{}🚒🙂X", "👩\u{200d}".repeat(24));
+    let input = format!("{text}\r\nY\r\nZ");
+    for size in [1, 2, 3, 7, 63, 64, 65, 4096] {
+        let mut t = terminal(2, 6);
+        for chunk in input.as_bytes().chunks(size) {
+            t.feed(chunk).unwrap();
+        }
+        assert_eq!(t.unsupported_count(), 0, "chunk {size}");
+        let page = t.history_page(0, 2).unwrap();
+        assert_eq!(page.text, text, "chunk {size}");
+        assert_eq!(page.selection_text(0, 0, 1, 3).unwrap(), text);
+        for column in [0, 2, 4] {
+            assert!(page.cluster_text(0, column).unwrap().len() <= 64);
+        }
+    }
+}
+
+#[test]
+fn vte_profile_uses_scalar_widths_and_only_archives_primary_ed2() {
+    let mut t = terminal(3, 16);
+    t.feed(b"private\x1b[2J").unwrap();
+    assert_eq!(t.history_rows(), 0);
+    t.enable_vte_compatibility();
+    t.feed(b"\x1bc").unwrap();
+    let sample = "👩\u{200d}💻";
+    t.feed(sample.as_bytes()).unwrap();
+    let f = t.frame().unwrap();
+    assert_eq!(f.cluster_text(0, 0), Some("👩\u{200d}"));
+    assert_eq!(f.rows()[0].cells[2].character, '💻');
+    assert_eq!(f.cursor().col, 4);
+    t.feed(b"\x1b[2J").unwrap();
+    assert_eq!(t.history_rows(), 1);
+    assert_eq!(t.history_page(0, 1).unwrap().text, sample);
+    t.feed(b"\x1b[?1049hother\x1b[2J\x1b[?1049l").unwrap();
+    assert_eq!(t.history_rows(), 1);
+    t.feed(b"\x1b[Hsecond\x1b[3J\x1b[2J").unwrap();
+    assert_eq!(t.history_rows(), 3);
+    assert_eq!(t.history_page(2, 1).unwrap().text, "second");
+    t.feed(b"\x1b[2J\x1b[3J").unwrap();
+    assert_eq!(t.history_rows(), 0);
+    t.feed(b"\x1b[?2027h\x1b[H").unwrap();
+    t.feed(sample.as_bytes()).unwrap();
+    assert_eq!(t.frame().unwrap().cursor().col, 2);
+    t.feed(b"\x1bc").unwrap();
+    t.feed(sample.as_bytes()).unwrap();
+    assert_eq!(t.frame().unwrap().cursor().col, 4);
+    t.feed(b"\x1b[2J").unwrap();
+    assert_eq!(t.history_rows(), 1);
+}
+
+#[test]
+fn full_annotation_row_cannot_swallow_the_next_pictograph() {
+    let accents = format!("e{}", "\u{301}".repeat(31)).repeat(48);
+    let prefix = format!("{accents}x\u{301}{}", "👩\u{200d}".repeat(6));
+    assert_eq!(prefix.len(), 3069);
+    let text = format!("{prefix}🚒🙂X");
+    for chunk in [1, text.len()] {
+        let mut t = terminal(2, 120);
+        for bytes in text.as_bytes().chunks(chunk) {
+            t.feed(bytes).unwrap();
+        }
+        assert_eq!(t.unsupported_count(), 0);
+        let frame = t.frame().unwrap();
+        assert_eq!(frame.rows()[0].cells[51].character, '🚒');
+        assert_eq!(frame.rows()[0].cells[53].character, '🙂');
+        assert_eq!(frame.rows()[0].cells[55].character, 'X');
+        t.feed(b"\r\nA\r\nB").unwrap();
+        assert_eq!(t.history_page(0, 1).unwrap().text, text);
+    }
+}
+
+#[test]
+fn vte_ed2_archives_full_screen_with_partial_vertical_margins() {
+    for margins in ["1;2", "2;3"] {
+        let mut t = Terminal::new(3, 12).unwrap();
+        t.enable_vte_compatibility();
+        let text = format!("one\r\ntwo\x1b[{margins}r\x1b[2J");
+        t.feed(text.as_bytes()).unwrap();
+        assert_eq!(t.history_rows(), 3);
+        assert_eq!(t.history_page(0, 3).unwrap().text, "one\ntwo\n");
+        t.feed(b"\x1b[3J").unwrap();
+        assert_eq!(t.history_rows(), 0);
+    }
+}

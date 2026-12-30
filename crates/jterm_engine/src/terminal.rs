@@ -1054,6 +1054,7 @@ pub struct Terminal {
     inactive_saved_underline: Option<Color>,
     hyperlinks: Option<(HyperlinkPolicy, HyperlinkTable)>,
     graphemes: Option<GraphemeInput>,
+    vte_initial_history_end: Option<u64>,
     window: Option<WindowState>,
     codex_state: Option<crate::osc::CodexState>,
     remote_clipboard: Option<RemoteClipboard>,
@@ -1749,6 +1750,7 @@ impl Terminal {
             inactive_saved_underline: None,
             hyperlinks: None,
             graphemes: None,
+            vte_initial_history_end: None,
             window: None,
             codex_state: None,
             remote_clipboard: None,
@@ -1833,6 +1835,17 @@ impl Terminal {
             enabled: true,
         });
         self.graphemes.get_or_insert_with(GraphemeInput::default);
+    }
+
+    /// Select VTE-style scalar widths and primary-screen ED2 scrollback.
+    /// Call during session setup. RIS restores scalar widths, while DEC 2027
+    /// can still opt into grapheme widths. ED3 discards archived rows only.
+    /// To erase both the live screen and history, send ED2 before ED3.
+    /// History limits here still count *offscreen* rows.
+    pub fn enable_vte_compatibility(&mut self) {
+        self.vt.protocol.grapheme_cluster_mode = Some(GraphemeClusterMode::default());
+        self.set_grapheme_clustering(false);
+        self.vte_initial_history_end.get_or_insert(self.history_end);
     }
 
     /// Admit DEC private mode 2027 without changing the current or reset default.
@@ -3091,6 +3104,33 @@ impl Terminal {
             .checked_add(1)
             .expect("terminal history row identity exhausted");
     }
+    fn archive_vte_display(&mut self) {
+        let Some(initial) = self.vte_initial_history_end else {
+            return;
+        };
+        let screen = &self.vt.screen;
+        if self.history_row_limit == 0 || screen.use_alt_buffer {
+            return;
+        }
+        let grid = &screen.grid;
+        // ED2 clears the entire primary display even with partial margins.
+        let full_region = screen.scroll_region_top == 0
+            && screen.scroll_region_bottom + 1 == grid.rows()
+            && !screen.has_partial_horizontal_margins();
+        // VTE materializes the first screen lazily. Once it scrolls or is
+        // cleared, ED2 moves a full screen into the ring, including blanks.
+        let rows = if self.history_end == initial && full_region {
+            (1..grid.rows())
+                .rev()
+                .find(|&row| (0..grid.visible_cell_end(row)).any(|col| grid.cell_drawn(row, col)))
+                .unwrap_or(0)
+                + 1
+        } else {
+            grid.rows()
+        };
+        self.archive_top_rows(rows);
+    }
+
     fn archive_top_rows(&mut self, count: usize) {
         if let Ok(cache) = self.retained_layout.get_mut() {
             cache.retire_for_output();
@@ -3489,8 +3529,24 @@ impl Terminal {
             return false;
         };
         if cluster.len() > MAX_CLUSTER_BYTES {
+            // Keeping the old ZWJ as context would also swallow subsequent emoji.
+            if graphemes::can_restart_cluster(translated) {
+                return false;
+            }
             self.unsupported();
             return true;
+        }
+        // A full row's annotation budget can block even a short join.
+        // Decide before changing the provisional placement or wrap history.
+        if self
+            .vt
+            .screen
+            .grid
+            .row_annotations(anchor.row)
+            .is_some_and(|line| !line.can_store(anchor.col, cluster.len()))
+            && graphemes::can_restart_cluster(translated)
+        {
+            return false;
         }
         let mut logical_width = input
             .last_cluster
@@ -4402,6 +4458,9 @@ impl Terminal {
             self.publish_colors(ColorState::new(defaults));
         }
         self.clear_history();
+        if let Some(initial) = &mut self.vte_initial_history_end {
+            *initial = self.history_end;
+        }
         self.renew_live_source_rows();
         self.vt.sync_output.end_hosted();
         if let Some(blocks) = &mut self.command_blocks {
@@ -4650,6 +4709,7 @@ impl Terminal {
                         }
                     }
                     (None, b'J') if first == 2 => {
+                        self.archive_vte_display();
                         self.vt.screen.erase_hosted_display();
                         self.renew_active_source_rows();
                         // Erased physical rows no longer continue the previous

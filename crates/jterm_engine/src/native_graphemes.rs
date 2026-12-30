@@ -1185,7 +1185,20 @@ impl NativeGraphemeInput {
             return Admission::Scalar;
         };
         if text.len() > MAX_NATIVE_GRAPHEME_BYTES {
+            if graphemes::can_restart_cluster(translated) {
+                self.invalidate();
+                return Admission::Scalar;
+            }
             return Admission::Rejected(AdmissionError::ClusterBudget);
+        }
+        if screen
+            .grid
+            .row_annotations(anchor.row)
+            .is_some_and(|line| !line.can_store(anchor.column, text.len()))
+            && graphemes::can_restart_cluster(translated)
+        {
+            self.invalidate();
+            return Admission::Scalar;
         }
         let physical = anchor.cells.len();
         let width = if physical == 1 && graphemes::widens_cluster(text) {

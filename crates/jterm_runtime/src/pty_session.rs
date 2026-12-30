@@ -1125,8 +1125,10 @@ impl Session {
         self.terminal.engine.enable_underline_colors();
     }
 
+    /// Use the host's Unicode profile. By default this starts with DEC 2027
+    /// set. JTERM_UNICODE_PROFILE=vte requests scalar widths and ED2 history.
     pub fn enable_grapheme_clusters(&mut self) {
-        self.terminal.engine.enable_grapheme_clusters();
+        crate::terminal::configure_host_unicode(&mut self.terminal.engine);
     }
 
     pub fn enable_pixel_mouse(&mut self) {

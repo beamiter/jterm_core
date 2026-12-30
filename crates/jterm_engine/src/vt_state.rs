@@ -1830,6 +1830,86 @@ mod tests {
     };
 
     #[test]
+    fn over_budget_zwj_restarts_at_the_pictograph_across_native_feeds() {
+        use crate::native_graphemes::{FeedReport, NativeGraphemeInput};
+        use crate::native_rich_text::NativeRichRow;
+        use NativeProfile::{Ember, FrostLegacy};
+
+        type Feed = fn(
+            &mut Host,
+            &[u8],
+            Option<u64>,
+            &mut NativeGraphemeInput,
+            &mut std::num::NonZeroU64,
+        ) -> FeedReport;
+        let feeds: [(_, _, Feed); 5] = [
+            ("ember", Ember, VtState::feed_ember_graphemes),
+            ("frost", FrostLegacy, VtState::feed_frost_graphemes),
+            (
+                "growth",
+                FrostLegacy,
+                VtState::feed_frost_graphemes_in_row_growth,
+            ),
+            (
+                "reversible",
+                FrostLegacy,
+                VtState::feed_frost_graphemes_reversible_in_row,
+            ),
+            (
+                "with_wrap",
+                FrostLegacy,
+                VtState::feed_frost_graphemes_reversible_with_wrap,
+            ),
+        ];
+
+        // GB11 joins the next pictograph, but storing it with this prefix
+        // would exceed 64 bytes. Its own ZWJ extension must find a fresh anchor.
+        let prefix = "👩\u{200d}".repeat(9);
+        let suffix = "💻\u{200d}🚀";
+        assert_eq!(prefix.len(), 63);
+        for (name, profile, feed) in feeds {
+            for pad in ["", "abcd"] {
+                let text = format!("{pad}{prefix}{suffix}!");
+                let bytes = text.as_bytes();
+                for cut in 0..=bytes.len() {
+                    let mut host = Host::rich(profile, 6, true);
+                    let mut input = NativeGraphemeInput::default();
+                    let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+                    for part in [&bytes[..cut], &bytes[cut..]] {
+                        assert_eq!(
+                            feed(&mut host, part, None, &mut input, &mut scope),
+                            FeedReport::default(),
+                            "{name} {pad:?} cut {cut}"
+                        );
+                    }
+                    let s = &host.vt.screen;
+                    let (row, col) = if pad.is_empty() { (0, 2) } else { (1, 0) };
+                    assert_eq!(
+                        NativeRichRow::live_cluster(&s.grid, 0, pad.len()),
+                        Some(prefix.as_str())
+                    );
+                    assert_eq!(
+                        NativeRichRow::live_cluster(&s.grid, row, col),
+                        Some(suffix),
+                        "{name} {pad:?} cut {cut}"
+                    );
+                    assert_eq!(s.grid[row][col].character, '💻');
+                    assert!(s.grid[row][col].flags.wide());
+                    assert!(s.grid[row][col + 1].flags.wide_continuation());
+                    assert_eq!((s.cursor_row, s.cursor_col), (row, col + 3));
+                    let mut copied = String::new();
+                    for r in 0..=row {
+                        let live = NativeRichRow::live(&s.grid, r, 6).unwrap();
+                        let end = if r == row { s.cursor_col } else { 6 };
+                        copied.push_str(&live.copy_columns(0..end, bytes.len()).unwrap());
+                    }
+                    assert_eq!(copied, text, "{name} {pad:?} cut {cut}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn native_rendition_opt_in_preserves_attributes_across_scanner_boundaries() {
         let input = b"\x1b[8;53mAB\x1bP$qm\x1b\\\x1b[28mC\x1b[55mD";
         for profile in [NativeProfile::Ember, NativeProfile::FrostLegacy] {

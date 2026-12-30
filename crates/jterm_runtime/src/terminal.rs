@@ -13,6 +13,16 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
+/// The host selects this once at session setup. An escape sequence may
+/// negotiate widths but cannot opt a session into archiving cleared screens.
+pub(crate) fn configure_host_unicode(engine: &mut Terminal) {
+    if std::env::var_os("JTERM_UNICODE_PROFILE").as_deref() == Some("vte".as_ref()) {
+        engine.enable_vte_compatibility();
+    } else {
+        engine.enable_grapheme_clusters();
+    }
+}
+
 /// Input and process operations supplied by a native host.
 pub trait Pty: 'static {
     /// Finish any host-held output before encoding a user's next input.
@@ -109,7 +119,7 @@ impl<P: Pty> TerminalOutput<P> {
     ) -> Result<Self, String> {
         let mut engine = Terminal::new(usize::from(rows), usize::from(cols))?;
         engine.enable_underline_colors();
-        engine.enable_grapheme_clusters();
+        configure_host_unicode(&mut engine);
         engine.enable_hyperlinks(links);
         engine.enable_window_updates();
         engine.enable_in_band_resize();

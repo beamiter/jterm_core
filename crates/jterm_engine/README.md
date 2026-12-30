@@ -863,3 +863,28 @@ No error response should be reconstructed from rejected bytes. Ordinary
 boundaries, valid APC completion and the remaining discarded tail leave this
 flag false. A resource rejection counter alone is insufficient: cancellation
 does not increment it. Legacy parser behavior and `RejectApc` remain unchanged.
+
+## Unicode profiles and history
+
+Hosted sessions default to grapheme cells. Anvil, Forge and the Aether local
+bridge use this runtime. To request scalar widths and VTE-style clear-screen
+history, launch a **new host process** with `JTERM_UNICODE_PROFILE=vte`. Other
+values retain the default. An embedding can select the same policy with
+`Terminal::enable_vte_compatibility()` before feeding output. DEC private mode
+2027 can change widths within the session. RIS restores the selected width
+policy. Neither control changes the ED2 policy.
+
+**Clearing the screen may retain sensitive text.** In this optional profile,
+primary-screen ED2 archives the prior screen. ED3 removes existing scrollback.
+Send ED2 then ED3 to discard both in this terminal. Sending ED3 first leaves
+the old screen available to ED2. The alternate screen never contributes ED2
+history. Existing copies in immutable pages, recordings or application logs
+have their own lifetimes. The public history row limit counts saved rows,
+while VTE includes visible rows in its capacity.
+
+Ember and Frost use their own native terminal profiles. The hosted environment
+setting does not change their clearing policy. All rich grapheme paths keep
+the 64-byte cluster and 3 KiB row annotation limits. When a joined
+pictograph no longer fits, it can start a new cell. In that case a
+single long grapheme can occupy multiple cells. A zero-width extension that
+cannot fit remains unsupported. Ordinary emoji sequences still join.

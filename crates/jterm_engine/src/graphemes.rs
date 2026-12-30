@@ -3,6 +3,12 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub(crate) const MAX_CLUSTER_BYTES: usize = 64;
 
+// Only split an over-budget join at a printable base. Combining marks
+// and variation selectors must never acquire their own cells.
+pub(crate) fn can_restart_cluster(ch: char) -> bool {
+    ch.width().is_some_and(|width| width > 0) && is_emoji_pictograph(ch)
+}
+
 const PRESENTATION_CACHE_BITS: u32 = 7;
 const CACHE_SLOTS: usize = 1 << PRESENTATION_CACHE_BITS;
 const BREAK_CACHE_SLOTS: usize = 128;
