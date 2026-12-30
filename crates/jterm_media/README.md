@@ -147,8 +147,8 @@ leave a large gap even when they touch every row.
 On narrower canvases, if at most half the rows may contain pixels after
 disposal, the decoder copies contiguous runs of those rows. On denser
 canvases of either size it skips copying pixels inside a pending
-`Background` clear if its visible rectangle spans at least half the width
-and a quarter of the height. It copies the surrounding pixels into a
+`Background` clear if its visible rectangle spans at least a quarter of
+both the width and the height. It copies the surrounding pixels into a
 zeroed canvas, allowing untouched pages to remain shared. For smaller
 clears it copies the canvas and erases the covered pixels.
 
@@ -198,6 +198,12 @@ to leave a thin border. On a 4096 × 128 canvas, `wide-inset` clears a
 4064 × 120 rectangle, `wide-half-width` clears 2048 × 120 pixels and
 `wide-clipped` leaves only the first column. Each of these fixtures
 restores the cleared background before 14 temporary overlays.
+
+Use `quarter-width` for a clear spanning a quarter of the width or
+`near-half` for one column short of half the width. Both leave four
+rows at each end and support the `narrow-`, `medium-` and `wide-`
+prefixes. The `wide-below-quarter` and `wide-third-width` clips clear
+1,023 and 1,365 columns on the 4,096-pixel canvas.
 
 ```sh
 cargo run --locked --release --example gif_disposal -- encode background patches.gif

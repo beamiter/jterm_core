@@ -27,6 +27,12 @@ impl Rect {
         self.top.min(height)..(self.top + self.height).min(height)
     }
 
+    fn row_bytes(self, width: usize, y: usize) -> Range<usize> {
+        let left = self.left.min(width);
+        let right = (self.left + self.width).min(width);
+        (y * width + left) * 4..(y * width + right) * 4
+    }
+
     // Round inward, keeping any band that can have a surviving edge.
     // The last band can be shorter when the width isn't divisible by 8.
     fn clear_whole_bands(self, width: usize, occupied: &mut [u8]) {
@@ -57,14 +63,12 @@ impl Rect {
         } else {
             &[(0, 1)]
         };
-        let left = self.left.min(width);
-        let right = (self.left + self.width).min(width);
         passes
             .iter()
             .flat_map(move |&(start, step)| {
                 (self.top + start..self.top + self.height).step_by(step)
             })
-            .map(move |y| (y < height).then(|| (y * width + left) * 4..(y * width + right) * 4))
+            .map(move |y| (y < height).then(|| self.row_bytes(width, y)))
     }
 
     // The preflight admits nonempty patches at most 4096 pixels wide.
@@ -165,13 +169,11 @@ fn copy_canvas(
     // only to erase them. Test the visible extent after clipping.
     if let Some(rect) = clear.filter(|rect| {
         !sparse
-            && rect.width.min(width.saturating_sub(rect.left)) * 2 >= width
+            && rect.width.min(width.saturating_sub(rect.left)) * 4 >= width
             && rect.rows(height).len() * 4 >= height
     }) {
-        // Disposal is in canvas order. Stop at the first clipped row.
-        let rows = rect
-            .scanlines(width, height, false)
-            .map_while(std::convert::identity);
+        // Disposal only visits visible rows, always in canvas order.
+        let rows = rect.rows(height).map(|y| rect.row_bytes(width, y));
         return super::copy_around(previous, rows);
     }
     let mut pixels = copied.unwrap_or_else(|| previous.to_vec());
@@ -184,10 +186,9 @@ fn copy_canvas(
             }
         } else {
             // A partial clear must preserve both ends of each copied row.
-            let lines = rect.scanlines(width, height, false);
-            for (&used, row) in occupied[rect.rows(height)].iter().zip(lines.flatten()) {
-                if !sparse || used != 0 {
-                    pixels[row].fill(0);
+            for y in rect.rows(height) {
+                if !sparse || occupied[y] != 0 {
+                    pixels[rect.row_bytes(width, y)].fill(0);
                 }
             }
         }

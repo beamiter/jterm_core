@@ -114,7 +114,9 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
         (1, 1, 7, 7),
         (0, 5, 7, 8),
         // The dense copy strategy uses the visible rectangle. A
-        // 7 × 8 canvas requires at least 4 columns and 2 rows.
+        // 7 × 8 canvas requires at least 2 columns and 2 rows.
+        (1, 1, 1, 2),
+        (1, 1, 2, 2),
         (1, 1, 4, 2),
         (2, 1, 3, 2),
         (0, 1, 7, 2),
@@ -146,6 +148,34 @@ fn full_width_clears_survive_consecutive_previous_overlays_after_clipping() {
             ..Frame::default()
         });
         assert_pixels_match_image(7, 8, &frames);
+    }
+}
+
+#[test]
+fn dense_partial_clears_preserve_both_sides_at_the_visible_quarter_threshold() {
+    use DisposalMethod::{Background, Keep, Previous};
+
+    for w in [511u16, 512, 513, 1024, 2049, 4095, 4096] {
+        let quarter = w.div_ceil(4);
+        for (left, top, width) in [
+            (quarter, 6, quarter - 1),
+            (quarter, 6, quarter),
+            (quarter, 6, quarter + 1),
+            (w - quarter, 6, quarter + 1),
+            (w - quarter + 1, 6, quarter + 1),
+            (quarter, 7, quarter),
+        ] {
+            // Clip at the bottom and sometimes at the right edge.
+            // The two temporary overlays must see the same cleared base.
+            let patches = [
+                (0, 0, w, 8, Keep),
+                (left, top, width, 4, Background),
+                (left, 6, 1, 2, Previous),
+                (0, 0, 2, 1, Previous),
+                (w - 1, 7, 1, 1, Keep),
+            ];
+            assert_solid_patches(w, 8, patches);
+        }
     }
 }
 
