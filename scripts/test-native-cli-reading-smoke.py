@@ -104,7 +104,7 @@ class WheelTrials(unittest.TestCase):
         xlib = SimpleNamespace(display=SimpleNamespace(Display=lambda name: conn), X=Mock())
         modules = {'Xlib': xlib, 'Xlib.ext': SimpleNamespace(xtest=Mock())}
         rows = [dict(id=i, x=10, y=10 * i, cell=1) for i in range(12)]
-        offsets = iter([0] + [4] * 180 + [0] * 181)
+        offsets = iter([0] + [4] * 180 + [0] * 181 + [0, 5])
         now = 0
 
         def sleep(seconds):
@@ -126,7 +126,26 @@ class WheelTrials(unittest.TestCase):
         self.assertEqual(saved['trials'][0]['final_px'], 4)
         self.assertEqual(saved['failure']['trial'], 1)
         self.assertEqual(len(saved['failure']['trace']), 180)
+        failed = saved['failure']
+        self.assertEqual(failed['final_px'], 0)
+        self.assertNotIn('first_ms', failed)
+        self.assertEqual([(pt['end_ns'] - failed['dispatch_ns'], pt['dy'])
+                          for pt in failed['after_deadline']], [(1_200_000_000, 0), (2_000_000_000, 5)])
         self.assertNotIn('median_first_ms', saved)
+
+    def test_late_wheel_check_stops_on_change_or_read_error(self):
+        for sample in (205, OSError('closed')):
+            trial = {'dispatch_ns': 0}
+            grab = Mock(side_effect=[sample])
+            with patch.object(time, 'monotonic_ns', lambda: 2_500_000_000):
+                wheel['_check_stalled_row'](grab, lambda y: y, 200, trial)
+            grab.assert_called_once()
+            point, = trial['after_deadline']
+            self.assertEqual(point['end_ns'], 2_500_000_000)
+            if isinstance(sample, OSError):
+                self.assertEqual(point['error'], 'closed')
+            else:
+                self.assertEqual(point['dy'], 5)
 
 
 class ReadingTests(unittest.TestCase):

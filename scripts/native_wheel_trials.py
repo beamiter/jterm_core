@@ -10,6 +10,31 @@ PERIOD_NS = 4_000_000
 HORIZON_NS = 720_000_000
 
 
+class _NoMovement(AssertionError):
+    """No forward displacement was observed by the deadline."""
+
+
+def _check_stalled_row(grab, locate, anchor_y, trial):
+    """Look for delayed paint after a failed trial without sending another notch."""
+    followup = trial['after_deadline'] = []
+    for ms in (1200, 2000):
+        target = trial['dispatch_ns'] + ms * 1_000_000
+        if (delay := target - time.monotonic_ns()) > 0:
+            time.sleep(delay / 1e9)
+        point = dict(target_ms=ms, begin_ns=time.monotonic_ns())
+        followup.append(point)
+        try:
+            raw = grab()
+            point['end_ns'] = time.monotonic_ns()
+            point['dy'] = locate(raw) - anchor_y
+        except Exception as error:
+            point.setdefault('end_ns', time.monotonic_ns())
+            point['error'] = str(error)
+            break
+        if point['dy'] != 0:
+            break
+
+
 def observe_wheel(dispatch, grab, locate, anchor_y, trial):
     """Measure one notch, retaining raw timing and displacement on failure."""
     frames = []
@@ -73,7 +98,7 @@ def observe_wheel(dispatch, grab, locate, anchor_y, trial):
     if read_error is not None:
         raise read_error
     if not changes or previous <= 0:
-        raise AssertionError('wheel produced no visible history movement')
+        raise _NoMovement('wheel produced no visible history movement')
     positions = [0] + [p[1] for p in changes]
     if any(b < a - 1 for a, b in zip(positions, positions[1:])):
         raise AssertionError(f'backward wheel step (trial {trial["trial"]}, row {trial["row"]}, '
@@ -135,7 +160,13 @@ def measure(display_name, count, capture, decode, decode_crop, *, report=None):
                 xtest.fake_input(conn, X.ButtonRelease, 4)
                 conn.flush()
 
-            observe_wheel(dispatch, grab, locate, anchor['y'], trial)
+            try:
+                observe_wheel(dispatch, grab, locate, anchor['y'], trial)
+            except _NoMovement:
+                # Keep the failed trace, original exception and strict deadline.
+                if trial.get('final_px') == 0 and not trial['changes_ms_px']:
+                    _check_stalled_row(grab, locate, anchor['y'], trial)
+                raise
             samples.append(report.pop('failure'))
         report.update(median_first_ms=statistics.median(t['first_ms'] for t in samples),
                       median_first_px=statistics.median(t['first_px'] for t in samples),

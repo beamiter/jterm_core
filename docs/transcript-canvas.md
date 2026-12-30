@@ -929,6 +929,12 @@ The result includes the delay to the first changed pixel, first displacement,
 settled distance, changed positions and individual traces. A movement that
 jumps straight to the destination can have a low delay, so inspect both
 distance and elapsed time. These numbers include compositor and capture work.
+Only reads completed strictly before 720 ms count. If the sampled row stays
+at zero displacement throughout the on-time reads, the trial fails. A separate
+`after_deadline` list then records observations targeted at 1.2 and 2 seconds
+from dispatch, stopping at the first displacement or read error. No further
+notch is sent. These observations never change the failed result or contribute
+to a median. Use the actual read timestamps when interpreting a late paint.
 
 ### Finger travel on a native Wayland connection
 
