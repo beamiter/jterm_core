@@ -498,7 +498,7 @@ impl NativeGraphemeInput {
         let cells = SmallVec::from_slice(&screen.grid[row][column..column + 2]);
         let stored = screen
             .grid
-            .set_cluster_text(row, column, &extension.text)
+            .set_shared_cluster_text(row, column, &extension.text)
             .expect("preflight row annotation budget");
         self.active = Some(Anchor {
             scope,
@@ -578,13 +578,13 @@ impl NativeGraphemeInput {
         scope: NonZeroU64,
         screen: &mut ScreenState,
         mutation: &RowMutation,
-        text: &str,
+        extension: &Extension,
     ) {
         let column = mutation.printed.as_ref().expect("native wide print").start;
         let row = mutation.row;
         let stored = screen
             .grid
-            .set_cluster_text(row, column, text)
+            .set_shared_cluster_text(row, column, &extension.text)
             .expect("preflight edge annotation budget");
         self.active = Some(Anchor {
             scope,
@@ -787,7 +787,7 @@ impl NativeGraphemeInput {
         self.invalidate();
         let stored = screen
             .grid
-            .set_cluster_text(row, column, &extension.text)
+            .set_shared_cluster_text(row, column, &extension.text)
             .expect("preflight contraction annotations");
         self.active = Some(Anchor {
             scope,
@@ -970,7 +970,7 @@ impl NativeGraphemeInput {
         self.invalidate();
         let text = screen
             .grid
-            .set_cluster_text(row, column, &extension.text)
+            .set_shared_cluster_text(row, column, &extension.text)
             .expect("preflight nowrap annotations");
         self.active = Some(Anchor {
             scope,
@@ -1292,7 +1292,7 @@ impl NativeGraphemeInput {
             .then(|| screen.grid.row_annotations(anchor.row).cloned());
         let stored = screen
             .grid
-            .set_cluster_text(anchor.row, anchor.column, &extension.text)
+            .set_shared_cluster_text(anchor.row, anchor.column, &extension.text)
             .ok_or(AdmissionError::AnnotationBudget)?;
         if let Some(before) = before {
             // A virama or joiner may extend a still-narrow glyph before later
@@ -1427,6 +1427,8 @@ mod tests {
                     break;
                 }
                 let changed = input.commit_unchanged(scope(), &mut s, &plan).unwrap();
+                let annotated = s.grid.row_annotations(0).unwrap().shared_text(0).unwrap();
+                assert!(Arc::ptr_eq(&plan.text, annotated), "{name}");
                 assert_eq!(changed.printed, Some(0..width));
                 assert_eq!(s.grid[0], cells[..]);
                 assert_eq!((s.cursor_row, s.cursor_col, s.pending_wrap), cursor);

@@ -424,6 +424,19 @@ impl RowAnnotations {
             && self.cells.capacity() == self.cells.len().next_power_of_two()
     }
 
+    /// Rebuild in column order to retain exactly the capacity of an independent
+    /// text archive. Sharing the live row would also retain images and spare
+    /// slots left by edits. Only the immutable cluster bytes can be shared.
+    pub(crate) fn text_only_archive(&self) -> Self {
+        let mut archive = Self::default();
+        for entry in &self.cells {
+            if let Value::Text(text) = &entry.value {
+                archive.append_preflighted_text(usize::from(entry.column), text.clone());
+            }
+        }
+        archive
+    }
+
     pub(crate) fn has_text(&self) -> bool {
         self.text_bytes != 0
     }

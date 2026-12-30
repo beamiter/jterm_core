@@ -241,7 +241,7 @@ impl FrostEdgeGrowth<'_> {
             self.scope,
             &mut host.native_terminal().screen,
             &mutation,
-            self.extension.text(),
+            &self.extension,
         );
         host.native_effect(NativeEffect::Graphic(GraphicStep::Written {
             mutation,
@@ -1295,7 +1295,7 @@ impl VtState {
                                     scope,
                                     &mut h.native_terminal().screen,
                                     mutation,
-                                    extension.text(),
+                                    &extension,
                                 );
                                 written = Some(mutation.clone());
                             }

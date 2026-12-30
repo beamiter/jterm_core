@@ -1058,16 +1058,25 @@ impl TerminalGrid {
         self.row_annotations(row)?.text(col)
     }
 
+    #[cfg(test)]
     pub(crate) fn set_cluster_text(
         &mut self,
         row: usize,
         col: usize,
         text: &str,
     ) -> Option<Arc<str>> {
+        self.set_shared_cluster_text(row, col, &Arc::from(text))
+    }
+
+    pub(crate) fn set_shared_cluster_text(
+        &mut self,
+        row: usize,
+        col: usize,
+        text: &Arc<str>,
+    ) -> Option<Arc<str>> {
         let write = self.prepare_cluster_text_write(row, col, text.len())?;
-        let text: Arc<str> = Arc::from(text);
         self.write_cluster_text(row, col, write, text.clone().into());
-        Some(text)
+        Some(text.clone())
     }
 
     fn prepare_cluster_text_write(
@@ -3482,14 +3491,8 @@ impl TerminalGrid {
         scratch: Option<&mut Vec<u8>>,
     ) -> ScrollbackLine {
         let mut line = self.archive_frost_legacy_row_with(row, scratch);
-        if let Some(original) = self.row_annotations(row) {
-            let mut texts = RowAnnotations::default();
-            for (column, text) in original.texts() {
-                texts.set(column, Arc::from(text));
-            }
-            if texts.texts().next().is_some() {
-                line.attach_decorations(Vec::new(), Some(Arc::new(texts)));
-            }
+        if let Some(original) = self.row_annotations(row).filter(|map| map.has_text()) {
+            line.attach_decorations(Vec::new(), Some(Arc::new(original.text_only_archive())));
         }
         line
     }
@@ -9186,6 +9189,48 @@ fn annotated_encoded_archive_keeps_text_through_copy_suffix_changes() {
             archived.retained_bytes(),
             annotated_bytes + size_of::<CopySuffixLineData>()
         );
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn frost_text_archive_reuses_clusters_and_preserves_independent_retention_charge() {
+    for count in 1..=17 {
+        let mut grid = TerminalGrid::new(1, 48);
+        let mut reference = RowAnnotations::default();
+        for i in 0..count {
+            let column = i * 2;
+            // IndexMut on a whole row discards its previous annotations.
+            grid.get_mut(0, column).character = 'e';
+            grid.set_cluster_text(0, column, "e\u{301}").unwrap();
+            reference.set(column, Arc::from("e\u{301}"));
+        }
+        // Grow the source beyond the capacity a text-only archive would need.
+        for column in 35..48 {
+            grid.set_cluster_text(0, column, "x\u{308}").unwrap();
+        }
+        grid.erase_annotations(0, 35..48);
+        assert_eq!(grid.row_annotations(0).unwrap().texts().count(), count);
+        let archived = grid.archive_frost_rich_text_row_with(0, None);
+        let annotations = archived.row_annotations().unwrap();
+        assert_eq!(annotations.retained_bytes(), reference.retained_bytes());
+        assert_eq!(
+            annotations.texts().collect::<Vec<_>>(),
+            reference.texts().collect::<Vec<_>>()
+        );
+        for column in (0..count * 2).step_by(2) {
+            let original = grid
+                .row_annotations(0)
+                .unwrap()
+                .shared_text(column)
+                .unwrap();
+            assert!(Arc::ptr_eq(
+                annotations.shared_text(column).unwrap(),
+                original
+            ));
+        }
+        grid.erase_cells(0, 0..48, TerminalCell::default());
+        assert_eq!(annotations.text(0), Some("e\u{301}"));
     }
 }
 
