@@ -1,0 +1,116 @@
+#!/bin/bash
+# Reproduce the isolated optimized search control on x86-64 Linux.
+# Run from the root of jterm_core with commits d07bae0 and 3816a9e present.
+# Requires rustc (tested 1.101.0), cached memchr 2.8.3 and CPUs 1,2.
+# The shell fixture omits OS discovery and library data.
+set -eu
+repo=$(pwd)
+scratch=$(mktemp -d)
+echo "Writing results under $scratch"
+git show d07bae0:src/agent_sessions/search.rs >"$scratch/before.rs"
+git show 3816a9e:src/agent_sessions/search.rs >"$scratch/after.rs"
+cd "$scratch"
+mkdir agent_sessions
+rustc --edition=2021 -O --crate-type rlib --crate-name memchr --cfg 'feature="alloc"' --cfg 'feature="std"' --cfg 'feature="default"' "$HOME"/.cargo/registry/src/*/memchr-2.8.3/src/lib.rs -o libmemchr.rlib
+cat >wrapper.rs <<'RS'
+#![allow(dead_code,non_camel_case_types)]
+extern crate self as jterm_core;
+mod libc {
+    #[repr(C)] pub struct timespec { pub tv_sec:i64, pub tv_nsec:i64 }
+    pub const CLOCK_THREAD_CPUTIME_ID: i32 = 3;
+    unsafe extern "C" { pub fn clock_gettime(clock:i32,ts:*mut timespec) -> i32; }
+}
+pub mod review_input {pub fn contains_noncontrol_visual_spoofing(_: &str)->bool { false }}
+pub mod agent_sessions {
+use std::path::PathBuf;
+RS
+sed -n '48,98p;212,217p' $repo/src/agent_sessions.rs | sed 's/, serde::Serialize, serde::Deserialize//g' >>wrapper.rs
+cat >>wrapper.rs <<'RS'
+#[derive(Clone,Debug,PartialEq,Eq)] pub struct LiveSessionProcess {pub id:String,pub provider:SessionProvider}
+pub mod library {
+    use super::*;
+    pub fn key(p:SessionProvider, s:&str)->String { format!("{}:{}",p.label(),s) }
+    #[derive(Clone,Copy,Default)] pub struct SessionLibraryFacts<'a> { pub alias:Option<&'a str>,pub tags:&'a [String],pub archived:bool,pub pinned:bool,pub last_resumed_ms:Option<u64> }
+    #[derive(Clone,Copy,Default)] pub struct LibraryMatch<'a>(SessionLibraryFacts<'a>);
+    impl<'a> LibraryMatch<'a>{pub fn facts(&self)->SessionLibraryFacts<'a>{self.0}}
+}
+pub struct SessionLibrarySnapshot;
+impl SessionLibrarySnapshot {
+    pub fn is_empty(&self)->bool { true }
+    pub fn visit_sorted<'a,'k>(&'a self,_:impl Iterator<Item=(usize,&'k str)>,_:impl FnMut(usize,library::LibraryMatch<'a>)) {}
+}
+#[path="../VARIANT.rs"] pub mod search;
+pub use search::{SessionQuery,SessionSearchIndex};
+}
+RS
+tail -n+4 $repo/examples/session_search_baseline.rs >>wrapper.rs
+sed -E '/let finder = term.preview.get_or_init\(/,/best = preview_score\(\&self.preview, finder\);/c\                        best = field_score(\&self.preview, value, 500);' after.rs >nofinder.rs
+for v in before after nofinder; do
+ sed "s|/VARIANT.rs|/$v.rs|" wrapper.rs >$v-wrapper.rs
+ rustc --edition=2021 -O --extern memchr=libmemchr.rlib $v-wrapper.rs -o $v
+ ./$v --verify >$v-verify.txt
+ sha256sum $v-verify.txt
+ taskset -c 1 ./$v >$v.csv
+done
+
+cmp before-verify.txt after-verify.txt
+cmp before-verify.txt nofinder-verify.txt
+python3 - <<'PY'
+from pathlib import Path
+import re
+w=Path('wrapper.rs').read_text()
+inds=['before','after','nofinder']
+for k in inds:
+    data=Path(k+'.rs').read_text()
+    data=re.sub(r'impl SessionCatalog \{[\s\S]*?\n\}', '',data,count=1)
+    Path(k+'_s.rs').write_text(data)
+w=w.replace('#[path="../VARIANT.rs"] pub mod search;\npub use search::{SessionQuery,SessionSearchIndex};','\n'.join(f'#[path="../{k}_s.rs"] pub mod {k};' for k in inds)).replace('SessionQuery, SessionSearchIndex,','')
+w=w.replace('let index = SessionSearchIndex::new(&catalog());','let cat=catalog();\n'+'\n'.join(f'let {k}=agent_sessions::{k}::SessionSearchIndex::new(&cat);' for k in inds))
+w=w[:w.index('    if !verify {')]+'''
+    let cpu_orders=[[0,1,2],[2,1,0],[1,2,0],[0,2,1],[2,0,1],[1,0,2]];
+    let query=|v:usize,text:&str| match v {
+'''+'\n'.join(f'{i}=>{k}.query(black_box(&agent_sessions::{k}::SessionQuery{{text,..Default::default()}})),' for i,k in enumerate(inds))+'''
+    _=>unreachable!()
+    };
+    for (name,text) in cases {
+       let reference=query(0,text);
+       for i in 0..66 {
+         let mut timings=[0;3];
+         for v in cpu_orders[i%6] {
+            let start=cpu_ns();
+            let res=black_box(query(v,text));
+            timings[v]=cpu_ns()-start;
+            assert_eq!(res,reference);
+         }
+         if i>=6 {println!("{name},{},{},{}",timings[0],timings[1],timings[2]);}
+       }
+    }
+}
+'''
+Path('paired.rs').write_text(w)
+
+PY
+rustc -Awarnings --edition=2021 -O --extern memchr=libmemchr.rlib paired.rs -o paired
+taskset -c 2 ./paired >paired.csv
+python3 - <<'PY'
+from pathlib import Path
+import csv,statistics as s
+out=Path('.')
+full={}
+for name,*values in csv.reader(Path('paired.csv').read_text().splitlines()):
+ full.setdefault(name,[]).append(list(map(int,values)))
+if len(full)==10 and len(full['unicode'])==60:
+ lines=['Interleaved optimized search control (thread CPU, ms). Same fixture, compiler, cached memchr and shims as search-optimized.txt.', 'One process on logical CPU 2, 60 rounds per query following six warmup rounds. Six balanced execution orders, each implementation measured individually. Complete ordered results checked after every execution.', 'Raw timings fluctuate considerably on this host. Delta is the median of individual paired changes, not the ratio of separate medians.', '', 'case              before     after  nofinder  paired vs old   wins/60  paired vs nofinder   wins/60']
+ for k,pairs in full.items():
+  b,a,n=zip(*pairs)
+  med=[s.median(x)/1e6 for x in [b,a,n]]
+  def cmp(x):
+   return s.median(j/i for i,j in zip(x,a))*100-100,sum(i>j for i,j in zip(x,a))
+  old,wold=cmp(b)
+  ref,wref=cmp(n)
+  lines.append(f'{k:15s} {med[0]:8.3f} {med[1]:8.3f} {med[2]:8.3f} {old:+10.1f}% {wold:9d} {ref:+16.1f}% {wref:10d}')
+ (out/'search-paired.txt').write_text('\n'.join(lines)+'\n')
+ print(*lines,sep='\n')
+ (out/'search-paired-raw.txt').write_text('case,before_ns,after_ns,nofinder_ns\n'+Path('paired.csv').read_text())
+
+PY

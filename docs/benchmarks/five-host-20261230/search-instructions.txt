@@ -1,0 +1,14 @@
+Valgrind 3.24 Cachegrind I refs, same production sources and optimization settings as search-optimized.txt.
+One case per process. Subtract an identically built empty driver that only initializes the catalog. Includes query validation, reference search, 10 timed queries, and stdout. Guest instruction counts do not measure real machine cycles.
+Valgrind reported brk segment fallback for the initial allocation in every run. This comparison excludes the common initialization cost.
+
+case           before        after    nofinder    after vs old  after vs nofinder
+negative        264568925   192081091   264972008       -27.4%          -27.5%
+preview         126431555    96990028   126545418       -23.3%          -23.4%
+absent          269185030   104988210   269292563       -61.0%          -61.0%
+filter-first     40715781    29818122    40640404       -26.8%          -26.6%
+filter-last     144472098    29825542    40643138       -79.4%          -26.6%
+unicode         387038194   124317158   387400267       -67.9%          -67.9%
+title            46271050    46024578    46159551        -0.5%           -0.3%
+id              355437151   120482704   355569998       -66.1%          -66.1%
+compound        299494294   144893581   299662347       -51.6%          -51.6%

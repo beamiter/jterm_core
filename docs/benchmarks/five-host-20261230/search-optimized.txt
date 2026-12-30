@@ -1,0 +1,18 @@
+Synthetic session search, optimized Rust, milliseconds of thread CPU
+Same production search.rs from d07bae0 (before) or 3816a9e (after). nofinder is after with field_score(&self.preview,value,500) restored in place of Finder.
+rustc 1.101.0 -O --edition=2021. memchr 2.8.3 compiled separately with -O, std and alloc.
+Original examples/session_search_baseline.rs with a local shim for empty library, model types, clock and spoof checks. No full cargo build, GUI or user files.
+2048 cached sessions. CPU 1. Shared host. Each of 12 rounds rotates and reverses executable order. Report median of per-process medians over ten queries.
+Full ordered --verify output SHA256 for all three versions and the debug baseline: 9cdae07f9ea26aecbc2e8462e3daf153e01ae44f6df1b37048f98c1932c563a4
+
+case              before     after  nofinder   after vs old    wins vs old  wins vs nofinder
+empty              0.051    0.052    0.052      +1.8%          5/12            7/12
+title              0.751    0.625    1.922     -16.8%          5/12            9/12
+id                 6.527    3.010    6.479     -53.9%         12/12           12/12
+preview            2.040    2.737    1.776     +34.2%          7/12            8/12
+absent             4.327    2.276    3.617     -47.4%         10/12            8/12
+compound           5.049    1.955    6.012     -61.3%          9/12            9/12
+filter-last        1.921    0.329    0.493     -82.9%         12/12           11/12
+filter-first       0.521    0.371    0.671     -28.8%          8/12            8/12
+negative           4.153    3.911    6.204      -5.8%          7/12            7/12
+unicode            5.169    2.230    5.746     -56.9%         12/12           11/12

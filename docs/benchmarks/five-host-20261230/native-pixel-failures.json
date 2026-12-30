@@ -1,0 +1,30 @@
+[
+  {
+    "trial": "candidate-forge-panel/000-forge.new",
+    "status": "failed",
+    "error": "TimeoutExpired: Command '['import', '-window', 'root', 'png:-']' timed out after 5 seconds",
+    "expected_executable_sha256": "07c98fd9fa144d66110bf3615518a7626daccd452ec0ad157b9a6cc689a307b6",
+    "actual_grid": null
+  },
+  {
+    "trial": "candidate-ember-panel/000-ember.new",
+    "status": "failed",
+    "error": "TimeoutExpired: Command '['import', '-window', 'root', 'png:-']' timed out after 5 seconds",
+    "expected_executable_sha256": "785c5f842605a686812b581bd73afc8c5d198ec6612dbb35b1dae0f155f65f71",
+    "actual_grid": null
+  },
+  {
+    "trial": "panel-verified-1/000-ember.new",
+    "status": "failed",
+    "error": "TimeoutError: pixel did not change at sample 2",
+    "expected_executable_sha256": "785c5f842605a686812b581bd73afc8c5d198ec6612dbb35b1dae0f155f65f71",
+    "actual_grid": null
+  },
+  {
+    "trial": "frost-quiet-panel-6/000-frost.new",
+    "status": "failed",
+    "error": "TimeoutError: pixel did not change at sample 0",
+    "expected_executable_sha256": "e0f9e04a54c41b104717e03e14db447d89591e2f78d94b9160f5fdf59516b7c5",
+    "actual_grid": null
+  }
+]

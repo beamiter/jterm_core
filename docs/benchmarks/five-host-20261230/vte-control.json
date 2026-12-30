@@ -1,0 +1,102 @@
+{
+  "ascii-control-redraw": {
+    "unchanged": true,
+    "witness_sha256": "e60ea2b343eee00f01a0b044430da070fac2af8ac3678a4b17e7641a1240b71c",
+    "equal_to_vte": true
+  },
+  "cjk-redraw": {
+    "unchanged": true,
+    "witness_sha256": "f68d1fb5fd53a5fe044eeb6831807239284cf3794a6b35b82850c278edd2868c",
+    "equal_to_vte": true
+  },
+  "combining-redraw": {
+    "unchanged": true,
+    "witness_sha256": "240db017b9935a2432764ba265a59adb314edcc9bbc3bf890989226f5e92ddee",
+    "equal_to_vte": true
+  },
+  "mixed-scripts-redraw": {
+    "unchanged": true,
+    "witness_sha256": "ccc74df6e3fb2609003165f70ae0df292a1e28e407072c3dcacc57fc254a6f66",
+    "equal_to_vte": false
+  },
+  "emoji-zwj-redraw": {
+    "unchanged": true,
+    "witness_sha256": "6c166fd595cb993525372b68755fc799e615e2db04d119b7043c58d08fe2adf2",
+    "equal_to_vte": false
+  },
+  "emoji-variation-redraw": {
+    "unchanged": true,
+    "witness_sha256": "401c9d5ae2d99f1ed8b58275f0f04572ea5498011b7e6300c6f2c2d0e0a1593d",
+    "equal_to_vte": false
+  },
+  "regional-flags-redraw": {
+    "unchanged": true,
+    "witness_sha256": "8c814eecad643699b60b206dbfb36d272a29b02ab543c6c9f86c62dda1fa66a5",
+    "equal_to_vte": false
+  },
+  "bounded-emoji-cluster-redraw": {
+    "unchanged": true,
+    "witness_sha256": "ebf91f6ea0e1ae9ccb59feb603768b3f7ce251c9f8103e8c9d477f05965aadbe",
+    "equal_to_vte": false
+  },
+  "long-emoji-cluster-redraw": {
+    "unchanged": true,
+    "witness_sha256": "c3bf11098d45432ee87a1c516a60f9b7f8f96bf92d6f81ef4753c281e9af31d7",
+    "equal_to_vte": false
+  },
+  "retained-cjk": {
+    "unchanged": true,
+    "witness_sha256": "49fadbd88d788807f60891b70626b361c147f4394c2f84964375101aee059d20",
+    "equal_to_vte": false
+  },
+  "retained-combining": {
+    "unchanged": true,
+    "witness_sha256": "70d4d36c09c9d7c2b726b4443982a8bedb99526be16d9ca373feba7e4cac20e4",
+    "equal_to_vte": false
+  },
+  "retained-emoji-zwj": {
+    "unchanged": true,
+    "witness_sha256": "7b14ac841b96236abf2466cf196fee939072e5f1ed1a639f4d062218a3b38edf",
+    "equal_to_vte": false
+  },
+  "retained-bounded-emoji-cluster": {
+    "unchanged": true,
+    "witness_sha256": "0ea0b2f38570c3dc78dd7d22a83c18c6d4397eea7883705b383645a119d74f14",
+    "equal_to_vte": false
+  },
+  "retained-long-emoji-cluster": {
+    "unchanged": true,
+    "witness_sha256": "79fb5813b9285e0a5e0d6db9268bc242530506bfb98c37378001b48381a02a8a",
+    "equal_to_vte": false
+  },
+  "bounded-retained-unicode": {
+    "unchanged": true,
+    "witness_sha256": "0d2cd03a92bba1baa357435c6ca2efb59cece9b633f87c7067d5c88992151479",
+    "equal_to_vte": false
+  },
+  "matched-continuous-unicode": {
+    "unchanged": true,
+    "witness_sha256": "0d2cd03a92bba1baa357435c6ca2efb59cece9b633f87c7067d5c88992151479",
+    "equal_to_vte": true
+  },
+  "cursor-emoji-zwj": {
+    "unchanged": true,
+    "witness_sha256": "98c440f47bb2504ebab9f9a7c08e5c0753a3348039bd5ff37d4a40fda54a8763",
+    "equal_to_vte": false
+  },
+  "cursor-emoji-variation": {
+    "unchanged": true,
+    "witness_sha256": "b777db86ca0245048921709dda5ef57a69f53cb2d05ab85a0765341c6959649e",
+    "equal_to_vte": false
+  },
+  "cursor-bounded-emoji-cluster": {
+    "unchanged": true,
+    "witness_sha256": "fb225bd8583659c401bc349b347bcf9ad659624e73589572e24b6bc4e94cbffe",
+    "equal_to_vte": false
+  },
+  "split-utf8-wide-edge": {
+    "unchanged": true,
+    "witness_sha256": "80fd7cab1f1cc6e976708ef7d8cbb97308b1788bcb72299ddb02865e029be902",
+    "equal_to_vte": true
+  }
+}

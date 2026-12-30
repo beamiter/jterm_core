@@ -1,0 +1,15 @@
+Interleaved optimized search control (thread CPU, ms). Same fixture, compiler, cached memchr and shims as search-optimized.txt.
+One process on logical CPU 2, 60 rounds per query following six warmup rounds. Six balanced execution orders, each implementation measured individually. Complete ordered results checked after every execution.
+Raw timings fluctuate considerably on this host. Delta is the median of individual paired changes, not the ratio of separate medians.
+
+case              before     after  nofinder  paired vs old   wins/60  paired vs nofinder   wins/60
+empty              0.053    0.052    0.053       -2.4%        41             -1.1%         38
+title              1.186    1.144    1.027       -3.0%        31             +4.8%         29
+id                 7.102    2.638    5.968      -61.8%        54            -58.6%         52
+preview            2.195    1.720    2.207      -17.0%        37            -21.0%         40
+absent             3.265    1.777    3.408      -43.9%        51            -49.7%         55
+compound           4.051    2.132    4.227      -40.0%        52            -42.5%         50
+filter-last        2.303    0.820    0.945      -59.0%        53            -20.7%         46
+filter-first       1.417    0.885    1.166      -26.7%        42            -22.6%         42
+negative           4.352    3.435    4.946      -21.7%        44            -24.5%         46
+unicode            4.335    1.944    5.559      -53.5%        52            -64.7%         56

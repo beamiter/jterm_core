@@ -1,0 +1,13 @@
+[
+  {
+    "label": "frost.new",
+    "median_ms": 88.7621725,
+    "median_pty_ms": 39.6727255,
+    "p95_ms": 1063.567629,
+    "p99_ms": 1063.567629,
+    "samples": 12,
+    "sha256": "7f96d55fee1db6fdd5cbc8042ba0de853fb98704f5e836fcdcab34e2751fe166",
+    "status": "ok",
+    "trial": "000-frost.new"
+  }
+]

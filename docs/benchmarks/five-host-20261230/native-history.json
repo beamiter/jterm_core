@@ -1,0 +1,1165 @@
+{
+  "anvil-baseline-history1": {
+    "app": "anvil",
+    "binary_sha256": "09f7ef06272821ede6d6962a76aea73affd8dad62f47d1cc081492078752c398",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "new output moved the reading anchor",
+    "page_overlap_ids": [
+      756,
+      757,
+      758,
+      759
+    ],
+    "write_seconds": 25.109578214000067,
+    "flush_to_observed_edge_ms": 1462.0585459997528,
+    "anchor_frames": 0,
+    "anchor_dy": [],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "anvil-candidate-history1": {
+    "app": "anvil",
+    "binary_sha256": "63a8c927f51921791e9b4b5e9cd314a338318a01d0042e582c233bf39585b2b3",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "new output displaced the reading anchor in an intermediate frame",
+    "page_overlap_ids": [
+      756,
+      757,
+      758,
+      759
+    ],
+    "write_seconds": 29.450838379999823,
+    "flush_to_observed_edge_ms": 2195.3140700002223,
+    "anchor_frames": 23,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      42,
+      42,
+      42,
+      42,
+      42,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "anvil-refit-candidate-history2": {
+    "app": "anvil",
+    "binary_sha256": "7628758fe3493a429e66d9739883553cf01f8c30412f0658549a87efa41b2cff",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "page-up needs a complete marker in both views",
+    "page_overlap_ids": [],
+    "write_seconds": 69.28606962499998,
+    "flush_to_observed_edge_ms": 2750.9357730000374,
+    "anchor_frames": 0,
+    "anchor_dy": [],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "anvil-fixed-candidate-history3": {
+    "app": "anvil",
+    "binary_sha256": "97be9d4843c870ab089a47742978589fd14c7f5c0f41c19c64af2afd9c8b934a",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "new output displaced the reading anchor in an intermediate frame",
+    "page_overlap_ids": [
+      756,
+      757,
+      758,
+      759
+    ],
+    "write_seconds": 16.20407064600022,
+    "flush_to_observed_edge_ms": 1618.7495100002707,
+    "anchor_frames": 34,
+    "anchor_dy": [
+      42,
+      42,
+      42,
+      42,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "forge-candidate-history1": {
+    "app": "forge",
+    "binary_sha256": "07c98fd9fa144d66110bf3615518a7626daccd452ec0ad157b9a6cc689a307b6",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "new output displaced the reading anchor in an intermediate frame",
+    "page_overlap_ids": [
+      758,
+      759,
+      760,
+      761
+    ],
+    "write_seconds": 51.12029000500024,
+    "flush_to_observed_edge_ms": 7748.566215999745,
+    "anchor_frames": 9,
+    "anchor_dy": [
+      0,
+      38,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "anvil-final-candidate-history4": {
+    "app": "anvil",
+    "binary_sha256": "83e36a7f6592fa1bf0f73a28c4d77d0566255a07a1d2a7d379aaced1d1cf6034",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "backward wheel step",
+    "page_overlap_ids": [
+      756,
+      757,
+      758,
+      759
+    ],
+    "write_seconds": 25.336414488000628,
+    "flush_to_observed_edge_ms": 958.6321119995773,
+    "anchor_frames": 20,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 5,
+    "wheel_trials": null
+  },
+  "anvil-final-candidate-history5": {
+    "app": "anvil",
+    "binary_sha256": "83e36a7f6592fa1bf0f73a28c4d77d0566255a07a1d2a7d379aaced1d1cf6034",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 1808,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "backward wheel step (trial 3, row 733, ms and px [(460.568, 70), (672.905, 50)])",
+    "page_overlap_ids": [
+      756,
+      757,
+      758
+    ],
+    "write_seconds": 20.977565451999908,
+    "flush_to_observed_edge_ms": 4609.690076999868,
+    "anchor_frames": 18,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 4,
+    "wheel_trials": null
+  },
+  "forge-final-candidate-history4": {
+    "app": "forge",
+    "binary_sha256": "80f7e25d8c7874f8576bbd542d9f4eb077330bce9392d4eae6697f4fbdd8d141",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "backward wheel step (trial 0, row 745, ms and px [(67.484, 16), (81.395, 46), (104.428, 38), (120.563, 45), (128.596, 47), (153.243, 49), (165.192, 51), (175.218, 52), (196.671, 53), (249.3, 54)])",
+    "page_overlap_ids": [
+      758,
+      759,
+      760,
+      761
+    ],
+    "write_seconds": 25.264343004000693,
+    "flush_to_observed_edge_ms": 3624.702788999457,
+    "anchor_frames": 10,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 8,
+    "wheel_trials": null
+  },
+  "anvil-guard-candidate-history6": {
+    "app": "anvil",
+    "binary_sha256": "d6f871953f5dbb54810b12cf62c66b503f26f5b689775053ea1f7d84afebf324",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "pass",
+    "error": null,
+    "page_overlap_ids": [
+      756,
+      757,
+      758,
+      759
+    ],
+    "write_seconds": 16.878653669000414,
+    "flush_to_observed_edge_ms": 1101.8835549994037,
+    "anchor_frames": 7,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 9,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 742,
+        "changes_ms_px": [
+          [
+            28.87,
+            7
+          ],
+          [
+            64.471,
+            18
+          ],
+          [
+            99.03,
+            43
+          ],
+          [
+            756.005,
+            60
+          ]
+        ],
+        "first_ms": 28.87,
+        "first_px": 7,
+        "final_px": 60,
+        "sampled_positions": 5,
+        "reads": 72,
+        "median_read_ms": 2.607409
+      },
+      {
+        "trial": 1,
+        "row": 738,
+        "changes_ms_px": [
+          [
+            61.068,
+            8
+          ],
+          [
+            105.171,
+            19
+          ],
+          [
+            132.201,
+            38
+          ],
+          [
+            153.474,
+            46
+          ],
+          [
+            161.508,
+            47
+          ],
+          [
+            177.476,
+            49
+          ],
+          [
+            193.333,
+            50
+          ],
+          [
+            234.932,
+            51
+          ]
+        ],
+        "first_ms": 61.068,
+        "first_px": 8,
+        "final_px": 51,
+        "sampled_positions": 9,
+        "reads": 181,
+        "median_read_ms": 1.381512
+      }
+    ]
+  },
+  "forge-guard-candidate-history6": {
+    "app": "forge",
+    "binary_sha256": "83127daf15fbdc157f72a1c0c73e87651534a4bc901305890f8998daaa02e998",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "pass",
+    "error": null,
+    "page_overlap_ids": [
+      758,
+      759,
+      760,
+      761
+    ],
+    "write_seconds": 8.969011908000539,
+    "flush_to_observed_edge_ms": 1275.2588100001958,
+    "anchor_frames": 11,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 12,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 745,
+        "changes_ms_px": [
+          [
+            245.326,
+            59
+          ],
+          [
+            265.328,
+            70
+          ]
+        ],
+        "first_ms": 245.326,
+        "first_px": 59,
+        "final_px": 70,
+        "sampled_positions": 3,
+        "reads": 181,
+        "median_read_ms": 1.36064
+      },
+      {
+        "trial": 1,
+        "row": 741,
+        "changes_ms_px": [
+          [
+            48.71,
+            9
+          ],
+          [
+            76.713,
+            15
+          ],
+          [
+            86.667,
+            29
+          ],
+          [
+            122.619,
+            38
+          ],
+          [
+            140.933,
+            44
+          ],
+          [
+            160.616,
+            47
+          ],
+          [
+            185.844,
+            48
+          ],
+          [
+            200.659,
+            49
+          ],
+          [
+            233.34,
+            50
+          ]
+        ],
+        "first_ms": 48.71,
+        "first_px": 9,
+        "final_px": 50,
+        "sampled_positions": 10,
+        "reads": 181,
+        "median_read_ms": 0.799024
+      }
+    ]
+  },
+  "aether-candidate-history1": {
+    "app": "aether",
+    "binary_sha256": "dbb8938ea1380697042c091c9d80718fb4ef6248a48e9b023790a1687d6f9d8a",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "execute",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "timed out waiting for painted final row",
+    "page_overlap_ids": null,
+    "write_seconds": 5.0231977210005425,
+    "flush_to_observed_edge_ms": null,
+    "anchor_frames": 0,
+    "anchor_dy": [],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "aether-candidate-history2": {
+    "app": "aether",
+    "binary_sha256": "dbb8938ea1380697042c091c9d80718fb4ef6248a48e9b023790a1687d6f9d8a",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "execute",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "timed out waiting for painted final row",
+    "page_overlap_ids": null,
+    "write_seconds": 1.1693766389998927,
+    "flush_to_observed_edge_ms": null,
+    "anchor_frames": 0,
+    "anchor_dy": [],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "aether-candidate-history3": {
+    "app": "aether",
+    "binary_sha256": "dbb8938ea1380697042c091c9d80718fb4ef6248a48e9b023790a1687d6f9d8a",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "execute",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "page-up: history did not move",
+    "page_overlap_ids": null,
+    "write_seconds": 0.7087953359996391,
+    "flush_to_observed_edge_ms": 2128.1568960002915,
+    "anchor_frames": 0,
+    "anchor_dy": [],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "aether-candidate-history4": {
+    "app": "aether",
+    "binary_sha256": "dbb8938ea1380697042c091c9d80718fb4ef6248a48e9b023790a1687d6f9d8a",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "execute",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "timed out waiting for expanded original command terminal",
+    "page_overlap_ids": null,
+    "write_seconds": 1.1577241639997737,
+    "flush_to_observed_edge_ms": 1294.730568999512,
+    "anchor_frames": 0,
+    "anchor_dy": [],
+    "wheel_positions": null,
+    "wheel_trials": null
+  },
+  "aether-candidate-history5": {
+    "app": "aether",
+    "binary_sha256": "dbb8938ea1380697042c091c9d80718fb4ef6248a48e9b023790a1687d6f9d8a",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "execute",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "pass",
+    "error": null,
+    "page_overlap_ids": [
+      776
+    ],
+    "write_seconds": 1.7342615050001768,
+    "flush_to_observed_edge_ms": 2577.4499259996446,
+    "anchor_frames": 8,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 4,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 763,
+        "changes_ms_px": [
+          [
+            58.727,
+            3
+          ],
+          [
+            77.503,
+            9
+          ],
+          [
+            96.684,
+            33
+          ],
+          [
+            112.9,
+            47
+          ],
+          [
+            126.308,
+            58
+          ],
+          [
+            141.182,
+            65
+          ],
+          [
+            156.565,
+            71
+          ],
+          [
+            177.596,
+            75
+          ],
+          [
+            188.584,
+            78
+          ],
+          [
+            212.574,
+            80
+          ],
+          [
+            228.772,
+            82
+          ],
+          [
+            325.022,
+            83
+          ]
+        ],
+        "first_ms": 58.727,
+        "first_px": 3,
+        "final_px": 83,
+        "sampled_positions": 13,
+        "reads": 181,
+        "median_read_ms": 0.519192
+      },
+      {
+        "trial": 1,
+        "row": 759,
+        "changes_ms_px": [
+          [
+            40.891,
+            3
+          ],
+          [
+            52.534,
+            13
+          ],
+          [
+            68.837,
+            26
+          ],
+          [
+            86.023,
+            41
+          ],
+          [
+            107.219,
+            54
+          ],
+          [
+            132.551,
+            65
+          ],
+          [
+            148.889,
+            71
+          ],
+          [
+            165.329,
+            76
+          ],
+          [
+            186.343,
+            79
+          ],
+          [
+            204.501,
+            81
+          ],
+          [
+            227.66,
+            82
+          ],
+          [
+            253.045,
+            83
+          ]
+        ],
+        "first_ms": 40.891,
+        "first_px": 3,
+        "final_px": 83,
+        "sampled_positions": 13,
+        "reads": 181,
+        "median_read_ms": 0.495336
+      }
+    ]
+  },
+  "ember-candidate-history2": {
+    "app": "ember",
+    "binary_sha256": "785c5f842605a686812b581bd73afc8c5d198ec6612dbb35b1dae0f155f65f71",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "pass",
+    "error": null,
+    "page_overlap_ids": [
+      758,
+      759
+    ],
+    "write_seconds": 15.014185161000569,
+    "flush_to_observed_edge_ms": 3463.1923050001205,
+    "anchor_frames": 21,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 5,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 743,
+        "changes_ms_px": [
+          [
+            278.196,
+            2
+          ]
+        ],
+        "first_ms": 278.196,
+        "first_px": 2,
+        "final_px": 2,
+        "sampled_positions": 2,
+        "reads": 61,
+        "median_read_ms": 1.735487
+      },
+      {
+        "trial": 1,
+        "row": 740,
+        "changes_ms_px": [
+          [
+            75.314,
+            2
+          ],
+          [
+            173.837,
+            43
+          ],
+          [
+            284.176,
+            59
+          ],
+          [
+            388.794,
+            60
+          ]
+        ],
+        "first_ms": 75.314,
+        "first_px": 2,
+        "final_px": 60,
+        "sampled_positions": 5,
+        "reads": 181,
+        "median_read_ms": 1.444298
+      }
+    ]
+  },
+  "frost-candidate-history6": {
+    "app": "frost",
+    "binary_sha256": "e0f9e04a54c41b104717e03e14db447d89591e2f78d94b9160f5fdf59516b7c5",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": null,
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "wheel produced no visible history movement",
+    "page_overlap_ids": [
+      750,
+      751
+    ],
+    "write_seconds": 21.04253019600037,
+    "flush_to_observed_edge_ms": 3100.7761669998217,
+    "anchor_frames": 7,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 1,
+    "wheel_trials": null
+  },
+  "frost-candidate-history7": {
+    "app": "frost",
+    "binary_sha256": "e0f9e04a54c41b104717e03e14db447d89591e2f78d94b9160f5fdf59516b7c5",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": "wgpu",
+    "requested_wgpu_backend": "vulkan",
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "pass",
+    "error": null,
+    "page_overlap_ids": [
+      750,
+      751
+    ],
+    "write_seconds": 10.43215739199968,
+    "flush_to_observed_edge_ms": 2170.233910999741,
+    "anchor_frames": 10,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 7,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 731,
+        "changes_ms_px": [
+          [
+            134.497,
+            2
+          ],
+          [
+            319.246,
+            34
+          ],
+          [
+            529.278,
+            50
+          ],
+          [
+            607.178,
+            51
+          ]
+        ],
+        "first_ms": 134.497,
+        "first_px": 2,
+        "final_px": 51,
+        "sampled_positions": 5,
+        "reads": 181,
+        "median_read_ms": 1.02888
+      },
+      {
+        "trial": 1,
+        "row": 728,
+        "changes_ms_px": [
+          [
+            166.248,
+            2
+          ],
+          [
+            303.114,
+            45
+          ],
+          [
+            388.983,
+            50
+          ],
+          [
+            665.922,
+            51
+          ]
+        ],
+        "first_ms": 166.248,
+        "first_px": 2,
+        "final_px": 51,
+        "sampled_positions": 5,
+        "reads": 181,
+        "median_read_ms": 1.297134
+      }
+    ]
+  },
+  "frost-soft-candidate-history8": {
+    "app": "frost",
+    "binary_sha256": "7f96d55fee1db6fdd5cbc8042ba0de853fb98704f5e836fcdcab34e2751fe166",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": "tiny-skia",
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "wheel must paint intermediate pixel positions",
+    "page_overlap_ids": [
+      750,
+      751
+    ],
+    "write_seconds": 8.360316467999837,
+    "flush_to_observed_edge_ms": 4707.195571000739,
+    "anchor_frames": 2,
+    "anchor_dy": [
+      0,
+      0
+    ],
+    "wheel_positions": 3,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 731,
+        "changes_ms_px": [
+          [
+            70.122,
+            2
+          ],
+          [
+            132.971,
+            30
+          ],
+          [
+            198.544,
+            46
+          ],
+          [
+            284.623,
+            50
+          ],
+          [
+            451.715,
+            51
+          ]
+        ],
+        "first_ms": 70.122,
+        "first_px": 2,
+        "final_px": 51,
+        "sampled_positions": 6,
+        "reads": 178,
+        "median_read_ms": 0.7419835
+      },
+      {
+        "trial": 1,
+        "row": 728,
+        "changes_ms_px": [
+          [
+            445.965,
+            2
+          ],
+          [
+            538.163,
+            49
+          ],
+          [
+            621.007,
+            50
+          ],
+          [
+            696.699,
+            51
+          ]
+        ],
+        "first_ms": 445.965,
+        "first_px": 2,
+        "final_px": 51,
+        "sampled_positions": 5,
+        "reads": 181,
+        "median_read_ms": 0.837301
+      }
+    ]
+  },
+  "frost-soft-candidate-history9": {
+    "app": "frost",
+    "binary_sha256": "7f96d55fee1db6fdd5cbc8042ba0de853fb98704f5e836fcdcab34e2751fe166",
+    "scope": "through-wheel-up",
+    "direct": true,
+    "mode": "block",
+    "requested_backend": "tiny-skia",
+    "requested_wgpu_backend": null,
+    "generated_lines": 10000,
+    "workload": "mixed",
+    "status": "fail",
+    "error": "wheel must paint intermediate pixel positions",
+    "page_overlap_ids": [
+      750,
+      751
+    ],
+    "write_seconds": 3.4884955530005755,
+    "flush_to_observed_edge_ms": 2058.1457459993544,
+    "anchor_frames": 29,
+    "anchor_dy": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "wheel_positions": 3,
+    "wheel_trials": [
+      {
+        "trial": 0,
+        "row": 731,
+        "changes_ms_px": [
+          [
+            287.584,
+            2
+          ],
+          [
+            440.785,
+            47
+          ],
+          [
+            532.288,
+            50
+          ],
+          [
+            630.328,
+            51
+          ]
+        ],
+        "first_ms": 287.584,
+        "first_px": 2,
+        "final_px": 51,
+        "sampled_positions": 5,
+        "reads": 181,
+        "median_read_ms": 0.760456
+      },
+      {
+        "trial": 1,
+        "row": 728,
+        "changes_ms_px": [
+          [
+            214.584,
+            2
+          ],
+          [
+            319.409,
+            48
+          ],
+          [
+            486.061,
+            50
+          ]
+        ],
+        "first_ms": 214.584,
+        "first_px": 2,
+        "final_px": 50,
+        "sampled_positions": 4,
+        "reads": 173,
+        "median_read_ms": 1.251035
+      }
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "scope": "Synthetic X11 keys to foreground PTY using isolated Fcitx5 Pinyin",
+  "trials": [
+    {
+      "trial": "anvil-ready",
+      "product": "anvil-guard",
+      "sha256": "d6f871953f5dbb54810b12cf62c66b503f26f5b689775053ea1f7d84afebf324",
+      "engine": "Fcitx 5.1.12 pinyin",
+      "checks": 6,
+      "pty_hex": "78e4bda0e5a5bde4bda0e5a5bd7a",
+      "text": "x你好你好z",
+      "status": "pass"
+    },
+    {
+      "trial": "forge-ready",
+      "product": "forge-guard",
+      "sha256": "83127daf15fbdc157f72a1c0c73e87651534a4bc901305890f8998daaa02e998",
+      "engine": "Fcitx 5.1.12 pinyin",
+      "checks": 6,
+      "pty_hex": "78e4bda0e5a5bde4bda0e5a5bd7a",
+      "text": "x你好你好z",
+      "status": "pass"
+    },
+    {
+      "trial": "e2",
+      "product": "ember",
+      "sha256": "785c5f842605a686812b581bd73afc8c5d198ec6612dbb35b1dae0f155f65f71",
+      "engine": "Fcitx 5.1.12 pinyin",
+      "checks": 6,
+      "pty_hex": "78e4bda0e5a5bde4bda0e5a5bd7a",
+      "text": "x你好你好z",
+      "status": "pass"
+    },
+    {
+      "trial": "web1",
+      "product": "tauri-terminal-lab",
+      "sha256": "dbb8938ea1380697042c091c9d80718fb4ef6248a48e9b023790a1687d6f9d8a",
+      "engine": "Fcitx 5.1.12 pinyin",
+      "checks": 6,
+      "pty_hex": "78e4bda0e5a5bde4bda0e5a5bd7a",
+      "text": "x你好你好z",
+      "status": "pass"
+    },
+    {
+      "trial": "frost3",
+      "product": "frost",
+      "sha256": "e0f9e04a54c41b104717e03e14db447d89591e2f78d94b9160f5fdf59516b7c5",
+      "engine": "Fcitx 5.1.12 pinyin",
+      "checks": 6,
+      "pty_hex": "78e4bda0e5a5bde4bda0e5a5bd7a",
+      "text": "x你好你好z",
+      "status": "pass"
+    }
+  ]
+}
