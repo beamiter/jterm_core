@@ -3510,3 +3510,42 @@ the report. No rows are removed from either observation. See the
 [engine notes](../../crates/jterm_engine/README.md#unicode-profiles-and-history)
 for the implications of retaining cleared screens. This component check
 does not measure GUI glyph quality or interactive latency.
+
+## Unicode cursor reports from all five applications
+
+Run from the jterm_core root on Linux with Python 3.10+, Xvfb, xauth,
+dbus-run-session and DejaVu Sans Mono. Use the actual application binaries
+and their companion executables from the candidate builds. Use Ember's
+`native-rich-pango` and Frost's `native-grapheme-stable` default features.
+Each application and profile gets a private home, X server and D-Bus session.
+
+~~~sh
+tools=scripts/terminal-performance
+b=/path/to/target/release
+out=$(mktemp -d)
+python3 -B "$tools/family-unicode.py" --output "$out/cursors" \
+    anvil="$b/anvil" forge="$b/forge" aether="$b/tauri-terminal-lab" \
+    ember="$b/ember" frost="$b/frost"
+~~~
+
+Supply any subset of applications and a fresh output path. Both profiles run
+by default. Select one with `--profile default` or `--profile vte`. The runner
+clears inherited `EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES`,
+`FROST_NATIVE_GRAPHEME_PROFILE` and `JTERM_UNICODE_PROFILE` values before
+setting `JTERM_UNICODE_PROFILE=vte` for the VTE trials.
+
+The foreground PTY child sends six identical probes in both profiles.
+Each starts in column one and requests a cursor report with CSI 6 n.
+The expected one-based columns for ASCII, CJK plus a combining mark,
+a ZWJ emoji, a flag, a variation selector and an overlong joined cluster
+are `4 4 3 3 3 10` by default and `4 4 5 3 2 54` with VTE widths.
+The probe requires at least 55 columns to avoid right-edge wrapping.
+These checks cover cursor placement only. Rendering, copy, scrollback and
+comparison with a running libvte instance need separate tests.
+
+Read `summary.json` and each `<app>-<profile>/receipt.json` for the binary
+digest, raw response bytes in hex, expected and observed columns, errors
+and cleanup status. A failed launch, malformed reply, mismatch or incomplete
+cleanup causes a nonzero exit. Other trials still run. Inspect the sibling
+`<app>-<profile>.log` and the trial's `application.log` for startup failures.
+Run the display-free tests with `python3 -B "$tools/test_family_unicode.py"`.
