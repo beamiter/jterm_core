@@ -69,6 +69,9 @@ JSON escaping against `10e3c24`.
 [Round 31](round-31.md) compares immutable frame updates, literal query
 suffixes, temporary GIF overlays and LF or CRLF endings in chat messages
 against `4fb2c8c`.
+[Round 32](round-32.md) measures annotation reuse during scrolling,
+mixed-case file searches, partial GIF clears and repeated chat restores
+against `46ef105`.
 
 All measurements used Linux x86-64, Rust 1.101.0 and an Intel Xeon Platinum
 8573C. Paired timing runs used the same fixture and one logical CPU,
