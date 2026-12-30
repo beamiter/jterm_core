@@ -120,6 +120,24 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(raw.capture_key_ms([failed, missing]),
                          dict(count=0, p50=None, p95=None, p99=None, max=None))
 
+    def test_post_write_keys_partition_the_capture_window_by_dispatch(self):
+        frame = dict(matched=True, capture_ns=40)
+        row = dict(ok=True, write_started_ns=10, write_finished_ns=20,
+                   sent_ns=[10, 20, 21, 40, 41, 60], key_ms=[7, 999, 3, 99, 888],
+                   frame_samples=[frame, dict(matched=True, capture_ns=80)])
+        # Receipt of the key dispatched at 20 may be much later than capture.
+        self.assertEqual(raw.write_key_ms([row]), raw.quantiles_ms([7, 999]))
+        self.assertEqual(raw.capture_key_ms([row], after_write=True), raw.quantiles_ms([3, 99]))
+        self.assertEqual(raw.capture_key_ms([row]), raw.quantiles_ms([7, 999, 3, 99]))
+        # The trailing verification key is excluded even on a tied timestamp.
+        tied = dict(row, sent_ns=[40, 40], key_ms=[6])
+        skipped = [dict(row, ok=False), dict(row, frame_samples=[]),
+                   dict(row, write_finished_ns=40), {k: v for k, v in row.items()
+                                                      if k != "write_finished_ns"}]
+        self.assertEqual(raw.capture_key_ms(skipped, after_write=True), raw.quantiles_ms([]))
+        pooled = raw.capture_key_ms([row, tied, *skipped], after_write=True)
+        self.assertEqual(pooled, raw.quantiles_ms([3, 99, 6]))
+
     def test_integrated_output_starts_in_the_requested_mode_with_a_launchable_fixture(self):
         for mode in ("block", "chat", "unified"):
             out = self.out / mode

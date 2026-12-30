@@ -558,6 +558,14 @@ The final verification key, invalid receipts and rounds missing the frame
 deadline contribute no samples. Compare with `all_key_ms` to see how
 additional keys sent during pixel checking and scheduling affect the result.
 
+`post_write_key_ms` uses the same successful samples and includes only
+dispatches strictly after `write_finished_ns`. A key sent exactly when the
+writer finishes belongs to `write_key_ms`, even if the PTY reads it later.
+This separates typing during the write from typing while the terminal and
+the observer catch up. The latter window can include parsing, painting,
+readback and scheduling time. An empty interval has a count of zero and
+null latencies. Check the counts before comparing percentiles.
+
 To check input while the cost of parsing each row changes, use
 `--stream-lines 1024,65536,4096 --workload mixed --cadence-ms 25`.
 This runs three sizes in one window. A single size with `--rounds N`

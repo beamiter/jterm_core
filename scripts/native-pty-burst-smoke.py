@@ -12,6 +12,7 @@ Add --async-capture to keep typing while one worker samples the final frame.
 Compare only like sampling modes. The recorded intervals include scheduler jitter.
 The capture_key_ms summary counts successful data keys dispatched through
 completion of the first matching screenshot, including later PTY receipts.
+The post_write_key_ms subset covers keys dispatched after the writer finished.
 Use --frost-renderer tiny-skia to select the CPU backend in the isolated
 child. The default leaves backend selection to Frost.
 X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
@@ -541,16 +542,20 @@ def first_match(row):
     return next((sample for sample in row["frame_samples"] if sample["matched"]), None)
 
 
-def capture_key_ms(rows):
+def capture_key_ms(rows, *, after_write=False):
     """Pool on-time rounds by dispatch cutoff, including older frame traces."""
     def delays():
         for row in rows:
             if not row["ok"]:
                 continue
+            if after_write and "write_finished_ns" not in row:
+                continue
             match = first_match(row)
             if match is None:
                 continue
             for stamp, delay in zip(row["sent_ns"][:-1], row["key_ms"]):
+                if after_write and stamp <= row["write_finished_ns"]:
+                    continue
                 if row["write_started_ns"] <= stamp <= match["capture_ns"]:
                     yield delay
 
@@ -700,6 +705,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     row["post_capture_keys"] = (sum(t > match["capture_ns"] for t in stamps[:-1])
                                 if match else None)
     row["capture_key_ms"] = capture_key_ms([row])
+    row["post_write_key_ms"] = capture_key_ms([row], after_write=True)
     return row, offset + len(chunks)
 
 
@@ -802,6 +808,7 @@ def run(name, binary, out, args):
             summary.update(stream_lines=args.stream_lines, mode=args.mode, workload=args.workload,
                            cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows),
                            capture_key_ms=capture_key_ms(rows),
+                           post_write_key_ms=capture_key_ms(rows, after_write=True),
                            async_capture=args.async_capture,
                            x11_repeat_disabled=args.disable_x11_repeat)
             if name == "aether":
