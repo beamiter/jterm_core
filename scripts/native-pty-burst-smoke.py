@@ -8,6 +8,8 @@ Use --stream-lines 8192 --timeout 90 for a separate primary-screen test
 that types during colored output and verifies the final painted marker.
 For a changing load, try --stream-lines 1024,32768,4096 --workload mixed
 --cadence-ms 25. Each round measures keys sent while the writer was active.
+Add --async-capture to keep typing while one worker samples the final frame.
+Compare only like sampling modes. The recorded intervals include scheduler jitter.
 Use --frost-renderer tiny-skia to select the CPU backend in the isolated
 child. The default leaves backend selection to Frost.
 X11 uses Python 3.10+, Pillow, libXtst, libXi, xvfb-run, dbus-run-session,
@@ -22,6 +24,7 @@ The raw terminal program records bytes before shell or CLI line editing. Compare
 these records with a separate Codex submission test for paste interpretation.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 import ctypes as c
 import hashlib
@@ -515,11 +518,8 @@ def stream_marker(path):
     return any(b"\xff" * 32 in pixels[i:i + mask.width] for i in range(0, len(pixels), mask.width))
 
 
-def write_key_ms(rows):
-    """Nearest-rank quantiles of valid key receipts, excluding the final probe."""
-    samples = sorted(delay for row in rows if "write_finished_ns" in row
-                     for stamp, delay in zip(row["sent_ns"][:-1], row.get("key_ms", []))
-                     if row["write_started_ns"] <= stamp <= row["write_finished_ns"])
+def quantiles_ms(values):
+    samples = sorted(values)
 
     def percentile(pct):
         return samples[(len(samples) * pct - 1) // 100] if samples else None
@@ -528,7 +528,23 @@ def write_key_ms(rows):
                 p99=percentile(99), max=percentile(100))
 
 
-def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=None, cadence_ms=None):
+def write_key_ms(rows):
+    """Nearest-rank quantiles of valid key receipts, excluding the final probe."""
+    return quantiles_ms(delay for row in rows if "write_finished_ns" in row
+                        for stamp, delay in zip(row["sent_ns"][:-1], row.get("key_ms", []))
+                        if row["write_started_ns"] <= stamp <= row["write_finished_ns"])
+
+
+def sample_marker(desktop, name):
+    start = clock()
+    image = desktop.screenshot(name)
+    captured = clock()
+    matched = stream_marker(image)
+    return dict(start_ns=start, capture_ns=captured, checked_ns=clock(), matched=matched)
+
+
+def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=None,
+                 cadence_ms=None, async_capture=False):
     name = path.parent / f"stream-{number}"
     if number > 1:
         name.with_suffix(".reset").touch()
@@ -566,20 +582,44 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     deadline = clock() + timeout * 1_000_000_000
     next_key = 0
     visible = None
-    while clock() < deadline:
-        if desktop.app.poll() is not None:
-            raise RuntimeError("Frontend exited during streaming output")
-        if clock() >= next_key:
-            key("abcdefghijklmno"[len(stamps) % 15])
-            next_key = (clock() + 150_000_000 if cadence_ms is None
-                        else stamps[-1] + cadence_ms * 1_000_000)
-        if finished.exists():
-            image = desktop.screenshot(name.name)
-            sampled = clock()
-            if stream_marker(image):
-                visible = sampled
-                break
-        time.sleep(.02 if cadence_ms is None else min(.02, max(0, next_key - clock()) / 1e9))
+    samples = []
+    pending = None
+    # Only the external screenshot command and pixel check run off-thread.
+    # Xlib and keyboard state stay on this thread. Never queue a second frame
+    # behind a slow capture or catch up by injecting a burst of missed keys.
+    with (ThreadPoolExecutor(max_workers=1) if async_capture else nullcontext()) as pool:
+        while clock() < deadline:
+            if desktop.app.poll() is not None:
+                raise RuntimeError("Frontend exited during streaming output")
+            if pending is not None and pending.done():
+                sample = pending.result()
+                pending = None
+                samples.append(sample)
+                if sample["matched"]:
+                    observed_at = clock()
+                    if observed_at < deadline:
+                        visible = observed_at
+                    break
+            if clock() >= next_key:
+                key("abcdefghijklmno"[len(stamps) % 15])
+                next_key = (clock() + 150_000_000 if cadence_ms is None
+                            else stamps[-1] + cadence_ms * 1_000_000)
+            if pending is None and finished.exists():
+                if pool is not None:
+                    pending = pool.submit(sample_marker, desktop, name.name)
+                else:
+                    sample = sample_marker(desktop, name.name)
+                    samples.append(sample)
+                    if sample["matched"]:
+                        if sample["capture_ns"] < deadline:
+                            visible = sample["capture_ns"]
+                        break
+            interval = .002 if pending is not None else .02
+            time.sleep(.02 if cadence_ms is None and pool is None else
+                       min(interval, max(0, min(next_key, deadline) - clock()) / 1e9))
+        if pending is not None:
+            # Join before the distinct final probe. A late frame is diagnostic.
+            samples.append(pending.result())
 
     # The distinct final probe catches late, missing and duplicated bytes.
     key("z")
@@ -595,6 +635,9 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
                received_ns=arrivals, visible_ns=visible, ok=valid and visible is not None)
     row["wayland_acks" if board.backend == "wayland" else "x11_presses"] = len(observed)
     row.update(timing)
+    row.update(async_capture=async_capture, frame_samples=samples,
+               key_interval_ms=quantiles_ms(round((b - a) / 1e6, 3)
+                                            for a, b in zip(stamps, stamps[1:-1])))
     if valid:
         row["key_ms"] = [round((end - start) / 1e6, 3)
                          for start, end in zip(stamps[:-1], arrivals)]
@@ -610,6 +653,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
             row["total_visible_ms"] = round((visible - start) / 1e6, 3)
             row["flush_to_visible_ms"] = round((visible - end) / 1e6, 3)
     row["write_key_ms"] = write_key_ms([row])
+    row["all_key_ms"] = quantiles_ms(row.get("key_ms", []))
     return row, offset + len(chunks)
 
 
@@ -689,7 +733,8 @@ def run(name, binary, out, args):
                         if case == "stream":
                             lines = round_lines(args.stream_lines, number)
                             row, offset = stream_trial(board, desktop, path, lines, number, offset,
-                                                       args.timeout, cadence_ms=args.cadence_ms)
+                                                       args.timeout, cadence_ms=args.cadence_ms,
+                                                       async_capture=args.async_capture)
                         else:
                             row, offset = trial(board, path, case, keys, number, offset, args.timeout)
                         rows.append(row)
@@ -707,7 +752,8 @@ def run(name, binary, out, args):
                    "backend": args.backend, "pid": app.pid, "window": desktop.window}
         if args.stream_lines:
             summary.update(stream_lines=args.stream_lines, mode=args.mode, workload=args.workload,
-                           cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows))
+                           cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows),
+                           async_capture=args.async_capture)
             if name == "aether":
                 check_aether_mode(out / "pty-ready.png", args.mode)
                 for row in rows:
@@ -736,6 +782,8 @@ def main():
     parser.add_argument("--workload", choices=("rgb", "plain", "wide", "mixed"),
                         help="colored output (default), ASCII, Unicode, or alternating ASCII/Unicode")
     parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
+    parser.add_argument("--async-capture", action="store_true",
+                        help="measure final frames independently of streaming keyboard input")
     parser.add_argument("--timeout", type=int, default=12, help="seconds per PTY drain or final frame")
     parser.add_argument("--mode", default="block", choices=("block", "chat", "unified", "vte"))
     parser.add_argument("--ember-renderer", default="wgpu", choices=("wgpu", "glow"))
@@ -752,8 +800,8 @@ def main():
         parser.error("provide positive rounds and timeout")
     if args.cadence_ms is not None and args.cadence_ms < 1:
         parser.error("--cadence-ms must be positive")
-    if args.stream_lines is None and (args.workload or args.cadence_ms):
-        parser.error("--workload and --cadence-ms require --stream-lines")
+    if args.stream_lines is None and (args.workload or args.cadence_ms or args.async_capture):
+        parser.error("--workload, --cadence-ms and --async-capture require --stream-lines")
     args.workload = args.workload or "rgb"
     targets = {}
     for entry in args.frontends:

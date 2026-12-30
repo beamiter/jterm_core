@@ -58,6 +58,70 @@ class ReadingTests(unittest.TestCase):
         self.assertIsNone(delta(anchor, rows * 2))
         self.assertEqual(delta(anchor, [dict(id=745, y=444)]), -1)
 
+    def observe_drag(self, expected, *sequence):
+        now = 0
+        frames, report = [], {}
+
+        def sleep(seconds):
+            nonlocal now
+            now += round(seconds * 1e9)
+
+        def capture():
+            duration_ms, ids = sequence[min(len(frames), len(sequence) - 1)]
+            if ids is None:
+                raise OSError('display closed')
+            sleep(duration_ms / 1000)
+            frame = Image.new('L', (1, 1), len(frames))
+            frame.info['ids'] = ids
+            frames.append(frame)
+            return frame
+
+        def decode(frame):
+            return [dict(id=value) for value in frame.info['ids']]
+
+        def consecutive(ids):
+            return all(b == (a + 1) % 1024 for a, b in zip(ids, ids[1:]))
+
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.object(time, 'monotonic_ns', lambda: now), patch.object(time, 'sleep', sleep):
+            path = Path(directory) / 'late.png'
+            original = probe['observe_latest_drag'](capture, decode, consecutive, expected, report, path)
+            self.assertIs(original, frames[0])
+            self.assertEqual(report['samples'][0]['start_ms'], 400)
+            if path.exists():
+                with Image.open(path) as image:
+                    self.assertEqual(image.getpixel((0, 0)), len(frames) - 1)
+            self.assertEqual(path.exists(), report['late_observed_ms'] is not None)
+        return report
+
+    def test_drag_at_edge_takes_only_the_original_sample(self):
+        for expected in (243, 0, 17):
+            ids = [(expected - n) % 1024 for n in (3, 2, 1, 0)]
+            report = self.observe_drag(expected, (3, ids))
+            self.assertTrue(report['matched_at_check'])
+            self.assertEqual(len(report['samples']), 1)
+            self.assertIsNone(report['late_observed_ms'])
+
+    def test_late_drag_frame_cannot_replace_the_failed_check(self):
+        report = self.observe_drag(243, (3, [177, 178, 179, 180]), (3, [242, 243]),
+                                   (3, [239, 240, 242, 243]), (3, [240, 241, 242, 243]))
+        self.assertFalse(report['matched_at_check'])
+        self.assertEqual(report['samples'][0]['last_id'], 180)
+        self.assertEqual([s['valid'] for s in report['samples']], [True, False, False, True])
+        self.assertEqual(report['late_observed_ms'], 553)
+        self.assertEqual(report['late_over_check_ms'], 153)
+
+    def test_drag_trace_skips_missed_slots_and_stops_at_its_horizon(self):
+        report = self.observe_drag(0, (112, []))
+        self.assertFalse(report['matched_at_check'])
+        self.assertEqual([s['start_ms'] for s in report['samples']], [400, 550, 700, 850, 1000, 1150])
+        self.assertIsNone(report['late_observed_ms'])
+        overrun = self.observe_drag(0, (3, []), (751, [1021, 1022, 1023, 0]))
+        self.assertIsNone(overrun['late_observed_ms'])
+        failed = self.observe_drag(0, (3, []), (3, None))
+        self.assertEqual(failed['diagnostic_error'], 'display closed')
+        self.assertFalse(failed['matched_at_check'])
+
     def test_prompt_and_fixture_state_are_independent_of_the_calling_shell(self):
         inherited = dict(PATH='/bin:/fixture', LD_LIBRARY_PATH='/libs', VK_DRIVER_FILES='/vk.json',
                          NO_COLOR='1', CONDA_DEFAULT_ENV='base', PS1='custom', TERM='dumb',

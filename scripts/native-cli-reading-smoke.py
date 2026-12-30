@@ -241,6 +241,56 @@ def anchor_displacement(anchor, visible):
     return points[0] - anchor['y'] if len(points) == 1 else None
 
 
+def observe_latest_drag(capture, decode, consecutive, expected, report, late_path):
+    """Return only the original 400 ms frame, even if later pixels reach the edge."""
+    released = time.monotonic_ns()
+    check_ms, horizon_ms, period_ms = 400, 1200, 50
+    time.sleep(check_ms / 1000)
+    started = time.monotonic_ns()
+    original = capture()
+    ended = time.monotonic_ns()
+    samples = []
+    report.update(mouseup_return_ns=released, check_ms=check_ms, horizon_ms=horizon_ms, period_ms=period_ms,
+                  expected_last_id=expected, samples=samples,
+                  late_observed_ms=None, late_over_check_ms=None)
+
+    def record(frame, begin, end):
+        ids = [row['id'] for row in decode(frame)]
+        valid = len(ids) >= 4 and consecutive(ids)
+        match = valid and ids[-1] == expected
+        samples.append(dict(start_ms=(begin - released) / 1e6, end_ms=(end - released) / 1e6,
+                            rows=len(ids), last_id=ids[-1] if ids else None,
+                            valid=valid, matched=match))
+        return match
+
+    # The PNG encoder can obscure the whole delay. Sample in memory before
+    # saving either frame. Missed slots are skipped and no input is retried.
+    try:
+        report['matched_at_check'] = record(original, started, ended)
+        if report['matched_at_check']:
+            return original
+        deadline = released + horizon_ms * 1_000_000
+        for ms in range(check_ms + period_ms, horizon_ms, period_ms):
+            delay = released + ms * 1_000_000 - time.monotonic_ns()
+            if delay < 0:
+                continue
+            time.sleep(delay / 1e9)
+            begin = time.monotonic_ns()
+            if begin >= deadline:
+                break
+            frame = capture()
+            end = time.monotonic_ns()
+            if record(frame, begin, end) and end <= deadline:
+                report['late_observed_ms'] = (end - released) / 1e6
+                report['late_over_check_ms'] = (end - released - check_ms * 1_000_000) / 1e6
+                frame.save(late_path)
+                break
+    except Exception as error:
+        # Diagnostics may never replace the original frame or its failure.
+        report['diagnostic_error'] = str(error)
+    return original
+
+
 def painted_edge(frame, rows, expected):
     """Distinguish the final bar from earlier rows with the same 10-bit ID."""
     if not rows or rows[-1]['id'] != expected % 1024:
@@ -599,7 +649,7 @@ def run_probe(args, *, long_history=False, reader_test=None):
                 f'wheel moved backwards across a row boundary: {trajectory}')
         return before, after
 
-    def drag_scrollbar(name, target_y):
+    def drag_scrollbar(name, target_y, *, expected_last_id=None):
         frame = capture()
         before = rows(name + '-before', frame)
         x, y = scrollbar_thumb(frame, before, args.app)
@@ -611,10 +661,15 @@ def run_probe(args, *, long_history=False, reader_test=None):
         for i in range(1, 9):
             xdo('mousemove', x, round(y + (target_y - y) * i / 8))
             time.sleep(0.015)
-        xdo('mouseup', 1)
-        time.sleep(0.4)
-        after = rows(name + '-after')
         result[name] = {'grab': [x, y], 'target_y': target_y}
+        xdo('mouseup', 1)
+        if expected_last_id is None:
+            time.sleep(0.4)
+            after = rows(name + '-after')
+        else:
+            frame = observe_latest_drag(capture, decode, consecutive, expected_last_id,
+                                        result[name], out / (name + '-late.png'))
+            after = rows(name + '-after', frame)
         return before, after
 
     reap = None
@@ -766,9 +821,11 @@ def run_probe(args, *, long_history=False, reader_test=None):
         assert result['page_overlap_ids'], 'page-up needs a complete marker in both views'
         read_anchor = after
         anchor = read_anchor[len(read_anchor) // 2]
+        append_count = 24
+        total_lines = initial_lines + append_count
         with (out / 'control').open('w') as control:
-            control.write('append 24\n')
-        wait_for(lambda: json.loads((out / 'state.json').read_text())['rows'] == initial_lines + 24, 'streamed output')
+            control.write(f'append {append_count}\n')
+        wait_for(lambda: json.loads((out / 'state.json').read_text())['rows'] == total_lines, 'streamed output')
         trace = []
         if long_history and getattr(args, 'trace_anchor', False):
             # Settled frames alone miss a transient change of fallback font
@@ -817,12 +874,13 @@ def run_probe(args, *, long_history=False, reader_test=None):
         assert after[0]['id'] < before[0]['id'], 'dragging scrollbar upward moved history'
         # Drag through the end of the fixed 760px window. The dock can be
         # absent on a direct launch, leaving a taller rail than the last glyph.
-        _, latest = drag_scrollbar('drag-latest', 758)
-        assert latest[-1]['id'] == (initial_lines + 23) % 1024, 'dragging scrollbar to bottom reveals latest output'
+        latest_id = (total_lines - 1) % 1024
+        _, latest = drag_scrollbar('drag-latest', 758, expected_last_id=latest_id)
+        assert latest[-1]['id'] == latest_id, 'dragging scrollbar to bottom reveals latest output'
         if args.session_scope:
             _, first = drag_scrollbar('drag-session-start', 70)
             assert first[0]['id'] == 0, 'scrollbar top must be the active CLI session start'
-            assert all(row['id'] < 244 for row in first), 'old shell history leaked into session canvas'
+            assert all(row['id'] < total_lines for row in first), 'old shell history leaked into session canvas'
             # At the current session's upper bound, a page and wheel must
             # remain on that same first row rather than reach shell history.
             xdo('key', '--clearmodifiers', 'Prior')
@@ -831,8 +889,8 @@ def run_probe(args, *, long_history=False, reader_test=None):
             time.sleep(.5)
             at_top = rows('session-start-after-page-wheel')
             assert at_top[0]['id'] == 0, 'page/wheel and scrollbar disagree on session boundary'
-            _, bottom = drag_scrollbar('return-session-latest', 758)
-            assert bottom[-1]['id'] == (initial_lines + 23) % 1024, 'drag from session start must restore latest row'
+            _, bottom = drag_scrollbar('return-session-latest', 758, expected_last_id=latest_id)
+            assert bottom[-1]['id'] == latest_id, 'drag from session start must restore latest row'
         received = (out / 'received.bin').read_bytes() if (out / 'received.bin').exists() else b''
         result['received_hex'] = received.hex()
         assert b'\x1b[5' not in received and b'\x1b[6' not in received, 'local paging leaked into CLI input'

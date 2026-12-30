@@ -61,6 +61,7 @@ class StreamingTests(unittest.TestCase):
             (["--job-control", "--stream-lines", "2"], "not allowed"),
             (["--job-control", "--cadence-ms", "1"], "require --stream-lines"),
             (["--cadence-ms", "25"], "require --stream-lines"),
+            (["--async-capture"], "require --stream-lines"),
         ]
         for options, message in cases:
             argv = ["smoke", "--output", str(self.out), *options, "bad"]
@@ -181,7 +182,7 @@ class StreamingTests(unittest.TestCase):
                 child.terminate()
 
     def stream(self, backend="x11", *, native=True, change=bytes, marker=True, early=False,
-               cadence_ms=None):
+               cadence_ms=None, capture_ms=None):
         path = self.out / "rx.jsonl"
         path.write_text('[0, "71"]\n')
         (self.out / "stream-2.started").touch()
@@ -221,11 +222,48 @@ class StreamingTests(unittest.TestCase):
 
         board = SimpleNamespace(backend=backend, inject=inject)
         desktop = SimpleNamespace(app=SimpleNamespace(poll=lambda: None), screenshot=screenshot)
-        with mock.patch.object(raw, "clock", lambda: now), mock.patch.object(raw.time, "sleep", sleep):
-            row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2, cadence_ms=cadence_ms)
+        def submit(func, *args):
+            started = now
+            due = now + capture_ms * 1_000_000
+            def result():
+                sleep(max(0, due - now) / 1e9)
+                sample = func(*args)
+                sample["start_ns"] = started
+                return sample
+            return SimpleNamespace(done=lambda: now >= due, result=result)
+
+        with (mock.patch.object(raw, "clock", lambda: now), mock.patch.object(raw.time, "sleep", sleep),
+              mock.patch.object(raw, "ThreadPoolExecutor") as executor):
+            executor.return_value.__enter__.return_value.submit.side_effect = submit
+            row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2, cadence_ms=cadence_ms,
+                                        async_capture=capture_ms is not None)
+            if capture_ms is not None:
+                executor.assert_called_once_with(max_workers=1)
+                self.assertEqual(len(row["frame_samples"]),
+                                 executor.return_value.__enter__.return_value.submit.call_count)
         self.assertTrue((self.out / "stream-2.reset").exists())
         self.assertEqual(end, 2)
         return row
+
+    def test_async_capture_preserves_typing_across_slow_frames(self):
+        row = self.stream(cadence_ms=25, capture_ms=150)
+        self.assertTrue(row["ok"])
+        self.assertEqual([s["matched"] for s in row["frame_samples"]], [False, True])
+        self.assertEqual(row["key_interval_ms"]["max"], 25)
+        self.assertEqual(row["all_key_ms"]["count"], row["physical_presses"] - 1)
+        self.assertGreater(row["all_key_ms"]["count"], row["keys_during_write"])
+        self.assertLessEqual(row["sent_ns"][-2], row["visible_ns"])
+        self.assertLessEqual(row["visible_ns"], row["sent_ns"][-1])
+
+    def test_late_async_match_and_invalid_keys_do_not_pass(self):
+        row = self.stream(cadence_ms=25, capture_ms=1800)
+        self.assertTrue(row["frame_samples"][-1]["matched"])
+        self.assertFalse(row["ok"])
+        self.assertIsNone(row["visible_ns"])
+        row = self.stream(cadence_ms=25, native=False, capture_ms=300)
+        self.assertFalse(row["ok"])
+        self.assertEqual(row["all_key_ms"]["count"], 0)
+        self.assertIsNone(row["all_key_ms"]["p95"])
 
     def test_custom_key_interval_and_during_write_samples(self):
         row = self.stream(cadence_ms=23)
