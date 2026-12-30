@@ -2128,6 +2128,9 @@ impl<P: Pty> TerminalPane<P> {
         }
         self.present_offset(history.is_some());
         self.sync_scrollback(total, history_top, frame.rows().len());
+        let small_shift = history
+            .as_ref()
+            .is_some_and(|page| self.view.shifting_fitted_rows(page));
         self.view
             .present(&frame, live_margin_gaps, history.as_ref(), colors.as_ref());
         if history
@@ -2142,7 +2145,8 @@ impl<P: Pty> TerminalPane<P> {
             text.line_yrange(&text.buffer().end_iter());
             text.queue_draw();
         }
-        self.view.schedule_row_fit(self.align_overlay_rows);
+        self.view
+            .schedule_row_fit(self.align_overlay_rows, small_shift);
         self.painted_history
             .set(history.as_ref().map(|history| history.window));
         self.inline_images.borrow_mut().present(

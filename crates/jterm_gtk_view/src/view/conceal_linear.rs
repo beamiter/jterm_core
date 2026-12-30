@@ -24,6 +24,13 @@ impl Gate {
         (!self.invalid.get() && before == self.counts[6].get()).then_some(before)
     }
 
+    // Compare all native emissions since the last history publication. The
+    // host may customize new tags during registration, so this cannot grant
+    // authority for the private-buffer concealment shortcut.
+    pub(super) fn history_epoch(&self) -> Option<[u64; 6]> {
+        (!self.active.get() && !self.invalid.get() && self.balanced()).then(|| self.observed())
+    }
+
     pub(super) fn current(&self) -> bool {
         !self.active.get()
             && !self.invalid.get()
