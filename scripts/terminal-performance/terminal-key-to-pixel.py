@@ -32,7 +32,9 @@ def clock_identity():
 
 
 def await_geometry_ready(directory):
-    deadline = time.monotonic() + 20
+    # Match the cold-start allowance of family-pixels. This wait precedes
+    # the first key and has no effect on the per-transition deadline.
+    deadline = time.monotonic() + 90
     previous = None
     while not (directory / 'pixel-begin').exists():
         if time.monotonic() >= deadline:
@@ -150,7 +152,8 @@ def initial_coordinate(directory, samples, stage_timing=False):
                 expected['clock_identity'] = clock_identity()
             if state != expected:
                 raise ValueError(f'witness settings disagree with the observer: {state}')
-            data = subprocess.check_output(['import', '-window', 'root', 'png:-'], timeout=5)
+            data = subprocess.check_output(['import', '-window', 'root', 'png:-'],
+                                           timeout=max(.1, deadline - time.monotonic()))
             with Image.open(BytesIO(data)) as frame:
                 screenshot = frame.convert('RGB')
             matches = [(x, y) for y in range(0, screenshot.height, 4) for x in range(0, screenshot.width, 4)

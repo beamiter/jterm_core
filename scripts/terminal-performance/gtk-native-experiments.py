@@ -115,8 +115,10 @@ def calibrate(window, geometry_file, deadline, split, *, wait_for_pty=False):
             if wait_for_pty and (abs(dx) > 2 or abs(dy) > 1):
                 # Don't apply a large correction twice while the host is
                 # still delivering its previous SIGWINCH to the PTY.
-                until = min(deadline, time.monotonic() + 2)
-                while (time.monotonic() < until
+                # A cold WebKit process can acknowledge the first resize
+                # several seconds later. Repeating a full correction against
+                # the old PTY size overshoots and can oscillate indefinitely.
+                while (time.monotonic() < deadline
                        and json.loads(geometry_file.read_text()) == [columns, rows]):
                     time.sleep(.05)
         time.sleep(.15)

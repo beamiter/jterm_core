@@ -111,7 +111,7 @@ def trial(label, binary, folder, count):
         proc = subprocess.Popen(command, env=env, cwd=env['HOME'], stdout=log,
                                 stderr=log, start_new_session=True)
         try:
-            deadline = time.monotonic() + 24
+            deadline = time.monotonic() + 90
             window = NATIVE['native_window'](proc.pid, deadline)
             geometry, adjustments = NATIVE['calibrate'](window, folder / 'pixel-grid', deadline,
                                                         False, wait_for_pty=True)
@@ -194,7 +194,7 @@ def main():
     for name, label, _ in plan:
         print(name, flush=True)
         with (folder / (name + '.log')).open('x') as log:
-            result = subprocess.run(['xvfb-run', '-a', '-s', '-screen 0 2560x1600x24',
+            result = subprocess.run(['xvfb-run', '-a', '-s', '-noreset -screen 0 2560x1600x24',
                 'dbus-run-session', '--', sys.executable, str(Path(__file__).resolve()),
                 '--single', '--samples', str(args.samples), '--output', str(folder / name),
                 f'{label}={paths[label]}'], stdout=log, stderr=log)

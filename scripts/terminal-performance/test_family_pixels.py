@@ -5,6 +5,7 @@ import json
 import runpy
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).parent
 panel = runpy.run_path(str(HERE / 'family-pixels.py'))
@@ -19,6 +20,28 @@ class FamilyPanel(unittest.TestCase):
         for a, b in zip(trials[::2], trials[1::2]):
             self.assertEqual(a, b[::-1])
             self.assertCountEqual(a, names)
+
+    def test_slow_resize_ack_does_not_repeat_the_full_adjustment(self):
+        native = panel['NATIVE']
+        now = 0.0
+        with tempfile.TemporaryDirectory() as tmp:
+            grid = Path(tmp) / 'pixel-grid'
+            grid.write_text('[80, 30]')
+
+            def advance(seconds):
+                nonlocal now
+                now += seconds
+                if now >= 3:
+                    grid.write_text('[120, 40]')
+
+            with (patch.object(native['time'], 'monotonic', side_effect=lambda: now),
+                  patch.object(native['time'], 'sleep', side_effect=advance),
+                  patch.object(native['subprocess'], 'check_output',
+                               return_value='WIDTH=1024\nHEIGHT=720\n'),
+                  patch.object(native['subprocess'], 'run') as resize):
+                _, adjustments = native['calibrate']('1', grid, 5, False, wait_for_pty=True)
+                resize.assert_called_once()
+                self.assertEqual(len(adjustments), 1)
 
     def test_rejects_invalid_labels(self):
         for label in ['anvil/../../x', '..', 'other', 'frost.', 'ember..base']:
