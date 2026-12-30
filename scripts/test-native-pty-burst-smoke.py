@@ -130,7 +130,7 @@ class StreamingTests(unittest.TestCase):
         self.assertEqual(raw.capture_key_ms([row], after_write=True), raw.quantiles_ms([3, 99]))
         self.assertEqual(raw.capture_key_ms([row]), raw.quantiles_ms([7, 999, 3, 99]))
         # The trailing verification key is excluded even on a tied timestamp.
-        tied = dict(row, sent_ns=[40, 40], key_ms=[6])
+        tied = dict(row, sent_ns=[40, 40], key_ms=[6, 1234])
         skipped = [dict(row, ok=False), dict(row, frame_samples=[]),
                    dict(row, write_finished_ns=40), {k: v for k, v in row.items()
                                                       if k != "write_finished_ns"}]
