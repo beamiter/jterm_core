@@ -4955,11 +4955,45 @@ fn retained_scroll_rows(
     after: &CellFrame,
     before_gaps: u128,
     after_gaps: u128,
-    repaint_count: usize,
+    repaint: &[usize],
 ) -> Option<Vec<(usize, usize)>> {
+    let repaint_count = repaint.len();
     if repaint_count < 2 || std::ptr::eq(before.rows(), after.rows()) {
         return None;
     }
+    // A profitable scroll must retain at least one of the distinct dirty
+    // targets. With fewer than k unmatched rows on each side, ordered
+    // matches can move by at most k-1 positions. Most sparse edits create
+    // new cells, so reject them before allocating or sorting a row index.
+    // For larger redraws the ordered scan below is cheaper than k² probes.
+    if repaint_count <= 8 {
+        let old_cursor = before.cursor().paint_position().0;
+        let new_cursor = after.cursor().paint_position().0;
+        let possible = repaint.iter().any(|&target| {
+            if target == new_cursor {
+                return false;
+            }
+            let start = target.saturating_sub(repaint_count - 1);
+            let end = (target + repaint_count).min(before.rows().len());
+            (start..end).any(|source| {
+                source != old_cursor
+                    && Arc::ptr_eq(&before.rows()[source].cells, &after.rows()[target].cells)
+            })
+        });
+        if !possible {
+            return None;
+        }
+    }
+    ordered_scroll_rows(before, after, before_gaps, after_gaps, repaint_count)
+}
+
+fn ordered_scroll_rows(
+    before: &CellFrame,
+    after: &CellFrame,
+    before_gaps: u128,
+    after_gaps: u128,
+    repaint_count: usize,
+) -> Option<Vec<(usize, usize)>> {
     let old_cursor = before.cursor().paint_position().0;
     let new_cursor = after.cursor().paint_position().0;
     let old_rows = before.rows();
@@ -5022,6 +5056,48 @@ fn retained_scroll_rows(
 
 #[cfg(test)]
 #[test]
+fn sparse_scroll_filter_preserves_ordered_matches() {
+    use jterm_engine::terminal::Terminal;
+
+    let mut kept = 0;
+    let mut rejected = 0;
+    for cursor in [1, 4, 12] {
+        for height in 2..=8 {
+            for command in ['S', 'T'] {
+                for shift in 1..=height {
+                    let mut terminal = Terminal::new(12, 12).unwrap();
+                    for row in 1..=12 {
+                        terminal
+                            .feed(format!("\x1b[{row};1Hrow {row}").as_bytes())
+                            .unwrap();
+                    }
+                    terminal
+                        .feed(format!("\x1b[3;{}r\x1b[{cursor};1H", 2 + height).as_bytes())
+                        .unwrap();
+                    let before = terminal.frame().unwrap();
+                    terminal
+                        .feed(format!("\x1b[{shift}{command}").as_bytes())
+                        .unwrap();
+                    let after = terminal.frame().unwrap();
+                    let repaint = live_updates(&before, &after, 0).unwrap();
+                    assert!((2..=8).contains(&repaint.len()));
+                    let expected = ordered_scroll_rows(&before, &after, 0, 0, repaint.len());
+                    let actual = retained_scroll_rows(&before, &after, 0, 0, &repaint);
+                    assert_eq!(actual, expected, "{cursor} {height} {command} {shift}");
+                    if actual.is_some() {
+                        kept += 1;
+                    } else {
+                        rejected += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(kept > 0 && rejected > 0);
+}
+
+#[cfg(test)]
+#[test]
 fn retained_scroll_rows_resume_after_a_gap_in_a_counted_scroll() {
     let mut terminal = jterm_engine::terminal::Terminal::new(8, 6).unwrap();
     terminal
@@ -5030,12 +5106,12 @@ fn retained_scroll_rows_resume_after_a_gap_in_a_counted_scroll() {
     let before = terminal.frame().unwrap();
     terminal.feed(b"\x1b[3S").unwrap();
     let after = terminal.frame().unwrap();
-    let repaint_count = before.changed_row_indices(&after).unwrap().len();
+    let repaint = live_updates(&before, &after, 1 << 5).unwrap();
 
     // The cursor is on row zero. A changed margin on old row five
     // also makes its paint ineligible even though the cell storage survived.
     assert_eq!(
-        retained_scroll_rows(&before, &after, 1 << 5, 0, repaint_count),
+        retained_scroll_rows(&before, &after, 1 << 5, 0, &repaint),
         Some(vec![(4, 1), (6, 3), (7, 4)])
     );
 }
@@ -5615,7 +5691,7 @@ impl Presentation {
             let gaps = viewport.margin_gaps;
             if let Some(indices) = live_updates(before, frame, *old_gaps ^ gaps) {
                 if let Some(retained) =
-                    retained_scroll_rows(before, frame, *old_gaps, gaps, indices.len())
+                    retained_scroll_rows(before, frame, *old_gaps, gaps, &indices)
                 {
                     return self.update_scroll(viewport, theme, &retained, dense_view);
                 }
@@ -7865,12 +7941,8 @@ fn check_dense_row_parity(
         terminal.feed(&payload(true, false, rows - 3)).unwrap();
         let after = terminal.frame().unwrap();
         let after_gaps = terminal.live_margin_gaps();
-        let repaint_count = live_updates(&before, &after, before_gaps ^ after_gaps)
-            .unwrap()
-            .len();
-        assert!(
-            retained_scroll_rows(&before, &after, before_gaps, after_gaps, repaint_count).is_some()
-        );
+        let repaint = live_updates(&before, &after, before_gaps ^ after_gaps).unwrap();
+        assert!(retained_scroll_rows(&before, &after, before_gaps, after_gaps, &repaint).is_some());
         present(&terminal);
         {
             let shown = view.presentation.borrow();
