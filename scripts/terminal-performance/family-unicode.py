@@ -34,6 +34,26 @@ COLUMNS = (
 )
 CPR = re.compile(rb'\x1b\[([0-9]+);([0-9]+)R')
 MIN_COLUMNS = max(max(default, vte) for _, _, default, vte in COLUMNS) + 2
+EDGE_MIN_GRID = (8, 2)
+
+
+def cases(width, right_edge):
+    if not right_edge:
+        return [(name, text, default + 1, vte + 1, None) for name, text, default, vte in COLUMNS]
+
+    # VS15 contracts the provisional wide watch. With no scroll, the default
+    # profile can restore it at the right edge and wrap only the following X.
+    # VTE retains the wide placement. Always send the selector with the head.
+    def case(name, column, text, default, vte):
+        request = ('\x1b[?7h\x1b[1;1H\x1b[2K\x1b[2;1H\x1b[2K'
+                   f'\x1b[1;{column}H{text}\x1b[6n').encode()
+        return name, text, default, vte, request
+
+    return (
+        case('edge-vs15', width, '⌚\ufe0eX', (2, 2), (2, 4)),
+        case('edge-wide', width, '⌚X', (2, 4), (2, 4)),
+        case('interior-vs15', 1, '⌚\ufe0eX', (1, 3), (1, 4)),
+    )
 
 
 def target(value):
@@ -64,7 +84,10 @@ def environment(folder, profile):
 
 
 def query(text):
-    request = b'\r\x1b[2K' + text.encode() + b'\x1b[6n'
+    return query_bytes(b'\r\x1b[2K' + text.encode() + b'\x1b[6n')
+
+
+def query_bytes(request):
     if os.write(1, request) != len(request):
         raise OSError('short PTY write')
     response = b''
@@ -80,10 +103,11 @@ def query(text):
     return response
 
 
-def startup_grid():
+def startup_grid(*, right_edge=False):
     # GTK and WebKit may attach a temporary PTY before the first layout.
     # Cross an actual parser roundtrip before sampling the negotiated grid.
     # A missing or malformed reply is a failure even during startup.
+    min_cols, min_rows = EDGE_MIN_GRID if right_edge else (MIN_COLUMNS, 1)
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         raw = query('')
@@ -92,12 +116,12 @@ def startup_grid():
             raise RuntimeError(f'invalid startup cursor report {raw.hex()}')
         grid = os.get_terminal_size(0)
         time.sleep(.4)
-        if grid == os.get_terminal_size(0) and grid.columns >= MIN_COLUMNS and grid.lines:
+        if grid == os.get_terminal_size(0) and grid.columns >= min_cols and grid.lines >= min_rows:
             return grid
     raise TimeoutError('PTY did not settle on a usable grid')
 
 
-def witness(folder):
+def witness(folder, *, right_edge=False):
     # The PTY child receives identical inputs for both profiles. The collector
     # derives expected columns independently, without trusting the child.
     data = dict(rows=[])
@@ -107,11 +131,14 @@ def witness(folder):
         old = termios.tcgetattr(0)
         try:
             tty.setraw(0)
-            grid = startup_grid()
+            grid = startup_grid(right_edge=right_edge)
             data['grid'] = list(grid)
-            for name, text, _, _ in COLUMNS:
-                raw = query(text)
-                data['rows'].append(dict(name=name, text=text, raw=raw.hex()))
+            for name, text, _, _, request in cases(grid.columns, right_edge):
+                raw = query_bytes(request) if request is not None else query(text)
+                row = dict(name=name, text=text, raw=raw.hex())
+                if request is not None:
+                    row['request'] = request.hex()
+                data['rows'].append(row)
                 if os.get_terminal_size(0) != grid:
                     raise RuntimeError('PTY resized during probe')
                 if not CPR.fullmatch(raw):
@@ -134,15 +161,16 @@ def stop(proc):
             proc.wait(timeout=4)
 
 
-def worker(app, binary, profile, folder):
+def worker(app, binary, profile, folder, *, right_edge=False):
     # Only adopt descendants in this dedicated process. Never reap sibling
     # applications or the Xvfb / D-Bus processes owned by the outer runner.
     if Path(sys.argv[0]).resolve() != THIS or HELPERS['owned_child_pids']():
         raise RuntimeError('requires a dedicated worker with no children')
     folder.mkdir(mode=0o700)
     env = environment(folder, profile)
+    mode = 'witness-edge' if right_edge else 'witness'
     command = FAMILY['launch'](app, binary, folder, env,
-                               [sys.executable, '-B', str(THIS), 'witness', str(folder)])
+                               [sys.executable, '-B', str(THIS), mode, str(folder)])
     HELPERS['enable_subreaper']()
     try:
         with (folder / 'application.log').open('x') as log:
@@ -162,32 +190,47 @@ def worker(app, binary, profile, folder):
         save(folder / 'teardown.json', HELPERS['reap_owned_helpers']())
 
 
-def check(data, profile, result):
+def check(data, profile, result, *, right_edge=False):
     errors = result['errors']
     if 'error' in data:
         errors.append(f"witness: {data['error']}")
     result['grid'] = data.get('grid')
     width, height = result['grid'] or (0, 0)
-    if width < MIN_COLUMNS or height < 1:
+    min_cols, min_rows = EDGE_MIN_GRID if right_edge else (MIN_COLUMNS, 1)
+    if width < min_cols or height < min_rows:
         errors.append('unsupported PTY geometry')
-    if len(data['rows']) != len(COLUMNS):
+    tests = cases(width, right_edge)
+    if len(data['rows']) != len(tests):
         errors.append('incomplete or extra cursor reports')
-    for row, (name, text, default, vte) in zip(data['rows'], COLUMNS):
-        expected = (vte if profile == 'vte' else default) + 1
+    for row, (name, text, default, vte, request) in zip(data['rows'], tests):
+        expected = vte if profile == 'vte' else default
         raw = bytes.fromhex(row['raw'])
         match = CPR.fullmatch(raw)
         line, col = map(int, match.groups()) if match else (None, None)
+        correct_payload = (row['name'], row['text']) == (name, text)
+        if not correct_payload:
+            errors.append(f'{name}: unexpected payload or order')
+        if request is not None:
+            expected_raw = f'\x1b[{expected[0]};{expected[1]}R'.encode()
+            correct_request = row.get('request') == request.hex()
+            ok = correct_payload and correct_request and raw == expected_raw
+            result['rows'].append(dict(name=name, text=text, request=row.get('request'),
+                                       raw=row['raw'], line=line, column=col, expected=list(expected),
+                                       expected_raw=expected_raw.hex(), ok=ok))
+            if not correct_request:
+                errors.append(f'{name}: missing or different request')
+            if raw != expected_raw:
+                errors.append(f'{name}: {raw!r} ({line},{col}), expected {expected_raw!r}')
+            continue
         result['rows'].append(dict(name=name, text=text, raw=row['raw'], line=line,
                                    column=col, expected=expected))
-        if (row['name'], row['text']) != (name, text):
-            errors.append(f'{name}: unexpected payload or order')
         if not match or not 1 <= line <= height or line != result['rows'][0]['line']:
             errors.append(f'{name}: invalid cursor report or changed row')
         if col != expected:
             errors.append(f'{name}: column {col}, expected {expected}')
 
 
-def trial(app, binary, profile, root, *, expected_sha256=None):
+def trial(app, binary, profile, root, *, expected_sha256=None, right_edge=False):
     folder = root / f'{app}-{profile}'
     result = dict(app=app, profile=profile, binary=str(binary), sha256=None,
                   rows=[], errors=[], teardown=None, ok=False)
@@ -199,6 +242,8 @@ def trial(app, binary, profile, root, *, expected_sha256=None):
         command = ['xvfb-run', '-a', '-s', '-noreset -screen 0 2560x1600x24',
                    'dbus-run-session', '--', sys.executable, '-B', str(THIS),
                    '--single', '--profile', profile, '--output', str(folder), f'{app}={binary}']
+        if right_edge:
+            command.append('--right-edge')
         with folder.with_suffix('.log').open('x') as log:
             code = subprocess.run(command, stdout=log, stderr=log).returncode
         result['returncode'] = code
@@ -211,7 +256,7 @@ def trial(app, binary, profile, root, *, expected_sha256=None):
             result['teardown'] = json.loads((folder / 'teardown.json').read_text())
         if not result['teardown'] or result['teardown']['remaining'] != []:
             errors.append('missing teardown or remaining children')
-        check(json.loads((folder / 'ready.json').read_text()), profile, result)
+        check(json.loads((folder / 'ready.json').read_text()), profile, result, right_edge=right_edge)
     except Exception as error:
         errors.append(f'{type(error).__name__}: {error}')
     result['ok'] = not errors
@@ -225,6 +270,8 @@ def main(argv):
     parser.add_argument('apps', nargs='+', type=target, metavar='app=binary')
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--profile', choices=(*PROFILES, 'both'), default='both')
+    parser.add_argument('--right-edge', action='store_true',
+                        help='run only the VS15 right-margin case and its two controls')
     parser.add_argument('--single', action='store_true', help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     folder = args.output.resolve()
@@ -234,25 +281,29 @@ def main(argv):
     if args.single:
         if len(args.apps) != 1 or len(profiles) != 1:
             parser.error('worker requires one app and one profile')
-        return worker(*args.apps[0], args.profile, folder)
+        return worker(*args.apps[0], args.profile, folder, right_edge=args.right_edge)
     folder.mkdir(parents=True, mode=0o700)
     summary = []
     for app, binary in args.apps:
         first_digest = None
         for profile in profiles:
-            result = trial(app, binary, profile, folder, expected_sha256=first_digest)
+            result = trial(app, binary, profile, folder, expected_sha256=first_digest,
+                           right_edge=args.right_edge)
             if first_digest is None:
                 first_digest = result['sha256']
-            cols = [row['column'] for row in result['rows']]
-            summary.append(dict(app=app, profile=profile, columns=cols, ok=result['ok'],
-                                errors=result['errors'], sha256=result['sha256']))
+            entry = dict(app=app, profile=profile, ok=result['ok'],
+                         errors=result['errors'], sha256=result['sha256'])
+            key = 'coordinates' if args.right_edge else 'columns'
+            entry[key] = [[r['line'], r['column']] if args.right_edge else r['column']
+                          for r in result['rows']]
+            summary.append(entry)
             save(folder / 'summary.json', summary)
-            print(app, profile, 'ok' if result['ok'] else 'failed', cols, flush=True)
+            print(app, profile, 'ok' if result['ok'] else 'failed', entry[key], flush=True)
     return int(any(not row['ok'] for row in summary))
 
 
 if __name__ == '__main__':
-    if len(sys.argv) == 3 and sys.argv[1] == 'witness':
-        witness(Path(sys.argv[2]))
+    if len(sys.argv) == 3 and sys.argv[1] in ('witness', 'witness-edge'):
+        witness(Path(sys.argv[2]), right_edge=sys.argv[1] == 'witness-edge')
     else:
         sys.exit(main(sys.argv[1:]))

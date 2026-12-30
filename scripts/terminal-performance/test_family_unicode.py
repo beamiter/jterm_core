@@ -21,6 +21,22 @@ def responses(profile):
         for (name, text, _, _), col in zip(PANEL['COLUMNS'], COLUMNS[profile])])
 
 
+def edge_responses(profile):
+    # Deliberately narrower than the default suite and only two rows high.
+    clear = b'\x1b[?7h\x1b[1;1H\x1b[2K\x1b[2;1H\x1b[2K'
+    last, first = clear + b'\x1b[1;17H', clear + b'\x1b[1;1H'
+    default = profile == 'default'
+    rows = []
+    for name, start, text, reply in (
+        ('edge-vs15', last, '⌚\ufe0eX', b'\x1b[2;2R' if default else b'\x1b[2;4R'),
+        ('edge-wide', last, '⌚X', b'\x1b[2;4R'),
+        ('interior-vs15', first, '⌚\ufe0eX', b'\x1b[1;3R' if default else b'\x1b[1;4R'),
+    ):
+        rows.append(dict(name=name, text=text, raw=reply.hex(),
+                         request=(start + text.encode() + b'\x1b[6n').hex()))
+    return dict(grid=[17, 2], rows=rows)
+
+
 class FamilyUnicode(unittest.TestCase):
     def test_profiles_clear_both_native_overrides_for_every_app(self):
         stale = dict(EMBER_EXPERIMENTAL_NATIVE_GRAPHEMES='0', FROST_NATIVE_GRAPHEME_PROFILE='off',
@@ -58,6 +74,73 @@ class FamilyUnicode(unittest.TestCase):
             self.assertEqual(PANEL['query']('ABC'), b'\x1b[3;4R')
             write.assert_called_once_with(1, payload)
             self.assertEqual(PANEL['query']('ABC'), b'\x1b[')
+
+    def test_right_edge_witness_waits_for_two_rows_and_preserves_raw_requests(self):
+        data = edge_responses('default')
+        one, two = os.terminal_size((17, 1)), os.terminal_size((17, 2))
+        replies = [bytes.fromhex(row['raw']) for row in data['rows']]
+        send = Mock(side_effect=replies)
+        with (tempfile.TemporaryDirectory() as tmp, patch('os.isatty', return_value=True),
+              patch('os.tcgetpgrp', return_value=os.getpgrp()), patch('termios.tcgetattr'),
+              patch('termios.tcsetattr'), patch('tty.setraw'), patch('time.sleep'),
+              patch('os.get_terminal_size', side_effect=[one, one, two, two, two, two, two]),
+              patch.dict(PANEL['witness'].__globals__, query=Mock(return_value=b'\x1b[1;1R'),
+                         query_bytes=send)):
+            PANEL['witness'](Path(tmp), right_edge=True)
+            self.assertEqual(json.loads((Path(tmp) / 'ready.json').read_text()), data)
+            self.assertEqual([call.args[0].hex() for call in send.call_args_list],
+                             [row['request'] for row in data['rows']])
+        result = dict(errors=[], rows=[])
+        PANEL['check'](data, 'default', result, right_edge=True)
+        self.assertEqual(result['errors'], [])
+        self.assertTrue(all(row['ok'] for row in result['rows']))
+
+    def test_right_edge_rejects_changed_row_payload_request_and_incomplete_reports(self):
+        for change in (
+            lambda d: d['rows'][0].update(raw=b'\x1b[1;2R'.hex()),
+            lambda d: d['rows'][1].update(raw=b'\x1b[2;4'.hex()),
+            lambda d: d['rows'][2].update(raw=b'\x1b[1;4R'.hex(), expected=[1, 4]),
+            lambda d: d['rows'][0].update(text='⌚X'),
+            lambda d: d['rows'][1].pop('request'),
+            lambda d: d.update(grid=[18, 2]),
+            lambda d: d.update(grid=[17, 1]),
+            lambda d: d['rows'].pop(),
+        ):
+            data = edge_responses('default')
+            change(data)
+            result = dict(errors=[], rows=[])
+            PANEL['check'](data, 'default', result, right_edge=True)
+            self.assertTrue(result['errors'], data)
+
+    def test_right_edge_cli_propagates_mode_and_keeps_failure_and_controls(self):
+        def worker(app, binary, profile, folder, *, right_edge):
+            self.assertTrue(right_edge)
+            data = edge_responses(profile)
+            if profile == 'default':
+                data['rows'][0]['raw'] = b'\x1b[2;3R'.hex()
+            folder.mkdir()
+            PANEL['save'](folder / 'ready.json', data)
+            PANEL['save'](folder / 'teardown.json', dict(remaining=[]))
+            return 0
+
+        def simulate(command, **kwargs):
+            code = PANEL['main'](command[command.index('--single'):])
+            return subprocess.CompletedProcess(command, code)
+
+        with (tempfile.TemporaryDirectory() as tmp, patch('subprocess.run', side_effect=simulate),
+              patch.dict(PANEL['main'].__globals__, worker=worker), patch('builtins.print')):
+            out = Path(tmp) / 'run'
+            code = PANEL['main'](['--right-edge', '--output', str(out), 'frost=/bin/sh'])
+            self.assertEqual(code, 1)
+            default, vte = json.loads((out / 'summary.json').read_text())
+            self.assertFalse(default['ok'])
+            self.assertEqual(default['coordinates'], [[2, 3], [2, 4], [1, 3]])
+            self.assertTrue(vte['ok'])
+            self.assertEqual(vte['coordinates'], [[2, 4], [2, 4], [1, 4]])
+            receipt = json.loads((out / 'frost-default' / 'receipt.json').read_text())
+            self.assertEqual([r['ok'] for r in receipt['rows']], [False, True, True])
+            self.assertEqual(receipt['rows'][0]['raw'], b'\x1b[2;3R'.hex())
+            self.assertEqual(receipt['rows'][0]['expected_raw'], b'\x1b[2;2R'.hex())
 
     def test_rejects_incomplete_changed_or_malformed_observations(self):
         for change in (
