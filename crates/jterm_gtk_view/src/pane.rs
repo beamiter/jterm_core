@@ -2142,8 +2142,7 @@ impl<P: Pty> TerminalPane<P> {
             text.line_yrange(&text.buffer().end_iter());
             text.queue_draw();
         }
-        self.view
-            .fit_rows(self.align_overlay_rows, history.is_some());
+        self.view.schedule_row_fit(self.align_overlay_rows);
         self.painted_history
             .set(history.as_ref().map(|history| history.window));
         self.inline_images.borrow_mut().present(
