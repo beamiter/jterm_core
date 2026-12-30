@@ -282,23 +282,42 @@ impl<'a> PickerQuery<'a> {
         // the ceiling. Never apply this shortcut to the linear scorer.
         let config = SkimScoreConfig::default();
         let cap = self.cap(start == 0);
-        if self.bounded_matrix(text) && candidate.starts_with(self.pattern) {
+        let bounded = self.bounded_matrix(text);
+        if bounded && candidate.starts_with(self.pattern) {
             if start == 0 {
                 return Some(i64::from(cap));
             }
             let bonus = boundary_bonus(&config, text[..start].chars().next_back(), first);
-            // If the first possible match consumes the entire suffix,
-            // there is just one alignment. It earns the literal word
-            // score with its actual boundary, even inside a word.
             if bonus == config.bonus_head || candidate.len() == self.pattern.len() {
                 return Some(i64::from(cap - config.bonus_head + bonus));
             }
+        } else if bounded && candidate.len() == self.pattern.len() {
+            // ASCII folding preserves byte length, so there is no room for
+            // gaps. Score the actual spelling to keep camel-case bonuses.
+            if self.case_sensitive || !candidate.eq_ignore_ascii_case(self.pattern) {
+                return None;
+            }
+            let bonus = boundary_bonus(
+                &config,
+                text[..start].chars().next_back(),
+                candidate.chars().next()?,
+            );
+            let changes = candidate
+                .bytes()
+                .zip(self.pattern.bytes())
+                .filter(|(a, b)| a != b)
+                .count() as i32;
+            return Some(i64::from(
+                word_score(candidate) - config.bonus_head
+                    + bonus
+                    + changes * config.penalty_case_mismatch,
+            ));
         }
         // The workflow picker still needs hidden hits for later keystrokes.
         // If even the best word-head score cannot enter its shortlist,
         // test the entire subsequence. The linear scorer has a different
         // ceiling, so only skip scoring when the original width fits.
-        if cutoff >= i64::from(cap) && self.bounded_matrix(text) {
+        if cutoff >= i64::from(cap) && bounded {
             let mut rest = &candidate[first.len_utf8()..];
             for ch in chars {
                 rest = &rest[self.find(rest, ch)? + ch.len_utf8()..];
@@ -1089,6 +1108,53 @@ mod tests {
                     assert_eq!(scorer.score(text), expected, "{pattern} {text}");
                     assert_eq!(project_score(text, true), expected, "{pattern} {text}");
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn folded_tails_preserve_case_penalties_boundaries_and_misses() {
+        for (pattern, tail) in [
+            (".RS", ".rS"),
+            ("rs", "RS"),
+            ("aA", "aa"),
+            ("abc", "aBc"),
+            ("a界b", "A界B"),
+            ("a_", "A-"),
+            ("aé", "AÉ"),
+            ("abcdefghijklmnop", "AbcdefgHijkLMnOp"),
+            ("abcdefghijklmnopq", "AbcdefgHijkLMnOpQ"),
+        ] {
+            let vim = PickerQuery::ignore_case(pattern);
+            let workflow = PickerQuery::smart_case(pattern, 65536);
+            let cases =
+                ["", "x", "A", ".", "/", "界", "🧰"].map(|prefix| format!("{prefix}{tail}"));
+            let mut project_score = vim.project_scores();
+            for text in &cases {
+                let expected = SkimMatcherV2::default()
+                    .ignore_case()
+                    .element_limit(4096)
+                    .fuzzy_match(text, pattern);
+                assert_eq!(vim.score(text), expected, "{pattern} {text}");
+                assert_eq!(project_score(text, true), expected, "{pattern} {text}");
+                let expected = SkimMatcherV2::default()
+                    .smart_case()
+                    .element_limit(2 * (65536 / pattern.chars().count()))
+                    .fuzzy_match(text, pattern);
+                let cutoff = expected.unwrap_or(0) - 1;
+                assert_eq!(
+                    workflow.score_with_cutoff(text, cutoff),
+                    expected,
+                    "{pattern} {text}"
+                );
+            }
+            for width in [2047, 2048, 2049] {
+                let text = format!("{}{tail}", "x".repeat(width - tail.len()));
+                let expected = SkimMatcherV2::default()
+                    .ignore_case()
+                    .element_limit(4096)
+                    .fuzzy_match(&text, pattern);
+                assert_eq!(vim.score(&text), expected, "{pattern} width {width}");
             }
         }
     }
