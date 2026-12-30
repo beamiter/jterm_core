@@ -1618,12 +1618,13 @@ impl TerminalView {
             let (y, height) = view.line_yrange(&last);
             let viewport = view.visible_rect();
             let bottom = viewport.y().saturating_add(viewport.height());
-            let overhang = y.saturating_add(height).saturating_sub(bottom);
-            if align_overlay_rows {
-                if y.saturating_add(height) <= target.saturating_mul(buffer.line_count()) {
-                    return;
-                }
-            } else if overhang <= 1 {
+            if !needs_row_fit(
+                align_overlay_rows,
+                small_shift,
+                y.saturating_add(height),
+                target.saturating_mul(buffer.line_count()),
+                bottom,
+            ) {
                 return;
             }
             let Some(present) = presentation.upgrade() else {
@@ -7299,6 +7300,33 @@ fn push_painted_character(
     } else {
         run.push(character);
     }
+}
+
+fn needs_row_fit(
+    align_overlay_rows: bool,
+    shifting_fitted_rows: bool,
+    content_bottom: i32,
+    grid_bottom: i32,
+    viewport_bottom: i32,
+) -> bool {
+    if align_overlay_rows {
+        return content_bottom > grid_bottom;
+    }
+    // A projected history page may still have spare space. Letting new
+    // fallback rows keep their natural heights until it fills would shrink
+    // several rows together mid-scroll and move the reading position back.
+    shifting_fitted_rows || content_bottom.saturating_sub(viewport_bottom) > 1
+}
+
+#[test]
+fn a_fitted_history_step_keeps_its_stride_even_with_spare_space() {
+    for content in [790, 800, 801] {
+        assert!(needs_row_fit(false, true, content, 784, 800));
+        assert!(!needs_row_fit(false, false, content, 784, 800));
+    }
+    assert!(needs_row_fit(false, false, 802, 784, 800));
+    assert!(!needs_row_fit(true, true, 784, 784, 800));
+    assert!(needs_row_fit(true, false, 785, 784, 800));
 }
 
 fn fitted_grid(width: i32, height: i32, cell_width: f64, cell_height: i32) -> (usize, usize) {
