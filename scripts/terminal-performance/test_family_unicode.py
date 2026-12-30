@@ -75,25 +75,57 @@ class FamilyUnicode(unittest.TestCase):
             write.assert_called_once_with(1, payload)
             self.assertEqual(PANEL['query']('ABC'), b'\x1b[')
 
+    def test_margin_waits_for_two_matching_parser_and_pty_sizes(self):
+        initial, final = os.terminal_size((100, 30)), os.terminal_size((105, 34))
+        # The parser switches first, then the PTY catches up.
+        query = Mock(side_effect=[b'\x1b[30;100R'] + [b'\x1b[34;105R'] * 3)
+        with (patch.dict(PANEL['startup_grid'].__globals__, query=Mock(return_value=b'\x1b[1;1R'),
+                         query_bytes=query),
+              patch('os.get_terminal_size', side_effect=[initial] * 5 + [final] * 6),
+              patch('time.sleep')):
+            self.assertEqual(PANEL['startup_grid'](right_edge=True), final)
+            self.assertEqual(query.call_count, 4)
+        for raw in (b'', b'\x1b[0;10R', b'\x1b[30;100'):
+            with (patch.dict(PANEL['startup_grid'].__globals__, query=Mock(return_value=b'\x1b[1;1R'),
+                             query_bytes=Mock(return_value=raw)),
+                  patch('os.get_terminal_size', return_value=final), patch('time.sleep')):
+                with self.assertRaisesRegex(RuntimeError, 'invalid startup grid'):
+                    PANEL['startup_grid'](right_edge=True)
+
     def test_right_edge_witness_waits_for_two_rows_and_preserves_raw_requests(self):
         data = edge_responses('default')
         one, two = os.terminal_size((17, 1)), os.terminal_size((17, 2))
         replies = [bytes.fromhex(row['raw']) for row in data['rows']]
-        send = Mock(side_effect=replies)
+        send = Mock(side_effect=[b'\x1b[2;17R'] * 2 + replies)
         with (tempfile.TemporaryDirectory() as tmp, patch('os.isatty', return_value=True),
               patch('os.tcgetpgrp', return_value=os.getpgrp()), patch('termios.tcgetattr'),
               patch('termios.tcsetattr'), patch('tty.setraw'), patch('time.sleep'),
-              patch('os.get_terminal_size', side_effect=[one, one, two, two, two, two, two]),
+              patch('os.get_terminal_size', side_effect=[one, one] + [two] * 9),
               patch.dict(PANEL['witness'].__globals__, query=Mock(return_value=b'\x1b[1;1R'),
                          query_bytes=send)):
             PANEL['witness'](Path(tmp), right_edge=True)
             self.assertEqual(json.loads((Path(tmp) / 'ready.json').read_text()), data)
             self.assertEqual([call.args[0].hex() for call in send.call_args_list],
+                             [b'\x1b[9999;9999H\x1b[6n\x1b[H'.hex()] * 2 +
                              [row['request'] for row in data['rows']])
         result = dict(errors=[], rows=[])
         PANEL['check'](data, 'default', result, right_edge=True)
         self.assertEqual(result['errors'], [])
         self.assertTrue(all(row['ok'] for row in result['rows']))
+
+    def test_margin_does_not_retry_initial_payload_after_resize(self):
+        query = Mock(return_value=b'\x1b[1;103R')
+        with (tempfile.TemporaryDirectory() as tmp, patch('os.isatty', return_value=True),
+              patch('os.tcgetpgrp', return_value=os.getpgrp()), patch('termios.tcgetattr'),
+              patch('termios.tcsetattr'), patch('tty.setraw'), patch('time.sleep'),
+              patch('os.get_terminal_size', return_value=os.terminal_size((105, 34))),
+              patch.dict(PANEL['witness'].__globals__, query_bytes=query,
+                         startup_grid=Mock(return_value=os.terminal_size((100, 30))))):
+            PANEL['witness'](Path(tmp), right_edge=True)
+            data = json.loads((Path(tmp) / 'ready.json').read_text())
+        self.assertEqual(data['error'], 'PTY resized during probe')
+        self.assertEqual([row['raw'] for row in data['rows']], [b'\x1b[1;103R'.hex()])
+        query.assert_called_once()
 
     def test_right_edge_rejects_changed_row_payload_request_and_incomplete_reports(self):
         for change in (

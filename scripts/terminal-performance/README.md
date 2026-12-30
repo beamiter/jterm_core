@@ -3624,6 +3624,16 @@ The probe requires at least 55 columns to avoid right-edge wrapping.
 These checks cover cursor placement only. Rendering, copy, scrollback and
 comparison with a running libvte instance need separate tests.
 
+Use `--right-edge` with a separate output directory to run three margin
+probes. Before measurement the child moves to row and column 9999 with
+CUP and reads the clamped cursor position. Two consecutive rounds must
+agree with the same PTY grid of at least 8 columns and 2 rows. A resize
+during measurement fails the run and leaves the raw report on disk.
+At the last column, U+231A followed by VS15 and X should end at (2, 2)
+by default or (2, 4) with VTE widths. Without VS15 both should end
+at (2, 4). From column one the VS15 sequence should end at (1, 3)
+and (1, 4) respectively. All coordinates are one-based (row, column).
+
 Read `summary.json` and each `<app>-<profile>/receipt.json` for the binary
 digest, raw response bytes in hex, expected and observed columns, errors
 and cleanup status. A failed launch, malformed reply, mismatch or incomplete

@@ -35,6 +35,8 @@ COLUMNS = (
 CPR = re.compile(rb'\x1b\[([0-9]+);([0-9]+)R')
 MIN_COLUMNS = max(max(default, vte) for _, _, default, vte in COLUMNS) + 2
 EDGE_MIN_GRID = (8, 2)
+# CUP is clamped to the visible grid. Home again before the first payload.
+GRID_QUERY = b'\x1b[9999;9999H\x1b[6n\x1b[H'
 
 
 def cases(width, right_edge):
@@ -109,6 +111,7 @@ def startup_grid(*, right_edge=False):
     # A missing or malformed reply is a failure even during startup.
     min_cols, min_rows = EDGE_MIN_GRID if right_edge else (MIN_COLUMNS, 1)
     deadline = time.monotonic() + 25
+    previous = None
     while time.monotonic() < deadline:
         raw = query('')
         match = CPR.fullmatch(raw)
@@ -116,8 +119,24 @@ def startup_grid(*, right_edge=False):
             raise RuntimeError(f'invalid startup cursor report {raw.hex()}')
         grid = os.get_terminal_size(0)
         time.sleep(.4)
-        if grid == os.get_terminal_size(0) and grid.columns >= min_cols and grid.lines >= min_rows:
+        if grid != os.get_terminal_size(0) or grid.columns < min_cols or grid.lines < min_rows:
+            previous = None
+            continue
+        if not right_edge:
             return grid
+        # The first layout can still be queued while the temporary PTY
+        # size looks stable. Confirm both sides twice before positioning
+        # at the margin. Never retry a payload after measurement starts.
+        raw = query_bytes(GRID_QUERY)
+        match = CPR.fullmatch(raw)
+        if not match or min(int(match[1]), int(match[2])) == 0:
+            raise RuntimeError(f'invalid startup grid report {raw.hex()}')
+        if (int(match[2]), int(match[1])) != grid or grid != os.get_terminal_size(0):
+            previous = None
+            continue
+        if grid == previous:
+            return grid
+        previous = grid
     raise TimeoutError('PTY did not settle on a usable grid')
 
 
