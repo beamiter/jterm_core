@@ -1546,7 +1546,7 @@ impl TerminalView {
     // Pango fallback scripts can increase a paragraph beyond the terminal's logical
     // row height. Even when all text fits, an embedded editor needs its
     // uncovered separators and status rows to line up with the native grid.
-    pub(crate) fn schedule_row_fit(&self, align_overlay_rows: bool) {
+    pub(crate) fn fit_rows(&self, align_overlay_rows: bool, showing_history: bool) {
         if !self.widget.is_mapped() || self.widget.buffer().has_selection() {
             return;
         }
@@ -1563,7 +1563,15 @@ impl TerminalView {
             self.row_fit_context
                 .replace(Some((context.clone(), serial, scale)));
         }
-        if self.row_fit_timer.borrow().is_some() {
+        if showing_history {
+            // A new history layout can replace the text buffer's tags, even
+            // at a fixed scroll anchor. Fit fallback fonts before the first
+            // snapshot, so the reader never sees a taller intermediate grid.
+            // Live output can continue to coalesce this work on a timer.
+            if let Some(pending) = self.row_fit_timer.borrow_mut().take() {
+                pending.remove();
+            }
+        } else if self.row_fit_timer.borrow().is_some() {
             return;
         }
         let view = self.widget.downgrade();
@@ -1579,134 +1587,136 @@ impl TerminalView {
         } else {
             0
         };
-        let source =
-            glib::timeout_add_local_once(std::time::Duration::from_millis(45), move || {
-                timer.borrow_mut().take();
-                let Some(view) = view.upgrade() else { return };
-                let current = view.pango_context();
-                if current != context || current.serial() != serial || view.scale_factor() != scale
+        let apply = move || {
+            timer.borrow_mut().take();
+            let Some(view) = view.upgrade() else { return };
+            let current = view.pango_context();
+            if current != context || current.serial() != serial || view.scale_factor() != scale {
+                return;
+            }
+            let buffer = view.buffer();
+            if buffer.line_count() > 128
+                || buffer.has_selection()
+                || !view.is_mapped()
+                || target <= 0
+            {
+                return;
+            }
+            let last = buffer.end_iter();
+            let (y, height) = view.line_yrange(&last);
+            let viewport = view.visible_rect();
+            let bottom = viewport.y().saturating_add(viewport.height());
+            let overhang = y.saturating_add(height).saturating_sub(bottom);
+            if align_overlay_rows {
+                if y.saturating_add(height) <= target.saturating_mul(buffer.line_count()) {
+                    return;
+                }
+            } else if overhang <= 1 {
+                return;
+            }
+            let Some(present) = presentation.upgrade() else {
+                return;
+            };
+            let table = buffer.tag_table();
+            let (gate, row_fit, dense) = {
+                let shown = present.borrow();
+                let Some(shown) = shown.as_ref().filter(|p| p.buffer == buffer) else {
+                    return;
+                };
+                if table.size() as usize
+                    != shown.tags.owned_count() + cursor_animation_tag_count(&buffer, Some(&view))
                 {
                     return;
                 }
-                let buffer = view.buffer();
-                if buffer.line_count() > 128
-                    || buffer.has_selection()
-                    || !view.is_mapped()
-                    || target <= 0
-                {
-                    return;
+                (
+                    shown.tags.conceal_gate.clone(),
+                    shown.tags.row_fit_tags.clone(),
+                    shown
+                        .rows
+                        .iter()
+                        .map(|row| row.dense.is_some())
+                        .collect::<Vec<_>>(),
+                )
+            };
+            let Some(epoch) = gate.text_epoch() else {
+                return;
+            };
+            let still_current = || {
+                view.buffer() == buffer
+                    && view.is_mapped()
+                    && !buffer.has_selection()
+                    && gate.text_epoch() == Some(epoch)
+                    && present.borrow().as_ref().is_some_and(|shown| {
+                        shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
+                    })
+            };
+            let mut changes = Vec::new();
+            for n in 0..buffer.line_count() {
+                if dense.get(n as usize) == Some(&true) {
+                    continue;
                 }
-                let last = buffer.end_iter();
-                let (y, height) = view.line_yrange(&last);
-                let viewport = view.visible_rect();
-                let bottom = viewport.y().saturating_add(viewport.height());
-                let overhang = y.saturating_add(height).saturating_sub(bottom);
-                if align_overlay_rows {
-                    if y.saturating_add(height) <= target.saturating_mul(buffer.line_count()) {
-                        return;
-                    }
-                } else if overhang <= 1 {
-                    return;
-                }
-                let Some(present) = presentation.upgrade() else {
-                    return;
+                let Some(from) = buffer.iter_at_line(n) else {
+                    continue;
                 };
-                let table = buffer.tag_table();
-                let (gate, row_fit, dense) = {
-                    let shown = present.borrow();
-                    let Some(shown) = shown.as_ref().filter(|p| p.buffer == buffer) else {
-                        return;
-                    };
-                    if table.size() as usize
-                        != shown.tags.owned_count()
-                            + cursor_animation_tag_count(&buffer, Some(&view))
-                    {
-                        return;
-                    }
-                    (
-                        shown.tags.conceal_gate.clone(),
-                        shown.tags.row_fit_tags.clone(),
-                        shown
-                            .rows
-                            .iter()
-                            .map(|row| row.dense.is_some())
-                            .collect::<Vec<_>>(),
-                    )
-                };
-                let Some(epoch) = gate.text_epoch() else {
-                    return;
-                };
-                let still_current = || {
-                    view.buffer() == buffer
-                        && view.is_mapped()
-                        && !buffer.has_selection()
-                        && gate.text_epoch() == Some(epoch)
-                        && present.borrow().as_ref().is_some_and(|shown| {
-                            shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
-                        })
-                };
-                let mut changes = Vec::new();
-                for n in 0..buffer.line_count() {
-                    if dense.get(n as usize) == Some(&true) {
-                        continue;
-                    }
-                    let Some(from) = buffer.iter_at_line(n) else {
-                        continue;
-                    };
-                    let mut to = from;
-                    to.forward_to_line_end();
-                    if to.line() != n || from == to {
-                        continue;
-                    }
-                    if buffer.text(&from, &to, true).is_ascii() {
-                        continue;
-                    }
-                    let height = view.line_yrange(&from).1;
-                    if height > target && height <= target * 2 {
-                        changes.push((height, from.offset(), to.offset()));
-                    }
+                let mut to = from;
+                to.forward_to_line_end();
+                if to.line() != n || from == to {
+                    continue;
                 }
-                if changes.is_empty() {
+                if buffer.text(&from, &to, true).is_ascii() {
+                    continue;
+                }
+                let height = view.line_yrange(&from).1;
+                if height > target && height <= target * 2 {
+                    changes.push((height, from.offset(), to.offset()));
+                }
+            }
+            if changes.is_empty() {
+                return;
+            }
+            for (height, start, end) in changes {
+                if !still_current() {
                     return;
                 }
-                for (height, start, end) in changes {
-                    if !still_current() {
+                let existing = row_fit.borrow().get(&(target, height)).cloned();
+                let tag = if let Some(tag) = existing {
+                    tag
+                } else {
+                    let tag = gtk4::TextTag::new(None);
+                    let factor = (target - padding) as f32 / (height - padding) as f32;
+                    tag.set_property("line-height", factor);
+                    registering_fit.replace(Some(tag.clone()));
+                    let added = gate.owned([0, 0, 0, 0, 1, 0], || table.add(&tag));
+                    registering_fit.take();
+                    if !added {
                         return;
                     }
-                    let existing = row_fit.borrow().get(&(target, height)).cloned();
-                    let tag = if let Some(tag) = existing {
-                        tag
-                    } else {
-                        let tag = gtk4::TextTag::new(None);
-                        let factor = (target - padding) as f32 / (height - padding) as f32;
-                        tag.set_property("line-height", factor);
-                        registering_fit.replace(Some(tag.clone()));
-                        let added = gate.owned([0, 0, 0, 0, 1, 0], || table.add(&tag));
-                        registering_fit.take();
-                        if !added {
-                            return;
-                        }
-                        let same_presentation = present.borrow().as_ref().is_some_and(|shown| {
-                            shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
-                        });
-                        if !same_presentation {
-                            gate.owned([0, 0, 0, 0, 0, 1], || table.remove(&tag));
-                            return;
-                        }
-                        row_fit.borrow_mut().insert((target, height), tag.clone());
-                        tag
-                    };
-                    // Tag signals may synchronously edit text or replace the shown buffer.
-                    // Never carry an iterator across an earlier tag signal.
-                    if !still_current() {
+                    let same_presentation = present.borrow().as_ref().is_some_and(|shown| {
+                        shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
+                    });
+                    if !same_presentation {
+                        gate.owned([0, 0, 0, 0, 0, 1], || table.remove(&tag));
                         return;
                     }
-                    let from = buffer.iter_at_offset(start);
-                    let to = buffer.iter_at_offset(end);
-                    gate.owned([0, 1, 0, 0, 0, 0], || buffer.apply_tag(&tag, &from, &to));
+                    row_fit.borrow_mut().insert((target, height), tag.clone());
+                    tag
+                };
+                // Tag signals may synchronously edit text or replace the shown buffer.
+                // Never carry an iterator across an earlier tag signal.
+                if !still_current() {
+                    return;
                 }
-            });
-        *self.row_fit_timer.borrow_mut() = Some(source);
+                let from = buffer.iter_at_offset(start);
+                let to = buffer.iter_at_offset(end);
+                gate.owned([0, 1, 0, 0, 0, 0], || buffer.apply_tag(&tag, &from, &to));
+            }
+        };
+        if showing_history {
+            apply();
+        } else {
+            let source = glib::timeout_add_local_once(std::time::Duration::from_millis(45), apply);
+            *self.row_fit_timer.borrow_mut() = Some(source);
+        }
     }
 
     pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {

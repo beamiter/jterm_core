@@ -19,6 +19,16 @@ probe = runpy.run_path(str(Path(__file__).with_name('native-cli-reading-smoke.py
 
 
 class ReadingTests(unittest.TestCase):
+    def test_anchor_tracks_row_identity_across_transient_layout_changes(self):
+        anchor = dict(id=745, y=445)
+        delta = probe['anchor_displacement']
+        rows = [dict(id=744, y=424), dict(id=745, y=445)]
+        jump = [dict(id=744, y=445), dict(id=745, y=469)]
+        self.assertEqual([delta(anchor, frame) for frame in (rows, jump, rows)], [0, 24, 0])
+        self.assertIsNone(delta(anchor, rows[:1]))
+        self.assertIsNone(delta(anchor, rows * 2))
+        self.assertEqual(delta(anchor, [dict(id=745, y=444)]), -1)
+
     def test_prompt_and_fixture_state_are_independent_of_the_calling_shell(self):
         inherited = dict(PATH='/bin:/fixture', LD_LIBRARY_PATH='/libs', VK_DRIVER_FILES='/vk.json',
                          NO_COLOR='1', CONDA_DEFAULT_ENV='base', PS1='custom', TERM='dumb',

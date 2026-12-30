@@ -235,6 +235,12 @@ def page_overlap(before, after):
     return sorted(full_bars(before) & full_bars(after))
 
 
+def anchor_displacement(anchor, visible):
+    """Return signed displacement of the same numbered row, or None if lost."""
+    points = [r['y'] for r in visible if r['id'] == anchor['id']]
+    return points[0] - anchor['y'] if len(points) == 1 else None
+
+
 def painted_edge(frame, rows, expected):
     """Distinguish the final bar from earlier rows with the same 10-bit ID."""
     if not rows or rows[-1]['id'] != expected % 1024:
@@ -362,6 +368,8 @@ def main(argv=None, *, long_history=False):
     parser.add_argument('--output', type=Path, required=True)
     if long_history:
         parser.add_argument('--lines', type=int, default=100000)
+        parser.add_argument('--trace-anchor', action='store_true',
+                            help='check intermediate frames while new output arrives in history')
         parser.add_argument('--wheel-trials', type=int, default=0, choices=range(0, 31),
                             metavar='0..30', help='additional idle wheel trials (python-xlib)')
     args = parser.parse_args(argv)
@@ -711,14 +719,36 @@ def run_probe(args, *, long_history=False, reader_test=None):
         result['page_overlap_ids'] = page_overlap(before, after)
         assert result['page_overlap_ids'], 'page-up needs a complete marker in both views'
         read_anchor = after
+        anchor = read_anchor[len(read_anchor) // 2]
         with (out / 'control').open('w') as control:
             control.write('append 24\n')
         wait_for(lambda: json.loads((out / 'state.json').read_text())['rows'] == initial_lines + 24, 'streamed output')
-        time.sleep(0.6)
+        trace = []
+        if long_history and getattr(args, 'trace_anchor', False):
+            # Settled frames alone miss a transient change of fallback font
+            # metrics. Capture without decoding or writing PNGs in the loop.
+            start = time.monotonic()
+            while len(trace) < 36 and time.monotonic() - start < 0.6:
+                tick = time.monotonic()
+                frame = capture()
+                trace.append((time.monotonic() - start, frame))
+                time.sleep(max(0.0, tick + 1 / 60 - time.monotonic()))
+            time.sleep(max(0.0, start + 0.6 - time.monotonic()))
+        else:
+            time.sleep(0.6)
         appended = rows('streaming-history')
-        anchor = next(row for row in read_anchor if row['id'] == read_anchor[len(read_anchor) // 2]['id'])
-        moved = next((row for row in appended if row['id'] == anchor['id']), None)
-        assert moved and abs(moved['y'] - anchor['y']) <= 1, 'new output moved the reading anchor'
+        if trace:
+            result['append_anchor'] = [
+                dict(seconds=t, row_id=anchor['id'], dy=anchor_displacement(anchor, decode(frame)))
+                for t, frame in trace
+            ]
+            for point, (_, frame) in zip(result['append_anchor'], trace):
+                if point['dy'] is None or abs(point['dy']) > 1:
+                    frame.save(out / 'append-anchor-failure.png')
+                    raise AssertionError('new output displaced the reading anchor in an intermediate frame')
+            trace.clear()
+        moved = anchor_displacement(anchor, appended)
+        assert moved is not None and abs(moved) <= 1, 'new output moved the reading anchor'
         pointer = appended[len(appended) // 2]
         xdo('mousemove', pointer['x'] + int(pointer['cell'] * 7), pointer['y'] + 5)
         sample_motion('wheel-up', lambda: xdo('mousedown', 4, 'mouseup', 4))
