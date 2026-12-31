@@ -11,11 +11,14 @@ const READ_TIMEOUT: Duration = Duration::from_secs(3);
 const FULL: &str = "Clipboard input queue full. Pending input was cancelled.";
 
 type Delivery<P> = Box<dyn FnOnce(&TerminalPane<P>) -> Result<(), String>>;
+type Upload = Box<dyn FnOnce(&[u8]) -> Result<String, String> + Send>;
+pub(super) type ImageUpload = Box<dyn Fn() -> Option<(Upload, Box<dyn Fn() -> bool>)>>;
 type Clipboard = Result<Option<String>, String>;
 
 pub(super) enum Step<P: Pty> {
     Reading(u64, glib::JoinHandle<()>),
     Ready(Clipboard),
+    Image(Delivery<P>),
     Key { release: bool, deliver: Delivery<P> },
 }
 
@@ -46,10 +49,30 @@ fn image_only(formats: &gdk::ContentFormats) -> bool {
 }
 
 impl<P: Pty> TerminalPane<P> {
-    /// Allow embedded hosts to keep their text paste policy. Only the
-    /// active Codex screen may read a clipboard image via its native Ctrl+V
-    /// binding. No image bytes pass through the text reader or the PTY.
-    pub fn paste_image_if_available(&self) -> bool {
+    /// The host supplies the process identity and the blocking upload.
+    /// GTK owns clipboard negotiation, cancellation and ordered admission.
+    pub fn set_image_upload<T: Clone + Eq + Send + 'static>(
+        &self,
+        observe: impl Fn() -> Option<T> + 'static,
+        upload: fn(&T, &[u8]) -> Result<String, String>,
+    ) {
+        let observe = Rc::new(observe);
+        let _ = self.image_upload.set(Box::new(move || {
+            let target = observe()?;
+            let worker = target.clone();
+            let observe = observe.clone();
+            Some((
+                Box::new(move |bytes| upload(&worker, bytes)),
+                Box::new(move || observe().as_ref() == Some(&target)),
+            ))
+        }));
+    }
+
+    pub fn paste_image_if_available(self: &Rc<Self>) -> bool {
+        self.try_image_paste(false)
+    }
+
+    pub(super) fn try_image_paste(self: &Rc<Self>, physical: bool) -> bool {
         if self.exited.get()
             || !self.view_attached.get()
             || !self.input_focused.get()
@@ -62,6 +85,71 @@ impl<P: Pty> TerminalPane<P> {
         else {
             return false;
         };
+        if let Some((upload, current)) = self.image_upload.get().and_then(|observe| observe()) {
+            if !self
+                .inspect(|t| t.bracketed_paste_active())
+                .unwrap_or(false)
+            {
+                self.reject_paste("SSH image paste requires bracketed paste");
+                return true;
+            }
+            let Some(ticket) = self.reserve_read() else {
+                return true;
+            };
+            let clipboard = self.view.widget.clipboard();
+            let weak = Rc::downgrade(self);
+            let task = glib::MainContext::default().spawn_local(async move {
+                let result = async {
+                    let bytes = glib::future_with_timeout(
+                        READ_TIMEOUT,
+                        super::read_clipboard_bytes(
+                            &clipboard,
+                            &["image/png", "image/jpeg", "image/webp", "image/gif"],
+                            8 * 1024 * 1024,
+                        ),
+                    )
+                    .await
+                    .map_err(|_| "Clipboard image read timed out")??;
+                    if !current() {
+                        return Err("SSH image paste target changed".to_string());
+                    }
+                    gtk4::gio::spawn_blocking(move || upload(&bytes))
+                        .await
+                        .map_err(|_| "SSH image worker stopped")?
+                }
+                .await;
+                let Some(session) = weak.upgrade() else {
+                    return;
+                };
+                let step = Step::Image(Box::new(move |pane| {
+                    let path = result?;
+                    if !current() {
+                        return Err("SSH image paste target changed".into());
+                    }
+                    pane.submit_input(|term| {
+                        if term.codex_state().is_none()
+                            || !term.bracketed_paste_active()
+                            || term.keyboard_report_state() != context
+                        {
+                            return Err("SSH image paste target changed".into());
+                        }
+                        term.encode_paste(&path)
+                    })?;
+                    Ok(())
+                }));
+                if session.finish_read(ticket, step) {
+                    session.drain_pastes();
+                }
+            });
+            self.paste_queue
+                .borrow_mut()
+                .push_back(Step::Reading(ticket, task));
+            return true;
+        }
+        // A local physical chord keeps its native press and release.
+        if physical {
+            return false;
+        }
         self.dispatch_key(false, move |pane| {
             // A previous paste may have held input until a screen change.
             if !image_only(&pane.view.widget.clipboard().formats()) {
@@ -85,21 +173,9 @@ impl<P: Pty> TerminalPane<P> {
         if self.paste_image_if_available() {
             return;
         }
-        let full = {
-            let queue = self.paste_queue.borrow();
-            queue.len() >= MAX_STEPS
-                || queue
-                    .iter()
-                    .filter(|step| !matches!(step, Step::Key { .. }))
-                    .count()
-                    >= MAX_READS
-        };
-        if full {
-            self.reject_paste(FULL);
+        let Some(ticket) = self.reserve_read() else {
             return;
-        }
-        let ticket = self.paste_revision.get().wrapping_add(1);
-        self.paste_revision.set(ticket);
+        };
         #[cfg(target_os = "linux")]
         let attachment = self.view_attachment().ok();
         let session = Rc::downgrade(self);
@@ -129,7 +205,7 @@ impl<P: Pty> TerminalPane<P> {
             let Some(session) = session.upgrade() else {
                 return;
             };
-            if !session.complete_read(ticket, result) {
+            if !session.finish_read(ticket, Step::Ready(result)) {
                 return;
             }
             #[cfg(target_os = "linux")]
@@ -144,7 +220,26 @@ impl<P: Pty> TerminalPane<P> {
             .push_back(Step::Reading(ticket, task));
     }
 
-    fn complete_read(&self, ticket: u64, result: Clipboard) -> bool {
+    fn reserve_read(&self) -> Option<u64> {
+        let full = {
+            let queue = self.paste_queue.borrow();
+            queue.len() >= MAX_STEPS
+                || queue
+                    .iter()
+                    .filter(|step| !matches!(step, Step::Key { .. }))
+                    .count()
+                    >= MAX_READS
+        };
+        if full {
+            self.reject_paste(FULL);
+            return None;
+        }
+        let ticket = self.paste_revision.get().wrapping_add(1);
+        self.paste_revision.set(ticket);
+        Some(ticket)
+    }
+
+    fn finish_read(&self, ticket: u64, result: Step<P>) -> bool {
         let mut queue = self.paste_queue.borrow_mut();
         let Some(slot) = queue
             .iter_mut()
@@ -152,7 +247,7 @@ impl<P: Pty> TerminalPane<P> {
         else {
             return false;
         };
-        *slot = Step::Ready(result);
+        *slot = result;
         true
     }
 
@@ -237,7 +332,7 @@ impl<P: Pty> TerminalPane<P> {
                 Step::Ready(Ok(Some(text))) => self.deliver_paste(&text),
                 Step::Ready(Ok(None)) => Err("clipboard has no text".into()),
                 Step::Ready(Err(error)) => Err(error),
-                Step::Key { deliver, .. } => deliver(self),
+                Step::Image(deliver) | Step::Key { deliver, .. } => deliver(self),
             };
             if let Err(error) = result {
                 self.reject_paste(&format!("Terminal paste rejected: {error}"));

@@ -950,6 +950,7 @@ pub struct TerminalPane<P: Pty> {
     native_keyboard: RefCell<NativeKeyboard>,
     input_style: InputStyle,
     input_cursor: Cell<Option<gdk::Rectangle>>,
+    image_upload: OnceCell<paste::ImageUpload>,
     paste_revision: Cell<u64>,
     paste_queue: RefCell<std::collections::VecDeque<paste::Step<P>>>,
     input_revision: Cell<u64>,
@@ -1186,6 +1187,7 @@ impl<P: Pty> TerminalPane<P> {
             native_keyboard: RefCell::default(),
             input_style,
             input_cursor: Cell::new(None),
+            image_upload: OnceCell::new(),
             paste_revision: Cell::new(0),
             paste_queue: RefCell::default(),
             input_revision: Cell::new(0),
@@ -3097,7 +3099,7 @@ impl<P: Pty> TerminalPane<P> {
     }
 
     fn key_pressed(
-        &self,
+        self: &Rc<Self>,
         controller: &gtk4::EventControllerKey,
         key: gdk::Key,
         keycode: u32,
@@ -3138,6 +3140,16 @@ impl<P: Pty> TerminalPane<P> {
         {
             // The relay consumes this byte before writing to the provider.
             self.send_input(|_| Ok(vec![0x1d]));
+            return glib::Propagation::Stop;
+        }
+        if modifiers.ctrl
+            && !modifiers.shift
+            && !modifiers.alt
+            && !modifiers.super_key
+            && matches!(key, gdk::Key::v | gdk::Key::V)
+            && !self.preedit_active.get()
+            && self.try_image_paste(true)
+        {
             return glib::Propagation::Stop;
         }
         // Interrupt and EOF must also bypass stalled reads when Kitty
@@ -3486,13 +3498,25 @@ async fn read_native_clipboard(clipboard: &gdk::Clipboard) -> Result<Option<Stri
     if !can_request_clipboard_text(&clipboard.formats()) {
         return Ok(None);
     }
+    let bytes =
+        read_clipboard_bytes(clipboard, PASTE_TEXT_FORMATS, MAX_STREAMED_PASTE_BYTES).await?;
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| "clipboard text is not UTF-8".into())
+}
+
+async fn read_clipboard_bytes(
+    clipboard: &gdk::Clipboard,
+    formats: &[&str],
+    limit: usize,
+) -> Result<Vec<u8>, String> {
     let (stream, _) = clipboard
-        .read_future(PASTE_TEXT_FORMATS, glib::Priority::DEFAULT)
+        .read_future(formats, glib::Priority::DEFAULT)
         .await
         .map_err(|error| error.to_string())?;
     let mut bytes = Vec::new();
     loop {
-        let count = 4096.min(MAX_STREAMED_PASTE_BYTES + 1 - bytes.len());
+        let count = 65536.min(limit + 1 - bytes.len());
         let chunk = stream
             .read_bytes_future(count, glib::Priority::DEFAULT)
             .await
@@ -3501,13 +3525,11 @@ async fn read_native_clipboard(clipboard: &gdk::Clipboard) -> Result<Option<Stri
             break;
         }
         bytes.extend_from_slice(&chunk);
-        if bytes.len() > MAX_STREAMED_PASTE_BYTES {
+        if bytes.len() > limit {
             return Err("clipboard paste byte limit".into());
         }
     }
-    String::from_utf8(bytes)
-        .map(Some)
-        .map_err(|_| "clipboard text is not UTF-8".into())
+    Ok(bytes)
 }
 
 fn pointer_buttons(modifiers: gdk::ModifierType) -> u8 {
@@ -3768,6 +3790,32 @@ mod transcript_tests {
             revision + 5,
             "retired paste rejected"
         );
+        // A remote image occupies the original key's FIFO slot. A later
+        // Return must be cancelled if the original SSH process disappears.
+        let target = Rc::new(Cell::new(1_u32));
+        let observed = target.clone();
+        pane.set_image_upload(
+            move || Some(observed.get()),
+            |_, bytes| {
+                assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+                Ok("/tmp/test/image.png".into())
+            },
+        );
+        assert!(!pane.try_image_paste(true));
+        output
+            .apply(b"\x1b[?1049h\x1b[?2004h\x1b]7501;state=idle:app=codex\x07")
+            .unwrap();
+        assert!(pane.try_image_paste(true));
+        pane.send_input(|_| Ok(vec![b'\r']));
+        assert_eq!(pane.input_revision(), revision + 5);
+        target.set(2);
+        wait(&|| pane.paste_queue.borrow().is_empty());
+        assert_eq!(pane.input_revision(), revision + 5);
+        assert!(pane.try_image_paste(true));
+        pane.write_text("caption").unwrap();
+        assert_eq!(pane.input_revision(), revision + 5);
+        wait(&|| pane.paste_queue.borrow().is_empty());
+        assert_eq!(pane.input_revision(), revision + 7);
         window.close();
     }
 

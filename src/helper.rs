@@ -248,13 +248,32 @@ pub fn bounded_command_output(
     stderr_limit: usize,
     timeout: Duration,
 ) -> io::Result<Output> {
+    bounded_command_with_input(
+        command,
+        std::process::Stdio::null(),
+        stdout_limit,
+        stderr_limit,
+        timeout,
+    )
+}
+
+/// As above, with a caller-owned, ready-to-read input descriptor. Never wait
+/// for a potentially stalled child to consume input on a separate pipe.
+#[cfg(unix)]
+pub(crate) fn bounded_command_with_input(
+    command: &mut Command,
+    input: std::process::Stdio,
+    stdout_limit: usize,
+    stderr_limit: usize,
+    timeout: Duration,
+) -> io::Result<Output> {
     use std::os::fd::AsRawFd;
     use std::process::Stdio;
     use std::time::Instant;
 
     let deadline = Instant::now() + timeout;
     command
-        .stdin(Stdio::null())
+        .stdin(input)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = crate::supervised::SupervisedChild::spawn(command)?;

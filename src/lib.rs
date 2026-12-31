@@ -85,6 +85,8 @@ pub mod review_input;
 pub mod runtime_wake;
 pub mod screen_replay;
 pub mod snapshot_file;
+#[cfg(target_os = "linux")]
+pub mod ssh_image;
 pub mod supervised;
 pub mod terminal_find;
 pub mod terminal_report;

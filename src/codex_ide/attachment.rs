@@ -76,7 +76,7 @@ impl PastedImage {
         &self.label
     }
 
-    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+    pub(crate) fn image_mime(bytes: &[u8]) -> Result<&'static str, String> {
         if bytes.len() > MAX_PASTE_BYTES {
             return Err("Clipboard image exceeds 8 MiB".into());
         }
@@ -94,6 +94,11 @@ impl PastedImage {
         } else {
             return Err("Expected a PNG, JPEG, WebP or GIF image".into());
         };
+        Ok(mime)
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        let mime = Self::image_mime(bytes)?;
         let mut url = format!("data:{mime};base64,");
         STANDARD.encode_string(bytes, &mut url);
         Ok(Self {

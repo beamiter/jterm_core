@@ -299,7 +299,7 @@ impl RemoteHostConfig {
 
     /// The `[user@]host` ssh destination, or the bare container name —
     /// `docker exec` would read `user@container` as a container nobody has.
-    fn destination(&self) -> String {
+    pub(crate) fn destination(&self) -> String {
         match (&self.user, self.docker) {
             (Some(user), false) => format!("{user}@{}", self.host),
             _ => self.host.clone(),

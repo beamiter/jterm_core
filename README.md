@@ -11,6 +11,34 @@ The crate deliberately has no GUI-toolkit dependency. Frontends own widgets,
 rendering, and event-loop integration; this crate owns byte-level protocols,
 bounds, validation, and operating-system primitives.
 
+## Pasting a local screenshot into Codex over SSH
+
+On Linux, copy an image on the desktop, focus a fullscreen Codex prompt in
+the foreground SSH session and press **Ctrl+V**. The terminal reads the
+image locally and pastes one remote path with bracketed paste. Check for
+the image attachment in Codex before sending the prompt. Local Codex and
+ordinary shell input keep their existing key handling.
+
+The shortcut requires the Codex alternate-screen activity marker and
+bracketed paste. It accepts a pure PNG, JPEG, WebP or GIF clipboard offer
+up to 8 MiB. GTK panes read the desktop clipboard directly. The other
+frontends use `xclip` on X11 or `wl-paste` on Wayland. Mixed text and
+file offers stay on the normal clipboard path.
+
+The local client checks the foreground OpenSSH process or verified jsh
+launcher. The destination comes from local connection state. A separate
+noninteractive SSH channel reuses connection sharing when available.
+Otherwise the host must already be trusted and permit noninteractive
+authentication. The remote host needs a POSIX shell, standard file
+utilities and writable `/tmp`. X11 forwarding is unnecessary.
+
+The transfer creates a private directory (`0700`) containing a file
+(`0600`) at `/tmp/jterm-codex-<random>/image.<extension>`. The copy stays
+there for delayed submission until the user or the remote system cleans
+it up. Changing views can cancel path insertion after the transfer starts.
+For Aether's managed SSH views the remote terminal host must also advertise
+the Codex screen generation.
+
 ## Phone access to live terminals
 
 The [Linux terminal adapter](adapters/terminal_remote/README.md) exposes
