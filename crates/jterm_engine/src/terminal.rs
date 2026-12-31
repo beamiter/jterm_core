@@ -6246,7 +6246,11 @@ impl Terminal {
         } else {
             let (cluster, following, second) =
                 graphemes::complete_emoji_boundary(text, base, closed_tail)?;
-            let (width, can_change) = input.cache.scalars.natural_layout(base);
+            let (width, can_change) = if base.is_ascii() {
+                (1, graphemes::ascii_may_grow(base as u8))
+            } else {
+                input.cache.scalars.natural_layout(base)
+            };
             // A wide emoji changes width only on a text selector. A narrow
             // emoji is eligible once its first extension proves widening.
             let paint = match width {
@@ -6736,11 +6740,38 @@ impl Terminal {
                 let len = crate::parser::printable_ascii_prefix(rest);
                 let bytes = &rest[..len];
                 at += len;
+                preceding_fixed_width = 0;
+                // A mixed run leaves a possible keycap base at its end. Two
+                // plain spaces prove both boundaries, so avoid painting the
+                // provisional digit and then restoring it for VS16. Keep the
+                // separator in this span so it owns subsequent marks and REP.
+                if mixed_ascii
+                    && len == 1
+                    && graphemes::ascii_may_grow(bytes[0])
+                    && text[at..].starts_with("\u{fe0f}\u{20e3} ")
+                    && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))
+                    && matches!(unicode_width::UNICODE_VERSION, (18, 0, 0))
+                    && self.vt.screen.last_printed_char == Some(' ')
+                    && self
+                        .graphemes
+                        .as_ref()
+                        .is_some_and(|g| g.last_cluster.is_none())
+                    && self.vt.screen.cursor_col + 3 < self.vt.screen.grid.cols()
+                {
+                    if let Some((cluster, space)) = self.try_print_complete_emoji(
+                        &text[at - 1..],
+                        char::from(bytes[0]),
+                        true,
+                        false,
+                    ) {
+                        at += cluster.len() - 1 + usize::from(space);
+                        continue;
+                    }
+                }
                 if observing {
                     self.observe_command_event(&Event::Ascii(bytes), offset + at, source_base);
                 }
                 self.print_ascii(bytes);
-                preceding_fixed_width = 0;
             } else {
                 let ch = text[at..].chars().next().expect("remaining UTF-8 scalar");
                 let width = ch.len_utf8();

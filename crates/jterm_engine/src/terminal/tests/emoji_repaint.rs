@@ -1,6 +1,83 @@
 use super::*;
 
 #[test]
+fn spaced_keycap_caches_the_wide_cluster_and_repeats_the_separator() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    for base in "#*0123456789".chars() {
+        let mut t = Terminal::new(2, 20).unwrap();
+        t.enable_grapheme_clusters();
+        let cap = format!("{base}\u{fe0f}\u{20e3}");
+        let row = format!("中文 {cap} ");
+        t.feed(row.as_bytes()).unwrap();
+        let cache = &t.graphemes.as_ref().unwrap().cache;
+        let hit = cache.emoji[cache.emoji_bucket(base)][0].as_ref().unwrap();
+        assert_eq!(hit.text.as_ref(), cap);
+        assert_eq!(t.vt.screen.last_printed_char, Some(' '));
+        assert_eq!(t.vt.screen.cursor_col, 8);
+        // A warm hit followed by a combining mark must keep the space active.
+        t.feed(format!("\r\n{row}\u{301}\x1b[2b").as_bytes())
+            .unwrap();
+        let frame = t.frame().unwrap();
+        assert_eq!(frame.cluster_text(1, 5), Some(cap.as_str()));
+        assert!(frame.rows()[1].cells[6].flags.wide_continuation());
+        for col in 7..10 {
+            assert_eq!(frame.cluster_text(1, col), Some(" \u{301}"));
+        }
+    }
+}
+
+#[test]
+fn spaced_keycaps_match_scalar_at_every_split_and_margin() {
+    let text = concat!(
+        "\x1b[?2026h中文 1\u{fe0f}\u{20e3} 👩🏽\u{200d}💻 e\u{301}\x1b[?2026l\r\n",
+        "中文 1\u{fe0f}\u{20e3} \u{301}\x1b[2b\x1b[6n\r\n",
+        "中文 1\u{fe0f}\u{20e3}\x1b[2b\x1b[6n\r\n",
+        "中文 #\u{20e3} *\u{fe0f}\u{20e3}\u{301} \x1b[6n"
+    );
+    let now = Instant::now();
+    for (cols, mode) in [
+        (6, ""),
+        (7, ""),
+        (8, ""),
+        (9, ""),
+        (32, ""),
+        (7, "\x1b[?7l"),
+        (16, "\x1b[4h"),
+        (16, "\x1b[?69h\x1b[2;12s"),
+        (32, "\x1b[?2027l"),
+        (32, "\x1b[4;58;5;12m"),
+    ] {
+        for split in 0..=text.len() {
+            let setup = || {
+                let mut t = batch_terminal(3, cols, true, 8);
+                t.feed(mode.as_bytes()).unwrap();
+                t.begin_update(true);
+                t
+            };
+            let (mut fast, mut slow) = (setup(), setup());
+            slow.vt.parser.set_ascii_batching(false);
+            let (head, tail) = text.as_bytes().split_at(split);
+            for part in [head, tail] {
+                let reply = ordinary_feed(&mut slow, part, now);
+                assert_eq!(
+                    fast.feed_at(part, now).unwrap(),
+                    reply.bytes,
+                    "{cols} {mode:?} {split}"
+                );
+                assert_eq!(fast.publication_held_at(now), slow.publication_held_at(now));
+                assert_eq!(
+                    fast.take_completed_sync_frame(),
+                    slow.take_completed_sync_frame()
+                );
+                check_annotation_charges(&fast, &slow);
+            }
+        }
+    }
+}
+
+#[test]
 fn cached_emoji_displacement_matches_scalar_across_every_split() {
     const A: &str = "👩\u{200d}💻";
     const B: &str = "♥\u{fe0f}";
@@ -151,7 +228,7 @@ fn idle_text_acceleration_stops_at_the_next_observed_command() {
     let title = "\x1b]8;;https://example.org/path\x07";
     let plain = "\x1b[1;32m日志状态 明细 abc αβγ 🙂\x1b[m\r\n";
     let warmup = format!("{}{title}warm\x1b]8;;\x07\r\n", plain.repeat(9));
-    let stream=format!("{start}{plain}{title}link\x1b]8;;\x07\r\n{end}{plain}{start}👩\u{200d}💻 ♥\u{fe0f} 🌈\r\n{end}界\x1b[6n");
+    let stream=format!("{start}{plain}{title}link\x1b]8;;\x07\r\n{end}{plain}{start}中文 1\u{fe0f}\u{20e3} 👩\u{200d}💻 ♥\u{fe0f} 🌈\r\n{end}界\x1b[6n");
     let setup = || {
         let mut t = Terminal::new(3, 64).unwrap();
         t.enable_grapheme_clusters();
