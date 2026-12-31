@@ -244,7 +244,7 @@ impl FrostEdgeGrowth<'_> {
             self.scope,
             &mut host.native_terminal().screen,
             &mutation,
-            &self.extension,
+            self.extension,
         );
         host.native_effect(NativeEffect::Graphic(GraphicStep::Written {
             mutation,

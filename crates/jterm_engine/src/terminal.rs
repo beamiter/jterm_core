@@ -1100,6 +1100,8 @@ struct FrameCache {
     wrapped_rows: Vec<bool>,
     bounds: FrameCellBounds,
     links: FrameLinks,
+    // One immutable all-default row, scoped to this terminal and width.
+    blank_cells: Option<Arc<[TerminalCell]>>,
 }
 
 #[allow(deprecated)] // fetch_update supports the engine's Rust 1.86 MSRV.
@@ -1207,15 +1209,25 @@ fn append_visible_cells(text: &mut String, cells: &[TerminalCell]) {
 
 /// The row table owns independent wrap state and sidecars. Adjacent
 /// captures can still share an equal immutable cell allocation.
-fn capture_cells(
-    grid: &TerminalGrid,
+fn capture_cells<'a>(
+    grid: &'a TerminalGrid,
     candidates: u128,
-) -> impl FnMut(usize) -> Arc<[TerminalCell]> + '_ {
+    blank: &'a mut Option<Arc<[TerminalCell]>>,
+) -> impl FnMut(usize) -> Arc<[TerminalCell]> + 'a {
     let adjacent = candidates & (candidates >> 1);
     let mut comparison = RowComparison::default();
     let mut misses = 0;
     let mut pending = None;
     move |i| {
+        // A zero tracked content bound certifies the entire raw cell row
+        // is default, not merely visually blank. Reuse one immutable
+        // allocation even when blank rows are separated by changed text.
+        // Wrap state, annotations, and synthetic copy padding are separate.
+        if grid.visible_cell_end(i) == 0 {
+            pending = None;
+            debug_assert!(grid[i].iter().all(|cell| *cell == TerminalCell::default()));
+            return Arc::clone(blank.get_or_insert_with(|| grid.capture_row_cells(i)));
+        }
         let (cells, repeated) = match pending.take() {
             Some((next, cells)) if next == i => (cells, true),
             _ => (grid.capture_row_cells(i), false),
@@ -1272,11 +1284,12 @@ fn capture_scrolled_rows(
     bounds: &FrameCellBounds,
     observed_revision: u64,
     capture_underlines: bool,
+    blank_cells: &mut Option<Arc<[TerminalCell]>>,
 ) -> (Arc<[Row]>, Option<UnderlineRows>) {
     let mut underline_colors = None;
     let mut underlines = UnderlineCapture::default();
     let mut comparison = RowComparison::default();
-    let mut capture = capture_cells(grid, u128::MAX >> (128 - grid.rows()));
+    let mut capture = capture_cells(grid, u128::MAX >> (128 - grid.rows()), blank_cells);
     let rows = (0..grid.rows())
         .map(|row| {
             let retained = origins
@@ -7901,6 +7914,7 @@ impl Terminal {
             wrapped_rows,
             bounds,
             links,
+            blank_cells,
         } = &mut *cache;
         if let Some(frame) = last
             .as_ref()
@@ -7914,6 +7928,12 @@ impl Terminal {
             Screen::Primary
         };
         let grid = &self.vt.screen.grid;
+        if blank_cells
+            .as_ref()
+            .is_some_and(|cells| cells.len() != grid.cols())
+        {
+            *blank_cells = None;
+        }
         let wrap_provenance = self.live_wrap_provenance();
         // Raw cells and decorations carry the last mutation revision. Wrap
         // bits may be edited by legacy callers, so compare those independently.
@@ -8033,9 +8053,10 @@ impl Terminal {
                 bounds,
                 last_observation,
                 self.underline_pen.is_some(),
+                blank_cells,
             )
         } else {
-            let mut capture = capture_cells(grid, paint_rows);
+            let mut capture = capture_cells(grid, paint_rows, blank_cells);
             let retained_row = |index| {
                 let (frame, origins) = previous.zip(scroll_origins)?;
                 let source = origins.source(index, grid.rows())?;
