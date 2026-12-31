@@ -3612,17 +3612,20 @@ setting `JTERM_UNICODE_PROFILE=vte` for the VTE trials.
 
 The foreground PTY child first requests a cursor report on an empty
 line and waits for a stable size. Initial window layout can resize a temporary
-80 × 24 PTY. A grid change during any of the thirteen measured probes still
-fails the trial. Both profiles receive the same thirteen probes.
+80 × 24 PTY. A grid change during any of the fifteen measured probes still
+fails the trial. Both profiles receive the same fifteen probes.
 Each starts in column one and requests a cursor report with CSI 6 n.
 The probes cover ASCII, CJK plus a combining mark, a ZWJ emoji, a flag,
 a variation selector, an overlong joined cluster, a keycap without and
 with VS16, a joined emoji with a skin tone modifier and a family emoji.
-The last three probes place digit, hash and star keycaps between spaces
+Three probes place digit, hash and star keycaps between spaces
 after CJK text. They also check a combining mark on the following space
 and a joined emoji followed by an accented letter.
-The expected one-based columns are `4 4 3 3 3 10 2 3 3 3 9 10 13` by default
-and `4 4 5 3 2 54 2 2 7 9 8 9 16` with VTE widths.
+The final two probes send all ten digit keycaps followed by hash and star
+keycaps, each separated by a single space. The second adds a combining
+acute accent to the trailing space and repeats it twice with CSI 2 b.
+The expected one-based columns are `4 4 3 3 3 10 2 3 3 3 9 10 13 42 44` by default
+and `4 4 5 3 2 54 2 2 7 9 8 9 16 30 32` with VTE widths.
 The probe requires at least 55 columns to avoid right-edge wrapping.
 These checks cover cursor placement only. Rendering, copy, scrollback and
 comparison with a running libvte instance need separate tests.

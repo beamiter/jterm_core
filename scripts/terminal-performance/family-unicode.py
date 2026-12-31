@@ -19,6 +19,8 @@ HELPERS = runpy.run_path(str(THIS.with_name('native-resource-processes.py')))
 save = FAMILY['NATIVE']['save']
 APPS = ('anvil', 'forge', 'aether', 'ember', 'frost')
 PROFILES = ('default', 'vte')
+# Keep the separators and all twelve bases in one mixed UTF-8 write.
+KEYCAP_RUN = '中文 ' + ''.join(base + '\ufe0f\u20e3 ' for base in '0123456789#*')
 # Payload and cell advance under default and VTE widths, respectively.
 COLUMNS = (
     ('ascii', 'ABC', 3, 3),
@@ -34,6 +36,9 @@ COLUMNS = (
     ('spaced-keycap', '中文 1\ufe0f\u20e3 ', 8, 7),
     ('marked-separator', '中文 #\ufe0f\u20e3 \u0301X', 9, 8),
     ('keycap-joined', '中文 *\ufe0f\u20e3 👩🏽\u200d💻 e\u0301', 12, 15),
+    ('consecutive-keycaps', KEYCAP_RUN, 41, 29),
+    # The accent takes no columns. REP repeats the final space twice.
+    ('keycaps-marked-rep', KEYCAP_RUN + '\u0301\x1b[2b', 43, 31),
 )
 CPR = re.compile(rb'\x1b\[([0-9]+);([0-9]+)R')
 MIN_COLUMNS = max(max(default, vte) for _, _, default, vte in COLUMNS) + 2

@@ -11,8 +11,8 @@ from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).with_name('family-unicode.py').resolve()
 PANEL = runpy.run_path(str(SCRIPT))
-COLUMNS = {'default': [4, 4, 3, 3, 3, 10, 2, 3, 3, 3, 9, 10, 13],
-           'vte': [4, 4, 5, 3, 2, 54, 2, 2, 7, 9, 8, 9, 16]}
+COLUMNS = {'default': [4, 4, 3, 3, 3, 10, 2, 3, 3, 3, 9, 10, 13, 42, 44],
+           'vte': [4, 4, 5, 3, 2, 54, 2, 2, 7, 9, 8, 9, 16, 30, 32]}
 
 
 def responses(profile):
@@ -91,6 +91,24 @@ class FamilyUnicode(unittest.TestCase):
             self.assertEqual(PANEL['query']('ABC'), b'\x1b[3;4R')
             write.assert_called_once_with(1, payload)
             self.assertEqual(PANEL['query']('ABC'), b'\x1b[')
+
+    def test_consecutive_keycaps_and_marked_space_rep(self):
+        run = '中文 '.encode() + b''.join(bytes([base]) + b'\xef\xb8\x8f\xe2\x83\xa3 '
+                                          for base in b'0123456789#*')
+        probes = PANEL['cases'](55, None)[-2:]
+        for (name, text, _, _, _), payload in zip(probes, (run, run + b'\xcc\x81\x1b[2b')):
+            send = Mock()
+            with self.subTest(probe=name), patch.dict(PANEL['query'].__globals__, query_bytes=send):
+                PANEL['query'](text)
+                send.assert_called_once_with(b'\r\x1b[2K' + payload + b'\x1b[6n')
+        for profile in COLUMNS:
+            data = responses(profile)
+            # A terminal that drops REP stops at the same column as the first run.
+            data['rows'][-1]['raw'] = data['rows'][-2]['raw']
+            result = dict(errors=[], rows=[])
+            PANEL['check'](data, profile, result)
+            before, after = COLUMNS[profile][-2:]
+            self.assertEqual(result['errors'], [f'keycaps-marked-rep: column {before}, expected {after}'])
 
     def test_margin_waits_for_two_matching_parser_and_pty_sizes(self):
         initial, final = os.terminal_size((100, 30)), os.terminal_size((105, 34))
