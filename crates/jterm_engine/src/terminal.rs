@@ -6738,15 +6738,28 @@ impl Terminal {
             if text.as_bytes()[at].is_ascii() {
                 let rest = &text.as_bytes()[at..];
                 let len = crate::parser::printable_ascii_prefix(rest);
-                let bytes = &rest[..len];
+                let mut bytes = &rest[..len];
                 at += len;
                 preceding_fixed_width = 0;
+                // After a keycap the separator and the next base can arrive
+                // as one ASCII run. The growable tail rules out a row write,
+                // so emit the same scalar space before checking that base.
+                if mixed_ascii
+                    && len == 2
+                    && bytes[0] == b' '
+                    && graphemes::ascii_may_grow(bytes[1])
+                    && self.graphemes.is_some()
+                    && text[at..].starts_with("\u{fe0f}\u{20e3} ")
+                {
+                    self.print(' ');
+                    bytes = &bytes[1..];
+                }
                 // A mixed run leaves a possible keycap base at its end. Two
                 // plain spaces prove both boundaries, so avoid painting the
                 // provisional digit and then restoring it for VS16. Keep the
                 // separator in this span so it owns subsequent marks and REP.
                 if mixed_ascii
-                    && len == 1
+                    && bytes.len() == 1
                     && graphemes::ascii_may_grow(bytes[0])
                     && text[at..].starts_with("\u{fe0f}\u{20e3} ")
                     && matches!(unicode_segmentation::UNICODE_VERSION, (17, 0, 0))

@@ -29,11 +29,36 @@ fn spaced_keycap_caches_the_wide_cluster_and_repeats_the_separator() {
 }
 
 #[test]
+fn later_spaced_keycaps_reach_the_composed_glyph_cache() {
+    if !graphemes::CORE_HAN_HAS_FIXED_LAYOUT {
+        return;
+    }
+    for base in "#*0123456789".chars() {
+        let mut t = Terminal::new(3, 32).unwrap();
+        t.enable_grapheme_clusters();
+        let first = if base == '0' { '1' } else { '0' };
+        let cap = format!("{base}\u{fe0f}\u{20e3}");
+        let row = format!("中文 {first}\u{fe0f}\u{20e3} {cap} \u{301}\x1b[2b");
+        t.feed(row.as_bytes()).unwrap();
+        let cache = &t.graphemes.as_ref().unwrap().cache;
+        let hit = cache.emoji[cache.emoji_bucket(base)][0].as_ref().unwrap();
+        assert_eq!(hit.text.as_ref(), cap);
+        let frame = t.frame().unwrap();
+        assert_eq!(frame.cluster_text(0, 8), Some(cap.as_str()));
+        assert!(frame.rows()[0].cells[9].flags.wide_continuation());
+        for col in 10..13 {
+            assert_eq!(frame.cluster_text(0, col), Some(" \u{301}"));
+        }
+    }
+}
+
+#[test]
 fn spaced_keycaps_match_scalar_at_every_split_and_margin() {
     let text = concat!(
         "\x1b[?2026h中文 1\u{fe0f}\u{20e3} 👩🏽\u{200d}💻 e\u{301}\x1b[?2026l\r\n",
         "中文 1\u{fe0f}\u{20e3} \u{301}\x1b[2b\x1b[6n\r\n",
         "中文 1\u{fe0f}\u{20e3}\x1b[2b\x1b[6n\r\n",
+        "中文 0\u{fe0f}\u{20e3} #\u{fe0f}\u{20e3} *\u{fe0f}\u{20e3} \u{301}\x1b[2b\x1b[6n\r\n",
         "中文 #\u{20e3} *\u{fe0f}\u{20e3}\u{301} \x1b[6n"
     );
     let now = Instant::now();
