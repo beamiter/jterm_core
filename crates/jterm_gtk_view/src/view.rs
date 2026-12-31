@@ -1596,15 +1596,12 @@ impl TerminalView {
         } else if self.row_fit_timer.borrow().is_some() {
             return;
         }
-        // Only force a fit with spare space for this exact history page.
-        // An intervening jump or return to live output gets the normal test.
-        let forced_page = self.presentation.borrow().as_ref().and_then(|shown| {
-            shown
-                .history
-                .as_ref()
-                .filter(|_| immediate)
-                .map(|history| (history.anchor, history.layout.clone()))
-        });
+        // In a frame-clock update even a high-priority idle can run after
+        // snapshot. Measure incoming paragraphs synchronously on fitted pages.
+        let force = immediate
+            && self.presentation.borrow().as_ref().is_some_and(|shown| {
+                shown.history.is_some() && shown.buffer == self.widget.buffer()
+            });
         let view = self.widget.downgrade();
         let timer = self.row_fit_timer.clone();
         let presentation = Rc::downgrade(&self.presentation);
@@ -1637,16 +1634,6 @@ impl TerminalView {
             let (y, height) = view.line_yrange(&last);
             let viewport = view.visible_rect();
             let bottom = viewport.y().saturating_add(viewport.height());
-            let force = forced_page.as_ref().is_some_and(|(anchor, layout)| {
-                presentation.upgrade().is_some_and(|present| {
-                    present.borrow().as_ref().is_some_and(|shown| {
-                        shown.buffer == buffer
-                            && shown.history.as_ref().is_some_and(|history| {
-                                history.anchor == *anchor && history.layout.ptr_eq(layout)
-                            })
-                    })
-                })
-            });
             if !needs_row_fit(
                 align_overlay_rows,
                 force,
@@ -1660,7 +1647,7 @@ impl TerminalView {
                 return;
             };
             let table = buffer.tag_table();
-            let (gate, row_fit, dense) = {
+            let (gate, row_fit, history_epoch, dense) = {
                 let shown = present.borrow();
                 let Some(shown) = shown.as_ref().filter(|p| p.buffer == buffer) else {
                     return;
@@ -1670,9 +1657,21 @@ impl TerminalView {
                 {
                     return;
                 }
+                let history_epoch = if shown.history.is_some() {
+                    let Some(epoch) = shown.tags.history_epoch.get() else {
+                        return;
+                    };
+                    if shown.tags.conceal_gate.history_epoch() != Some(epoch) {
+                        return;
+                    }
+                    Some(epoch)
+                } else {
+                    None
+                };
                 (
                     shown.tags.conceal_gate.clone(),
                     shown.tags.row_fit_tags.clone(),
+                    history_epoch,
                     shown
                         .rows
                         .iter()
@@ -1683,15 +1682,21 @@ impl TerminalView {
             let Some(epoch) = gate.text_epoch() else {
                 return;
             };
-            let still_current = || {
+            let still_current = |applied, added| {
                 view.buffer() == buffer
                     && view.is_mapped()
                     && !buffer.has_selection()
                     && gate.text_epoch() == Some(epoch)
+                    && history_epoch.is_none_or(|before| {
+                        PaintTags::after_fits(before, applied, added)
+                            .is_some_and(|expected| gate.history_epoch() == Some(expected))
+                    })
                     && present.borrow().as_ref().is_some_and(|shown| {
                         shown.buffer == buffer && Rc::ptr_eq(&shown.tags.row_fit_tags, &row_fit)
                     })
             };
+            let measure_history =
+                history_epoch.is_some() && view.wrap_mode() == gtk4::WrapMode::None;
             let mut changes = Vec::new();
             for n in 0..buffer.line_count() {
                 if dense.get(n as usize) == Some(&true) {
@@ -1705,10 +1710,29 @@ impl TerminalView {
                 if to.line() != n || from == to {
                     continue;
                 }
-                if buffer.text(&from, &to, true).is_ascii() {
+                // Retained paragraphs already carry their fitted stride.
+                if measure_history && row_fit.borrow().values().any(|tag| from.has_tag(tag)) {
                     continue;
                 }
-                let height = view.line_yrange(&from).1;
+                let text = buffer.text(&from, &to, true);
+                if text.is_ascii() {
+                    continue;
+                }
+                // Even on the first, delayed fit, overscan paragraphs can
+                // still have no metrics. They become visible as rows above
+                // them shrink. Fit them in the same pass as visible text.
+                let height = if measure_history {
+                    let shown = present.borrow();
+                    let Some(height) = shown
+                        .as_ref()
+                        .and_then(|shown| shown.history_row_height(&view, &text, from, to))
+                    else {
+                        continue;
+                    };
+                    height
+                } else {
+                    view.line_yrange(&from).1
+                };
                 if height > target && height <= target * 2 {
                     changes.push((height, from.offset(), to.offset()));
                 }
@@ -1719,7 +1743,7 @@ impl TerminalView {
             let mut applied = 0;
             let mut added_tags = 0;
             for (height, start, end) in changes {
-                if !still_current() {
+                if !still_current(applied, added_tags) {
                     return;
                 }
                 let existing = row_fit.borrow().get(&(target, height)).cloned();
@@ -1748,7 +1772,7 @@ impl TerminalView {
                 };
                 // Tag signals may synchronously edit text or replace the shown buffer.
                 // Never carry an iterator across an earlier tag signal.
-                if !still_current() {
+                if !still_current(applied, added_tags) {
                     return;
                 }
                 let from = buffer.iter_at_offset(start);
@@ -1762,22 +1786,12 @@ impl TerminalView {
                 shown.tags.record_fits(applied, added_tags);
             };
         };
-        let source = if immediate {
-            // GtkTextView still reports the old paragraph heights immediately
-            // after a splice. A pair can temporarily measure as 0 and 42
-            // instead of 21 each. Let GTK validate visible lines at resize
-            // priority before measuring, still ahead of the next redraw.
-            glib::idle_add_local_full(
-                glib::Priority::from(gtk4::PRIORITY_RESIZE as i32 + 1),
-                move || {
-                    fit();
-                    glib::ControlFlow::Break
-                },
-            )
+        if force {
+            fit();
         } else {
-            glib::timeout_add_local_once(std::time::Duration::from_millis(45), fit)
-        };
-        *self.row_fit_timer.borrow_mut() = Some(source);
+            let source = glib::timeout_add_local_once(std::time::Duration::from_millis(45), fit);
+            *self.row_fit_timer.borrow_mut() = Some(source);
+        }
     }
 
     pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
@@ -4385,7 +4399,7 @@ fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
 #[cfg(test)]
 #[test]
 #[ignore = "requires a GTK display"]
-fn history_fit_waits_for_spliced_paragraph_metrics() {
+fn history_fit_precedes_the_first_paint_of_spliced_paragraphs() {
     gtk4::init().expect("GTK display");
     let mut terminal = jterm_engine::terminal::Terminal::new(5, 16).unwrap();
     terminal.feed("日志\r\n".repeat(18).as_bytes()).unwrap();
@@ -4427,10 +4441,10 @@ fn history_fit_waits_for_spliced_paragraph_metrics() {
     drain();
     paint(8);
     view.schedule_row_fit(false, true);
-    // A second wheel step before layout supersedes the pending fit.
+    // A second wheel step may arrive before GTK validates the first.
     paint(9);
     view.schedule_row_fit(false, true);
-    assert!(view.row_fit_timer.borrow().is_some());
+    assert!(view.row_fit_timer.borrow().is_none());
     drain();
     let shown = view.presentation.borrow();
     let shown = shown.as_ref().unwrap();
@@ -4440,6 +4454,214 @@ fn history_fit_waits_for_spliced_paragraph_metrics() {
         let iter = shown.buffer.iter_at_line(n).unwrap();
         assert!(tags.values().any(|tag| iter.has_tag(tag)), "line {n}");
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+#[ignore = "requires a GTK display and taller CJK fallback, e.g. Noto Sans CJK"]
+fn mapped_history_scroll_preserves_stride_on_the_first_snapshot() {
+    use std::time::{Duration, Instant};
+
+    gtk4::init().expect("GTK display");
+    let mut terminal = jterm_engine::terminal::Terminal::new(6, 16).unwrap();
+    terminal.set_history_row_limit(32);
+    for n in 0..24 {
+        terminal
+            .feed(format!("{n:02} é\x1b[1m日\x1b[0m志\r\n").as_bytes())
+            .unwrap();
+    }
+    // Keep the same layout alive across the scrolls, as the pane's rail does.
+    let rail = terminal.history_layout().unwrap();
+    let view = Rc::new(TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("DejaVu Sans Mono 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    }));
+    let window = gtk4::Window::builder()
+        .default_width(360)
+        .default_height(320)
+        .child(&view.widget)
+        .build();
+    window.present();
+
+    // Capture coordinates after the first actual snapshot, without
+    // triggering any extra layout or paint beforehand.
+    let snap = Rc::new(Cell::new(false));
+    let seen = snap.clone();
+    assert!(view
+        .widget
+        .imp()
+        .on_snapshot
+        .set(Box::new(move || seen.set(true)))
+        .is_ok());
+    let first = Rc::new(RefCell::new(None));
+    let sample = first.clone();
+    let text = view.widget.downgrade();
+    let clock = window.frame_clock().unwrap();
+    let signal = clock.connect_after_paint(move |_| {
+        if !snap.take() || sample.borrow().is_some() {
+            return;
+        }
+        let Some(text) = text.upgrade() else { return };
+        let buffer = text.buffer();
+        let top = text.visible_rect().y();
+        let lines = (0..buffer.line_count())
+            .filter_map(|n| buffer.iter_at_line(n))
+            .map(|it| {
+                let (y, h) = text.line_yrange(&it);
+                (y - top, h)
+            })
+            .collect::<Vec<_>>();
+        sample.replace(Some(lines));
+    });
+    let wait = |ready: &dyn Fn() -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !ready() {
+            assert!(Instant::now() < deadline, "mapped history frame timed out");
+            glib::MainContext::default().iteration(false);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let next_frame = || {
+        wait(&|| first.borrow().is_some());
+        first.take().unwrap()
+    };
+
+    let initial = capture_scrollback(&terminal, 8);
+    view.present(
+        &initial.frame,
+        initial.live_margin_gaps,
+        initial.history.as_ref(),
+        initial.colors.as_ref(),
+    );
+    view.widget.queue_draw();
+    let raw = next_frame();
+    assert!(view.widget.is_mapped());
+    assert_eq!(raw.len(), 6);
+    let font = view.font_geometry();
+    let target = font.fitted_row_height(view.scaled_cell_height(font.cell_height), false);
+    assert!(
+        raw[0].1 > target,
+        "fixture needs taller fallback paragraphs: {raw:?}, target {target}"
+    );
+
+    // Seed a known good fitted page after GTK has validated the natural rows.
+    view.schedule_row_fit(false, true);
+    wait(&|| view.row_fit_timer.borrow().is_none());
+    first.take();
+    view.widget.queue_draw();
+    let fitted = next_frame();
+    let (y, stride) = fitted[0];
+    assert!(
+        stride < raw[0].1 && stride.abs_diff(target) <= 1,
+        "{fitted:?}, target {target}"
+    );
+    let expected: Vec<_> = (0..6).map(|n| (y + n * stride, stride)).collect();
+    assert_eq!(fitted, expected);
+    let buffer = view.widget.buffer();
+    // A mark inside a retained paragraph distinguishes splicing from rebuilding.
+    let anchor = buffer.create_mark(None, &buffer.iter_at_line_offset(1, 1).unwrap(), false);
+
+    for (distance, late) in [
+        (9u64, false),
+        (11, true),
+        (8, true),
+        (11, true),
+        (10, false),
+    ] {
+        let page = capture_scrollback(&terminal, distance);
+        assert!(view.requires_immediate_row_fit(page.history.as_ref().unwrap()));
+        let owner = view.clone();
+        let publish = move || {
+            owner.present(
+                &page.frame,
+                page.live_margin_gaps,
+                page.history.as_ref(),
+                page.colors.as_ref(),
+            );
+            // Same validation and invalidation order as the pane's paint path.
+            let text = &owner.widget;
+            text.line_yrange(&text.buffer().end_iter());
+            text.queue_draw();
+            owner.schedule_row_fit(false, true);
+        };
+        if late {
+            view.widget.add_tick_callback(move |_, _| {
+                publish();
+                glib::ControlFlow::Break
+            });
+        } else {
+            publish();
+        }
+        // No timer drain before this assertion, including for tick-time splices.
+        let painted = next_frame();
+        assert_eq!(view.widget.buffer(), buffer);
+        let row = buffer.iter_at_mark(&anchor).line();
+        assert_eq!(row, distance as i32 - 7, "retained paragraph");
+        let top = rail.len() - distance as usize;
+        let body = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        assert!(
+            body.starts_with(&format!("{top:02} ")),
+            "wrong page: {body:?}"
+        );
+        assert_eq!(
+            painted, expected,
+            "first paint, distance {distance}, tick {late}"
+        );
+        wait(&|| view.row_fit_timer.borrow().is_none());
+        first.take();
+        view.widget.queue_draw();
+        assert_eq!(next_frame(), expected, "settled page at {distance}");
+    }
+    clock.disconnect(signal);
+    window.close();
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn history_fit_stops_if_a_tag_callback_changes_the_font() {
+    gtk4::init().unwrap();
+    let mut terminal = jterm_engine::terminal::Terminal::new(5, 16).unwrap();
+    terminal.feed("日志\r\n".repeat(18).as_bytes()).unwrap();
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder().child(&view.widget).build();
+    window.present();
+    view.widget.set_pixels_above_lines(6);
+    let page = capture_scrollback(&terminal, 8);
+    view.present(
+        &page.frame,
+        page.live_margin_gaps,
+        page.history.as_ref(),
+        page.colors.as_ref(),
+    );
+    let font = view
+        .presentation
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .tags
+        .font
+        .clone();
+    let buffer = view.widget.buffer();
+    let calls = Rc::new(Cell::new(0usize));
+    let applied = calls.clone();
+    let handler = buffer.connect_apply_tag(move |_, _, _, _| {
+        applied.set(applied.get() + 1);
+        font.set_letter_spacing(23);
+    });
+    view.schedule_row_fit(false, true);
+    buffer.disconnect(handler);
+    assert_eq!(calls.get(), 1);
+    window.close();
 }
 
 #[cfg(test)]
@@ -5959,6 +6181,65 @@ impl Presentation {
             }
         }
         false
+    }
+
+    // GtkTextView::line_yrange reads cached metrics. Just after a splice
+    // two adjacent rows can still measure as 0 and 42 instead of 21 each.
+    // Shape only unwrapped, unfitted fallback rows with the font and run
+    // attributes used by native_style_tag. TextIter::line_index and Pango
+    // both count UTF-8 bytes. Reject incomplete or foreign style ranges.
+    fn history_row_height(
+        &self,
+        view: &CursorTextView,
+        text: &str,
+        mut at: gtk4::TextIter,
+        end: gtk4::TextIter,
+    ) -> Option<i32> {
+        let row = self.rows.get(at.line() as usize)?;
+        let layout = pango::Layout::new(&view.pango_context());
+        layout.set_font_description(Some(&self.tags.font.font_desc()?));
+        layout.set_text(text);
+        let attributes = pango::AttrList::new();
+        for run in &row.tags {
+            let tag = run.tag.get()?;
+            if !at.has_tag(tag) || !at.has_tag(&self.tags.font) {
+                return None;
+            }
+            let start = at.line_index() as u32;
+            at.forward_to_tag_toggle(Some(tag));
+            if at > end {
+                return None;
+            }
+            let add = |attr: pango::AttrInt| {
+                let mut attr: pango::Attribute = attr.into();
+                attr.set_start_index(start);
+                attr.set_end_index(at.line_index() as u32);
+                attributes.insert(attr);
+            };
+            let style = run.style;
+            add(pango::AttrInt::new_weight(if style.bold {
+                pango::Weight::Bold
+            } else {
+                pango::Weight::Normal
+            }));
+            add(pango::AttrInt::new_style(if style.italic {
+                pango::Style::Italic
+            } else {
+                pango::Style::Normal
+            }));
+            if style.fixed_space {
+                add(pango::AttrInt::new_fallback(false));
+            }
+            if style.letter_spacing > 0 {
+                add(pango::AttrInt::new_letter_spacing(style.letter_spacing));
+            }
+        }
+        if at != end || end.line_index() as usize != text.len() {
+            return None;
+        }
+        layout.set_attributes(Some(&attributes));
+        let rounded = (layout.size().1 + pango::SCALE / 2) / pango::SCALE;
+        Some(rounded + view.pixels_above_lines() + view.pixels_below_lines())
     }
 
     // Appending output can replace the archive layout without changing a
@@ -7638,15 +7919,20 @@ fn cursor_animation_tag_count(buffer: &gtk4::TextBuffer, view: Option<&CursorTex
 }
 
 impl PaintTags {
-    // Account only for the timer's own apply-tag and tag-added signals.
-    // Unexpected emissions, including reentrant edits, force a repaint.
+    // Account only for our own apply-tag and tag-added signals. A host
+    // may change another style synchronously in either callback.
+    fn after_fits(mut epoch: [u64; 6], applied: u64, added: u64) -> Option<[u64; 6]> {
+        epoch[1] = epoch[1].checked_add(applied)?;
+        epoch[4] = epoch[4].checked_add(added)?;
+        Some(epoch)
+    }
+
     fn record_fits(&self, applied: u64, added: u64) {
-        self.history_epoch
-            .set(self.history_epoch.get().and_then(|mut epoch| {
-                epoch[1] = epoch[1].checked_add(applied)?;
-                epoch[4] = epoch[4].checked_add(added)?;
-                Some(epoch)
-            }));
+        self.history_epoch.set(
+            self.history_epoch
+                .get()
+                .and_then(|epoch| Self::after_fits(epoch, applied, added)),
+        );
     }
 
     fn dense_context(
