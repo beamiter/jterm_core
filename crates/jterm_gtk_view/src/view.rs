@@ -1544,17 +1544,22 @@ impl TerminalView {
         dimensions
     }
 
-    // On small wheel steps the same projected page moves by a few rows.
-    // Leaving newly inserted fallback glyphs at their natural height for
-    // 45 ms visibly reverses part of the step when fitting catches up.
-    // Pages without prior fallback, first entry and jumps stay deferred.
-    pub(crate) fn shifting_fitted_rows(&self, next: &HistoryViewport) -> bool {
+    // Fit before GTK measures the card. Wheel steps splice in new rows,
+    // and an append can replace the live tail of a stationary history
+    // page with archived paragraphs. In both cases a delayed fit can let
+    // fallback fonts expand the card and move the reader's anchor.
+    pub(crate) fn requires_immediate_row_fit(&self, next: &HistoryViewport) -> bool {
         next.page.is_some()
             && self.presentation.borrow().as_ref().is_some_and(|shown| {
                 !shown.tags.row_fit_tags.borrow().is_empty()
                     && shown.history.as_ref().is_some_and(|before| {
-                        (1..=3).contains(&before.first.abs_diff(next.first))
-                            && before.layout.ptr_eq(&Arc::downgrade(&next.layout))
+                        if before.layout.ptr_eq(&Arc::downgrade(&next.layout)) {
+                            (1..=3).contains(&before.first.abs_diff(next.first))
+                        } else {
+                            shown.live.is_some()
+                                && before.first == next.first
+                                && shown.rows.len() == next.window.paint_rows()
+                        }
                     })
             })
     }
@@ -1562,7 +1567,7 @@ impl TerminalView {
     // Pango fallback scripts can increase a paragraph beyond the terminal's logical
     // row height. Even when all text fits, an embedded editor needs its
     // uncovered separators and status rows to line up with the native grid.
-    pub(crate) fn schedule_row_fit(&self, align_overlay_rows: bool, small_shift: bool) {
+    pub(crate) fn schedule_row_fit(&self, align_overlay_rows: bool, immediate: bool) {
         if !self.widget.is_mapped() || self.widget.buffer().has_selection() {
             return;
         }
@@ -1579,7 +1584,7 @@ impl TerminalView {
             self.row_fit_context
                 .replace(Some((context.clone(), serial, scale)));
         }
-        if small_shift {
+        if immediate {
             if let Some(source) = self.row_fit_timer.borrow_mut().take() {
                 source.remove();
             }
@@ -1620,7 +1625,7 @@ impl TerminalView {
             let bottom = viewport.y().saturating_add(viewport.height());
             if !needs_row_fit(
                 align_overlay_rows,
-                small_shift,
+                immediate,
                 y.saturating_add(height),
                 target.saturating_mul(buffer.line_count()),
                 bottom,
@@ -1733,7 +1738,7 @@ impl TerminalView {
                 shown.tags.record_fits(applied, added_tags);
             };
         };
-        if small_shift {
+        if immediate {
             fit();
         } else {
             let source = glib::timeout_add_local_once(std::time::Duration::from_millis(45), fit);
@@ -4293,6 +4298,10 @@ fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
     }
     assert!(buffer.start_iter().has_tag(&tag));
     terminal.feed(b"\r\nF").unwrap();
+    let appended = capture_scrollback(&terminal, 2);
+    assert!(view.requires_immediate_row_fit(appended.history.as_ref().unwrap()));
+    let jumped = capture_scrollback(&terminal, 1);
+    assert!(!view.requires_immediate_row_fit(jumped.history.as_ref().unwrap()));
     paint(&terminal, 2);
     assert!(buffer.start_iter().has_tag(&tag));
     assert_eq!(buffer.start_iter().char(), '日');
@@ -4311,9 +4320,9 @@ fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
     assert_ne!(previous, buffer.iter_at_line(3).unwrap().tags());
 
     let shifted = capture_scrollback(&terminal, 2);
-    assert!(view.shifting_fitted_rows(shifted.history.as_ref().unwrap()));
+    assert!(view.requires_immediate_row_fit(shifted.history.as_ref().unwrap()));
     let stationary = capture_scrollback(&terminal, 3);
-    assert!(!view.shifting_fitted_rows(stationary.history.as_ref().unwrap()));
+    assert!(!view.requires_immediate_row_fit(stationary.history.as_ref().unwrap()));
 
     let font = view
         .presentation
@@ -7304,7 +7313,7 @@ fn push_painted_character(
 
 fn needs_row_fit(
     align_overlay_rows: bool,
-    shifting_fitted_rows: bool,
+    requires_immediate_row_fit: bool,
     content_bottom: i32,
     grid_bottom: i32,
     viewport_bottom: i32,
@@ -7315,7 +7324,7 @@ fn needs_row_fit(
     // A projected history page may still have spare space. Letting new
     // fallback rows keep their natural heights until it fills would shrink
     // several rows together mid-scroll and move the reading position back.
-    shifting_fitted_rows || content_bottom.saturating_sub(viewport_bottom) > 1
+    requires_immediate_row_fit || content_bottom.saturating_sub(viewport_bottom) > 1
 }
 
 #[test]
