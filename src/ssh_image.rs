@@ -94,19 +94,22 @@ impl Target {
 /// Managed SSH panes get an endpoint from their native connection registry,
 /// never from a WebView, a remote response, or the terminal's title.
 pub fn upload_to_endpoint(host: &str, port: Option<u16>, bytes: &[u8]) -> Result<String, String> {
+    upload(&managed_endpoint(host, port), bytes)
+}
+
+fn managed_endpoint(host: &str, port: Option<u16>) -> ObservedSshCommand {
     let mut argv = vec!["ssh".to_string()];
     if let Some(port) = port {
         argv.extend(["-p".to_owned(), port.to_string()]);
     }
     argv.extend(["--".to_owned(), host.to_owned()]);
-    upload(
-        &ObservedSshCommand {
-            target: jsh_remote::observed_ssh_target(&argv),
-            argv,
-            reusable_control_path: None,
-        },
-        bytes,
-    )
+    ObservedSshCommand {
+        target: jsh_remote::observed_ssh_target(&argv),
+        argv,
+        // Match the managed relay's ControlPath=none. ControlMaster=no
+        // alone still lets ssh join a configured master for another login.
+        reusable_control_path: Some("none".into()),
+    }
 }
 
 fn ssh_command(observed: &ObservedSshCommand) -> Result<Command, String> {
@@ -175,13 +178,10 @@ fn receiver(dir: &str, path: &str, len: usize) -> String {
     format!(
         r#"sh -c 'umask 077
 mkdir {dir} || exit 1
-if cat > {path} && [ "$(wc -c < {path})" -eq {len} ]; then
-  echo jterm-image-ok
-else
-  rm -f {path}
-  rmdir {dir}
-  exit 1
-fi'"#
+trap "rm -f {path}; rmdir {dir}" 0
+trap "exit 1" HUP INT TERM PIPE
+cat > {path} && [ "$(wc -c < {path})" -eq {len} ] && echo jterm-image-ok || exit 1
+trap - 0'"#
     )
 }
 
@@ -275,6 +275,10 @@ mod tests {
 
     #[test]
     fn paste_preserves_login_and_uses_no_unattended_prompts() {
+        let managed = ssh_command(&managed_endpoint("me@host", Some(2222))).unwrap();
+        let args = managed.get_args().collect::<Vec<_>>();
+        assert!(args
+            .ends_with(&["-S", "none", "-p", "2222", "--", "me@host"].map(std::ffi::OsStr::new)));
         let mut cmd = observed(&["ssh", "-A", "-X", "-p", "2222", "me@host"]);
         cmd.reusable_control_path = Some("/run/user/1000/cm-%C".into());
         let ssh = ssh_command(&cmd).unwrap();
@@ -324,6 +328,15 @@ mod tests {
                 .unwrap()
         };
         assert!(!run(bytes.len() + 1).status.success());
+        assert!(!std::path::Path::new(&dir).exists());
+        let no_ack = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(receiver(&dir, &path, bytes.len()))
+            .stdin(image_input(bytes).unwrap())
+            .stdout(File::options().write(true).open("/dev/full").unwrap())
+            .output()
+            .unwrap();
+        assert!(!no_ack.status.success());
         assert!(!std::path::Path::new(&dir).exists());
         assert!(run(bytes.len()).status.success());
         assert!(!run(bytes.len()).status.success());
