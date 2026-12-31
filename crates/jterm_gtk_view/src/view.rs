@@ -5,7 +5,7 @@ use jterm_engine::{
     colors::ColorState,
     frame::{CellFrame, Cursor, Row},
     grid::{Color, CursorShape, TerminalCell, UnderlineStyle, WrapMargin},
-    history_reflow::HistoryLayout,
+    history_reflow::{HistoryAnchor, HistoryLayout},
     hyperlink::HyperlinkId,
     terminal::HistoryPage,
     UnderlineColorRun,
@@ -604,6 +604,7 @@ impl ArchiveShapes {
 }
 
 struct HistoryPosition {
+    anchor: HistoryAnchor,
     layout: std::sync::Weak<HistoryLayout>,
     first: usize,
     reference_start_complete: bool,
@@ -647,6 +648,7 @@ impl<'a> ViewportRows<'a> {
 
     fn history_position(self) -> Option<HistoryPosition> {
         self.history.map(|(history, page)| HistoryPosition {
+            anchor: history.anchor,
             layout: Arc::downgrade(&history.layout),
             first: history.first,
             reference_start_complete: page.reference_start_complete(),
@@ -1556,8 +1558,11 @@ impl TerminalView {
                         if before.layout.ptr_eq(&Arc::downgrade(&next.layout)) {
                             (1..=3).contains(&before.first.abs_diff(next.first))
                         } else {
+                            // Once scrollback is full, each new row evicts one
+                            // from the front. The layout index changes even
+                            // though the source anchor stays on the same text.
                             shown.live.is_some()
-                                && before.first == next.first
+                                && before.anchor == next.anchor
                                 && shown.rows.len() == next.window.paint_rows()
                         }
                     })
@@ -4250,6 +4255,7 @@ fn scrolling_history_keeps_projected_rows_and_refreshes_changed_live_rows() {
 fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
     gtk4::init().expect("GTK display");
     let mut terminal = jterm_engine::terminal::Terminal::new(5, 16).unwrap();
+    terminal.set_history_row_limit(4);
     terminal.enable_grapheme_clusters();
     terminal
         .feed("old\r\n\x1b[31m日志\x1b[0m\r\nA\r\nB\r\nC\r\nD\r\nE".as_bytes())
@@ -4324,6 +4330,14 @@ fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
     let stationary = capture_scrollback(&terminal, 3);
     assert!(!view.requires_immediate_row_fit(stationary.history.as_ref().unwrap()));
 
+    terminal.feed(b"\r\nH").unwrap();
+    let evicted = capture_scrollback(&terminal, 4);
+    let after = evicted.history.as_ref().unwrap();
+    let before = stationary.history.as_ref().unwrap();
+    assert_ne!(before.first, after.first);
+    assert_eq!(before.anchor, after.anchor);
+    assert!(view.requires_immediate_row_fit(after));
+
     let font = view
         .presentation
         .borrow()
@@ -4333,7 +4347,6 @@ fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
         .font
         .clone();
     font.set_letter_spacing(123);
-    terminal.feed(b"\r\nH").unwrap();
     paint(&terminal, 4);
     assert!(!buffer.start_iter().has_tag(&tag));
     assert!(!buffer.start_iter().has_tag(&font));
