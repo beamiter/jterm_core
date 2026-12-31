@@ -1781,6 +1781,7 @@ fn passive_observers_match_checked_callbacks_through_width_changes_and_history()
     }
 
     for fixture in [
+        " #\u{fe0f}\u{20e3} \r\n\x1b[?7l\x1b[2;4H1\u{fe0f}\u{20e3}\x1b[?7h\x1b[6n",
         "ABC⌚\u{fe0e}X\r\n123\u{fe0f}\u{20e3}Z\r\n新e\u{301}\x1b[6n",
         "\x1b[31m❤\u{fe0f}⌚\u{fe0e}\x1b[0m\r\n123❤\u{fe0f}X\x1b[6n",
         "1234\r\nABC⌚\u{fe0e}Z\x1b[?7l\r123❤\u{fe0f}\x1b[?7h!",
@@ -1812,6 +1813,76 @@ fn passive_observers_match_checked_callbacks_through_width_changes_and_history()
             }
         }
     }
+}
+
+#[test]
+fn passive_width_replay_still_checks_sources_across_feeds() {
+    let feed = NativeTerminal::feed_frost_graphemes_with_passive_observers;
+    // In-row growth owns the neighbor. Late wrap guards the entire source.
+    for (head, changed) in [("#", 1), ("ABC#", 0)] {
+        let mut host = Host::new(true);
+        host.permit_edge = true;
+        let mut input = NativeGraphemeInput::default();
+        let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+        assert_eq!(
+            feed(&mut host, head.as_bytes(), None, &mut input, &mut scope),
+            Default::default()
+        );
+        host.vt.screen.grid.get_mut(0, changed).character = 'Z';
+        let before = host.events.len();
+        let report = feed(
+            &mut host,
+            "\u{fe0f}".as_bytes(),
+            None,
+            &mut input,
+            &mut scope,
+        );
+        assert_eq!((report.unsupported, report.needs_placement), (1, 0));
+        assert_eq!(host.events.len(), before);
+        assert_eq!(host.vt.screen.grid.get(0, changed).character, 'Z');
+        assert!(!host.vt.screen.grid.get(0, head.len() - 1).flags.wide());
+    }
+}
+
+fn mutate_during_width_replay(passive: bool) {
+    let feed = if passive {
+        NativeTerminal::feed_frost_graphemes_with_passive_observers::<Host>
+    } else {
+        NativeTerminal::feed_frost_graphemes_reversible_with_wrap::<Host>
+    };
+    let mut host = Host::new(true);
+    let mut input = NativeGraphemeInput::default();
+    let mut scope = NativeGraphemeInput::fresh_scope().unwrap();
+    assert_eq!(
+        feed(&mut host, b"#", None, &mut input, &mut scope),
+        Default::default()
+    );
+    // Arm the observer only for VS16. The last cell is outside the two
+    // columns that the retained growth checkpoint independently protects.
+    host.change_current_row_during_idle = true;
+    let report = feed(
+        &mut host,
+        "\u{fe0f}".as_bytes(),
+        None,
+        &mut input,
+        &mut scope,
+    );
+    assert_eq!((report.unsupported, report.needs_placement), (1, 0));
+    assert_eq!(host.events, ["idle", "write", "idle"]);
+    assert_eq!(host.vt.screen.grid.get(0, 3).character, 'Z');
+    assert!(!host.vt.screen.grid.get(0, 0).flags.wide());
+}
+
+#[test]
+fn checked_width_replay_rejects_unrelated_idle_edit() {
+    mutate_during_width_replay(false);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+#[should_panic(expected = "passive Frost observer modified the print row")]
+fn passive_width_replay_audits_unrelated_idle_edit() {
+    mutate_during_width_replay(true);
 }
 
 #[cfg(debug_assertions)]

@@ -1527,6 +1527,7 @@ impl VtState {
         );
         let in_row_growth = placement != FrostGraphemePlacement::Stable;
         let passive = placement == FrostGraphemePlacement::PassiveObservers;
+        let check_observer = !passive || cfg!(debug_assertions);
         let edge = passive || placement == FrostGraphemePlacement::ReversibleWithWrap;
         let reversible = edge || placement == FrostGraphemePlacement::ReversibleInRow;
         let translated = terminal.screen.translate_graphic(ch);
@@ -1575,12 +1576,12 @@ impl VtState {
                         };
                         if let Some((replay, columns)) = replay {
                             let row = terminal.screen.cursor_row;
-                            let source = terminal.screen.grid.checkpoint_print(
-                                row,
-                                0,
-                                terminal.screen.grid.cols(),
-                                false,
-                            );
+                            // This copy guards only ObserveIdle. The replay still
+                            // validates its own checkpoint retained across feeds.
+                            let source = check_observer.then(|| {
+                                let grid = &terminal.screen.grid;
+                                grid.checkpoint_print(row, 0, grid.cols(), false)
+                            });
                             let context = (
                                 terminal.screen.current_fg,
                                 terminal.screen.current_bg,
@@ -1602,7 +1603,9 @@ impl VtState {
                             let terminal = h.native_terminal();
                             if terminal.profile != VtProfile::Native(NativeProfile::FrostLegacy)
                                 || terminal.protocol.modes().contains(&7) != wrap
-                                || !terminal.screen.grid.print_checkpoint_matches(row, &source)
+                                || source.as_ref().is_some_and(|source| {
+                                    !terminal.screen.grid.print_checkpoint_matches(row, source)
+                                })
                                 || context
                                     != (
                                         terminal.screen.current_fg,
@@ -1612,6 +1615,10 @@ impl VtState {
                                         terminal.screen.last_printed_char,
                                     )
                             {
+                                debug_assert!(
+                                    !passive,
+                                    "passive Frost observer modified the print row"
+                                );
                                 input.invalidate();
                                 return Err(AdmissionError::StaleAnchor);
                             }
@@ -1730,7 +1737,7 @@ impl VtState {
             // copying and comparing the entire row. Keep that check for all
             // generic hosts, and audit the passive contract in debug builds.
             let checkpoint = if reversible
-                && (!passive || cfg!(debug_assertions))
+                && check_observer
                 && (provisional.is_some() || contraction.is_some() || nowrap.is_some())
                 && matches!(
                     &effect,
