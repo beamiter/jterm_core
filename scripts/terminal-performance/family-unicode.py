@@ -31,6 +31,9 @@ COLUMNS = (
     ('emoji-keycap', '1\ufe0f\u20e3', 2, 1),
     ('modified-zwj', '👩🏽\u200d💻', 2, 6),
     ('family', '👨\u200d👩\u200d👧\u200d👦', 2, 8),
+    ('spaced-keycap', '中文 1\ufe0f\u20e3 ', 8, 7),
+    ('marked-separator', '中文 #\ufe0f\u20e3 \u0301X', 9, 8),
+    ('keycap-joined', '中文 *\ufe0f\u20e3 👩🏽\u200d💻 e\u0301', 12, 15),
 )
 CPR = re.compile(rb'\x1b\[([0-9]+);([0-9]+)R')
 MIN_COLUMNS = max(max(default, vte) for _, _, default, vte in COLUMNS) + 2

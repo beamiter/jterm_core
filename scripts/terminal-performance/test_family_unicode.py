@@ -11,8 +11,8 @@ from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).with_name('family-unicode.py').resolve()
 PANEL = runpy.run_path(str(SCRIPT))
-COLUMNS = {'default': [4, 4, 3, 3, 3, 10, 2, 3, 3, 3],
-           'vte': [4, 4, 5, 3, 2, 54, 2, 2, 7, 9]}
+COLUMNS = {'default': [4, 4, 3, 3, 3, 10, 2, 3, 3, 3, 9, 10, 13],
+           'vte': [4, 4, 5, 3, 2, 54, 2, 2, 7, 9, 8, 9, 16]}
 
 
 def responses(profile):
