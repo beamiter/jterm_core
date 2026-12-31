@@ -9,6 +9,7 @@ that types during colored output and verifies the final painted marker.
 For a changing load, try --stream-lines 1024,32768,4096 --workload mixed
 --cadence-ms 25. Each round measures keys sent while the writer was active.
 Add --async-capture to keep typing while one worker samples the final frame.
+On X11, add --memory-capture to defer PNG encoding until after the final key.
 Compare only like sampling modes. The recorded intervals include scheduler jitter.
 The capture_key_ms summary counts successful data keys dispatched through
 completion of the first matching screenshot, including later PTY receipts.
@@ -508,10 +509,14 @@ def trial(board, path, name, keys, number, offset, timeout):
 
 
 def stream_marker(path):
+    with sidebar.Image.open(path) as image:
+        return stream_marker_pixels(image)
+
+
+def stream_marker_pixels(image):
     # Some primary-screen renderers tint backgrounds. Require a solid bar,
     # not just scattered orange pixels from text or window decorations.
-    with sidebar.Image.open(path) as image:
-        channels = image.convert("RGB").split()
+    channels = image.convert("RGB").split()
     r, g, b = [channel.point(lambda v: 255 if abs(v - target) <= 18 else 0)
                for channel, target in zip(channels, sidebar.MARKS[1])]
     mask = sidebar.ImageChops.darker(r, sidebar.ImageChops.darker(g, b))
@@ -571,16 +576,43 @@ def disable_stream_repeat(desktop):
         raise RuntimeError("Could not confirm X11 auto-repeat is disabled")
 
 
-def sample_marker(desktop, name):
+class MemoryCapture:
+    """Keep only the latest window pixels on the single capture worker."""
+    def __init__(self, desktop):
+        from PIL import ImageGrab
+
+        self.grab = ImageGrab.grab
+        self.display = desktop.env["DISPLAY"]
+        # NativeWindow.screenshot targets the application window. The private
+        # Xvfb window stays fixed, so resolve its root coordinates before go.
+        geometry = desktop.command("xdotool", "getwindowgeometry", "--shell", desktop.window)
+        fields = dict(line.split("=", 1) for line in geometry.stdout.splitlines())
+        x, y, w, h = (int(fields[key]) for key in ("X", "Y", "WIDTH", "HEIGHT"))
+        self.box = (x, y, x + w, y + h)
+        self.last = None
+
+    def capture(self):
+        # An explicit display uses XCB independently of keyboard Xlib state.
+        with self.grab(xdisplay=self.display) as root:
+            x, y, right, bottom = self.box
+            if not (0 <= x < right <= root.width and 0 <= y < bottom <= root.height):
+                raise RuntimeError("Stream window extends outside the private X11 display")
+            self.last = root.crop(self.box)
+        return self.last
+
+
+def sample_marker(desktop, name, memory=None):
     start = clock()
-    image = desktop.screenshot(name)
+    image = memory.capture() if memory else desktop.screenshot(name)
     captured = clock()
-    matched = stream_marker(image)
+    matched = stream_marker_pixels(image) if memory else stream_marker(image)
     return dict(start_ns=start, capture_ns=captured, checked_ns=clock(), matched=matched)
 
 
 def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=None,
-                 cadence_ms=None, async_capture=False):
+                 cadence_ms=None, async_capture=False, memory_capture=False):
+    if memory_capture and (board.backend != "x11" or not async_capture):
+        raise ValueError("Memory capture requires asynchronous X11 sampling")
     name = path.parent / f"stream-{number}"
     if number > 1:
         name.with_suffix(".reset").touch()
@@ -588,6 +620,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     ready = name.name + "-ready"
     sidebar.capture_colors(desktop, ready, sidebar.MARKS[:1],
                            valid=lambda _: not stream_marker(path.parent / f"{ready}.png"))
+    memory = MemoryCapture(desktop) if memory_capture else None
     stamps, sent, observed = [], [], []
     expected = bytearray()
 
@@ -627,7 +660,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
         # tests below, including the diagnostic join after a timeout.
         sample["observed_ns"] = clock()
 
-    # Only the external screenshot command and pixel check run off-thread.
+    # Only screenshot acquisition and the pixel check run off-thread.
     # Xlib and keyboard state stay on this thread. Never queue a second frame
     # behind a slow capture or catch up by injecting a burst of missed keys.
     with (ThreadPoolExecutor(max_workers=1) if async_capture else nullcontext()) as pool:
@@ -649,7 +682,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
                             else stamps[-1] + cadence_ms * 1_000_000)
             if pending is None and finished.exists():
                 if pool is not None:
-                    pending = pool.submit(sample_marker, desktop, name.name)
+                    pending = pool.submit(sample_marker, desktop, name.name, memory)
                 else:
                     sample = sample_marker(desktop, name.name)
                     record(sample)
@@ -667,6 +700,10 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     # The distinct final probe catches late, missing and duplicated bytes.
     key("z")
     chunks, got, quiet = read_until_quiet(path, offset, len(expected), timeout, since=clock())
+    # Save the exact sample checked by the worker, even on a late or missed
+    # marker or failed receipt. Never take a replacement frame after the probe.
+    if memory and memory.last is not None:
+        memory.last.save(name.with_suffix(".png"), compress_level=1)
     arrivals = [when for when, data in chunks for _ in data]
     valid = (sent == observed and len(stamps) == len(expected) and got == expected and quiet
              and all(end >= start for start, end in zip(stamps, arrivals)))
@@ -680,7 +717,7 @@ def stream_trial(board, desktop, path, lines, number, offset, timeout, *, gate=N
     if board.backend == "x11":
         row.update(x11_expected_codes=sent, x11_observed_codes=observed)
     row.update(timing)
-    row.update(async_capture=async_capture, frame_samples=samples,
+    row.update(async_capture=async_capture, memory_capture=memory_capture, frame_samples=samples,
                key_interval_ms=quantiles_ms(round((b - a) / 1e6, 3)
                                             for a, b in zip(stamps, stamps[1:-1])))
     if valid:
@@ -788,7 +825,8 @@ def run(name, binary, out, args):
                             lines = round_lines(args.stream_lines, number)
                             row, offset = stream_trial(board, desktop, path, lines, number, offset,
                                                        args.timeout, cadence_ms=args.cadence_ms,
-                                                       async_capture=args.async_capture)
+                                                       async_capture=args.async_capture,
+                                                       memory_capture=args.memory_capture)
                         else:
                             row, offset = trial(board, path, case, keys, number, offset, args.timeout)
                         rows.append(row)
@@ -809,7 +847,7 @@ def run(name, binary, out, args):
                            cadence_ms=args.cadence_ms or 150, write_key_ms=write_key_ms(rows),
                            capture_key_ms=capture_key_ms(rows),
                            post_write_key_ms=capture_key_ms(rows, after_write=True),
-                           async_capture=args.async_capture,
+                           async_capture=args.async_capture, memory_capture=args.memory_capture,
                            x11_repeat_disabled=args.disable_x11_repeat)
             if name == "aether":
                 check_aether_mode(out / "pty-ready.png", args.mode)
@@ -841,6 +879,8 @@ def main():
     parser.add_argument("--cadence-ms", type=int, help="target streaming key interval (default 150 ms)")
     parser.add_argument("--async-capture", action="store_true",
                         help="measure final frames independently of streaming keyboard input")
+    parser.add_argument("--memory-capture", action="store_true",
+                        help="check X11 stream pixels in memory with --async-capture (Pillow XCB)")
     parser.add_argument("--disable-x11-repeat", action="store_true",
                         help="control for extra server-generated presses in private X11 stream runs")
     parser.add_argument("--timeout", type=int, default=12, help="seconds per PTY drain or final frame")
@@ -859,6 +899,8 @@ def main():
         parser.error("provide positive rounds and timeout")
     if args.cadence_ms is not None and args.cadence_ms < 1:
         parser.error("--cadence-ms must be positive")
+    if args.memory_capture and (not args.stream_lines or not args.async_capture or args.backend != "x11"):
+        parser.error("--memory-capture requires X11 with --stream-lines and --async-capture")
     if args.stream_lines is None and (args.workload or args.cadence_ms or args.async_capture):
         parser.error("--workload, --cadence-ms and --async-capture require --stream-lines")
     if args.disable_x11_repeat and (args.stream_lines is None or args.backend != "x11"):

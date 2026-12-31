@@ -62,6 +62,10 @@ class StreamingTests(unittest.TestCase):
             (["--job-control", "--cadence-ms", "1"], "require --stream-lines"),
             (["--cadence-ms", "25"], "require --stream-lines"),
             (["--async-capture"], "require --stream-lines"),
+            (["--memory-capture", "--async-capture"], "--memory-capture requires X11"),
+            (["--memory-capture", "--stream-lines", "3"], "--memory-capture requires X11"),
+            (["--backend", "wayland", "--stream-lines", "3", "--async-capture", "--memory-capture"],
+             "--memory-capture requires X11"),
             (["--disable-x11-repeat"], "requires an X11 stream test"),
             (["--backend", "wayland", "--stream-lines", "60", "--disable-x11-repeat"],
              "requires an X11 stream test"),
@@ -217,7 +221,7 @@ class StreamingTests(unittest.TestCase):
                 child.terminate()
 
     def stream(self, backend="x11", *, native=True, change=bytes, marker=True, early=False,
-               cadence_ms=None, capture_ms=None, check_ms=0, observe_ms=0):
+               cadence_ms=None, capture_ms=None, check_ms=0, observe_ms=0, memory_capture=False):
         path = self.out / "rx.jsonl"
         path.write_text('[0, "71"]\n')
         (self.out / "stream-2.started").touch()
@@ -257,7 +261,9 @@ class StreamingTests(unittest.TestCase):
             return [now], [code], [code] if native else []
 
         board = SimpleNamespace(backend=backend, inject=inject)
-        desktop = SimpleNamespace(app=SimpleNamespace(poll=lambda: None), screenshot=screenshot)
+        desktop = SimpleNamespace(app=SimpleNamespace(poll=lambda: None), screenshot=screenshot,
+                                  window="42", env={"DISPLAY": ":103"}, command=mock.Mock())
+        desktop.command.return_value.stdout = "WINDOW=42\nX=4\nY=7\nWIDTH=110\nHEIGHT=30\nSCREEN=0\n"
         marker_check = raw.stream_marker
 
         def check(image):
@@ -284,7 +290,11 @@ class StreamingTests(unittest.TestCase):
               mock.patch.object(raw, "ThreadPoolExecutor") as executor):
             executor.return_value.__enter__.return_value.submit.side_effect = submit
             row, end = raw.stream_trial(board, desktop, path, 8192, 2, 1, 2, cadence_ms=cadence_ms,
-                                        async_capture=capture_ms is not None)
+                                        async_capture=capture_ms is not None, memory_capture=memory_capture)
+            if memory_capture:
+                desktop.command.assert_called_once_with("xdotool", "getwindowgeometry", "--shell", "42")
+            else:
+                desktop.command.assert_not_called()
             if capture_ms is not None:
                 executor.assert_called_once_with(max_workers=1)
                 self.assertEqual(len(row["frame_samples"]),
@@ -316,6 +326,50 @@ class StreamingTests(unittest.TestCase):
         self.assertGreater(row["all_key_ms"]["count"], row["keys_during_write"])
         self.assertLessEqual(row["sent_ns"][-2], row["visible_ns"])
         self.assertLessEqual(row["visible_ns"], row["sent_ns"][-1])
+
+    def test_memory_capture_preserves_dispatch_and_saves_only_the_checked_window_after_quiet(self):
+        options = dict(cadence_ms=25, capture_ms=150, check_ms=20, observe_ms=25)
+        expected = self.stream(**options)
+        self.assertFalse(expected["memory_capture"])
+        path = self.out / "stream-2.png"
+        path.unlink()
+        # A solid marker outside the window must never trigger a match.
+        root = raw.sidebar.Image.new("RGB", (140, 60), raw.sidebar.MARKS[1])
+        root.paste(raw.sidebar.MARKS[0], (4, 7, 114, 37))
+        final = root.copy()
+        final.paste((220, 109, 29), (14, 22, 69, 31))
+        drain = raw.read_until_quiet
+
+        def finish(*args, **kwargs):
+            result = drain(*args, **kwargs)
+            self.assertTrue(result[1].endswith(b"z") and result[2])
+            self.assertFalse(path.exists())
+            return result
+
+        with mock.patch("PIL.ImageGrab.grab", side_effect=[root, final.copy()]) as grab, \
+             mock.patch.object(raw, "read_until_quiet", finish):
+            row = self.stream(memory_capture=True, **options)
+        self.assertEqual(grab.call_args_list, [mock.call(xdisplay=":103")] * 2)
+        self.assertEqual(row, dict(expected, memory_capture=True))
+        with raw.sidebar.Image.open(path) as saved:
+            self.assertEqual((saved.mode, saved.size), ("RGB", (110, 30)))
+            self.assertEqual(saved.tobytes(), final.crop((4, 7, 114, 37)).tobytes())
+
+    def test_memory_capture_retains_failed_frames_without_promoting_a_late_match(self):
+        path = self.out / "stream-2.png"
+        for matched, native in [(False, True), (True, True), (True, False)]:
+            color = raw.sidebar.MARKS[int(matched)]
+            root = raw.sidebar.Image.new("RGB", (140, 60), color)
+            with self.subTest(matched=matched, native=native), \
+                 mock.patch("PIL.ImageGrab.grab", return_value=root):
+                row = self.stream(memory_capture=True, capture_ms=1800 if native else 300,
+                                  cadence_ms=25, native=native)
+                self.assertFalse(row["ok"])
+                self.assertEqual(row["capture_key_ms"]["count"], 0)
+                self.assertEqual(raw.stream_marker(path), matched)
+                if native:
+                    self.assertIsNone(row["visible_ns"])
+                path.unlink()
 
     def test_async_capture_counts_keys_while_the_worker_checks_and_dispatcher_waits(self):
         row = self.stream(cadence_ms=25, capture_ms=150, check_ms=55, observe_ms=75)

@@ -539,9 +539,19 @@ records screenshot completion (`capture_ns`), pixel check completion
 (`checked_ns`) and receipt of the result by the driver (`observed_ns`).
 The trial repeats these timestamps for the first matching image as
 `first_match_capture_ns`, `first_match_checked_ns` and
-`first_match_observed_ns`. They are null if no image matched. These
-timestamps measure the probe's work and include time spent saving the
-screenshot. They cannot establish when a display physically presented it.
+`first_match_observed_ns`. They are null if no image matched. By default,
+`capture_ns` includes the time spent saving the screenshot. These timestamps
+measure the probe's work and cannot establish when a display presented the frame.
+
+On private X11, add `--memory-capture` to `--stream-lines` and
+`--async-capture` to defer PNG encoding. This requires Pillow with XCB.
+The worker reads the private display, crops to the application window's
+fixed bounds and records `capture_ns` before checking the same orange bar.
+It keeps only the latest sample. After the final key and PTY drain, the
+driver saves those exact pixels as `stream-N.png`, including late or failed
+samples when available. The ready check still uses the regular screenshot
+command. Check both `memory_capture` and `async_capture` in each trial and
+`summary.json` when comparing timings.
 
 The deadline and `visible_ns` use screenshot completion in synchronous mode
 and driver receipt in asynchronous mode. Compare runs using the same mode.
