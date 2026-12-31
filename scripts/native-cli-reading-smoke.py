@@ -456,7 +456,7 @@ def main(argv=None, *, long_history=False):
         parser.add_argument('--frost-renderer', choices=('tiny-skia', 'wgpu'),
                             help='select Frost backend for an explicit software renderer comparison')
         parser.add_argument('--trace-anchor', action='store_true',
-                            help='check intermediate frames while new output arrives in history')
+                            help='record all visible markers and check the center while new output arrives in history')
         parser.add_argument('--wheel-trials', type=int, default=0, choices=range(0, 31),
                             metavar='0..30', help='additional idle wheel trials (python-xlib)')
     args = parser.parse_args(argv)
@@ -874,10 +874,14 @@ def run_probe(args, *, long_history=False, reader_test=None):
             time.sleep(0.6)
         appended = rows('streaming-history')
         if trace:
-            result['append_anchor'] = [
-                dict(seconds=t, row_id=anchor['id'], dy=anchor_displacement(anchor, decode(frame)))
-                for t, frame in trace
-            ]
+            # A stationary center can hide layout changes at either edge.
+            # Keep the full row markers from the same capture for offline checks.
+            result['append_anchor'] = []
+            for t, frame in trace:
+                visible = decode(frame)
+                result['append_anchor'].append(dict(
+                    seconds=t, row_id=anchor['id'], dy=anchor_displacement(anchor, visible),
+                    rows=visible))
             for point, (_, frame) in zip(result['append_anchor'], trace):
                 if point['dy'] is None or abs(point['dy']) > 1:
                     frame.save(out / 'append-anchor-failure.png')
