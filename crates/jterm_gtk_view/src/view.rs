@@ -1596,6 +1596,15 @@ impl TerminalView {
         } else if self.row_fit_timer.borrow().is_some() {
             return;
         }
+        // Only force a fit with spare space for this exact history page.
+        // An intervening jump or return to live output gets the normal test.
+        let forced_page = self.presentation.borrow().as_ref().and_then(|shown| {
+            shown
+                .history
+                .as_ref()
+                .filter(|_| immediate)
+                .map(|history| (history.anchor, history.layout.clone()))
+        });
         let view = self.widget.downgrade();
         let timer = self.row_fit_timer.clone();
         let presentation = Rc::downgrade(&self.presentation);
@@ -1628,9 +1637,19 @@ impl TerminalView {
             let (y, height) = view.line_yrange(&last);
             let viewport = view.visible_rect();
             let bottom = viewport.y().saturating_add(viewport.height());
+            let force = forced_page.as_ref().is_some_and(|(anchor, layout)| {
+                presentation.upgrade().is_some_and(|present| {
+                    present.borrow().as_ref().is_some_and(|shown| {
+                        shown.buffer == buffer
+                            && shown.history.as_ref().is_some_and(|history| {
+                                history.anchor == *anchor && history.layout.ptr_eq(layout)
+                            })
+                    })
+                })
+            });
             if !needs_row_fit(
                 align_overlay_rows,
-                immediate,
+                force,
                 y.saturating_add(height),
                 target.saturating_mul(buffer.line_count()),
                 bottom,
@@ -1743,12 +1762,22 @@ impl TerminalView {
                 shown.tags.record_fits(applied, added_tags);
             };
         };
-        if immediate {
-            fit();
+        let source = if immediate {
+            // GtkTextView still reports the old paragraph heights immediately
+            // after a splice. A pair can temporarily measure as 0 and 42
+            // instead of 21 each. Let GTK validate visible lines at resize
+            // priority before measuring, still ahead of the next redraw.
+            glib::idle_add_local_full(
+                glib::Priority::from(gtk4::PRIORITY_RESIZE as i32 + 1),
+                move || {
+                    fit();
+                    glib::ControlFlow::Break
+                },
+            )
         } else {
-            let source = glib::timeout_add_local_once(std::time::Duration::from_millis(45), fit);
-            *self.row_fit_timer.borrow_mut() = Some(source);
-        }
+            glib::timeout_add_local_once(std::time::Duration::from_millis(45), fit)
+        };
+        *self.row_fit_timer.borrow_mut() = Some(source);
     }
 
     pub(crate) fn cell_metrics(&self) -> (i32, i32, i32, i32) {
@@ -4351,6 +4380,66 @@ fn fitted_history_keeps_unchanged_paragraphs_across_archive_publications() {
     assert!(!buffer.start_iter().has_tag(&tag));
     assert!(!buffer.start_iter().has_tag(&font));
     assert_eq!(buffer.start_iter().char(), '日');
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn history_fit_waits_for_spliced_paragraph_metrics() {
+    gtk4::init().expect("GTK display");
+    let mut terminal = jterm_engine::terminal::Terminal::new(5, 16).unwrap();
+    terminal.feed("日志\r\n".repeat(18).as_bytes()).unwrap();
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("Monospace 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder()
+        .default_width(360)
+        .default_height(320)
+        .child(&view.widget)
+        .build();
+    window.present();
+    // Make paragraphs taller than the target without relying on a particular
+    // installed fallback font. Leave ample space so normal fitting is skipped.
+    view.widget.set_pixels_above_lines(6);
+    let _rail = terminal.history_layout().unwrap();
+    let paint = |distance| {
+        let p = capture_scrollback(&terminal, distance);
+        view.present(
+            &p.frame,
+            p.live_margin_gaps,
+            p.history.as_ref(),
+            p.colors.as_ref(),
+        );
+    };
+    let drain = || {
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while view.row_fit_timer.borrow().is_some() || view.widget.width() == 0 {
+            assert!(std::time::Instant::now() < deadline, "pending row fit");
+            context.iteration(false);
+        }
+    };
+    paint(7);
+    drain();
+    paint(8);
+    view.schedule_row_fit(false, true);
+    // A second wheel step before layout supersedes the pending fit.
+    paint(9);
+    view.schedule_row_fit(false, true);
+    assert!(view.row_fit_timer.borrow().is_some());
+    drain();
+    let shown = view.presentation.borrow();
+    let shown = shown.as_ref().unwrap();
+    let tags = shown.tags.row_fit_tags.borrow();
+    assert!(!tags.is_empty());
+    for n in 0..shown.buffer.line_count() {
+        let iter = shown.buffer.iter_at_line(n).unwrap();
+        assert!(tags.values().any(|tag| iter.has_tag(tag)), "line {n}");
+    }
 }
 
 #[cfg(test)]
