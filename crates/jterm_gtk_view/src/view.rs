@@ -1940,13 +1940,10 @@ impl TerminalView {
         colors: Option<&(u64, Arc<ColorState>)>,
     ) {
         let previous_screen = self.row_fit_screen.replace(Some(frame.stamp().screen));
-        let alternate = frame.stamp().screen == jterm_engine::frame::Screen::Alternate;
-        if self
-            .wide_cells
-            .borrow()
-            .as_ref()
-            .is_some_and(|metrics| !alternate || !metrics.matches(&self.widget.pango_context()))
-        {
+        if self.wide_cells.borrow().as_ref().is_some_and(|metrics| {
+            previous_screen != Some(frame.stamp().screen)
+                || !metrics.matches(&self.widget.pango_context())
+        }) {
             // A retained row includes its spacing, so even an otherwise
             // identical publication must be laid out again after a font change.
             self.wide_cells.take();
@@ -2068,7 +2065,9 @@ impl TerminalView {
             configured: &configured,
             dynamic: colors.map(|(_, palette)| palette.as_ref()),
             reverse_video: frame.reverse_video(),
-            wide_grid: alternate.then_some(self),
+            // Paths and separators following a wide prefix must keep the
+            // same column on the primary screen and in scrollback too.
+            wide_grid: Some(self),
         };
         self.paint_background(theme.background());
         let mut previous = self.presentation.take();
@@ -8436,8 +8435,26 @@ fn check_dense_row_parity(
         terminal.feed(&payload(true, false, 0)).unwrap();
         present(&terminal);
         assert_eq!(dense_rows(), new_dense_rows);
+        // Each distinct positive advance correction has a hidden native
+        // tag. The two alternating colors combine independently with each
+        // advance (including zero) when the two selected rows materialize.
+        let mut dense_tags = 2;
+        let mut native_tags = 2;
         if new_dense {
-            assert_eq!(buffer.tag_table().size(), 2, "font and hidden ink");
+            let shown = view.presentation.borrow();
+            let shown = shown.as_ref().unwrap();
+            let gaps: std::collections::HashSet<_> = shown.rows[0]
+                .tags
+                .iter()
+                .map(|entry| entry.style.letter_spacing)
+                .collect();
+            dense_tags += gaps.iter().filter(|&&gap| gap > 0).count() as i32;
+            native_tags *= gaps.len() as i32;
+            assert_eq!(
+                buffer.tag_table().size(),
+                dense_tags,
+                "font, hidden ink and spacing"
+            );
         }
         snapshots.push(draw(true));
         let begin = buffer.iter_at_line(0).unwrap();
@@ -8463,7 +8480,7 @@ fn check_dense_row_parity(
         if new_dense {
             assert_eq!(
                 buffer.tag_table().size(),
-                4,
+                dense_tags + native_tags,
                 "selected rows materialize styles"
             );
         }
@@ -10163,7 +10180,9 @@ fn block_cursor_retag_respects_external_range_handlers() {
         let mut terminal = jterm_engine::terminal::Terminal::new(2, 28).unwrap();
         terminal.enable_grapheme_clusters();
         let initial = if mixed {
-            "\x1b[?25h\x1b[2 q界e\u{301} block cursor row\x1b[1;1H"
+            // Seed both destination tags. A fitted wide glyph uses a
+            // distinct letter spacing even when its colors match the Latin run.
+            "\x1b[?25h\x1b[2 q界e\u{301} block cursor row\x1b[2;1H界\x1b[7me\u{301}\x1b[0m\x1b[1;1H"
         } else {
             "\x1b[?25h\x1b[2 qblock cursor row\x1b[1;3H"
         };
@@ -10206,6 +10225,7 @@ fn block_cursor_retag_respects_external_range_handlers() {
             })
         });
         let styles = |offset| buffer.iter_at_line_offset(0, offset).unwrap().tags();
+        let reference = |offset| buffer.iter_at_line_offset(1, offset).unwrap().tags();
         let wide_style = styles(0);
         let combined_style = styles(1);
         if mixed && signal.is_none() {
@@ -10220,9 +10240,11 @@ fn block_cursor_retag_respects_external_range_handlers() {
         terminal.feed(motion).unwrap();
         publish(&terminal);
         if mixed {
-            assert_eq!(styles(0), combined_style);
-            assert_eq!(styles(1), wide_style);
-            assert_eq!(styles(2), wide_style);
+            assert_eq!(styles(0), reference(0));
+            assert_eq!(styles(1), reference(1));
+            assert_eq!(styles(2), reference(2));
+            assert_ne!(styles(0), wide_style);
+            assert_ne!(styles(1), combined_style);
         }
         assert!(!attempted.get(), "{signal:?}");
         if let Some(handler) = host {
@@ -10262,8 +10284,10 @@ fn cold_mixed_cursor_tag_registration_respects_host_signal_order() {
         window.present();
         let mut terminal = jterm_engine::terminal::Terminal::new(2, 28).unwrap();
         terminal.enable_grapheme_clusters();
+        // Keep the unhighlighted wide style warm. Only the fixed-space
+        // cursor style should need registration after cursor movement.
         terminal
-            .feed("\x1b[?25h\x1b[2 q界e\u{301} block cursor row\x1b[1;1H".as_bytes())
+            .feed("\x1b[?25h\x1b[2 q界e\u{301} block cursor row\x1b[2;1H界\x1b[1;1H".as_bytes())
             .unwrap();
         let publish = |terminal: &jterm_engine::terminal::Terminal| {
             view.present(
@@ -10348,7 +10372,7 @@ fn sparse_cursor_preparation_reuses_native_metadata_until_host_mutation() {
     window.present();
     let mut terminal = jterm_engine::terminal::Terminal::new(2, 28).unwrap();
     terminal.enable_grapheme_clusters();
-    terminal.feed("\x1b[?25h\x1b[2 q\x1b[4:2;58:2::20:126:224m界e\u{301} \x1b[0mblock cursor row\x1b[1;1H".as_bytes()).unwrap();
+    terminal.feed("\x1b[?25h\x1b[2 q\x1b[4:2;58:2::20:126:224m界e\u{301} \x1b[0mblock cursor row\x1b[2;1H\x1b[4:2;58:2::20:126:224m界\x1b[7me\u{301}\x1b[0m\x1b[1;1H".as_bytes()).unwrap();
     let publish = |terminal: &jterm_engine::terminal::Terminal| {
         view.present(
             &terminal.frame().unwrap(),
@@ -10367,8 +10391,11 @@ fn sparse_cursor_preparation_reuses_native_metadata_until_host_mutation() {
             .as_ptr()
     };
     let styled = |offset| buffer.iter_at_line_offset(0, offset).unwrap().tags();
-    let block_style = styled(0);
-    let normal_style = styled(1);
+    // The second line has the target colors, underline and advances.
+    let block_style = buffer.iter_at_line_offset(1, 1).unwrap().tags();
+    let normal_style = buffer.iter_at_line_offset(1, 0).unwrap().tags();
+    assert_ne!(styled(0), normal_style);
+    assert_ne!(styled(1), block_style);
     // The lead and tail both anchor on the first GTK scalar. This seeds the
     // native run lengths without reinterpreting the decorated grapheme.
     terminal.feed(b"\x1b[1;2H").unwrap();

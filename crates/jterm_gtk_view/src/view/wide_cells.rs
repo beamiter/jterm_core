@@ -251,3 +251,69 @@ fn alternate_cjk_columns_follow_the_cell_grid_through_repaint_and_resize() {
     assert!(view.wide_cells.borrow().is_none());
     window.close();
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a GTK display"]
+fn primary_cjk_prefixes_keep_ascii_columns_in_live_and_archived_rows() {
+    gtk4::init().expect("GTK display");
+    let view = TerminalView::new(Theme {
+        font: pango::FontDescription::from_string("DejaVu Sans Mono 12"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    });
+    let window = gtk4::Window::builder()
+        .default_width(640)
+        .default_height(210)
+        .child(&view.widget)
+        .build();
+    window.present();
+    let mut terminal = jterm_engine::terminal::Terminal::new(5, 32).unwrap();
+    terminal.enable_grapheme_clusters();
+    terminal
+        .feed("|read ./file\r\n|编译 ./file".as_bytes())
+        .unwrap();
+    let check = || {
+        while glib::MainContext::default().iteration(false) {}
+        let buffer = view.widget.buffer();
+        let at = |row, offset| buffer.iter_at_line_offset(row, offset).unwrap();
+        let reference = view.widget.iter_location(&at(0, 6));
+        let path = view.widget.iter_location(&at(1, 4));
+        let sample = view.widget.create_pango_layout(None);
+        sample.set_font_description(Some(&view.theme().font));
+        sample.set_text("  ");
+        let target = sample.size().0;
+        if ["编", "译"].iter().all(|ch| {
+            sample.set_text(ch);
+            sample.unknown_glyphs_count() == 0 && sample.size().0 <= target
+        }) {
+            assert!(
+                path.x().abs_diff(reference.x()) <= 1,
+                "{path:?} vs {reference:?}"
+            );
+        }
+        assert_eq!(
+            view.text_cell_at(path.x() + path.width() / 2, path.y() + path.height() / 2),
+            Some((6, 1))
+        );
+        buffer.select_range(&at(1, 1), &at(1, 10));
+        assert_eq!(view.selected_text().as_deref(), Some("编译 ./file"));
+        buffer.place_cursor(&at(1, 0));
+    };
+    view.present(&terminal.frame().unwrap(), 0, None, None);
+    check();
+    terminal
+        .feed(b"\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n9")
+        .unwrap();
+    let page = capture_scrollback(&terminal, 5);
+    view.present(
+        &page.frame,
+        page.live_margin_gaps,
+        page.history.as_ref(),
+        page.colors.as_ref(),
+    );
+    check();
+    window.close();
+}
