@@ -6,6 +6,7 @@ use jterm_engine::{
     frame_retention::{process_frame_budget, RetainedCellFrame, PROCESS_PUBLISHED_FRAME_BYTES},
     retained_bytes::RetainedBytesBudget,
 };
+use std::ops::Range;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -23,11 +24,18 @@ pub struct ObserverFrame {
     pub exit_code: Option<i32>,
 }
 
+// Keep the physical scrollback extent beside the *same* publication, without
+// retaining any decoded history pages or adding history to every frame.
+struct Publication {
+    frame: Arc<ObserverFrame>,
+    extent: Range<u64>,
+}
+
 pub(crate) struct ObserverHub {
     readers: AtomicUsize,
     listeners: Mutex<[Option<mpsc::Sender<()>>; MAX_OBSERVERS]>,
     requested: AtomicBool,
-    latest: Mutex<Option<Arc<ObserverFrame>>>,
+    latest: Mutex<Option<Publication>>,
     closed: AtomicBool,
     failure: Mutex<Option<String>>,
     budget: Arc<RetainedBytesBudget>,
@@ -58,7 +66,24 @@ impl RuntimeObserver {
         self.hub.failure.try_lock().ok()?.clone()
     }
     pub fn latest(&self) -> Option<Arc<ObserverFrame>> {
-        self.hub.latest.try_lock().ok()?.clone()
+        self.hub
+            .latest
+            .try_lock()
+            .ok()?
+            .as_ref()
+            .map(|p| p.frame.clone())
+    }
+
+    /// Physical history and grid are sampled in one publication. The end
+    /// can later be passed to [`crate::RuntimeShell::observed_history_page`]
+    /// without scrolling the desktop or changing the owner's viewport.
+    pub fn latest_with_history(&self) -> Option<(Arc<ObserverFrame>, Range<u64>)> {
+        self.hub
+            .latest
+            .try_lock()
+            .ok()?
+            .as_ref()
+            .map(|p| (p.frame.clone(), p.extent.clone()))
     }
 
     pub(crate) fn subscribe_updates(&mut self) -> mpsc::Receiver<()> {
@@ -77,7 +102,12 @@ impl RuntimeObserver {
     /// A push consumer must see state even if an owner publication overlaps
     /// its last wake. Only the immutable frame reference is copied here.
     pub(crate) fn paint_state(&self) -> (bool, Option<String>, Option<Arc<ObserverFrame>>) {
-        let latest = self.hub.latest.lock().ok().and_then(|frame| frame.clone());
+        let latest = self
+            .hub
+            .latest
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().map(|p| p.frame.clone()));
         let failure = self.hub.failure.lock().ok().and_then(|error| error.clone());
         (self.hub.is_closed(), failure, latest)
     }
@@ -159,29 +189,35 @@ impl ObserverHub {
                 return true;
             }
             let mut next = view.frame;
-            if let Some(previous) = latest.as_mut().and_then(Arc::get_mut) {
-                match previous.frame.try_replace(next) {
-                    Ok(()) => {
-                        previous.live_margin_gaps = view.live_margin_gaps;
-                        previous.colors = view.colors;
-                        previous.closed = closed;
-                        previous.exit_code = exit_code;
-                        return true;
+            if let Some(Publication { frame, extent }) = latest.as_mut() {
+                if let Some(previous) = Arc::get_mut(frame) {
+                    match previous.frame.try_replace(next) {
+                        Ok(()) => {
+                            *extent = view.extent;
+                            previous.live_margin_gaps = view.live_margin_gaps;
+                            previous.colors = view.colors;
+                            previous.closed = closed;
+                            previous.exit_code = exit_code;
+                            return true;
+                        }
+                        Err(frame) => next = frame,
                     }
-                    Err(frame) => next = frame,
                 }
             }
             let Ok(frame) = RetainedCellFrame::try_retain_below(next, &self.budget, self.ceiling)
             else {
                 return false;
             };
-            *latest = Some(Arc::new(ObserverFrame {
-                frame,
-                live_margin_gaps: view.live_margin_gaps,
-                colors: view.colors,
-                closed,
-                exit_code,
-            }));
+            *latest = Some(Publication {
+                extent: view.extent,
+                frame: Arc::new(ObserverFrame {
+                    frame,
+                    live_margin_gaps: view.live_margin_gaps,
+                    colors: view.colors,
+                    closed,
+                    exit_code,
+                }),
+            });
             true
         });
         if !published {
@@ -207,20 +243,21 @@ impl ObserverHub {
     }
     pub(crate) fn close(&self, exit_code: Option<i32>) {
         let changed_frame = self.latest.lock().ok().is_some_and(|mut latest| {
-            let Some(previous) = latest.as_ref() else {
+            let Some(slot) = latest.as_mut() else {
                 return false;
             };
+            let previous = &slot.frame;
             let exit_code = exit_code.or(previous.exit_code);
             if previous.closed && previous.exit_code == exit_code {
                 return false;
             }
-            *latest = Some(Arc::new(ObserverFrame {
+            slot.frame = Arc::new(ObserverFrame {
                 frame: previous.frame.clone(),
                 live_margin_gaps: previous.live_margin_gaps,
                 colors: previous.colors.clone(),
                 closed: true,
                 exit_code,
-            }));
+            });
             true
         });
         let was_closed = self.closed.swap(true, Ordering::AcqRel);
@@ -233,6 +270,44 @@ impl ObserverHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observed_grid_and_extent_are_always_from_the_same_publication() {
+        let hub = Arc::new(ObserverHub::default());
+        let view = hub.subscribe().unwrap();
+        let request = crate::viewport::ViewportRequest {
+            top: None,
+            painted_history: None,
+        };
+        let mut t = jterm_engine::terminal::Terminal::new(2, 8).unwrap();
+        assert!(view.latest_with_history().is_none());
+        t.feed(b"a\r\nb\r\nc").unwrap();
+        hub.publish(request.capture(&t, false).unwrap().unwrap(), false, None);
+        let (old, first) = view.latest_with_history().unwrap();
+        assert_eq!(first, 0..1);
+        assert_eq!(old.frame.rows()[0].cells[0].character, 'b');
+        t.feed(b"\r\nd").unwrap();
+        assert_eq!(view.latest_with_history().unwrap().1, first);
+        // A held frame forces the copy-on-write path.
+        hub.publish(request.capture(&t, false).unwrap().unwrap(), false, None);
+        let (current, second) = view.latest_with_history().unwrap();
+        assert_eq!(second, 0..2);
+        assert_eq!(current.frame.rows()[0].cells[0].character, 'c');
+        assert_eq!(old.frame.rows()[0].cells[0].character, 'b');
+        drop(current);
+        // The next publication can replace the grid in place. Entering
+        // the alternate buffer must replace its visible history too.
+        t.feed(b"\x1b[?1049h").unwrap();
+        hub.publish(request.capture(&t, false).unwrap().unwrap(), false, None);
+        assert_eq!(view.latest_with_history().unwrap().1, 2..2);
+        t.feed(b"\x1b[?1049l").unwrap();
+        hub.publish(request.capture(&t, false).unwrap().unwrap(), false, None);
+        hub.close(None);
+        let (closed, extent) = view.latest_with_history().unwrap();
+        assert!(closed.closed);
+        assert_eq!(extent, second);
+    }
+
     #[test]
     fn publication_is_latest_only_shared_and_close_is_observable_without_a_frame() {
         let hub = Arc::new(ObserverHub::default());

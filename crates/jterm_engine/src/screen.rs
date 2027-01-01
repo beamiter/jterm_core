@@ -1907,7 +1907,7 @@ impl ScreenState {
     /// Both dimensions must be nonzero. The host applies its admission limits
     /// before calling and settles history and view effects before the next feed.
     pub fn resize_frost_legacy(&mut self, rows: usize, cols: usize) -> ResizeMutation {
-        self.resize_frost_legacy_geometry(rows, cols, false)
+        self.resize_frost_legacy_geometry::<false>(rows, cols, false)
             .geometry
     }
 
@@ -1923,10 +1923,25 @@ impl ScreenState {
         rows: usize,
         cols: usize,
     ) -> FrostLegacyResizeMutation {
-        self.resize_frost_legacy_geometry(rows, cols, true)
+        self.resize_frost_legacy_geometry::<false>(rows, cols, true)
     }
 
-    fn resize_frost_legacy_geometry(
+    /// Frost alternate cursor gravity with text-only cluster retention.
+    /// Row identity, blink and alternate movement follow the scalar path.
+    /// A decorated space counts as content when trimming blank rows.
+    /// Displaced primary rows keep their original text and width.
+    ///
+    /// # Panics
+    /// Both dimensions must be nonzero.
+    pub fn resize_frost_rich_text_with_alternate_cursor_gravity(
+        &mut self,
+        rows: usize,
+        cols: usize,
+    ) -> FrostLegacyResizeMutation {
+        self.resize_frost_legacy_geometry::<true>(rows, cols, true)
+    }
+
+    fn resize_frost_legacy_geometry<const RICH_TEXT: bool>(
         &mut self,
         rows: usize,
         cols: usize,
@@ -1956,12 +1971,27 @@ impl ScreenState {
         } else if rows < old_rows {
             let transfer_top =
                 rows_to_archive_on_height_shrink(old_rows, rows, self.cursor_row, |row| {
+                    // A cluster may be anchored to a space below the cursor.
+                    if RICH_TEXT
+                        && self
+                            .grid
+                            .row_annotations(row)
+                            .is_some_and(|map| map.has_text())
+                    {
+                        return false;
+                    }
                     self.grid[row]
                         .iter()
                         .all(TerminalCell::is_reflow_trimmable_blank)
                 });
             if transfer_top > 0 {
-                transferred.extend((0..transfer_top).map(|row| self.archive_frost_legacy_row(row)));
+                transferred.extend((0..transfer_top).map(|row| {
+                    if RICH_TEXT {
+                        self.archive_frost_rich_text_row(row)
+                    } else {
+                        self.archive_frost_legacy_row(row)
+                    }
+                }));
                 self.grid.scroll_up_by(transfer_top, blank);
                 self.cursor_row -= transfer_top;
                 self.saved_cursor_row = self.saved_cursor_row.saturating_sub(transfer_top);
@@ -1978,8 +2008,9 @@ impl ScreenState {
                 .as_ref()
                 .map_or(Color::Default, |state| state.bg);
         }
-        self.grid.resize_frost_legacy(rows, cols, blank);
-        self.alt_grid.resize_frost_legacy(rows, cols, hidden_blank);
+        self.grid.resize_frost::<RICH_TEXT>(rows, cols, blank);
+        self.alt_grid
+            .resize_frost::<RICH_TEXT>(rows, cols, hidden_blank);
         self.finish_physical_resize(rows, cols, had_full_screen_region, TabStopOrigin::Clear);
         self.pending_wrap = retain_alternate_wrap;
         if retain_alternate_wrap && cols != old_cols {
@@ -4194,5 +4225,119 @@ fn hosted_vertical_motion_matches_shared_motion_with_and_without_capture() {
             ordinary.grid.scroll_origins(4)
         );
         assert!(hosted.grid.iter().eq(ordinary.grid.iter()));
+    }
+}
+
+#[cfg(test)]
+mod frost_text_resize_tests {
+    use super::*;
+    use crate::{native_rich_text::NativeRichRow, terminal::Terminal};
+
+    fn decorate(s: &mut ScreenState, row: usize) {
+        s.cursor_row = row;
+        s.cursor_col = 0;
+        s.write_frost_legacy_char_in_row('e', 1, true);
+        s.write_frost_legacy_char_in_row('👩', 2, true);
+        s.grid.set_cluster_text(row, 0, "e\u{301}").unwrap();
+        s.grid.set_cluster_text(row, 1, "👩\u{200d}💻").unwrap();
+    }
+
+    #[test]
+    fn surviving_heads_and_transferred_rows_keep_text_only_on_opt_in() {
+        for rich in [false, true] {
+            for (rows, cols) in [(3, 8), (2, 6), (4, 12)] {
+                let mut s = ScreenState::new_frost_legacy(3, 8);
+                s.current_flags.set_blink(true);
+                let ids = s.grid.row_ids().to_vec();
+                for row in 0..3 {
+                    decorate(&mut s, row);
+                    s.grid.set_underline_color(row, 0..2, Color::Red);
+                }
+                let change = if rich {
+                    s.resize_frost_rich_text_with_alternate_cursor_gravity(rows, cols)
+                } else {
+                    s.resize_frost_legacy_with_alternate_cursor_gravity(rows, cols)
+                };
+                let moved = 3usize.saturating_sub(rows);
+                assert_eq!(change.geometry.transferred.len(), moved);
+                if let Some(line) = change.geometry.transferred.first() {
+                    assert_eq!(line.raw_row_id(), ids[0]);
+                    assert_eq!(line.decompress().len(), 8);
+                    assert!(line.decompress()[0].flags.blink());
+                    assert!(line.underline_color_runs().is_empty());
+                    assert_eq!(
+                        NativeRichRow::retained_cluster(line, 1),
+                        rich.then_some("👩\u{200d}💻")
+                    );
+                }
+                for (row, id) in ids[moved..].iter().enumerate() {
+                    assert_eq!(s.grid.row_id(row), *id);
+                    assert!(s.grid.underline_colors(row).is_empty());
+                    assert_eq!(s.grid.cluster_text(row, 0), rich.then_some("e\u{301}"));
+                    assert_eq!(s.grid.cluster_text(row, 1), rich.then_some("👩\u{200d}💻"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn removed_images_and_clipped_or_orphaned_pairs_never_reappear() {
+        let mut t = Terminal::new(1, 8).unwrap();
+        let image = t.prepare_inline_image((0, 0), 1, 1, false).unwrap();
+        t.place_inline_image(image).unwrap();
+        let frame = t.frame().unwrap();
+        let image = frame
+            .row_annotations(0)
+            .unwrap()
+            .image_at(0)
+            .unwrap()
+            .clone();
+        let mut s = ScreenState::new_frost_legacy(2, 8);
+        decorate(&mut s, 0);
+        s.grid.set_image(0, 4, image);
+        s.grid.get_mut(1, 0).flags.set_wide_continuation(true);
+        s.grid.set_cluster_text(1, 0, "e\u{301}").unwrap();
+        let held = s.grid.row_annotations(0).unwrap().clone();
+        s.resize_frost_rich_text_with_alternate_cursor_gravity(2, 8);
+        assert!(s.grid.row_annotations(0).unwrap().image_at(4).is_none());
+        assert_eq!(s.grid.cluster_text(0, 1), Some("👩\u{200d}💻"));
+        assert!(s.grid.row_annotations(1).is_none());
+        s.resize_frost_rich_text_with_alternate_cursor_gravity(2, 2);
+        s.resize_frost_rich_text_with_alternate_cursor_gravity(2, 8);
+        assert_eq!(s.grid.cluster_text(0, 0), Some("e\u{301}"));
+        assert_eq!(s.grid.cluster_text(0, 1), None);
+        assert_eq!(s.grid[0][1], TerminalCell::default());
+        assert_eq!(held.text(1), Some("👩\u{200d}💻"));
+        assert!(held.image_at(4).is_some());
+    }
+
+    #[test]
+    fn alternate_resize_separates_primary_and_retained_alternate_text() {
+        let mut s = ScreenState::new_frost_legacy(3, 8);
+        decorate(&mut s, 0);
+        let primary = s.grid.row_id(0);
+        s.enter_alternate_screen(true, true, &ProtocolState::default())
+            .unwrap();
+        decorate(&mut s, 2);
+        s.grid.set_cluster_text(2, 0, "e\u{308}").unwrap();
+        let alternate = s.grid.row_id(2);
+        let change = s.resize_frost_rich_text_with_alternate_cursor_gravity(2, 6);
+        assert!(change.geometry.transferred.is_empty());
+        assert_eq!(change.discarded_alternate_top, 1);
+        assert_eq!(s.grid.row_id(1), alternate);
+        assert_eq!(s.grid.cluster_text(1, 0), Some("e\u{308}"));
+        s.leave_alternate_screen(true).unwrap();
+        assert_eq!(s.grid.row_id(0), primary);
+        assert_eq!(s.grid.cluster_text(0, 0), Some("e\u{301}"));
+    }
+
+    #[test]
+    fn decorated_space_below_cursor_is_content_when_choosing_blank_rows() {
+        let mut s = ScreenState::new_frost_legacy(3, 8);
+        s.cursor_row = 1;
+        s.grid.set_cluster_text(2, 0, " \u{301}").unwrap();
+        let change = s.resize_frost_rich_text_with_alternate_cursor_gravity(2, 8);
+        assert_eq!(change.geometry.transferred.len(), 1);
+        assert_eq!(s.grid.cluster_text(1, 0), Some(" \u{301}"));
     }
 }

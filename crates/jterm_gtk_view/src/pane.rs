@@ -1727,6 +1727,23 @@ impl<P: Pty> TerminalPane<P> {
         Ok(())
     }
 
+    /// A delayed phone operation must still target the primary or alternate
+    /// screen its sender saw. Reject stale input without advancing the UI.
+    #[cfg(target_os = "linux")]
+    pub fn write_input_for_screen(
+        &self,
+        expected: &crate::Attachment,
+        alternate: bool,
+        bytes: Vec<u8>,
+    ) -> Result<bool, String> {
+        let owner = self.runtime().ok_or("retained runtime unavailable")?;
+        let accepted = owner.input_for_screen(expected, Some(alternate), bytes)?;
+        if accepted {
+            self.input_admitted();
+        }
+        Ok(accepted)
+    }
+
     pub fn input_revision(&self) -> u64 {
         self.input_revision.get()
     }

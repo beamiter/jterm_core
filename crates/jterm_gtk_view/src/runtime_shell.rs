@@ -562,6 +562,15 @@ impl RuntimeShell {
         expected: &crate::Attachment,
         bytes: Vec<u8>,
     ) -> Result<bool, String> {
+        self.input_for_screen(expected, None, bytes)
+    }
+
+    pub(crate) fn input_for_screen(
+        &self,
+        expected: &crate::Attachment,
+        alternate: Option<bool>,
+        bytes: Vec<u8>,
+    ) -> Result<bool, String> {
         let mut state = self.lock()?;
         if !state
             .attachment
@@ -569,6 +578,17 @@ impl RuntimeShell {
             .is_some_and(|view| view.admits(expected))
         {
             return Err("stale terminal view attachment".into());
+        }
+        // Check the actual buffer under the same lock as submit_input.
+        // A retained phone frame can outlive a full-screen application.
+        if let Some(alternate) = alternate {
+            let terminal = state.session.terminal();
+            if state.closed || state.shutdown || terminal.publication_held() {
+                return Err("terminal screen is unavailable".into());
+            }
+            if terminal.alternate_screen_active() != alternate {
+                return Ok(false);
+            }
         }
         if bytes.len() > jterm_engine::terminal::MAX_INPUT_BYTES {
             return Err("terminal input byte limit".into());
@@ -585,6 +605,50 @@ impl RuntimeShell {
 
     pub fn child_pid(&self) -> Option<i32> {
         self.lock().ok()?.session.child_pid()
+    }
+
+    fn attached_for_input(&self, expected: &crate::Attachment) -> Option<MutexGuard<'_, State>> {
+        let state = self.lock().ok()?;
+        if state.closed
+            || state.shutdown
+            || !state
+                .attachment
+                .as_ref()
+                .is_some_and(|view| view.admits(expected))
+        {
+            return None;
+        }
+        Some(state)
+    }
+
+    /// Encode a named key using this pane's negotiated keyboard protocol,
+    /// cursor mode and backarrow setting, even while another tab has focus.
+    pub fn attached_key_bytes(
+        &self,
+        expected: &crate::Attachment,
+        name: &str,
+        shift: bool,
+        ctrl: bool,
+    ) -> Option<Vec<u8>> {
+        self.attached_for_input(expected)?
+            .session
+            .terminal()
+            .encode_key(name, shift, false, ctrl)
+            .ok()
+    }
+
+    /// Return the framing requested by a foreground Codex instance. A
+    /// detached view cannot use this to inspect a replacement child.
+    pub fn attached_codex_paste(
+        &self,
+        expected: &crate::Attachment,
+    ) -> Option<jterm_engine::terminal::BracketedPasteFraming> {
+        let state = self.attached_for_input(expected)?;
+        state
+            .session
+            .terminal()
+            .bracketed_paste_framing()
+            .filter(|_| state.session.foreground_is_codex())
     }
 
     /// Observe a live child while its lifecycle is retained by this session.
@@ -616,6 +680,39 @@ impl RuntimeShell {
             worker.unpark();
         }
         Ok(observer)
+    }
+
+    /// Read up to 128 retained primary rows ending immediately before the
+    /// given physical ordinal. This is independent of the desktop's selected
+    /// viewport and does not request, consume or advance a frame delivery.
+    /// A stale attachment or evicted boundary returns `Ok(None)`; a busy
+    /// owner or synchronized publication can be retried on a later UI turn.
+    pub fn observed_history_page(
+        &self,
+        owner: &crate::Attachment,
+        before: u64,
+        limit: usize,
+    ) -> Result<Option<(u64, jterm_engine::terminal::HistoryPage)>, String> {
+        let state = self.state.try_lock().map_err(|_| "terminal owner busy")?;
+        if state.closed
+            || state.shutdown
+            || !state
+                .attachment
+                .as_ref()
+                .is_some_and(|view| view.admits(owner))
+        {
+            return Ok(None);
+        }
+        let terminal = state.session.terminal();
+        if terminal.publication_held() {
+            return Err("terminal publication held".into());
+        }
+        let extent = terminal.history_extent();
+        if before <= extent.start || before > extent.end {
+            return Ok(None);
+        }
+        let page = terminal.history_page((extent.end - before) as usize, limit)?;
+        Ok(Some((extent.start, page)))
     }
 
     pub fn close(&self) {
@@ -1382,6 +1479,148 @@ fn local_directory(cwd: Option<&str>, available: fn(&str) -> bool) -> Result<Pat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attached_keys_use_the_current_protocol_and_reject_detached_views() {
+        let args = ["/bin/sh", "-c", r"printf '\033[?1h\033[?67h'; read x"].map(OsString::from);
+        let shell = RuntimeShell::new(Session::spawn_command(3, 12, &args, None, &[]).unwrap());
+        let ticket = shell.view_attachment().unwrap();
+        let up = |owner| shell.attached_key_bytes(owner, "ArrowUp", false, false);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            shell.lock().unwrap().poll_session();
+            if up(&ticket).as_deref() == Some(b"\x1bOA") {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "application cursor mode not observed"
+            );
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            shell.attached_key_bytes(&ticket, "Backspace", false, false),
+            Some(vec![8])
+        );
+        assert_eq!(
+            shell.attached_key_bytes(&ticket, "c", false, true),
+            Some(vec![3])
+        );
+        let detached = shell.switch_view(&ticket, false).unwrap();
+        assert!(up(&ticket).is_none());
+        assert!(up(&detached).is_none());
+        let replacement = shell.switch_view(&detached, true).unwrap();
+        assert!(up(&ticket).is_none());
+        assert_eq!(up(&replacement).unwrap(), b"\x1bOA");
+        shell.close();
+        assert!(up(&replacement).is_none());
+    }
+
+    #[test]
+    fn delayed_enter_cannot_cross_the_alternate_screen_boundary() {
+        let args = [
+            "/bin/sh",
+            "-c",
+            r"printf '\033[?1049h'; read x; printf '\033[?1049l'; read y",
+        ]
+        .map(OsString::from);
+        let shell = RuntimeShell::new(Session::spawn_command(3, 12, &args, None, &[]).unwrap());
+        let ticket = shell.view_attachment().unwrap();
+        let wait_for = |alternate| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let mut state = shell.lock().unwrap();
+                state.poll_session();
+                if state.session.terminal().alternate_screen_active() == alternate {
+                    break;
+                }
+                drop(state);
+                assert!(Instant::now() < deadline, "screen change did not arrive");
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let enter = |alternate| shell.input_for_screen(&ticket, Some(alternate), vec![b'\r']);
+        wait_for(true);
+        assert!(!enter(false).unwrap());
+        assert!(enter(true).unwrap());
+        wait_for(false);
+        assert!(!enter(true).unwrap());
+        let next = shell.switch_view(&ticket, false).unwrap();
+        assert!(enter(false).is_err());
+        assert!(shell
+            .input_for_screen(&next, Some(false), vec![b'\r'])
+            .is_err());
+        shell.close();
+    }
+
+    #[test]
+    fn observed_history_uses_the_captured_end_and_does_not_scroll_the_owner() {
+        let args = [
+            "/bin/sh",
+            "-c",
+            r"stty -echo; printf '1\n2\n3\n4\n5\n'; read x; printf '6\n7\n8\n'; read x",
+        ]
+        .map(OsString::from);
+        let shell = RuntimeShell::new(Session::spawn_command(3, 12, &args, None, &[]).unwrap());
+        let ticket = shell.view_attachment().unwrap();
+        let wait_for = |end| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            loop {
+                let mut state = shell.lock().unwrap();
+                state.poll_session();
+                let extent = state.session.terminal().history_extent();
+                if extent.end >= end {
+                    break extent;
+                }
+                drop(state);
+                assert!(Instant::now() < deadline, "PTY output did not arrive");
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let extent = wait_for(3);
+        let before = extent.end;
+        let read = |ticket| shell.observed_history_page(ticket, before, 2);
+        let request = ViewportRequest {
+            top: Some(crate::viewport::ScrollTarget::FromTail(1)),
+            painted_history: None,
+        };
+        {
+            let mut state = shell.lock().unwrap();
+            state.viewport_request = Some(request);
+            // A busy owner must never block the GTK main loop.
+            assert!(read(&ticket).is_err());
+        }
+        let (oldest, first) = read(&ticket).unwrap().unwrap();
+        assert_eq!(oldest, extent.start);
+        assert_eq!(first.text, "2\n3");
+        assert!(shell.lock().unwrap().viewport_request == Some(request));
+        assert!(shell
+            .observed_history_page(&ticket, before, usize::MAX)
+            .is_err());
+        assert!(shell
+            .observed_history_page(&ticket, before + 1, 2)
+            .unwrap()
+            .is_none());
+        shell
+            .lock()
+            .unwrap()
+            .session
+            .submit_input(vec![b'\r'])
+            .unwrap();
+        wait_for(before + 3);
+        let (_, second) = read(&ticket).unwrap().unwrap();
+        assert_eq!(first.text, second.text);
+        assert_eq!(second.offset, 3);
+        let detached = shell.switch_view(&ticket, false).unwrap();
+        assert!(read(&ticket).unwrap().is_none());
+        assert!(read(&detached).unwrap().is_none());
+        let replacement = shell.switch_view(&detached, true).unwrap();
+        assert!(read(&ticket).unwrap().is_none());
+        assert!(read(&replacement).unwrap().is_some());
+        shell.set_history_row_limit(1).unwrap();
+        assert!(read(&replacement).unwrap().is_none());
+        shell.close();
+    }
 
     #[test]
     fn osc52_clipboard_effects_reject_peer_stale_policy_detached_and_closed_views() {

@@ -17,7 +17,7 @@ for app in ("anvil", "forge", "ember", "frost", "aether", "jwm"):
     for path in sorted(source.glob("*.rs")):
         if app == "jwm" and path.name != "wire.rs":
             continue
-        if path.name == "gtk.rs" and app not in ("anvil", "forge"):
+        if path.name in ("gtk.rs", "cards.rs") and app not in ("anvil", "forge"):
             continue
         rel = "src/remote/relay/terminal" if app == "jwm" else "vendor/terminal_remote"
         target = dest / rel / path.name

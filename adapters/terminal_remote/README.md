@@ -7,8 +7,8 @@ jterm_core library gains no GTK, Tauri, browser, server or relay dependencies.
 ## Ownership
 
 * `wire.rs` defines a bounded, length-prefixed JSON protocol for a local Unix
-  stream and the matching JWM relay records. Only list, conditional frame
-  read and typed input operations exist. Up to 4000 UTF-8 bytes and the
+  stream and the matching JWM relay records. Operations cover discovery,
+  conditional frame reads, history pages and typed input. Up to 4000 UTF-8 bytes and the
   optional Enter sequence fit in a single PTY admission. A label is opt-in. The title, working
   directory, shell environment and OSC metadata are never catalog fields.
 * `mod.rs` registers one random ID per live PTY. One discovery worker per
@@ -29,14 +29,40 @@ jterm_core library gains no GTK, Tauri, browser, server or relay dependencies.
   grapheme clusters before spending any frame budget. Other rows use the
   full grapheme renderer.
   The change detector is a cache validator, never a secret or an input grant.
+* `history.rs` pages through already retained physical rows. Native terminals
+  use stable row IDs and hosted terminals use absolute history coordinates.
+  The phone never changes the desktop viewport, resizes the PTY, sends wheel
+  input or simulates an arrow key to read older output.
 * `gtk.rs` supplies the GTK main-context handoff for Anvil and Forge.
-  The shell runtime uses a temporary observer of the published grid. Block
-  and Chat also retain a small masked tail of visible, recently completed
-  cards during the current broker connection. No archive is reopened.
+  The shell runtime uses a temporary observer of the published grid.
+  `cards.rs` handles Block and Chat when the host clears the grid after a
+  command. During a local broker connection it retains at most 384 masked
+  rows, 128 KiB of text, 3072 runs and 48 cards per pane. A command can
+  contribute up to three additional page captures before the reset. A
+  collapsed or removed card is excluded. No disk archive is opened.
 * Ember and Frost wake their native event loops and encode keys with the
   terminal's keyboard modes. Aether services jobs on the local sessions
   worker. A normal tab switch can retain a healthy local writer. Explicit
   detach, recovery or a retired generation cannot reuse it.
+  Frost receives phone requests and PTY output on separate Iced streams.
+  A write waits for the batches already published when the UI first sees
+  the request. Later batches cannot extend the wait. An expired request
+  can still be cancelled in the pending slot before the parser catches up.
+  A PTY write that the reader has yet to publish can race a phone key.
+  In a visible Ember window, phone writes first let the normal parser
+  consume bytes already queued at dispatch. A screen or keyboard mode
+  change in that batch therefore precedes the key. This check uses the
+  same 450 ms limit as a covered window and never waits for future output.
+  When Wayland stops painting a covered Ember window, one request can wait
+  for its own session to parse the bytes already observed at dispatch.
+  After releasing space in a full channel the reader gets one chance to
+  publish a second, fixed batch. The owner uses normal parser budgets,
+  even across the first visible frame. It returns busy after 450 ms and
+  refuses input to a retired writer even if the final screen is available.
+  Once a frame has been read, a covered Wayland tab with pending output
+  can keep parsing in bounded turns while its local broker connection and
+  attachment generation remain the same. Listing tabs does not enable
+  this path. A new connection must read a new frame.
 
 The broker enables only selected applications. It validates peer credentials,
 connection ownership, ID, view, generation and sequence before dispatch.
@@ -59,10 +85,50 @@ python3 scripts/sync-terminal-remote.py --check
 ```
 
 The copies live under `vendor/terminal_remote`. Only the two GTK frontends
-need `gtk.rs`. JWM consumes just the wire definitions under
+need `gtk.rs` and `cards.rs`. JWM consumes just the wire definitions under
 `src/remote/relay/terminal/wire.rs`. Keep the copied sources valid under both
 Rust 2021 and 2024 formatting. The phone UI and the HTTPS, pairing and broker
 code are in JWM's `tools/phone/terminal` directory.
+
+## Building GTK Shell history and Frost text resize locally
+
+The current Anvil, Forge and Frost locks pin jterm_core at
+`d509e59b7ce65097f976fb7180fffb2fb7045609`. That GTK observer exposes only
+the current Shell grid. A regular locked build keeps this fallback. The
+embedded Block, Chat and Unified terminals already own the APIs for paging.
+The pinned Frost engine supports paging but drops combining marks and
+joined emoji from the live rows when the desktop window is resized.
+
+To include the new Shell observer and native text resize before a pin update,
+use a local build directory and cached Cargo dependencies. These commands
+run from the jterm_core checkout with Python 3.11 or later.
+
+```bash
+BIN=$(mktemp -d)
+python3 scripts/sync-terminal-remote.py --check
+python3 scripts/build-phone-apps.py --check
+python3 scripts/build-phone-apps.py --output "$BIN" -j 4
+python3 scripts/build-phone-apps.py --locked-only --output "$BIN/locked" -j 4
+```
+
+For each application the helper extracts a single locked crate into a
+temporary directory. Anvil and Forge use the two local files
+`crates/jterm_gtk_view/src/runtime_observer.rs` and `runtime_shell.rs`,
+with all siblings resolved at the original Git pin. Frost uses
+`crates/jterm_engine/src/grid.rs` and `screen.rs`. Its native text path
+preserves complete clusters when moving primary rows to history and resizing
+both grids. Cropped wide glyphs are discarded with their annotations.
+The original scalar mode keeps its previous behavior.
+
+The helper compares package identities, dependency edges and features
+from Cargo metadata. Each path override is scoped to that Cargo command.
+The source checkouts and lockfiles are unchanged. The binaries `$BIN/anvil`,
+`$BIN/forge` and `$BIN/frost` have matching `*.build.json` receipts with
+commits, source, patch, adapter and lockfile hashes, and the exact binary
+paths and hashes. Select individual applications with repeated `--app`
+arguments. To verify both the engine and the Iced renderer during a local
+Frost build, add `--test-frost`. The renderer check needs the new engine
+and is excluded from a regular locked test run.
 
 ## Measuring frame projection
 
@@ -81,8 +147,32 @@ The browser opts into row references only when the gateway advertises
 the current view. A delta carries the previous revision and all new frame
 metadata. Each row is either a full run array or an index into the previous
 frame. Reuse requires matching owner, view, revision and generation. A
-missing base requires a fresh read. The local and relay v1 protocols stay
-unchanged. The browser can freeze this bounded projection for local search.
+missing base requires a fresh read. The browser can freeze this bounded
+projection for local search.
+
+When pairing advertises `history`, the primary screen can include a
+`history_cursor` in a full or delta frame. To read older rows, freeze that
+frame and send `POST /history` with its `machine`, `pane`, `view`,
+`generation` and `cursor`. A `history` response holds up to 96 rows,
+oldest first, in the same masked text and color format. Prepend those rows
+without moving the visible line. Use its next `cursor` to continue, or
+stop on an empty value. A page may be shorter when a text or paint budget
+fills. The terminal's own row and byte limits determine how far back the
+phone can read. The alternate screen never exposes primary history.
+
+The gateway keeps only issued continuation tokens for the current view.
+It accepts a visible live cursor and one overlapping poll, then retains
+up to 1024 recent page tokens for re-reading. Entering history discards
+the live write lease. A late conditional live poll for a view in history
+returns `busy` and leaves the walk intact. To resume, use a new view or
+an explicit full read with an empty `known` before enabling input. A
+`busy` page can be retried. After `expired`
+or a lost owner, start from a new live view.
+
+Each process or relay hop negotiates paging independently. A v1-compatible
+catalog probe gets the initial catalog from a current peer. An old peer
+returns `invalid`, then receives a normal list and its existing frame
+grammar. It never receives a page request or the new frame field.
 
 When the pairing response advertises `catalog`, the phone includes
 `X-JTerm-Catalog: 0` in its first `POST /list`. It sends the returned
@@ -112,6 +202,11 @@ WebKit test needs Python GObject introspection for GTK 3 and WebKit2 4.1.
 
 ```bash
 test_script=scripts/native-terminal-remote-smoke.py
+python3 scripts/terminal-history-smoke.py --bin-dir "$BIN"
+python3 scripts/terminal-history-smoke.py --bin-dir "$BIN" --cards --gtk-locked-dir "$BIN/locked"
+python3 scripts/terminal-history-smoke.py --bin-dir "$BIN" --resize-frost
+python3 scripts/terminal-history-smoke.py --bin-dir "$BIN" --exit --cards-eviction
+python3 scripts/terminal-history-smoke.py --bin-dir "$BIN" --wayland-hidden
 python3 "$test_script" --bin-dir "$BIN"
 python3 "$test_script" --bin-dir "$BIN" --browser
 python3 "$test_script" --bin-dir "$BIN" --browser --latency-samples 30
@@ -123,6 +218,44 @@ for mode in shell block chat unified; do
   python3 "$test_script" --bin-dir "$BIN" --mode "$mode" || exit 1
 done
 ```
+
+The history test populates all five PTYs before the brokers start, reads
+each through the private relay, then appends output during review. It checks
+exact row order, colors, combining characters, concealment, alternate-screen
+boundaries, write isolation, late polling, full native scrollback rings and
+a walk that outlives the GTK observer and input lease. Pass
+`--legacy-dir DIR` to add cross-version checks against a previous release
+of `jwm-remote` and `ember`, plus `frost` if present. With `--cards`, the test starts Block, Chat and
+Unified shells in both GTK applications. The phone freezes the first
+command's output, waits for its grid reset, reads those exact rows, then
+reads the completed command and the next one together. With
+`--gtk-locked-dir DIR` it repeats those command checks against the
+`--locked-only` builds and verifies the live-only Shell fallback.
+The optional `--resize-frost` test uses xdotool on its own Xvfb window.
+It checks the same numbered, styled rows and joined emoji across three
+physical desktop resizes with a read-only phone.
+With `--exit`, the test ends each private PTY during a history read. It
+checks that the old cursor and write lease stop working, that a closed
+pane disappears and that Aether's retained transcript stays read-only.
+With `--cards-eviction`, it also runs the GTK command checks, exceeds
+the cache with one long command and 52 small ones, and reconnects the
+workspace host. Block and Chat drop old cards. Unified retains its live
+terminal scrollback across the reconnect.
+The optional `--wayland-hidden` test first queues eight screen switches
+each in visible Ember and Frost windows on X11. An Enter from the previous
+screen must be refused after each switch, even before a fresh frame request.
+The test then keeps the primary screen and changes only the cursor-key mode.
+It waits for a cursor position report after each mode change, then sends Up
+without requesting another frame. The PTY must receive exactly one correctly
+encoded arrow in each mode.
+The test then moves Ember to a hidden Sway workspace.
+It checks the first successful frame after new output and alternate-screen
+transitions and reads back 2036 numbered rows including a large burst.
+While the phone is frozen, another 65,536 lines must complete without
+further polls and invalidate the old cursor. The test then sends Up
+after short, spaced writes ending in a cursor-key mode change.
+It verifies both PTY byte sequences and that a final key is refused after
+the child exits.
 
 Pass `--relay-binary PATH` to use an existing phone-capable JWM relay server.
 The optional Xvfb `--netns` test uses unprivileged user and network namespaces,

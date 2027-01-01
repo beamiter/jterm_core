@@ -4930,22 +4930,52 @@ impl TerminalGrid {
     /// The original grid reserves an ID for every destination row, including
     /// the retained rows whose existing identities are copied forward.
     pub fn resize_frost_legacy(&mut self, rows: usize, cols: usize, blank: TerminalCell) {
+        self.resize_frost::<false>(rows, cols, blank);
+    }
+
+    pub(crate) fn resize_frost<const RICH_TEXT: bool>(
+        &mut self,
+        rows: usize,
+        cols: usize,
+        blank: TerminalCell,
+    ) {
         let retained = self.rows.min(rows);
         self.resize(rows, cols, blank);
         for row in 0..retained {
             let margin = self.margin_origin[row];
+            // The whole-row mutable borrow invalidates every decoration. A
+            // native cluster survives only if its physical owner does too.
+            // resize() already clipped the right suffix. Keep text only,
+            // sharing the live map unless an image must be stripped.
+            let mut text = if RICH_TEXT {
+                self.annotations
+                    .get_mut(row)
+                    .and_then(Option::take)
+                    .filter(|map| map.has_text())
+                    .map(|map| {
+                        if map.images().next().is_some() {
+                            Arc::new(map.text_only_archive())
+                        } else {
+                            map
+                        }
+                    })
+            } else {
+                None
+            };
             let line = &mut self[row];
             for col in 0..cols {
                 if line[col].flags.wide()
                     && (col + 1 >= cols || !line[col + 1].flags.wide_continuation())
                 {
                     line[col] = blank;
+                    RowAnnotations::erase_shared(&mut text, col..col + 1);
                 }
             }
             for col in 0..cols {
                 if line[col].flags.wide_continuation() && (col == 0 || !line[col - 1].flags.wide())
                 {
                     line[col] = blank;
+                    RowAnnotations::erase_shared(&mut text, col..col + 1);
                 }
             }
             // Taking the mutable row clears the previous proof. Restore it
@@ -4954,6 +4984,9 @@ impl TerminalGrid {
                 && line.last() == Some(&TerminalCell::default())
             {
                 self.margin_origin[row] = margin;
+            }
+            if text.is_some() {
+                self.annotations[row] = text;
             }
         }
         for (row, id) in self.row_ids.iter_mut().enumerate() {

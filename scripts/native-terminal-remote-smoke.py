@@ -15,6 +15,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import signal
 import socket
@@ -55,6 +56,28 @@ def fixture(folder):
                 continue
             if data == b"jtr-test-main\r":
                 os.write(1, b"\x1b[?1049l")
+                continue
+            if data in (b"jtr-switch-alt", b"jtr-switch-main"):
+                # Use DSR to synchronize with the parser without first
+                # publishing the new screen to the phone.
+                toggle = b"h" if data.endswith(b"alt") else b"l"
+                os.write(1, b"\x1b[?1049" + toggle + b"\x1b[5n")
+                continue
+            if data == b"jtr-app-mode":
+                os.write(1, b"\x1b[?1h\x1b[?67h\x1b[?2004h\r\nKEYS:APP\r\n")
+                continue
+            if data == b"jtr-kitty-mode":
+                # Read the terminal's negotiated flags at the PTY itself.
+                os.write(1, b"\x1b[?1l\x1b[?67l\x1b[>9u\x1b[?u\r\nKEYS:KITTY\r\n")
+                continue
+            if data == b"jtr-xterm-mode":
+                os.write(1, b"\x1b[<u\x1b[>4;2m\r\nKEYS:XTERM\r\n")
+                continue
+            if data == b"jtr-format-mode":
+                os.write(1, b"\x1b[>4;1f\r\nKEYS:FORMAT\r\n")
+                continue
+            if data == b"jtr-normal-mode":
+                os.write(1, b"\x1b[>4;0m\x1b[>4;0f\x1b[?2004l\r\nKEYS:NORMAL\r\n")
                 continue
             echo = data.replace(b"\x1b", b"^[").replace(b"\x03", b"^C\r\n")
             os.write(1, echo.replace(b"\r", b"\r\n"))
@@ -171,8 +194,9 @@ class Harness:
         raw = self.args.mode == "raw"
         if raw:
             shell = out / "fixture-shell"
+            fixture_script = getattr(self.args, "fixture_script", SELF)
             shell.write_text("#!/bin/sh\nexec " + shlex.join(
-                [sys.executable, str(SELF), "--fixture", str(out)]) + "\n")
+                [sys.executable, str(fixture_script), "--fixture", str(out)]) + "\n")
             shell.chmod(0o700)
         else:
             shell = Path("/bin/bash")
@@ -212,6 +236,9 @@ class Harness:
                 launcher.chmod(0o700)
                 env["PATH"] = str(launcher.parent) + os.pathsep + env["PATH"]
             prefs = {"shared_eva": False}
+            if getattr(self.args, "aether_scrollback", None) is not None:
+                # This preference is applied only to the fixture's new PTY.
+                prefs["scrollback_rows"] = self.args.aether_scrollback
             if self.args.tabs or not raw:
                 prefs["local_shell"] = str(shell)
             (conf / "appearance.json").write_text(json.dumps(
@@ -432,6 +459,80 @@ def hide_wayland_ember(h):
     return hidden
 
 
+def check_keyboard_modes(phone, report, host, app, expected):
+    def switch(mode):
+        nonlocal expected
+        command = f"jtr-{mode}-mode"
+        phone.send(dict(kind="text", text=command, submit=False))
+        expected += command.encode()
+        eventually(lambda: phone.echoed("KEYS:" + mode.upper()), f"{app} {mode} transition")
+
+    def check(label, data, encoded):
+        nonlocal expected
+        phone.send(data)
+        expected += encoded
+        def delivered():
+            data = report.read_bytes()
+            return data if len(data) >= len(expected) or not expected.startswith(data) else None
+        actual = eventually(delivered, f"{app} {label} delivery", interval=.01)
+        assert actual == expected, (host, app, label, actual[len(expected)-len(encoded):], encoded)
+
+    def key(name, encoded):
+        check(name, dict(kind="key", key=name), encoded)
+
+    switch("app")
+    for k, code in zip(("up", "down", "right", "left", "home", "end"), b"ABCDHF"):
+        key(k, b"\x1bO" + bytes([code]))
+    key("backspace", b"\x08")
+    check("non-Codex text", dict(kind="text", text="中文", submit=True), "中文\r".encode())
+    switch("kitty")
+    flags = eventually(lambda: re.fullmatch(rb"\x1b\[\?(\d+)u", report.read_bytes()[len(expected):]),
+                       f"{app} keyboard mode reply")
+    expected += flags[0]
+    enabled = int(flags[1])
+    assert enabled & 1, (host, app, enabled)
+    key("escape", b"\x1b[27u")
+    key("ctrl_c", b"\x1b[99;5u")
+    key("back_tab", b"\x1b[9;2u")
+    enter = b"\x1b[13u" if enabled & 8 else b"\r"
+    key("enter", enter)
+    check("submit", dict(kind="text", text="abc", submit=True), b"abc" + enter)
+    switch("xterm")
+    key("ctrl_c", b"\x1b[27;5;99~")
+    key("ctrl_r", b"\x1b[27;5;114~")
+    key("back_tab", b"\x1b[Z")
+    switch("format")
+    key("ctrl_c", b"\x1b[99;5u")
+    key("ctrl_r", b"\x1b[114;5u")
+    switch("normal")
+    key("up", b"\x1b[A")
+    key("backspace", b"\x7f")
+    key("ctrl_c", b"\x03")
+    print("ok ", host, app, f"application cursor, backarrow, Kitty flags {enabled}, xterm, reset", flush=True)
+    return expected
+
+
+def check_screen_change(phone, report, host, app, pane, expected):
+    """A full-screen program can exit between a phone frame and its next key."""
+    for alternate, key in [(True, "page_up"), (False, "enter")]:
+        assert phone.frame["alternate"] != alternate
+        command = "jtr-switch-alt" if alternate else "jtr-switch-main"
+        phone.send(dict(kind="text", text=command, submit=False))
+        expected += command.encode() + b"\x1b[0n"
+        eventually(lambda: len(report.read_bytes()) >= len(expected), f"{app} screen DSR")
+        assert report.read_bytes() == expected
+        stale = phone.packet(dict(kind="key", key=key))
+        assert phone.post("input", stale)["status"] == "gone", (app, key)
+        phone.post("input", stale, 409)
+        phone.choose(host, pane, lambda f: f["writable"] and f["alternate"] == alternate)
+        phone.send(dict(kind="text", text="fresh", submit=False))
+        expected += b"fresh"
+        eventually(lambda: len(report.read_bytes()) >= len(expected), f"{app} fresh view")
+        assert report.read_bytes() == expected, (host, app, key)
+    print("ok ", host, app, "no queued PgUp or Enter across screen changes", flush=True)
+    return expected
+
+
 def check_raw(h, phone, catalog):
     assert phone.delta, "gateway did not advertise incremental frames"
     # All named keys available on the phone in normal cursor-key mode.
@@ -481,6 +582,9 @@ def check_raw(h, phone, catalog):
         eventually(lambda: len(report.read_bytes()) >= len(expected), "PTY delivery")
         assert report.read_bytes() == expected, (host, app, report.read_bytes().hex())
         print("ok ", host, app, f"text + {len(keys)} keys / exactly once", flush=True)
+        if h.args.keyboard_modes:
+            expected = check_keyboard_modes(phone, report, host, app, expected)
+            expected = check_screen_change(phone, report, host, app, pane, expected)
         if not h.args.browser:
             # Use a multi-byte last character. With submission the PTY must
             # receive all 4000 bytes plus exactly one complete Enter sequence.
@@ -810,6 +914,8 @@ def main():
     parser.add_argument("--backend", choices=("x11", "wayland"), default="x11")
     parser.add_argument("--mode", choices=("raw", "shell", "block", "chat", "unified"), default="raw")
     parser.add_argument("--browser", action="store_true", help="run the Node Playwright phone client")
+    parser.add_argument("--keyboard-modes", action="store_true",
+                        help="also check application cursor, backarrow, Kitty modes and screen changes on current builds")
     parser.add_argument("--latency-samples", type=int, default=0,
                         help="with --browser, measure 1 to 100 sends per terminal in Chromium")
     parser.add_argument("--netns", action="store_true",
@@ -828,6 +934,8 @@ def main():
             parser.error("--tabs and --webkit each run a standalone private Xvfb raw test")
     if args.browser and args.mode != "raw":
         parser.error("--browser requires the raw test fixture")
+    if args.keyboard_modes and (args.mode != "raw" or args.tabs or args.webkit):
+        parser.error("--keyboard-modes requires the multi-host raw test fixture")
     if not 0 <= args.latency_samples <= 100 or (args.latency_samples and not args.browser):
         parser.error("--latency-samples requires --browser and at most 100 samples per terminal")
     if args.backend == "x11" and not os.environ.pop("JTERM_PRIVATE_PHONE_XVFB", ""):
