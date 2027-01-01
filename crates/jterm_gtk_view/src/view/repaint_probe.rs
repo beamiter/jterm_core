@@ -727,40 +727,6 @@ fn mixed_block_edit_rebuilds_after_foreign_delete() {
         palette: default_ansi_palette(),
         cursor: None,
     };
-    let view = TerminalView::new(theme.clone());
-    let reference = TerminalView::new(theme);
-    let mut t = jterm_engine::terminal::Terminal::new(2, 64).unwrap();
-    t.enable_grapheme_clusters();
-    t.feed("\x1b[2 q\x1b[32muser\x1b[m $ 界终".as_bytes())
-        .unwrap();
-    view.present(&t.frame().unwrap(), 0, None, None);
-    let buffer = view.widget.buffer();
-    let first_delete = Rc::new(Cell::new(None));
-    buffer.connect_delete_range({
-        let first_delete = first_delete.clone();
-        move |_, a, b| {
-            if first_delete.get().is_none() {
-                first_delete.set(Some(b.offset() - a.offset()));
-            }
-        }
-    });
-    let changed = Rc::new(Cell::new(false));
-    buffer.connect_local("delete-range", true, {
-        let changed = changed.clone();
-        move |values| {
-            if !changed.replace(true) {
-                let buffer = values[0].get::<gtk4::TextBuffer>().unwrap();
-                buffer.insert(&mut buffer.end_iter(), "foreign");
-            }
-            None
-        }
-    });
-    t.feed("端A".as_bytes()).unwrap();
-    let frame = t.frame().unwrap();
-    view.present(&frame, 0, None, None);
-    reference.present(&frame, 0, None, None);
-    assert_eq!(first_delete.get(), Some(3));
-    assert!(changed.get());
     let state = |view: &TerminalView| {
         let shown = view.presentation.borrow();
         let shown = shown.as_ref().unwrap();
@@ -789,14 +755,54 @@ fn mixed_block_edit_rebuilds_after_foreign_delete() {
             (0..64).map(|c| row.character_range(c)).collect::<Vec<_>>(),
         )
     };
-    assert!(state(&view) == state(&reference));
+    // Use independent trusted buffers: the injected foreign edit retires
+    // each native mutation gate instead of silently recertifying it.
+    for (initial, packet, expected) in [
+        ("\x1b[2 q\x1b[32muser\x1b[m $ 界终", "端A", 3),
+        ("\x1b[2 q\x1b[32muser\x1b[m $ 界终端A", "\x08\x1b[K", 1),
+    ] {
+        let view = TerminalView::new(theme.clone());
+        let reference = TerminalView::new(theme.clone());
+        let mut t = jterm_engine::terminal::Terminal::new(2, 64).unwrap();
+        t.enable_grapheme_clusters();
+        t.feed(initial.as_bytes()).unwrap();
+        view.present(&t.frame().unwrap(), 0, None, None);
+        let buffer = view.widget.buffer();
+        let first_delete = Rc::new(Cell::new(None));
+        buffer.connect_delete_range({
+            let first_delete = first_delete.clone();
+            move |_, a, b| {
+                if first_delete.get().is_none() {
+                    first_delete.set(Some(b.offset() - a.offset()));
+                }
+            }
+        });
+        let changed = Rc::new(Cell::new(false));
+        buffer.connect_local("delete-range", true, {
+            let changed = changed.clone();
+            move |values| {
+                if !changed.replace(true) {
+                    let buffer = values[0].get::<gtk4::TextBuffer>().unwrap();
+                    buffer.insert(&mut buffer.end_iter(), "foreign");
+                }
+                None
+            }
+        });
+        t.feed(packet.as_bytes()).unwrap();
+        let frame = t.frame().unwrap();
+        view.present(&frame, 0, None, None);
+        reference.present(&frame, 0, None, None);
+        assert_eq!(first_delete.get(), Some(expected));
+        assert!(changed.get());
+        assert!(state(&view) == state(&reference), "repair after {packet:?}");
+    }
 }
 
 thread_local! {
     static TRACE_PROMPT_EDIT: Cell<bool> = const { Cell::new(false) };
 }
 
-// Inspect the proposed row before the actual edit admission. Only the two
+// Inspect the proposed row before the actual edit admission. Only the
 // fixed synthetic packets below enable this witness; no additional GTK
 // signals, tag materialization, text capture, or tag reference retention.
 pub(super) fn record_prompt_attempt(
@@ -899,7 +905,7 @@ fn styled_prompt_preserves_prefix_tags_copy_and_cursor_geometry() {
         t.feed(packet.as_bytes()).unwrap();
         let frame = t.frame().unwrap();
         deleted.set(0);
-        let trace = matches!(packet, "终" | "端A");
+        let trace = matches!(packet, "终" | "端A" | "\x08\x1b[K");
         if trace {
             eprintln!("PROMPT_EDIT_PACKET {packet:?}");
         }

@@ -1,5 +1,5 @@
-//! A bounded plan for one new native style run immediately before a block
-//! caret. This is deliberately not a general styled-text diff.
+//! Bounded plans for adding or erasing one native style run immediately
+//! before a block caret. This is deliberately not a general styled-text diff.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct MixedBlock {
     pub(super) first: i32,
@@ -77,6 +77,80 @@ impl MixedBlock {
             second,
             removed,
         })
+    }
+}
+
+/// The inverse case: erase the entire final typed run, leaving the
+/// previous typed run, one-character block, and replenished tail intact.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct MixedBlockErase {
+    pub(super) removed: i32,
+    pub(super) added: i32,
+}
+
+impl MixedBlockErase {
+    pub(super) fn plan<T>(
+        old: (&[T], &[i32]),
+        new: (&[T], &[i32]),
+        cursors: (i32, i32),
+        totals: (i32, i32),
+        same: impl Fn(&T, &T) -> bool,
+    ) -> Option<Self> {
+        let (old_tags, old_lengths) = old;
+        let (new_tags, new_lengths) = new;
+        let (from, to) = cursors;
+        let (old_total, new_total) = totals;
+        let sum = |lengths: &[i32]| {
+            lengths.iter().try_fold(
+                0i32,
+                |sum, &len| {
+                    if len > 0 {
+                        sum.checked_add(len)
+                    } else {
+                        None
+                    }
+                },
+            )
+        };
+        if old_tags.len() != old_lengths.len()
+            || new_tags.len() != new_lengths.len()
+            || new_tags.len().checked_add(1)? != old_tags.len()
+            || new_tags.len() < 3
+            || from <= to
+            || sum(old_lengths)? != old_total
+            || sum(new_lengths)? != new_total
+        {
+            return None;
+        }
+        let i = new_tags.len() - 3;
+        if old_lengths[..=i] != new_lengths[..=i]
+            || !old_tags[..=i]
+                .iter()
+                .zip(&new_tags[..=i])
+                .all(|(a, b)| same(a, b))
+            || old_lengths[i + 2] != 1
+            || new_lengths[i + 1] != 1
+            || !same(&old_tags[i + 2], &new_tags[i + 1])
+            || !same(&old_tags[i + 3], &new_tags[i + 2])
+            || same(&old_tags[i], &old_tags[i + 1])
+            || same(&old_tags[i + 1], &old_tags[i + 2])
+            || same(&new_tags[i], &new_tags[i + 1])
+            || same(&new_tags[i + 1], &new_tags[i + 2])
+            || sum(&old_lengths[..i + 2])? != from
+            || sum(&new_lengths[..=i])? != to
+        {
+            return None;
+        }
+        let removed = old_lengths[i + 1];
+        let added = new_lengths[i + 2].checked_sub(old_lengths[i + 3])?;
+        if removed > 64
+            || added <= 0
+            || added > removed.checked_mul(2)?
+            || from.checked_sub(to)? != removed
+        {
+            return None;
+        }
+        Some(Self { removed, added })
     }
 }
 
@@ -184,5 +258,155 @@ mod tests {
         let mut lengths = NEW_LENGTHS;
         lengths[4] = i32::MAX;
         assert_eq!(plan(&NEW_TAGS, &lengths, (9, 11), (62, 61)), None);
+    }
+
+    #[test]
+    fn erase_entire_extra_run_without_shortening_the_retained_run() {
+        let erased = [4, 1, 1, 1, 3, 1, 50];
+        assert_eq!(
+            MixedBlockErase::plan(
+                (&NEW_TAGS, &NEW_LENGTHS),
+                (&OLD_TAGS, &erased),
+                (11, 10),
+                (61, 61),
+                u8::eq,
+            ),
+            Some(MixedBlockErase {
+                removed: 1,
+                added: 1
+            })
+        );
+        // Retained run lengths and identities, not just the text, must agree.
+        for index in 0..OLD_TAGS.len() {
+            let mut tags = OLD_TAGS;
+            tags[index] = 99;
+            assert_eq!(
+                MixedBlockErase::plan(
+                    (&NEW_TAGS, &NEW_LENGTHS),
+                    (&tags, &erased),
+                    (11, 10),
+                    (61, 61),
+                    u8::eq,
+                ),
+                None
+            );
+        }
+        for index in 0..erased.len() {
+            let mut lengths = erased;
+            lengths[index] = 0;
+            assert_eq!(
+                MixedBlockErase::plan(
+                    (&NEW_TAGS, &NEW_LENGTHS),
+                    (&OLD_TAGS, &lengths),
+                    (11, 10),
+                    (61, 61),
+                    u8::eq,
+                ),
+                None
+            );
+        }
+        for merged_with in [NEW_TAGS[4], NEW_TAGS[6]] {
+            let mut tags = NEW_TAGS;
+            tags[5] = merged_with;
+            assert_eq!(
+                MixedBlockErase::plan(
+                    (&tags, &NEW_LENGTHS),
+                    (&OLD_TAGS, &erased),
+                    (11, 10),
+                    (61, 61),
+                    u8::eq,
+                ),
+                None
+            );
+        }
+        assert_eq!(
+            MixedBlockErase::plan(
+                (&NEW_TAGS, &NEW_LENGTHS),
+                (&OLD_TAGS, &erased),
+                (11, 10),
+                (60, 61),
+                u8::eq,
+            ),
+            None
+        );
+        let shifted = [4, 1, 1, 1, 2, 1, 51];
+        assert_eq!(
+            MixedBlockErase::plan(
+                (&NEW_TAGS, &NEW_LENGTHS),
+                (&OLD_TAGS, &shifted),
+                (11, 9),
+                (61, 61),
+                u8::eq,
+            ),
+            None
+        );
+        for cursors in [(10, 11), (11, 11), (12, 10), (11, 9)] {
+            assert_eq!(
+                MixedBlockErase::plan(
+                    (&NEW_TAGS, &NEW_LENGTHS),
+                    (&OLD_TAGS, &erased),
+                    cursors,
+                    (61, 61),
+                    u8::eq,
+                ),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn erase_is_bounded_and_requires_exact_reused_objects() {
+        use std::rc::Rc;
+        let tags: Vec<_> = (0..5).map(Rc::new).collect();
+        let old = [&tags[0], &tags[1], &tags[4], &tags[2], &tags[3]];
+        let new = [&tags[0], &tags[1], &tags[2], &tags[3]];
+        for removed in 1..=64 {
+            for added in 1..=2 * removed {
+                assert_eq!(
+                    MixedBlockErase::plan(
+                        (&old, &[3, 2, removed, 1, 64]),
+                        (&new, &[3, 2, 1, 64 + added]),
+                        (5 + removed, 5),
+                        (70 + removed, 70 + added),
+                        |x, y| Rc::ptr_eq(x, y),
+                    ),
+                    Some(MixedBlockErase { removed, added })
+                );
+            }
+        }
+        for (removed, added) in [(65, 1), (1, 0), (1, 3), (1, -1)] {
+            assert_eq!(
+                MixedBlockErase::plan(
+                    (&old, &[3, 2, removed, 1, 64]),
+                    (&new, &[3, 2, 1, 64 + added]),
+                    (5 + removed, 5),
+                    (70 + removed, 70 + added),
+                    |x, y| Rc::ptr_eq(x, y),
+                ),
+                None
+            );
+        }
+        let equal_not_reused = Rc::new(1);
+        let wrong = [&tags[0], &equal_not_reused, &tags[2], &tags[3]];
+        assert_eq!(
+            MixedBlockErase::plan(
+                (&old, &[3, 2, 2, 1, 64]),
+                (&wrong, &[3, 2, 1, 66]),
+                (7, 5),
+                (72, 72),
+                |x, y| Rc::ptr_eq(x, y),
+            ),
+            None
+        );
+        assert_eq!(
+            MixedBlockErase::plan(
+                (&old, &[3, 2, i32::MAX, 1, 64]),
+                (&new, &[3, 2, 1, 66]),
+                (7, 5),
+                (72, 72),
+                |x, y| Rc::ptr_eq(x, y),
+            ),
+            None
+        );
     }
 }

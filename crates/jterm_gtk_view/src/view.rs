@@ -7071,6 +7071,9 @@ impl Presentation {
         if block_cursor && previous.tags.len().checked_add(1) == Some(next.tags.len()) {
             return self.edit_mixed_block(previous, next, scratch, line, end, (from, to));
         }
+        if block_cursor && next.tags.len().checked_add(1) == Some(previous.tags.len()) {
+            return self.erase_mixed_block(previous, next, scratch, line, end, (from, to));
+        }
         if !previous.has_prompt_runs()
             || !next.has_prompt_runs()
             || previous.tags.len() != next.tags.len()
@@ -7254,6 +7257,108 @@ impl Presentation {
             }
         }
         Some(true)
+    }
+
+    // Remove exactly the last typed style run before a retained block
+    // cursor and restore only ASCII blanks to the original tail style.
+    fn erase_mixed_block(
+        &self,
+        previous: &PresentedRow,
+        next: &PresentedRow,
+        scratch: &RowPaintScratch,
+        line: gtk4::TextIter,
+        end: gtk4::TextIter,
+        cursors: (i32, i32),
+    ) -> Option<bool> {
+        let (from, to) = cursors;
+        if !previous.has_prompt_runs()
+            || !next.has_prompt_runs()
+            || !previous.links.is_empty()
+            || !next.links.is_empty()
+            || !previous.line_separators.is_empty()
+            || !next.line_separators.is_empty()
+            || !self.conceal_trust.private_tag_ranges()
+        {
+            return None;
+        }
+        let old = self.buffer.text(&line, &end, true);
+        let new = scratch.text.as_str();
+        let plan = prompt_mixed::MixedBlockErase::plan(
+            (&previous.tags, &previous.native_run_lengths),
+            (&next.tags, &scratch.run_lengths),
+            (from, to),
+            (
+                end.offset().checked_sub(line.offset())?,
+                i32::try_from(new.chars().count()).ok()?,
+            ),
+            Rc::ptr_eq,
+        )?;
+        let edit = PromptEdit::at_block(&old, new, from, to)?;
+        if edit.remove != (to..from)
+            || edit.insert != to.checked_add(1)?
+            || i32::try_from(edit.text.chars().count()).ok()? != plan.added
+            || !edit.text.chars().all(|ch| ch == ' ')
+        {
+            return None;
+        }
+
+        let typed = next.tags.len() - 3;
+        let left = previous.tags[typed].tag.get()?;
+        let removed = previous.tags[typed + 1].tag.get()?;
+        let block = previous.tags[typed + 2].tag.get()?;
+        let tail = previous.tags[typed + 3].tag.get()?;
+        let offset = line.offset();
+        let start = offset.checked_add(to)?;
+        let stop = offset.checked_add(from)?;
+        let caret = self.buffer.iter_at_offset(stop);
+        let after = self.buffer.iter_at_offset(stop.checked_add(1)?);
+        let exact = |at: &gtk4::TextIter, tag: &gtk4::TextTag| {
+            let tags = at.tags();
+            tags.len() == 2 && tags.contains(&self.tags.font) && tags.contains(tag)
+        };
+        if !exact(&self.buffer.iter_at_offset(start.checked_sub(1)?), left)
+            || !exact(&caret, block)
+            || !exact(&after, tail)
+            || !caret.starts_tag(Some(block))
+            || !after.ends_tag(Some(block))
+            || !(start..stop).all(|pos| exact(&self.buffer.iter_at_offset(pos), removed))
+        {
+            return None;
+        }
+
+        // Delete first, so the insertion point is now just after the same
+        // caret and before the original tail. Prove every resulting offset
+        // before dispatching any mutation signal.
+        let inserted = start.checked_add(1)?;
+        let finish = inserted.checked_add(plan.added)?;
+        self.buffer
+            .char_count()
+            .checked_sub(plan.removed)?
+            .checked_add(plan.added)?;
+        let gate = &self.conceal_trust.gate;
+        let mut begin = self.buffer.iter_at_offset(start);
+        let mut end = self.buffer.iter_at_offset(stop);
+        if !gate.delete(&self.buffer, &mut begin, &mut end) || !gate.current() {
+            return Some(false);
+        }
+        let mut at = self.buffer.iter_at_offset(inserted);
+        if !gate.insert(&self.buffer, &mut at, edit.text, &[&self.tags.font]) || !gate.current() {
+            return Some(false);
+        }
+        // As in the forward case, reject unexpected inherited tags on the
+        // bounded new span before applying the existing native tail style.
+        for pos in inserted..finish {
+            let tags = self.buffer.iter_at_offset(pos).tags();
+            if tags.iter().any(|tag| tag != &self.tags.font && tag != tail) {
+                return Some(false);
+            }
+        }
+        let begin = self.buffer.iter_at_offset(inserted);
+        let end = self.buffer.iter_at_offset(finish);
+        gate.owned([0, 1, 0, 0, 0, 0], || {
+            self.buffer.apply_tag(tail, &begin, &end)
+        });
+        Some(gate.current())
     }
 
     fn replace_ascii_span(
