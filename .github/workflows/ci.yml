@@ -362,6 +362,7 @@ jobs:
             dense_recolor_retains_untouched_glyphs_and_matches_reshaping \
             prompt_edits_move_the_block_without_replacing_the_row \
             reentrant_delete_during_prompt_edit_rebuilds_the_buffer \
+            mixed_block_edit_rebuilds_after_foreign_delete \
             styled_prompt_preserves_prefix_tags_copy_and_cursor_geometry; do
             log="$output/gtk-$probe.log"
             xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER=cairo \

@@ -716,6 +716,82 @@ fn reentrant_delete_during_prompt_edit_rebuilds_the_buffer() {
     assert_eq!(text.as_str(), format!("{:<32}\n{:32}", "abXde", ""));
 }
 
+#[test]
+#[ignore = "requires an isolated GTK display"]
+fn mixed_block_edit_rebuilds_after_foreign_delete() {
+    gtk4::init().unwrap();
+    let theme = Theme {
+        font: pango::FontDescription::from_string("Monospace 12px"),
+        foreground: gdk::RGBA::WHITE,
+        background: gdk::RGBA::BLACK,
+        palette: default_ansi_palette(),
+        cursor: None,
+    };
+    let view = TerminalView::new(theme.clone());
+    let reference = TerminalView::new(theme);
+    let mut t = jterm_engine::terminal::Terminal::new(2, 64).unwrap();
+    t.enable_grapheme_clusters();
+    t.feed("\x1b[2 q\x1b[32muser\x1b[m $ 界终".as_bytes())
+        .unwrap();
+    view.present(&t.frame().unwrap(), 0, None, None);
+    let buffer = view.widget.buffer();
+    let first_delete = Rc::new(Cell::new(None));
+    buffer.connect_delete_range({
+        let first_delete = first_delete.clone();
+        move |_, a, b| {
+            if first_delete.get().is_none() {
+                first_delete.set(Some(b.offset() - a.offset()));
+            }
+        }
+    });
+    let changed = Rc::new(Cell::new(false));
+    buffer.connect_local("delete-range", true, {
+        let changed = changed.clone();
+        move |values| {
+            if !changed.replace(true) {
+                let buffer = values[0].get::<gtk4::TextBuffer>().unwrap();
+                buffer.insert(&mut buffer.end_iter(), "foreign");
+            }
+            None
+        }
+    });
+    t.feed("端A".as_bytes()).unwrap();
+    let frame = t.frame().unwrap();
+    view.present(&frame, 0, None, None);
+    reference.present(&frame, 0, None, None);
+    assert_eq!(first_delete.get(), Some(3));
+    assert!(changed.get());
+    let state = |view: &TerminalView| {
+        let shown = view.presentation.borrow();
+        let shown = shown.as_ref().unwrap();
+        let buffer = &shown.buffer;
+        let row = &shown.rows[0];
+        let mut end = buffer.start_iter();
+        end.forward_to_line_end();
+        let styles: Vec<_> = (0..end.offset())
+            .map(|offset| {
+                let tags = buffer.iter_at_offset(offset).tags();
+                assert_eq!(tags.len(), 2);
+                assert!(tags.contains(&shown.tags.font));
+                row.tags
+                    .iter()
+                    .find(|entry| tags.contains(entry.tag.get().unwrap()))
+                    .unwrap()
+                    .style
+            })
+            .collect();
+        (
+            buffer.text(&buffer.start_iter(), &buffer.end_iter(), true),
+            styles,
+            row.cursor,
+            row.copy.suffix_start,
+            row.blank_tail,
+            (0..64).map(|c| row.character_range(c)).collect::<Vec<_>>(),
+        )
+    };
+    assert!(state(&view) == state(&reference));
+}
+
 thread_local! {
     static TRACE_PROMPT_EDIT: Cell<bool> = const { Cell::new(false) };
 }

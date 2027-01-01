@@ -25,6 +25,7 @@ mod conceal;
 mod conceal_linear;
 mod dense_rows;
 mod preedit;
+mod prompt_mixed;
 mod wide_cells;
 use dense_rows::{DenseReuse, DenseRow, DenseRowPart};
 
@@ -7067,6 +7068,9 @@ impl Presentation {
             &self.conceal_trust.gate,
         );
         let (from, to) = (previous.cursor?, next.cursor?);
+        if block_cursor && previous.tags.len().checked_add(1) == Some(next.tags.len()) {
+            return self.edit_mixed_block(previous, next, scratch, line, end, (from, to));
+        }
         if !previous.has_prompt_runs()
             || !next.has_prompt_runs()
             || previous.tags.len() != next.tags.len()
@@ -7129,6 +7133,127 @@ impl Presentation {
             }
         }
         Some(gate.current())
+    }
+
+    // Admit only a forward block-caret edit that extends the last typed run
+    // and adds exactly one already-materialized style before the retained
+    // cursor. The old single-run, erase and general repaint paths are intact.
+    fn edit_mixed_block(
+        &self,
+        previous: &PresentedRow,
+        next: &PresentedRow,
+        scratch: &RowPaintScratch,
+        line: gtk4::TextIter,
+        end: gtk4::TextIter,
+        cursors: (i32, i32),
+    ) -> Option<bool> {
+        let (from, to) = cursors;
+        if !previous.has_prompt_runs()
+            || !next.has_prompt_runs()
+            || !previous.links.is_empty()
+            || !next.links.is_empty()
+            || !previous.line_separators.is_empty()
+            || !next.line_separators.is_empty()
+            || !self.conceal_trust.private_tag_ranges()
+        {
+            return None;
+        }
+        let old = self.buffer.text(&line, &end, true);
+        let new = scratch.text.as_str();
+        let plan = prompt_mixed::MixedBlock::plan(
+            (&previous.tags, &previous.native_run_lengths),
+            (&next.tags, &scratch.run_lengths),
+            (from, to),
+            (
+                end.offset().checked_sub(line.offset())?,
+                i32::try_from(new.chars().count()).ok()?,
+            ),
+            Rc::ptr_eq,
+        )?;
+        let edit = PromptEdit::at_block(&old, new, from, to)?;
+        if edit.insert != from
+            || edit.remove
+                != (from.checked_add(1)?..from.checked_add(1)?.checked_add(plan.removed)?)
+            || i32::try_from(edit.text.chars().count()).ok()?
+                != plan.first.checked_add(plan.second)?
+        {
+            return None;
+        }
+
+        let (_, old_tail) = PromptEdit::split(&old, edit.remove.start)?;
+        let (removed, _) = PromptEdit::split(old_tail, plan.removed)?;
+        if !removed.chars().all(|ch| ch == ' ') {
+            return None;
+        }
+
+        // Both insertion neighbours must be distinct, exact native runs.
+        // All tags are already materialized; no tag-added callbacks run.
+        let typed = previous.tags.len() - 3;
+        let first = next.tags[typed].tag.get()?;
+        let second = next.tags[typed + 1].tag.get()?;
+        let block = previous.tags[typed + 1].tag.get()?;
+        let tail = previous.tags[typed + 2].tag.get()?;
+        let offset = line.offset();
+        let caret = self.buffer.iter_at_offset(offset.checked_add(from)?);
+        let left = self.buffer.iter_at_offset(caret.offset().checked_sub(1)?);
+        let after = self.buffer.iter_at_offset(caret.offset().checked_add(1)?);
+        let exact = |at: &gtk4::TextIter, tag: &gtk4::TextTag| {
+            let tags = at.tags();
+            tags.len() == 2 && tags.contains(&self.tags.font) && tags.contains(tag)
+        };
+        if !exact(&left, first)
+            || !exact(&caret, block)
+            || !exact(&after, tail)
+            || !caret.starts_tag(Some(block))
+            || !after.ends_tag(Some(block))
+        {
+            return None;
+        }
+
+        let inserted = caret.offset(); // scalar offset is unchanged by the tail deletion
+        let split = inserted.checked_add(plan.first)?;
+        let finish = split.checked_add(plan.second)?;
+        // Also prove the complete buffer's final character count is representable.
+        self.buffer
+            .char_count()
+            .checked_sub(plan.removed)?
+            .checked_add(plan.first.checked_add(plan.second)?)?;
+        let gate = &self.conceal_trust.gate;
+        let mut start = self
+            .buffer
+            .iter_at_offset(offset.checked_add(edit.remove.start)?);
+        let mut stop = self
+            .buffer
+            .iter_at_offset(offset.checked_add(edit.remove.end)?);
+        if !gate.delete(&self.buffer, &mut start, &mut stop) || !gate.current() {
+            return Some(false);
+        }
+        let mut at = self.buffer.iter_at_offset(inserted);
+        if !gate.insert(&self.buffer, &mut at, edit.text, &[&self.tags.font]) || !gate.current() {
+            return Some(false);
+        }
+        // Inspect only the bounded inserted span. A foreign/unexpected GTK
+        // inheritance must trigger a repair rather than leave a second tag.
+        for (position, stop, tag) in [(inserted, split, first), (split, finish, second)] {
+            for scalar in position..stop {
+                let tags = self.buffer.iter_at_offset(scalar).tags();
+                if tags
+                    .iter()
+                    .any(|entry| entry != &self.tags.font && entry != tag)
+                {
+                    return Some(false);
+                }
+            }
+            let begin = self.buffer.iter_at_offset(position);
+            let end = self.buffer.iter_at_offset(stop);
+            gate.owned([0, 1, 0, 0, 0, 0], || {
+                self.buffer.apply_tag(tag, &begin, &end)
+            });
+            if !gate.current() {
+                return Some(false);
+            }
+        }
+        Some(true)
     }
 
     fn replace_ascii_span(
