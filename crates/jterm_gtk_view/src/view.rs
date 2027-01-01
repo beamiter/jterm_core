@@ -8695,10 +8695,8 @@ fn check_dense_row_parity(
                 .renderer()
                 .unwrap()
                 .render_texture(&node, Some(&clip));
-            gdk::TextureDownloader::new(&texture)
-                .download_bytes()
-                .0
-                .to_vec()
+            let (pixels, stride) = gdk::TextureDownloader::new(&texture).download_bytes();
+            (pixels.to_vec(), stride, texture.width(), texture.height())
         };
         let _ = draw(true);
         if std::env::var("GSK_RENDERER").is_ok_and(|renderer| renderer == "ngl") {
@@ -8945,7 +8943,8 @@ fn check_dense_row_parity(
         let after = terminal.frame().unwrap();
         let after_gaps = terminal.live_margin_gaps();
         let repaint = live_updates(&before, &after, before_gaps ^ after_gaps).unwrap();
-        assert!(retained_scroll_rows(&before, &after, before_gaps, after_gaps, &repaint).is_some());
+        let retained = retained_scroll_rows(&before, &after, before_gaps, after_gaps, &repaint);
+        assert!(retained.is_some());
         present(&terminal);
         {
             let shown = view.presentation.borrow();
@@ -8954,6 +8953,42 @@ fn check_dense_row_parity(
                 .all(|row| row.dense.is_some() == new_dense));
         }
         snapshots.push(draw(false));
+
+        // Only the existing synthetic eight-script fixture produces a
+        // bounded witness, after its original retained-scroll texture.
+        // No additional draw, frame-clock request or buffer mutation.
+        if scenario == "eight script changes" {
+            use std::hash::{Hash, Hasher};
+            eprintln!(
+                "DENSE_SCROLL_ROUTE native={native} repaint={repaint:?} retained={retained:?} old_dense={old_dense} new_dense={new_dense}"
+            );
+            let rows = 0..rows;
+            let shown = view.presentation.borrow();
+            let shown = shown.as_ref().unwrap();
+            for index in rows {
+                let begin = buffer
+                    .iter_at_line(index as i32)
+                    .expect("presented fixture row");
+                let mut end = begin;
+                end.forward_to_line_end();
+                let text = buffer.text(&begin, &end, true);
+                let mut digest = std::collections::hash_map::DefaultHasher::new();
+                text.as_str().hash(&mut digest);
+                let (y, height) = view.widget.line_yrange(&begin);
+                let first = view.widget.iter_location(&begin);
+                let last = view.widget.iter_location(&end);
+                let row = &shown.rows[index];
+                eprintln!(
+                    "DENSE_SCROLL_ROW native={native} row={index} text_hash={:016x} scalars={} bytes={} line_y={y} line_h={height} first={:?} end={:?} dense={} style_runs={} native_lengths={} dense_lengths={} spans={} cursor={:?} copy_suffix={:?}",
+                    digest.finish(), text.chars().count(), text.len(),
+                    (first.x(), first.y(), first.width(), first.height()),
+                    (last.x(), last.y(), last.width(), last.height()),
+                    row.dense.is_some(), row.tags.len(), row.native_run_lengths.len(),
+                    row.dense.as_ref().map_or(0, |row| row.run_lengths.len()),
+                    row.column_spans.len(), row.cursor, row.copy.suffix_start
+                );
+            }
+        }
 
         terminal.enable_grapheme_clusters();
         terminal.enable_underline_colors();
@@ -9102,13 +9137,65 @@ fn check_dense_row_parity(
         "character geometry {scenario}"
     );
     for (index, (expected, actual)) in expected.into_iter().zip(actual).enumerate() {
+        let (expected, expected_stride, expected_width, expected_height) = expected;
+        let (actual, actual_stride, actual_width, actual_height) = actual;
         assert_eq!(expected.len(), actual.len(), "terminal texture allocation");
         let first_difference = expected.iter().zip(&actual).position(|(a, b)| a != b);
+        if let Some(first) = first_difference {
+            eprintln!(
+                "DENSE_TEXTURE_DIFF scenario={scenario} stage={index} expected_geometry=({expected_width},{expected_height},{expected_stride}) actual_geometry=({actual_width},{actual_height},{actual_stride}) first_byte={first} expected_byte={} actual_byte={} summary={:?}",
+                expected[first], actual[first],
+                dense_texture_difference(&expected, &actual, expected_stride)
+            );
+        }
         assert_eq!(
             first_difference, None,
             "terminal texture for {scenario} in stage {index}"
         );
     }
+}
+
+// Count differing bytes using the already downloaded texture's actual stride.
+// No assumptions about byte order or pixel format, and no pixel buffers logged.
+#[cfg(test)]
+fn dense_texture_difference(
+    expected: &[u8],
+    actual: &[u8],
+    stride: usize,
+) -> Option<(usize, usize, usize, usize, usize)> {
+    if stride == 0 || expected.len() != actual.len() {
+        return None;
+    }
+    let mut count = 0;
+    let (mut top, mut bottom, mut left, mut right) = (usize::MAX, 0, usize::MAX, 0);
+    for (offset, (a, b)) in expected.iter().zip(actual).enumerate() {
+        if a != b {
+            let (row, column) = (offset / stride, offset % stride);
+            count += 1;
+            top = top.min(row);
+            bottom = bottom.max(row);
+            left = left.min(column);
+            right = right.max(column);
+        }
+    }
+    (count != 0).then_some((count, top, bottom, left, right))
+}
+
+#[cfg(test)]
+#[test]
+fn dense_texture_witness_counts_byte_bounds_without_changing_gate() {
+    let expected = [0u8; 24];
+    let mut actual = expected;
+    for at in [5, 9, 22] {
+        actual[at] = 1;
+    }
+    assert_eq!(
+        dense_texture_difference(&expected, &actual, 8),
+        Some((3, 0, 2, 1, 6))
+    );
+    assert_eq!(dense_texture_difference(&expected, &expected, 8), None);
+    assert_eq!(dense_texture_difference(&expected, &actual[..23], 8), None);
+    assert_eq!(dense_texture_difference(&expected, &actual, 0), None);
 }
 
 #[cfg(test)]
