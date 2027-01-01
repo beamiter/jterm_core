@@ -8637,7 +8637,13 @@ fn check_dense_row_parity(
         }
         output.into_bytes()
     };
-    let run = |native: bool| {
+    #[derive(Clone, Copy, PartialEq)]
+    enum ScrollControl {
+        Original,
+        Rebuild,
+        NativeFirstAfterGap,
+    }
+    let run = |native: bool, control: ScrollControl| {
         let view = TerminalView::new(theme.clone());
         let [old_dense, new_dense] = if !native && supports_dense {
             let layout = view.widget.create_pango_layout(None);
@@ -8945,6 +8951,11 @@ fn check_dense_row_parity(
         let repaint = live_updates(&before, &after, before_gaps ^ after_gaps).unwrap();
         let retained = retained_scroll_rows(&before, &after, before_gaps, after_gaps, &repaint);
         assert!(retained.is_some());
+        if control == ScrollControl::Rebuild {
+            // Exercise the existing full presentation route on the same
+            // final engine frame, not the retained-scroll splice.
+            view.appearance_changed.set(true);
+        }
         present(&terminal);
         {
             let shown = view.presentation.borrow();
@@ -8952,7 +8963,36 @@ fn check_dense_row_parity(
                 .iter()
                 .all(|row| row.dense.is_some() == new_dense));
         }
-        snapshots.push(draw(false));
+        if control == ScrollControl::NativeFirstAfterGap {
+            // A height-14 plain row precedes row 5 in this fixture.
+            // Move the native/dense boundary down one row. Subsequent
+            // rows remain dense; compare the exact changed-byte bounds.
+            {
+                let shown = view.presentation.borrow();
+                let shown = shown.as_ref().unwrap();
+                assert!(shown.rows[4].dense.is_none());
+                assert!(shown.rows[5].dense.is_some());
+                assert!(shown.rows[6].dense.is_some());
+            }
+            restore_dense_styles(&Rc::downgrade(&view.presentation), 5..6);
+            {
+                let shown = view.presentation.borrow();
+                let shown = shown.as_ref().unwrap();
+                assert!(shown.rows[5].dense.is_none());
+                assert!(shown.rows[6].dense.is_some());
+            }
+        }
+        snapshots.push(draw(control == ScrollControl::NativeFirstAfterGap));
+        if control != ScrollControl::Original {
+            // The normal run has already completed every original stage.
+            // These controls stop at the exact failing frame.
+            frame_clock.disconnect(tick);
+            window.close();
+            while context.pending() {
+                context.iteration(false);
+            }
+            return (snapshots, positions, chars);
+        }
 
         // Only the existing synthetic eight-script fixture produces a
         // bounded witness, after its original retained-scroll texture.
@@ -9126,8 +9166,8 @@ fn check_dense_row_parity(
         (snapshots, positions, chars)
     };
 
-    let (expected, expected_positions, expected_chars) = run(true);
-    let (actual, actual_positions, actual_chars) = run(false);
+    let (expected, expected_positions, expected_chars) = run(true, ScrollControl::Original);
+    let (actual, actual_positions, actual_chars) = run(false, ScrollControl::Original);
     assert_eq!(
         expected_positions, actual_positions,
         "pixel hit test {scenario}"
@@ -9147,6 +9187,44 @@ fn check_dense_row_parity(
                 expected[first], actual[first],
                 dense_texture_difference(&expected, &actual, expected_stride)
             );
+            if scenario == "eight script changes" && index == 12 {
+                // The original comparison remains the acceptance gate. Run
+                // independent controls only after that comparison has failed;
+                // never substitute their output for the original texture.
+                let control = |native, mode| {
+                    let (mut frames, _, _) = run(native, mode);
+                    assert_eq!(frames.len(), index + 1, "control stage");
+                    frames.pop().unwrap()
+                };
+                let native_rebuild = control(true, ScrollControl::Rebuild);
+                let dense_rebuild = control(false, ScrollControl::Rebuild);
+                for (label, left, right) in [
+                    ("native-retained/rebuilt", &expected, &native_rebuild.0),
+                    ("dense-retained/rebuilt", &actual, &dense_rebuild.0),
+                    ("rebuilt-native/dense", &native_rebuild.0, &dense_rebuild.0),
+                ] {
+                    eprintln!(
+                        "DENSE_SCROLL_CONTROL {label} bytes=({},{}) equal={} summary={:?}",
+                        left.len(),
+                        right.len(),
+                        left == right,
+                        dense_texture_difference(left, right, expected_stride)
+                    );
+                }
+                for (label, (_, stride, width, height)) in [
+                    ("native-rebuild", &native_rebuild),
+                    ("dense-rebuild", &dense_rebuild),
+                ] {
+                    eprintln!("DENSE_SCROLL_CONTROL_GEOMETRY {label} ({width},{height},{stride})");
+                }
+                let (pixels, stride, width, height) =
+                    control(false, ScrollControl::NativeFirstAfterGap);
+                eprintln!(
+                    "DENSE_SCROLL_CONTROL native/first-row-materialized geometry=({width},{height},{stride}) bytes=({},{}) equal={} summary={:?}",
+                    expected.len(), pixels.len(), expected == pixels,
+                    dense_texture_difference(&expected, &pixels, expected_stride)
+                );
+            }
         }
         assert_eq!(
             first_difference, None,
