@@ -37,13 +37,40 @@ enum DenseLayerControl {
     Original,
     WholeBelow,
     AboveSuffix,
+    TrailingAbove,
 }
 
 #[cfg(test)]
 thread_local! {
     static DENSE_LAYER_CONTROL: Cell<DenseLayerControl> = const { Cell::new(DenseLayerControl::Original) };
     static DENSE_LAYER_WITNESS: Cell<u8> = const { Cell::new(0) };
-    static DENSE_SHORT_NATIVE_DRAWS: Cell<u64> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+fn trailing_dense_start(
+    mut dense: impl ExactSizeIterator<Item = bool> + DoubleEndedIterator,
+) -> Option<usize> {
+    let len = dense.len();
+    dense
+        .rposition(|dense| !dense)
+        .map(|row| row + 1)
+        .filter(|&start| start < len)
+}
+
+#[cfg(test)]
+#[test]
+fn trailing_dense_route_requires_a_preceding_native_row() {
+    for (rows, expected) in [
+        (vec![], None),
+        (vec![true, true], None),
+        (vec![false, false], None),
+        (vec![true, true, false, true], Some(3)),
+        (vec![false, true, true], Some(1)),
+        (vec![false, true, false], None),
+        (vec![true, false, true, false, true, true], Some(4)),
+    ] {
+        assert_eq!(trailing_dense_start(rows.into_iter()), expected);
+    }
 }
 
 #[cfg(test)]
@@ -1146,35 +1173,9 @@ struct Style {
     overline: bool,
 }
 
-impl Style {
-    fn plain_paper(self, paper: Option<gdk::RGBA>) -> bool {
-        paper == Some(self.background)
-            && !self.concealed
-            && !self.bold
-            && !self.italic
-            && !self.fixed_space
-            && self.letter_spacing == 0
-            && self.underline == pango::Underline::None
-            && self.underline_color.is_none()
-            && !self.strikethrough
-            && !self.overline
-    }
-}
-
-// This witness is local to a rendering tag, not the concealment/mutation
-// authority. Start before registration (a host can change a tag in the
-// add callback), and never re-arm a changed tag.
-fn observe_render_tag(tag: &gtk4::TextTag) -> Rc<Cell<bool>> {
-    let pristine = Rc::new(Cell::new(true));
-    let observed = pristine.clone();
-    let _ = tag.connect_notify_local(None, move |_, _| observed.set(false));
-    pristine
-}
-
 struct StyleTag {
     style: Style,
     tag: OnceCell<gtk4::TextTag>,
-    render_pristine: OnceCell<Rc<Cell<bool>>>,
 }
 
 struct PaintTags {
@@ -1182,7 +1183,6 @@ struct PaintTags {
     history_epoch: Cell<Option<[u64; 6]>>,
     row_fit_tags: Rc<RefCell<BTreeMap<(i32, i32), gtk4::TextTag>>>,
     font: gtk4::TextTag,
-    font_render_pristine: Rc<Cell<bool>>,
     hidden_ink: Option<gtk4::TextTag>,
     dense_spacing: BTreeMap<i32, gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
@@ -5805,7 +5805,6 @@ impl Presentation {
                     Rc::new(StyleTag {
                         style: new,
                         tag: OnceCell::from(tag.clone()),
-                        render_pristine: OnceCell::new(),
                     })
                 };
                 (old, replacement)
@@ -5859,7 +5858,6 @@ impl Presentation {
             .font_desc(&theme.configured.font)
             .fallback(true)
             .build();
-        let font_render_pristine = observe_render_tag(&font);
         buffer.tag_table().add(&font);
         let paper = theme.background();
         let mut tags = PaintTags {
@@ -5867,7 +5865,6 @@ impl Presentation {
             history_epoch: Cell::new(None),
             row_fit_tags: Rc::new(RefCell::new(BTreeMap::new())),
             font,
-            font_render_pristine,
             hidden_ink: None,
             dense_spacing: BTreeMap::new(),
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
@@ -6135,81 +6132,6 @@ impl Presentation {
         }
     }
 
-    // Paint a dense row as a single node only at a proved, shorter
-    // ordinary native predecessor. Global concealment authority may be
-    // retired after an earlier selection or host edit; do not restore it.
-    // Instead read the actual mounted range and require its two unchanged
-    // rendering tags, no intervening toggles, and an ASCII line.
-    fn dense_after_short_plain_row(
-        &self,
-        view: &CursorTextView,
-        row: usize,
-        y: i32,
-        height: i32,
-    ) -> bool {
-        let Some(previous) = row.checked_sub(1).and_then(|row| self.rows.get(row)) else {
-            return false;
-        };
-        let [tag] = previous.tags.as_slice() else {
-            return false;
-        };
-        if previous.dense.is_some()
-            || previous.cursor.is_some()
-            || previous.copy.wrapped
-            || previous.copy.suffix_start.is_none()
-            || previous.copy.margin_gap.is_some()
-            || previous.conceal_lengths.is_some()
-            || !previous.column_spans.is_empty()
-            || !previous.links.is_empty()
-            || !previous.line_separators.is_empty()
-            || !tag.style.plain_paper(self.tags.opaque_paper)
-            || self.buffer.has_selection()
-            || view.imp().rectangle_active.get()
-            || view.wrap_mode() != gtk4::WrapMode::None
-            || view.justification() != gtk4::Justification::Left
-            || view.direction() != gtk4::TextDirection::Ltr
-            || !self.tags.font_render_pristine.get()
-            || !tag.render_pristine.get().is_some_and(|value| value.get())
-            || self.buffer.tag_table().size() as usize
-                != self.tags.owned_count() + cursor_animation_tag_count(&self.buffer, Some(view))
-        {
-            return false;
-        }
-        let Some(style_tag) = tag.tag.get() else {
-            return false;
-        };
-        if style_tag.priority() <= self.tags.font.priority() {
-            return false;
-        }
-        let Some(begin) = self.buffer.iter_at_line((row - 1) as i32) else {
-            return false;
-        };
-        let (previous_y, previous_height) = view.line_yrange(&begin);
-        if previous_height <= 0
-            || previous_height >= height
-            || previous_y.checked_add(previous_height) != Some(y)
-        {
-            return false;
-        }
-        let mut end = begin;
-        end.forward_to_line_end();
-        if !(1..=4096).contains(&(end.offset() - begin.offset())) {
-            return false;
-        }
-        let actual_tags = begin.tags();
-        let mut toggle = begin;
-        actual_tags.len() == 2
-            && actual_tags.contains(&self.tags.font)
-            && actual_tags.contains(style_tag)
-            && (!toggle.forward_to_tag_toggle(None::<&gtk4::TextTag>) || toggle >= end)
-            && self
-                .buffer
-                .text(&begin, &end, true)
-                .as_str()
-                .bytes()
-                .all(|byte| (b' '..=b'~').contains(&byte))
-    }
-
     fn snapshot_dense_rows(
         &self,
         view: &CursorTextView,
@@ -6222,41 +6144,27 @@ impl Presentation {
         let visible = view.visible_rect();
         let left = view.left_margin() as f32;
         let padding = view.pixels_above_lines();
+        #[cfg(test)]
+        let trailing_start = (DENSE_LAYER_CONTROL.get() == DenseLayerControl::TrailingAbove)
+            .then(|| trailing_dense_start(self.rows.iter().map(|row| row.dense.is_some())))
+            .flatten();
         for (row, painted) in self.rows.iter().enumerate() {
             let Some(dense) = &painted.dense else {
                 continue;
             };
+            // GTK draws its rows in order. When the preceding row uses
+            // GTK's renderer, match that order at the fractional line edge.
             let follows_native = row > 0 && self.rows[row - 1].dense.is_none();
-            #[cfg(test)]
-            let above_suffix = DENSE_LAYER_CONTROL.get() == DenseLayerControl::AboveSuffix
-                && (5..8).contains(&row);
-            #[cfg(not(test))]
-            let above_suffix = false;
-            if layer != gtk4::TextViewLayer::BelowText && !follows_native && !above_suffix {
-                continue;
-            }
-            let Some(iter) = self.buffer.iter_at_line(row as i32) else {
-                continue;
-            };
-            let (y, height) = view.line_yrange(&iter);
-            if y + height <= visible.y() || y >= visible.y() + visible.height() {
-                continue;
-            }
-            // Retain the original fractional edge ordering except for a
-            // proved short plain native predecessor.
-            let whole_below =
-                follows_native && self.dense_after_short_plain_row(view, row, y, height);
-            let part = match (layer, follows_native && !whole_below) {
+            let part = match (layer, follows_native) {
                 (gtk4::TextViewLayer::BelowText, false) => Some(DenseRowPart::Whole),
                 (gtk4::TextViewLayer::BelowText, true) => Some(DenseRowPart::Rest),
                 (gtk4::TextViewLayer::AboveText, true) => Some(DenseRowPart::Top),
                 _ => None,
             };
-            // Only the controlled eight-script failure chooses an alternative
-            // layer. WholeBelow removes the row-5 split without changing the
-            // following rows; AboveSuffix paints the final three dense rows
-            // in native row order, after the GTK text layer. Both are
-            // diagnostic only.
+            // These are test-only interventions. WholeBelow removes the
+            // row-5 split; AboveSuffix paints the fixed final three rows.
+            // TrailingAbove generalizes the second control using the
+            // actual presentation. No production policy changes.
             #[cfg(test)]
             let part = match DENSE_LAYER_CONTROL.get() {
                 DenseLayerControl::WholeBelow if row == 5 => {
@@ -6273,23 +6181,28 @@ impl Presentation {
                         None
                     }
                 }
+                DenseLayerControl::TrailingAbove
+                    if trailing_start.is_some_and(|start| row >= start) =>
+                {
+                    if layer == gtk4::TextViewLayer::AboveText {
+                        Some(DenseRowPart::Whole)
+                    } else {
+                        None
+                    }
+                }
                 _ => part,
             };
             let Some(part) = part else { continue };
+            let Some(iter) = self.buffer.iter_at_line(row as i32) else {
+                continue;
+            };
+            let (y, height) = view.line_yrange(&iter);
+            if y + height <= visible.y() || y >= visible.y() + visible.height() {
+                continue;
+            }
             snapshot.save();
             snapshot.translate(&graphene::Point::new(left, (y + padding) as f32));
             dense.snapshot(snapshot, part);
-            #[cfg(test)]
-            if let Some(bit) = (whole_below && layer == gtk4::TextViewLayer::BelowText)
-                .then(|| {
-                    u32::try_from(row)
-                        .ok()
-                        .and_then(|row| 1u64.checked_shl(row))
-                })
-                .flatten()
-            {
-                DENSE_SHORT_NATIVE_DRAWS.set(DENSE_SHORT_NATIVE_DRAWS.get() | bit);
-            }
             #[cfg(test)]
             if matches!(
                 (DENSE_LAYER_CONTROL.get(), layer),
@@ -6297,8 +6210,12 @@ impl Presentation {
             ) || matches!(
                 (DENSE_LAYER_CONTROL.get(), layer),
                 (DenseLayerControl::AboveSuffix, gtk4::TextViewLayer::AboveText) if (5..8).contains(&row)
-            ) {
-                DENSE_LAYER_WITNESS.set(DENSE_LAYER_WITNESS.get() | (1 << row));
+            ) || (layer == gtk4::TextViewLayer::AboveText
+                && trailing_start.is_some_and(|start| row >= start))
+            {
+                if let Some(bit) = u32::try_from(row).ok().and_then(|row| 1u8.checked_shl(row)) {
+                    DENSE_LAYER_WITNESS.set(DENSE_LAYER_WITNESS.get() | bit);
+                }
             }
             snapshot.restore();
         }
@@ -8517,7 +8434,6 @@ impl PaintTags {
             Rc::new(StyleTag {
                 style,
                 tag: OnceCell::new(),
-                render_pristine: OnceCell::new(),
             })
         });
         Rc::clone(entry)
@@ -8530,9 +8446,6 @@ impl PaintTags {
     ) -> &'a gtk4::TextTag {
         entry.tag.get_or_init(|| {
             let tag = native_style_tag(entry.style, self.opaque_paper);
-            if entry.style.plain_paper(self.opaque_paper) {
-                let _ = entry.render_pristine.set(observe_render_tag(&tag));
-            }
             self.conceal_gate
                 .owned([0, 0, 0, 0, 1, 0], || buffer.tag_table().add(&tag));
             self.native_style_count += 1;
@@ -8720,26 +8633,6 @@ fn dense_recolor_keeps_native_text_and_repairs_a_host_edit() {
 #[ignore = "requires a GTK display"]
 fn dense_rows_match_native_selection_find_and_scroll() {
     gtk4::init().expect("GTK display");
-    // A host can alter the tag synchronously during registration, and
-    // setting it back later must not re-arm the rendering proof.
-    let buffer = gtk4::TextBuffer::new(None::<&gtk4::TextTagTable>);
-    let tag = gtk4::TextTag::builder().build();
-    let witness = observe_render_tag(&tag);
-    let changed = buffer
-        .tag_table()
-        .connect_tag_added(|_, tag| tag.set_invisible(true));
-    assert!(witness.get());
-    assert!(buffer.tag_table().add(&tag));
-    buffer.tag_table().disconnect(changed);
-    assert!(!witness.get());
-    tag.set_invisible(false);
-    assert!(!witness.get());
-    let unchanged = gtk4::TextTag::builder().build();
-    let witness = observe_render_tag(&unchanged);
-    assert!(buffer.tag_table().add(&unchanged));
-    assert!(witness.get());
-    unchanged.set_invisible(true);
-    assert!(!witness.get());
     check_dense_row_parity("ASCII", 56, 28, [&["A", "M"], &["B", "N"]], true);
     check_dense_row_parity("CJK", 96, 24, [&["字", "猫"], &["黑", "明"]], true);
     check_dense_row_parity(
@@ -9203,8 +9096,14 @@ fn check_dense_row_parity(
                 assert!(shown.rows[6].dense.is_some());
             }
         }
-        DENSE_SHORT_NATIVE_DRAWS.set(0);
+        if DENSE_LAYER_CONTROL.get() == DenseLayerControl::TrailingAbove {
+            DENSE_LAYER_WITNESS.set(0);
+        }
         let scroll_texture = match control {
+            ScrollControl::WholeBelow if scenario == "CJK" && !new_dense => {
+                eprintln!("DENSE_CJK_WHOLE_BELOW_ADMITTED=false");
+                draw(false)
+            }
             ScrollControl::WholeBelow | ScrollControl::AboveSuffix => {
                 {
                     let shown = view.presentation.borrow();
@@ -9223,10 +9122,10 @@ fn check_dense_row_parity(
             }
             _ => draw(control == ScrollControl::NativeFirstAfterGap),
         };
-        if scenario == "eight script changes" && control == ScrollControl::Original {
+        if DENSE_LAYER_CONTROL.get() == DenseLayerControl::TrailingAbove {
             eprintln!(
-                "DENSE_SCROLL_SHORT_NATIVE_ROUTE native={native} mask={:#04x}",
-                DENSE_SHORT_NATIVE_DRAWS.get()
+                "DENSE_TRAILING_SCROLL_ROUTE scenario={scenario} native={native} mask={:#04x}",
+                DENSE_LAYER_WITNESS.get()
             );
         }
         snapshots.push(scroll_texture);
@@ -9241,13 +9140,13 @@ fn check_dense_row_parity(
             return (snapshots, positions, chars);
         }
 
-        // Only the existing synthetic eight-script fixture produces a
-        // bounded witness, after its original retained-scroll texture.
-        // No additional draw, frame-clock request or buffer mutation.
-        if scenario == "eight script changes" {
+        // The two existing synthetic fixtures produce bounded row
+        // witnesses after their retained-scroll texture. No additional
+        // draw, frame-clock request or buffer mutation here.
+        if matches!(scenario, "CJK" | "eight script changes") {
             use std::hash::{Hash, Hasher};
             eprintln!(
-                "DENSE_SCROLL_ROUTE native={native} repaint={repaint:?} retained={retained:?} old_dense={old_dense} new_dense={new_dense}"
+                "DENSE_SCROLL_ROUTE scenario={scenario} native={native} repaint={repaint:?} retained={retained:?} old_dense={old_dense} new_dense={new_dense}"
             );
             let rows = 0..rows;
             let shown = view.presentation.borrow();
@@ -9277,7 +9176,7 @@ fn check_dense_row_parity(
             let (prior_y, prior_h) = view.widget.line_yrange(&begin);
             let (next_y, next_h) = view.widget.line_yrange(&buffer.iter_at_line(5).unwrap());
             eprintln!(
-                "DENSE_SHORT_NATIVE_ADMISSION native={native} dense={} tags={} cursor={} wrapped={} suffix={} margin={} conceal={} spans={} links={} separators={} style_conceal={} bold={} italic={} fixed_space={} spacing={} underline={} strike={} overline={} paper={} selection={} rectangle={} trusted={} prior_y={} prior_h={} next_y={} next_h={} actual_tags={} font_tag={} style_tag={} whole_range={} ascii={} table_tags={} owned_tags={} font_pristine={} style_pristine={}",
+                "DENSE_SHORT_NATIVE_ADMISSION scenario={scenario} native={native} dense={} tags={} cursor={} wrapped={} suffix={} margin={} conceal={} spans={} links={} separators={} style_conceal={} bold={} italic={} fixed_space={} spacing={} underline={} strike={} overline={} paper={} selection={} rectangle={} trusted={} prior_y={} prior_h={} next_y={} next_h={} actual_tags={} font_tag={} style_tag={} whole_range={} ascii={} table_tags={} owned_tags={}",
                 prior.dense.is_some(),
                 prior.tags.len(),
                 prior.cursor.is_some(),
@@ -9310,9 +9209,7 @@ fn check_dense_row_parity(
                 whole_range,
                 ascii,
                 buffer.tag_table().size(),
-                shown.tags.owned_count() + cursor_animation_tag_count(&buffer, Some(&view.widget)),
-                shown.tags.font_render_pristine.get(),
-                prior.tags.first().and_then(|tag| tag.render_pristine.get()).is_some_and(|value| value.get())
+                shown.tags.owned_count() + cursor_animation_tag_count(&buffer, Some(&view.widget))
             );
             for index in rows {
                 let begin = buffer
@@ -9328,7 +9225,7 @@ fn check_dense_row_parity(
                 let last = view.widget.iter_location(&end);
                 let row = &shown.rows[index];
                 eprintln!(
-                    "DENSE_SCROLL_ROW native={native} row={index} text_hash={:016x} scalars={} bytes={} line_y={y} line_h={height} first={:?} end={:?} dense={} style_runs={} native_lengths={} dense_lengths={} spans={} cursor={:?} copy_suffix={:?}",
+                    "DENSE_SCROLL_ROW scenario={scenario} native={native} row={index} text_hash={:016x} scalars={} bytes={} line_y={y} line_h={height} first={:?} end={:?} dense={} style_runs={} native_lengths={} dense_lengths={} spans={} cursor={:?} copy_suffix={:?}",
                     digest.finish(), text.chars().count(), text.len(),
                     (first.x(), first.y(), first.width(), first.height()),
                     (last.x(), last.y(), last.width(), last.height()),
@@ -9477,6 +9374,43 @@ fn check_dense_row_parity(
 
     let (expected, expected_positions, expected_chars) = run(true, ScrollControl::Original);
     let (actual, actual_positions, actual_chars) = run(false, ScrollControl::Original);
+    // A whole-below boundary passed the eight-script diagnostic but the
+    // production trial regressed homogeneous CJK. Compare a distinct route
+    // across every stage of each admitted fixture. The last native row is
+    // discovered from the actual displayed rows, never a fixture index.
+    // Keep every original comparison below as the acceptance gate.
+    if supports_dense {
+        let ((trailing, positions, chars), _) =
+            with_dense_layer_control(DenseLayerControl::TrailingAbove, || {
+                run(false, ScrollControl::Original)
+            });
+        let mut equal = 0;
+        for (stage, (native, alternative)) in expected.iter().zip(&trailing).enumerate() {
+            let same = native == alternative;
+            equal += usize::from(same);
+            if !same {
+                eprintln!(
+                    "DENSE_TRAILING_DIFF scenario={scenario} stage={stage} native_geometry=({},{},{}) control_geometry=({},{},{}) summary={:?}",
+                    native.2, native.3, native.1, alternative.2, alternative.3, alternative.1,
+                    dense_texture_difference(&native.0, &alternative.0, native.1)
+                );
+            }
+        }
+        eprintln!(
+            "DENSE_TRAILING_MATRIX scenario={scenario} exact={equal}/{} control_frames={} hit_test={} chars={}",
+            expected.len(), trailing.len(), expected_positions == positions, expected_chars == chars
+        );
+        if scenario == "CJK" {
+            let (mut whole, _, _) = run(false, ScrollControl::WholeBelow);
+            let (pixels, stride, width, height) = whole.pop().expect("CJK scroll control");
+            let (expected, expected_stride, _, _) = &expected[12];
+            eprintln!(
+                "DENSE_CJK_WHOLE_BELOW geometry=({width},{height},{stride}) bytes=({},{}) equal={} summary={:?}",
+                expected.len(), pixels.len(), expected == &pixels,
+                dense_texture_difference(expected, &pixels, *expected_stride)
+            );
+        }
+    }
     assert_eq!(
         expected_positions, actual_positions,
         "pixel hit test {scenario}"
