@@ -802,6 +802,22 @@ thread_local! {
     static TRACE_PROMPT_EDIT: Cell<bool> = const { Cell::new(false) };
 }
 
+// Distinguish a declined edit from a row which never reached edit_prompt.
+// Only synthetic fixture packets enable this bounded test-only witness.
+pub(super) fn record_prompt_route(
+    index: usize,
+    native: bool,
+    cursor_only: bool,
+    style_only: bool,
+    dense_view: bool,
+) {
+    if TRACE_PROMPT_EDIT.get() {
+        eprintln!(
+            "PROMPT_EDIT_ROUTE row={index} native={native} cursor_only={cursor_only} style_only={style_only} dense_view={dense_view}"
+        );
+    }
+}
+
 // Inspect the proposed row before the actual edit admission. Only the
 // fixed synthetic packets below enable this witness; no additional GTK
 // signals, tag materialization, text capture, or tag reference retention.
@@ -905,7 +921,10 @@ fn styled_prompt_preserves_prefix_tags_copy_and_cursor_geometry() {
         t.feed(packet.as_bytes()).unwrap();
         let frame = t.frame().unwrap();
         deleted.set(0);
-        let trace = matches!(packet, "终" | "端A" | "\x08\x1b[K");
+        let trace = matches!(
+            packet,
+            "终" | "端A" | "\x08\x1b[K" | "界" | "中" | "a\u{301}"
+        );
         if trace {
             eprintln!("PROMPT_EDIT_PACKET {packet:?}");
         }

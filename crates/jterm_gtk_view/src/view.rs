@@ -6680,6 +6680,14 @@ impl Presentation {
             };
             let mut end = start;
             end.forward_to_line_end();
+            #[cfg(test)]
+            repaint_probe::record_prompt_route(
+                index,
+                native,
+                cursor_only,
+                style_only,
+                dense_view.is_some(),
+            );
             let prompt_edit = if native && !cursor_only && !style_only && dense_view.is_some() {
                 self.edit_prompt(
                     index,
