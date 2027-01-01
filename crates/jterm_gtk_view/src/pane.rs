@@ -1744,6 +1744,22 @@ impl<P: Pty> TerminalPane<P> {
         Ok(accepted)
     }
 
+    /// Admit a Codex action only after the owner checked its current screen.
+    #[cfg(target_os = "linux")]
+    pub fn write_input_for_codex(
+        &self,
+        expected: &crate::Attachment,
+        alternate: bool,
+        encode: impl FnOnce(&jterm_engine::terminal::Terminal) -> Option<Vec<u8>>,
+    ) -> Result<bool, String> {
+        let owner = self.runtime().ok_or("retained runtime unavailable")?;
+        let accepted = owner.input_for_codex(expected, alternate, encode)?;
+        if accepted {
+            self.input_admitted();
+        }
+        Ok(accepted)
+    }
+
     pub fn input_revision(&self) -> u64 {
         self.input_revision.get()
     }

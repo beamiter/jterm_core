@@ -31,8 +31,19 @@ jterm_core library gains no GTK, Tauri, browser, server or relay dependencies.
   The change detector is a cache validator, never a secret or an input grant.
 * `history.rs` pages through already retained physical rows. Native terminals
   use stable row IDs and hosted terminals use absolute history coordinates.
-  The phone never changes the desktop viewport, resizes the PTY, sends wheel
-  input or simulates an arrow key to read older output.
+  Reading these rows never changes the desktop viewport, resizes the PTY,
+  sends wheel input or simulates an arrow key.
+* `codex.rs` projects optional controls for a foreground Codex with bracketed
+  paste enabled. Screen-bound input still requires a write grant. Native
+  toggles and bounded wheel steps (1–16 lines) additionally require the
+  alternate screen, SGR mouse mode and an unclipped grid outside a dialog.
+  Each marker is validated against its current row, geometry and text by
+  the owner. Clients cannot supply coordinates or raw terminal bytes.
+  Only an explicit return-to-bottom hint allows the Latest action.
+  A visible prompt with a cursor is required for a multi-line paste, `/`
+  or `@`. The paste and optional submit are one PTY admission. Standard
+  text input remains single-line. Inline folds only affect a phone's
+  rendering and do not reach the PTY.
 * `gtk.rs` supplies the GTK main-context handoff for Anvil and Forge.
   The shell runtime uses a temporary observer of the published grid.
   `cards.rs` handles Block and Chat when the host clears the grid after a
@@ -99,7 +110,8 @@ embedded Block, Chat and Unified terminals already own the APIs for paging.
 The pinned Frost engine supports paging but drops combining marks and
 joined emoji from the live rows when the desktop window is resized.
 
-To include the new Shell observer and native text resize before a pin update,
+To include the new GTK Shell observer, its live Codex checks and Frost
+text resize before a pin update,
 use a local build directory and cached Cargo dependencies. These commands
 run from the jterm_core checkout with Python 3.11 or later.
 
@@ -112,8 +124,8 @@ python3 scripts/build-phone-apps.py --locked-only --output "$BIN/locked" -j 4
 ```
 
 For each application the helper extracts a single locked crate into a
-temporary directory. Anvil and Forge use the two local files
-`crates/jterm_gtk_view/src/runtime_observer.rs` and `runtime_shell.rs`,
+temporary directory. Anvil and Forge use `runtime_observer.rs`,
+`runtime_shell.rs` and `pane.rs` in `crates/jterm_gtk_view/src`,
 with all siblings resolved at the original Git pin. Frost uses
 `crates/jterm_engine/src/grid.rs` and `screen.rs`. Its native text path
 preserves complete clusters when moving primary rows to history and resizing
@@ -139,6 +151,29 @@ for short prompts and dense ASCII logs. It excludes networking and UI work.
 ```bash
 cargo test --release --locked --lib compare_plain_projection -- --ignored --nocapture
 ```
+
+## Codex activity and touch checks
+
+The broker probes `jterm-codex-v1` before falling back to paged or legacy
+catalogs. Only a negotiated Read asks for Codex controls. Full and delta
+frames carry the same optional metadata and revision. The gateway checks
+the seen view before dispatch. The owner rechecks the live grid and
+foreground program when admitting the input. Without these capabilities,
+ordinary viewing, single-line input and PgUp/PgDn remain available.
+
+JWM's `scripts/test-remote-terminal-pty.py` accepts `--codex PATH` and
+`--jwm PATH` together with `--bin-dir DIR`. The real CLI uses a fresh home
+and a loopback-only fixture inside a private namespace. Add the following
+options in separate runs with a local Chromium and Python Playwright.
+
+* `--codex-activity --codex-view fullscreen` expands nested native activity,
+  collapses it, sends one multi-line prompt and opens the slash menu.
+* `--codex-activity --codex-view inline` checks a phone-only fold and
+  verifies that the fold submits no input.
+* `--codex-swipe --codex-lines 512` checks that each numbered line enters
+  the phone viewport in both directions in the original layout.
+* `--codex-view inline --codex-lines 512 --aether-scrollback 4096` reads
+  retained primary-screen history with narrow desktop splits.
 
 ## Phone page and incremental frames
 

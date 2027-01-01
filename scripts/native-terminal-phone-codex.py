@@ -72,6 +72,18 @@ class Offline(BaseHTTPRequestHandler):
                         content=[dict(type="output_text", text=value)])
 
         reply = f"resp-{label}"
+        if getattr(self.server, "activity", False) and label != "Test" and len(events) <= 3:
+            # Empty, private Codex home. Use a built-in tool to create
+            # structured activity without executing shell commands.
+            call = dict(type="function_call", id=f"fc-{label}", call_id=f"call-{label}",
+                        name="list_mcp_resources", arguments="{}")
+            emit("response.created", response={"id": reply})
+            emit("response.output_item.added", item=dict(call, arguments=""))
+            emit("response.output_item.done", item=call)
+            emit("response.completed", response=dict(id=reply,
+                 usage=dict(input_tokens=1, output_tokens=1, total_tokens=2)))
+            self.wfile.flush()
+            return
         value = label
         if self.server.history_lines and label == f"ACK-{app}-1":
             records = [f"JR{i:05} 终端回看" for i in range(1, self.server.history_lines + 1)]
@@ -233,6 +245,7 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
     server = h.stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Offline))
     server.events = {app: [] for app in apps}
     server.history_lines = count
+    server.activity = getattr(options, "codex_activity", False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     h.stack.callback(server.shutdown)
     receipts = []
@@ -268,11 +281,12 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
         requests = server.events[app]
         # A slow fresh CLI boot must not mask a missing shell Enter or
         # output scrolled off a tiny desktop tile by the Codex status bar.
-        if index == 1:
+        initial = index == (4 if server.activity else 1)
+        if initial:
             started = h.path / "studio" / app / "offline" / "started"
             eventually(started.is_file, f"{app} shell launcher", timeout=8, interval=.025)
         eventually(lambda: len(requests) >= index, f"{app} offline request #{index}",
-                   timeout=55 if index == 1 else 8, interval=.05)
+                   timeout=55 if initial else 8, interval=.05)
         rows.filter(has_text=f"ACK-{app}-{index}").wait_for(timeout=12000)
         page.wait_for_timeout(300)
         assert len(requests) == index and requests[-1]["text"] == text, (app, index)
@@ -292,6 +306,155 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
         arm()
         print("ok  inline", app, gestures, "swipes", len(seen), "exact rows", flush=True)
         return 0
+
+    def native_activity(app, before):
+        # The isolated server requests three local, empty resource listings.
+        # Toggling the activity is UI-only: it must not start another turn.
+        verify(app, 4, f"initial-{app}")
+        page.wait_for_selector("#codex:visible")
+        toggle = page.locator(".codex-toggle")
+        if inline:
+            # Several busy reads during a desktop repaint can already
+            # have revoked input. In both cases require read-only review.
+            page.wait_for_selector('#live[data-state="ok"]')
+            if page.locator("#lock").is_visible():
+                page.tap("#lock")
+            page.wait_for_selector("#arm:enabled")
+            assert page.locator("#text").is_hidden()
+            # A narrow split can put the entire group on an older page.
+            for _ in range(5):
+                if toggle.count():
+                    break
+                swipe()
+                page.wait_for_timeout(240)
+            toggle.first.tap()
+            page.wait_for_selector('.codex-toggle.local[aria-expanded="true"]')
+            # A 17-column split wraps even the tool name across three
+            # distinct terminal rows with hanging indents.
+            expanded = "".join(rows.inner_text().split())
+            assert "Called" in expanded and "codex.list_mcp_resources" in expanded, app
+            toggle.first.tap()
+            page.wait_for_selector('.codex-toggle.local[aria-expanded="false"]')
+            assert len(receipts) == before + 1
+            if page.locator("#terminal.reviewing").count():
+                page.tap("#bottom")
+                page.wait_for_selector('#live[data-state="ok"]')
+            arm()
+        else:
+            for _ in range(3):
+                if toggle.count():
+                    break
+                swipe()
+                page.wait_for_timeout(300)
+            tap('.codex-toggle.native[aria-expanded="false"]:enabled')
+            page.wait_for_selector('.codex-toggle.native[aria-expanded="true"]:enabled')
+            tap('.codex-toggle.native[aria-expanded="false"]:enabled')
+            page.wait_for_function("""() =>
+              document.querySelectorAll('.codex-toggle.native[aria-expanded=true]').length === 2""")
+            assert "Called" in rows.inner_text() or "3 tool calls" in rows.inner_text(), app
+            for n in (1, 0):
+                with page.expect_response("**/terminal/input") as sent:
+                    toggle.nth(n).tap()
+                assert sent.value.json()["status"] == "accepted"
+                page.wait_for_function("""n =>
+                    document.querySelectorAll('.codex-toggle.native[aria-expanded=true]').length === n""", arg=n)
+                page.wait_for_selector(".codex-toggle.native:enabled")
+            assert len(receipts) == before + 5
+            tap('#keys button[data-key="escape"]')
+            page.wait_for_timeout(460)
+            if page.locator("#bottom.remote-latest").is_visible():
+                tap("#bottom.remote-latest:enabled")
+        prompt = "第一行\n  保留缩进和 e\u0301 👩‍💻"
+        page.wait_for_selector('#text[placeholder="向 Codex 提问"]')
+        page.tap("#codex")
+        page.tap("#codex-prompt:enabled")
+        page.fill("#draft-text", prompt)
+        assert len(server.events[app]) == 4
+        tap("#sheet-body button.primary")
+        verify(app, 5, prompt)
+        page.tap("#codex")
+        tap('[data-action="slash"]:enabled')
+        rows.filter(has_text="/model").wait_for(timeout=6000)
+        assert len(server.events[app]) == 5
+        assert receipts[before:] == [200] * (len(receipts) - before)
+        print("ok  Codex activity", app, options.codex_view,
+              "expand and collapse, exactly one multi-line prompt, slash menu", flush=True)
+
+    def swipe_transcript(app):
+        # Inspect actual phone pixels, not just the CLI grid. A single
+        # row number that never enters the viewport fails the test.
+        cdp = page.context.new_cdp_session(page)
+        posted = []
+        origins = len(receipts)
+
+        def record(request):
+            if request.url.endswith("/terminal/input"):
+                posted.append(request.post_data_json)
+
+        def visible():
+            return page.eval_on_selector("#screen", r"""box => {
+              const area = box.getBoundingClientRect();
+              return [...box.querySelectorAll('#rows > div')].flatMap(line => {
+                const b = line.getBoundingClientRect();
+                if (!b.height || b.top < area.top - 2 || b.bottom > area.bottom + 2) return [];
+                return [...line.innerText.matchAll(/JR(\d{5})/g)].map(v => Number(v[1]));
+              });
+            }""")
+
+        def swipe_once(up):
+            before, previous = len(posted), numbers()
+            rect = page.locator("#screen").bounding_box()
+            for i in range(10):
+                fraction = .17 + .07 * i if up else .80 - .07 * i
+                point = dict(x=rect["x"] + rect["width"] * .5, y=rect["y"] + rect["height"] * fraction)
+                cdp.send("Input.dispatchTouchEvent", dict(type="touchMove" if i else "touchStart",
+                                                         touchPoints=[point]))
+                page.wait_for_timeout(20)
+            page.wait_for_timeout(100)  # let go at rest
+            cdp.send("Input.dispatchTouchEvent", dict(type="touchEnd", touchPoints=[]))
+            page.wait_for_timeout(170)
+            if len(posted) != before:
+                assert len(posted) == before + 1
+                msg = posted[-1]
+                action = msg["input"]["action"]
+                assert msg["alternate"] and msg["input"]["kind"] == "codex" and action["name"] == "scroll"
+                assert 1 <= action["lines"] * (-1 if up else 1) <= 16
+                page.wait_for_selector("#send:enabled")
+                for _ in range(20):
+                    if numbers() != previous:
+                        break
+                    page.wait_for_timeout(60)
+
+        page.on("request", record)
+        try:
+            page.locator("#codex").wait_for()
+            if page.locator("#wrap").get_attribute("aria-pressed") == "true":
+                page.tap("#wrap")
+            assert page.inner_text("#wrap") == "原始排版"
+            for up in (True, False):
+                seen = set(visible())
+                for gesture in range(count + 1):
+                    if (1 if up else count) in seen:
+                        break
+                    swipe_once(up)
+                    seen.update(visible())
+                assert seen == expected, (app, up, len(seen), sorted(expected - seen)[:12])
+                print("ok  Codex raw", app, "older" if up else "newer", gesture,
+                      "swipes", len(seen), "visible rows", flush=True)
+            for _ in range(5):
+                if page.locator("#bottom.remote-latest").is_visible():
+                    break
+                swipe_once(True)
+            tap("#bottom.remote-latest:enabled")
+            assert posted[-1]["input"] == {"kind": "codex", "action": {"name": "latest"}}
+            page.locator("#bottom.remote-latest").wait_for(state="hidden")
+            rows.filter(has_text=f"ACK-{app}-1").wait_for()
+            assert len({msg["seq"] for msg in posted}) == len(posted)
+            assert receipts[origins:] == [200] * len(posted)
+            return len(posted)
+        finally:
+            page.remove_listener("request", record)
+            cdp.detach()
 
     def read_fullscreen(app):
         arm()
@@ -384,8 +547,17 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
         arm()
         eventually((h.path / "studio" / app / "ready").is_file, f"{app} shell")
         submit(launcher(h, app, server))
+        if server.activity:
+            native_activity(app, before)
+            assert_locked()
+            page.tap("#back")
+            page.locator(".session").first.wait_for()
+            continue
         verify(app, 1, f"initial-{app}")
-        pages = read_history(app) if inline else read_fullscreen(app)
+        if getattr(options, "codex_swipe", False):
+            pages = swipe_transcript(app)
+        else:
+            pages = read_history(app) if inline else read_fullscreen(app)
         assert len(server.events[app]) == 1 and len(receipts) == before + 1 + pages
         for index, value in enumerate(["手机实测 123", "中文 e\u0301 和 👩‍💻"], 2):
             enter = index == 2 and not legacy
@@ -401,7 +573,7 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
               "accepted inputs, no duplicates", flush=True)
         page.tap("#back")
         page.locator(".session").first.wait_for()
-    assert all(len(log) == 3 for log in server.events.values())
+    assert all(len(log) == (5 if server.activity else 3) for log in server.events.values())
     page.remove_listener("response", receipt)
 
 

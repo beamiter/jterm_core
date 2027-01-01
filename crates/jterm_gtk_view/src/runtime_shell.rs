@@ -590,6 +590,10 @@ impl RuntimeShell {
                 return Ok(false);
             }
         }
+        self.submit_attached(&mut state, bytes)
+    }
+
+    fn submit_attached(&self, state: &mut State, bytes: Vec<u8>) -> Result<bool, String> {
         if bytes.len() > jterm_engine::terminal::MAX_INPUT_BYTES {
             return Err("terminal input byte limit".into());
         }
@@ -635,6 +639,49 @@ impl RuntimeShell {
             .terminal()
             .encode_key(name, shift, false, ctrl)
             .ok()
+    }
+
+    fn attached_codex(&self, expected: &crate::Attachment) -> Option<MutexGuard<'_, State>> {
+        let state = self.attached_for_input(expected)?;
+        let t = state.session.terminal();
+        if t.publication_held()
+            || t.bracketed_paste_framing().is_none()
+            || !state.session.foreground_is_codex()
+        {
+            return None;
+        }
+        Some(state)
+    }
+
+    /// Check the current application and mouse protocol against a retained view.
+    pub fn inspect_attached_codex<R>(
+        &self,
+        expected: &crate::Attachment,
+        read: impl FnOnce(&jterm_engine::terminal::Terminal) -> R,
+    ) -> Option<R> {
+        let state = self.attached_codex(expected)?;
+        Some(read(state.session.terminal()))
+    }
+
+    /// Revalidate the live grid and encode an action under the same runtime
+    /// lock that admits the bytes. A published row may already have moved.
+    pub(crate) fn input_for_codex(
+        &self,
+        expected: &crate::Attachment,
+        alternate: bool,
+        encode: impl FnOnce(&jterm_engine::terminal::Terminal) -> Option<Vec<u8>>,
+    ) -> Result<bool, String> {
+        let Some(mut state) = self.attached_codex(expected) else {
+            return Ok(false);
+        };
+        let t = state.session.terminal();
+        if t.alternate_screen_active() != alternate {
+            return Ok(false);
+        }
+        let Some(bytes) = encode(t) else {
+            return Ok(false);
+        };
+        self.submit_attached(&mut state, bytes)
     }
 
     /// Return the framing requested by a foreground Codex instance. A
