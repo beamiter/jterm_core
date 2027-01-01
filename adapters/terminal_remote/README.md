@@ -173,6 +173,8 @@ options in separate runs with a local Chromium and Python Playwright.
   verifies that the fold submits no input.
 * `--codex-swipe --codex-lines 512` checks that each numbered line enters
   the phone viewport in both directions in the original layout.
+* `--codex-swipe wrap --codex-lines 188` repeats the check with mixed
+  line heights, repeated continuation text and abrupt changes in wrapping.
 * `--codex-view inline --codex-lines 512 --aether-scrollback 4096` reads
   retained primary-screen history with narrow desktop splits.
 

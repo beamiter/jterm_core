@@ -87,6 +87,10 @@ class Offline(BaseHTTPRequestHandler):
         value = label
         if self.server.history_lines and label == f"ACK-{app}-1":
             records = [f"JR{i:05} 终端回看" for i in range(1, self.server.history_lines + 1)]
+            if getattr(self.server, "wrapped", False):
+                # Include repeated continuations and abrupt height changes.
+                records = [line + " " + "路径/模拟/" * (13 if i // 31 % 2 else i % 2)
+                           for i, line in enumerate(records, 1)]
             value = "```text\n" + "\n".join(records) + "\n```\n\n" + label
         emit("response.created", response={"id": reply})
         emit("response.output_item.added", item=item(""))
@@ -245,6 +249,7 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
     server = h.stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Offline))
     server.events = {app: [] for app in apps}
     server.history_lines = count
+    server.wrapped = getattr(options, "codex_swipe", None) == "wrap"
     server.activity = getattr(options, "codex_activity", False)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     h.stack.callback(server.shutdown)
@@ -428,21 +433,25 @@ def exercise_browser(h, page, tile, swipe, assert_locked, options, *, hold_sessi
         page.on("request", record)
         try:
             page.locator("#codex").wait_for()
-            if page.locator("#wrap").get_attribute("aria-pressed") == "true":
+            wrapped = page.locator("#wrap").get_attribute("aria-pressed") == "true"
+            if wrapped != server.wrapped:
                 page.tap("#wrap")
-            assert page.inner_text("#wrap") == "原始排版"
+            assert page.inner_text("#wrap") == ("自动换行" if server.wrapped else "原始排版")
             for up in (True, False):
                 seen = set(visible())
-                for gesture in range(count + 1):
+                for gesture in range((4 if server.wrapped else 1) * count + 1):
                     if (1 if up else count) in seen:
                         break
                     swipe_once(up)
                     seen.update(visible())
                 assert seen == expected, (app, up, len(seen), sorted(expected - seen)[:12])
-                print("ok  Codex raw", app, "older" if up else "newer", gesture,
-                      "swipes", len(seen), "visible rows", flush=True)
-            for _ in range(5):
-                if page.locator("#bottom.remote-latest").is_visible():
+                print("ok  Codex", "wrapped" if server.wrapped else "raw", app,
+                      "older" if up else "newer", gesture, "swipes", len(seen), "visible rows", flush=True)
+            # A tall grid full of wrapped output can take many local swipes
+            # before the phone needs to scroll the desktop at all.
+            before = len(posted)
+            for _ in range(60):
+                if page.locator("#bottom.remote-latest").is_visible() or len(posted) >= before + 4:
                     break
                 swipe_once(True)
             tap("#bottom.remote-latest:enabled")
