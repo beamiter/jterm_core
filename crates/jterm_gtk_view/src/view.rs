@@ -37,7 +37,7 @@ enum DenseLayerControl {
     Original,
     WholeBelow,
     AboveSuffix,
-    TrailingAbove,
+    LegacySplit,
 }
 
 #[cfg(test)]
@@ -46,7 +46,6 @@ thread_local! {
     static DENSE_LAYER_WITNESS: Cell<u8> = const { Cell::new(0) };
 }
 
-#[cfg(test)]
 fn trailing_dense_start(
     mut dense: impl ExactSizeIterator<Item = bool> + DoubleEndedIterator,
 ) -> Option<usize> {
@@ -6144,10 +6143,17 @@ impl Presentation {
         let visible = view.visible_rect();
         let left = view.left_margin() as f32;
         let padding = view.pixels_above_lines();
+        // GTK's native text is painted in row order. Every dense row
+        // after the final native row can be painted in that same order
+        // as a single node, after GTK's text layer. Earlier mixed runs
+        // retain the split at their fractional native boundaries.
+        let trailing_start = trailing_dense_start(self.rows.iter().map(|row| row.dense.is_some()));
         #[cfg(test)]
-        let trailing_start = (DENSE_LAYER_CONTROL.get() == DenseLayerControl::TrailingAbove)
-            .then(|| trailing_dense_start(self.rows.iter().map(|row| row.dense.is_some())))
-            .flatten();
+        let trailing_start = if DENSE_LAYER_CONTROL.get() == DenseLayerControl::Original {
+            trailing_start
+        } else {
+            None
+        };
         for (row, painted) in self.rows.iter().enumerate() {
             let Some(dense) = &painted.dense else {
                 continue;
@@ -6155,16 +6161,19 @@ impl Presentation {
             // GTK draws its rows in order. When the preceding row uses
             // GTK's renderer, match that order at the fractional line edge.
             let follows_native = row > 0 && self.rows[row - 1].dense.is_none();
-            let part = match (layer, follows_native) {
-                (gtk4::TextViewLayer::BelowText, false) => Some(DenseRowPart::Whole),
-                (gtk4::TextViewLayer::BelowText, true) => Some(DenseRowPart::Rest),
-                (gtk4::TextViewLayer::AboveText, true) => Some(DenseRowPart::Top),
-                _ => None,
+            let part = if trailing_start.is_some_and(|start| row >= start) {
+                (layer == gtk4::TextViewLayer::AboveText).then_some(DenseRowPart::Whole)
+            } else {
+                match (layer, follows_native) {
+                    (gtk4::TextViewLayer::BelowText, false) => Some(DenseRowPart::Whole),
+                    (gtk4::TextViewLayer::BelowText, true) => Some(DenseRowPart::Rest),
+                    (gtk4::TextViewLayer::AboveText, true) => Some(DenseRowPart::Top),
+                    _ => None,
+                }
             };
-            // These are test-only interventions. WholeBelow removes the
-            // row-5 split; AboveSuffix paints the fixed final three rows.
-            // TrailingAbove generalizes the second control using the
-            // actual presentation. No production policy changes.
+            // Independent failure controls use the legacy split with
+            // optional fixed-row changes. They cannot affect the normal
+            // production comparison.
             #[cfg(test)]
             let part = match DENSE_LAYER_CONTROL.get() {
                 DenseLayerControl::WholeBelow if row == 5 => {
@@ -6175,15 +6184,6 @@ impl Presentation {
                     }
                 }
                 DenseLayerControl::AboveSuffix if (5..8).contains(&row) => {
-                    if layer == gtk4::TextViewLayer::AboveText {
-                        Some(DenseRowPart::Whole)
-                    } else {
-                        None
-                    }
-                }
-                DenseLayerControl::TrailingAbove
-                    if trailing_start.is_some_and(|start| row >= start) =>
-                {
                     if layer == gtk4::TextViewLayer::AboveText {
                         Some(DenseRowPart::Whole)
                     } else {
@@ -8753,6 +8753,7 @@ fn check_dense_row_parity(
         NativeFirstAfterGap,
         WholeBelow,
         AboveSuffix,
+        LegacySplit,
     }
     let run = |native: bool, control: ScrollControl| {
         let view = TerminalView::new(theme.clone());
@@ -9096,9 +9097,7 @@ fn check_dense_row_parity(
                 assert!(shown.rows[6].dense.is_some());
             }
         }
-        if DENSE_LAYER_CONTROL.get() == DenseLayerControl::TrailingAbove {
-            DENSE_LAYER_WITNESS.set(0);
-        }
+        DENSE_LAYER_WITNESS.set(0);
         let scroll_texture = match control {
             ScrollControl::WholeBelow if scenario == "CJK" && !new_dense => {
                 eprintln!("DENSE_CJK_WHOLE_BELOW_ADMITTED=false");
@@ -9120,12 +9119,20 @@ fn check_dense_row_parity(
                 eprintln!("DENSE_SCROLL_LAYER_ROUTE mode={mode:?} mask={mask:#04x}");
                 texture
             }
+            ScrollControl::LegacySplit => {
+                with_dense_layer_control(DenseLayerControl::LegacySplit, || draw(false)).0
+            }
             _ => draw(control == ScrollControl::NativeFirstAfterGap),
         };
-        if DENSE_LAYER_CONTROL.get() == DenseLayerControl::TrailingAbove {
+        if control == ScrollControl::Original {
+            let mask = DENSE_LAYER_WITNESS.get();
             eprintln!(
-                "DENSE_TRAILING_SCROLL_ROUTE scenario={scenario} native={native} mask={:#04x}",
-                DENSE_LAYER_WITNESS.get()
+                "DENSE_TRAILING_PRODUCTION_ROUTE scenario={scenario} native={native} mask={mask:#04x}"
+            );
+            assert_eq!(
+                mask,
+                if new_dense { 0xe0 } else { 0 },
+                "original scroll suffix {scenario}"
             );
         }
         snapshots.push(scroll_texture);
@@ -9374,43 +9381,12 @@ fn check_dense_row_parity(
 
     let (expected, expected_positions, expected_chars) = run(true, ScrollControl::Original);
     let (actual, actual_positions, actual_chars) = run(false, ScrollControl::Original);
-    // A whole-below boundary passed the eight-script diagnostic but the
-    // production trial regressed homogeneous CJK. Compare a distinct route
-    // across every stage of each admitted fixture. The last native row is
-    // discovered from the actual displayed rows, never a fixture index.
-    // Keep every original comparison below as the acceptance gate.
-    if supports_dense {
-        let ((trailing, positions, chars), _) =
-            with_dense_layer_control(DenseLayerControl::TrailingAbove, || {
-                run(false, ScrollControl::Original)
-            });
-        let mut equal = 0;
-        for (stage, (native, alternative)) in expected.iter().zip(&trailing).enumerate() {
-            let same = native == alternative;
-            equal += usize::from(same);
-            if !same {
-                eprintln!(
-                    "DENSE_TRAILING_DIFF scenario={scenario} stage={stage} native_geometry=({},{},{}) control_geometry=({},{},{}) summary={:?}",
-                    native.2, native.3, native.1, alternative.2, alternative.3, alternative.1,
-                    dense_texture_difference(&native.0, &alternative.0, native.1)
-                );
-            }
-        }
-        eprintln!(
-            "DENSE_TRAILING_MATRIX scenario={scenario} exact={equal}/{} control_frames={} hit_test={} chars={}",
-            expected.len(), trailing.len(), expected_positions == positions, expected_chars == chars
-        );
-        if scenario == "CJK" {
-            let (mut whole, _, _) = run(false, ScrollControl::WholeBelow);
-            let (pixels, stride, width, height) = whole.pop().expect("CJK scroll control");
-            let (expected, expected_stride, _, _) = &expected[12];
-            eprintln!(
-                "DENSE_CJK_WHOLE_BELOW geometry=({width},{height},{stride}) bytes=({},{}) equal={} summary={:?}",
-                expected.len(), pixels.len(), expected == &pixels,
-                dense_texture_difference(expected, &pixels, *expected_stride)
-            );
-        }
-    }
+    assert_eq!(
+        expected.len(),
+        actual.len(),
+        "terminal frame count {scenario}"
+    );
+    let frames = expected.len();
     assert_eq!(
         expected_positions, actual_positions,
         "pixel hit test {scenario}"
@@ -9423,6 +9399,11 @@ fn check_dense_row_parity(
         let (expected, expected_stride, expected_width, expected_height) = expected;
         let (actual, actual_stride, actual_width, actual_height) = actual;
         assert_eq!(expected.len(), actual.len(), "terminal texture allocation");
+        assert_eq!(
+            (expected_stride, expected_width, expected_height),
+            (actual_stride, actual_width, actual_height),
+            "terminal texture geometry {scenario} in stage {index}"
+        );
         let first_difference = expected.iter().zip(&actual).position(|(a, b)| a != b);
         if let Some(first) = first_difference {
             eprintln!(
@@ -9430,7 +9411,7 @@ fn check_dense_row_parity(
                 expected[first], actual[first],
                 dense_texture_difference(&expected, &actual, expected_stride)
             );
-            if scenario == "eight script changes" && index == 12 {
+            if index == 12 && matches!(scenario, "CJK" | "eight script changes") {
                 // The original comparison remains the acceptance gate. Run
                 // independent controls only after that comparison has failed;
                 // never substitute their output for the original texture.
@@ -9439,6 +9420,12 @@ fn check_dense_row_parity(
                     assert_eq!(frames.len(), index + 1, "control stage");
                     frames.pop().unwrap()
                 };
+                let legacy = control(false, ScrollControl::LegacySplit);
+                eprintln!(
+                    "DENSE_TRAILING_LEGACY_CONTROL equal={} summary={:?}",
+                    expected == legacy.0,
+                    dense_texture_difference(&expected, &legacy.0, expected_stride)
+                );
                 let native_rebuild = control(true, ScrollControl::Rebuild);
                 let dense_rebuild = control(false, ScrollControl::Rebuild);
                 for (label, left, right) in [
@@ -9485,6 +9472,7 @@ fn check_dense_row_parity(
             "terminal texture for {scenario} in stage {index}"
         );
     }
+    eprintln!("DENSE_TRAILING_PRODUCTION_PASS scenario={scenario} frames={frames}");
 }
 
 // Count differing bytes using the already downloaded texture's actual stride.

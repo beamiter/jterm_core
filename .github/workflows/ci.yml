@@ -388,7 +388,7 @@ jobs:
           done
           for renderer in cairo ngl; do
             log="$output/gtk-dense-rows-$renderer.log"
-            xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER="$renderer" LIBGL_ALWAYS_SOFTWARE=1 cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib dense_rows_match_native_selection_find_and_scroll -- --ignored --test-threads=1 | tee "$log"
+            xvfb-run -a env GDK_BACKEND=x11 GTK_A11Y=none GSK_RENDERER="$renderer" LIBGL_ALWAYS_SOFTWARE=1 cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib dense_rows_match_native_selection_find_and_scroll -- --ignored --nocapture --test-threads=1 | tee "$log"
             grep -F '1 passed; 0 failed; 0 ignored;' "$log"
           done
           python3 "$suite/probe_tui.py" "$output/raw" > "$output/producer.jsonl"
