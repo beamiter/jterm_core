@@ -576,8 +576,34 @@ mod tests {
             Ok(_) => panic!("foreign host unexpectedly accepted"),
             Err(error) => error,
         };
-        assert!(error.contains("identity"));
-        assert!(std::fs::read(&trace).unwrap().is_empty());
+        let selection_empty = std::fs::read(&trace).unwrap().is_empty();
+        // A failed fixture launch or handshake is not an identity rejection.
+        // Preserve the original gate and report only a bounded category,
+        // never the remote diagnostic, command output or filesystem path.
+        let category = if error.starts_with("Could not start SSH observation:") {
+            if error.contains("os error 26") || error.contains("Text file busy") {
+                "spawn-text-file-busy"
+            } else if error.contains("os error 11") {
+                "spawn-resource-unavailable"
+            } else {
+                "spawn-other"
+            }
+        } else if error.starts_with("SSH workspace connection closed") {
+            "hello-eof"
+        } else if error.starts_with("SSH workspace request timed out") {
+            "hello-timeout"
+        } else if error.starts_with("Remote workspace returned invalid JSON") {
+            "hello-invalid-frame"
+        } else if error.starts_with("SSH workspace output failed") {
+            "hello-read-error"
+        } else {
+            "other"
+        };
+        assert!(
+            error.contains("identity"),
+            "unexpected fixture rejection: category={category} selection_empty={selection_empty}"
+        );
+        assert!(selection_empty);
         std::fs::remove_dir_all(root).unwrap();
     }
 

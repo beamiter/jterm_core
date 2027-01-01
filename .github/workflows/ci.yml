@@ -406,7 +406,7 @@ jobs:
             log="$output/gtk-dense-rows-2x-$renderer.log"
             if xvfb-run -a -s '-screen 0 2200x1200x24' env GDK_BACKEND=x11 GTK_A11Y=none GDK_SCALE=2 JTERM_DENSE_TEST_SCALE=2 GSK_RENDERER="$renderer" LIBGL_ALWAYS_SOFTWARE=1 cargo test --manifest-path crates/jterm_gtk_view/Cargo.toml --locked --lib dense_rows_match_native_selection_find_and_scroll -- --ignored --nocapture --test-threads=1 2>&1 | tee "$log" &&
               grep -F '1 passed; 0 failed; 0 ignored;' "$log" &&
-              test "$(grep -c '^DENSE_SCALE_WITNESS .*scale=2 physical=' "$log")" = 14 &&
+              test "$(grep -Ec '^(test view::dense_rows_match_native_selection_find_and_scroll \.\.\. )?DENSE_SCALE_WITNESS scenario=.* native=(true|false) scale=2 physical=[1-9][0-9]*x[1-9][0-9]* stride=[1-9][0-9]*$' "$log")" = 14 &&
               test "$(grep -c '^DENSE_TRAILING_PRODUCTION_PASS ' "$log")" = 7; then
               echo "DENSE_SCALE_PASS renderer=$renderer"
             else
