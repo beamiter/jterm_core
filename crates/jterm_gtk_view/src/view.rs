@@ -8642,6 +8642,7 @@ fn check_dense_row_parity(
         Original,
         Rebuild,
         NativeFirstAfterGap,
+        LeafClip,
     }
     let run = |native: bool, control: ScrollControl| {
         let view = TerminalView::new(theme.clone());
@@ -8951,7 +8952,7 @@ fn check_dense_row_parity(
         let repaint = live_updates(&before, &after, before_gaps ^ after_gaps).unwrap();
         let retained = retained_scroll_rows(&before, &after, before_gaps, after_gaps, &repaint);
         assert!(retained.is_some());
-        if control == ScrollControl::Rebuild {
+        if matches!(control, ScrollControl::Rebuild | ScrollControl::LeafClip) {
             // Exercise the existing full presentation route on the same
             // final engine frame, not the retained-scroll splice.
             view.appearance_changed.set(true);
@@ -8982,7 +8983,15 @@ fn check_dense_row_parity(
                 assert!(shown.rows[6].dense.is_some());
             }
         }
-        snapshots.push(draw(control == ScrollControl::NativeFirstAfterGap));
+        let scroll_texture = if control == ScrollControl::LeafClip {
+            let (texture, (attempts, admitted)) =
+                dense_rows::with_leaf_clip_experiment(|| draw(false));
+            eprintln!("DENSE_SCROLL_LEAF_ROUTE attempts={attempts} admitted={admitted}");
+            texture
+        } else {
+            draw(control == ScrollControl::NativeFirstAfterGap)
+        };
+        snapshots.push(scroll_texture);
         if control != ScrollControl::Original {
             // The normal run has already completed every original stage.
             // These controls stop at the exact failing frame.
@@ -9217,6 +9226,12 @@ fn check_dense_row_parity(
                 ] {
                     eprintln!("DENSE_SCROLL_CONTROL_GEOMETRY {label} ({width},{height},{stride})");
                 }
+                let (leaf, stride, width, height) = control(false, ScrollControl::LeafClip);
+                eprintln!(
+                    "DENSE_SCROLL_LEAF_CLIP geometry=({width},{height},{stride}) bytes=({},{}) equal={} summary={:?}",
+                    expected.len(), leaf.len(), expected == leaf,
+                    dense_texture_difference(&expected, &leaf, expected_stride)
+                );
                 let (pixels, stride, width, height) =
                     control(false, ScrollControl::NativeFirstAfterGap);
                 eprintln!(
