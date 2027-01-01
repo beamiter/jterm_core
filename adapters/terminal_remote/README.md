@@ -91,15 +91,16 @@ six other repositories as siblings. The sync script also accepts `--root DIR`.
 
 ```bash
 rustfmt --edition 2021 adapters/terminal_remote/{mod,gtk}.rs
+rustfmt --edition 2024 --check adapters/terminal_remote/wire.rs
 python3 scripts/sync-terminal-remote.py
 python3 scripts/sync-terminal-remote.py --check
 ```
 
 The copies live under `vendor/terminal_remote`. Only the two GTK frontends
 need `gtk.rs` and `cards.rs`. JWM consumes just the wire definitions under
-`src/remote/relay/terminal/wire.rs`. Keep the copied sources valid under both
-Rust 2021 and 2024 formatting. The phone UI and the HTTPS, pairing and broker
-code are in JWM's `tools/phone/terminal` directory.
+`src/remote/relay/terminal/wire.rs`. The shared `wire.rs` must pass both
+the terminal apps' Rust 2021 and JWM's Rust 2024 formatting checks. The phone
+UI and the HTTPS, pairing and broker code are in JWM's `tools/phone/terminal` directory.
 
 ## Building GTK Shell history and Frost text resize locally
 
