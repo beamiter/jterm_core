@@ -31,6 +31,37 @@ use dense_rows::{DenseReuse, DenseRow, DenseRowPart};
 
 const MARGIN: i32 = 6;
 
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DenseLayerControl {
+    Original,
+    WholeBelow,
+    AboveSuffix,
+}
+
+#[cfg(test)]
+thread_local! {
+    static DENSE_LAYER_CONTROL: Cell<DenseLayerControl> = const { Cell::new(DenseLayerControl::Original) };
+    static DENSE_LAYER_WITNESS: Cell<u8> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+fn with_dense_layer_control<T>(mode: DenseLayerControl, operation: impl FnOnce() -> T) -> (T, u8) {
+    struct Reset(DenseLayerControl, u8);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            DENSE_LAYER_CONTROL.set(self.0);
+            DENSE_LAYER_WITNESS.set(self.1);
+        }
+    }
+    let _reset = Reset(
+        DENSE_LAYER_CONTROL.replace(mode),
+        DENSE_LAYER_WITNESS.replace(0),
+    );
+    let result = operation();
+    (result, DENSE_LAYER_WITNESS.get())
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct CursorStroke {
     offset: i32,
@@ -6093,11 +6124,35 @@ impl Presentation {
             // GTK's renderer, match that order at the fractional line edge.
             let follows_native = row > 0 && self.rows[row - 1].dense.is_none();
             let part = match (layer, follows_native) {
-                (gtk4::TextViewLayer::BelowText, false) => DenseRowPart::Whole,
-                (gtk4::TextViewLayer::BelowText, true) => DenseRowPart::Rest,
-                (gtk4::TextViewLayer::AboveText, true) => DenseRowPart::Top,
-                _ => continue,
+                (gtk4::TextViewLayer::BelowText, false) => Some(DenseRowPart::Whole),
+                (gtk4::TextViewLayer::BelowText, true) => Some(DenseRowPart::Rest),
+                (gtk4::TextViewLayer::AboveText, true) => Some(DenseRowPart::Top),
+                _ => None,
             };
+            // Only the controlled eight-script failure chooses an alternative
+            // layer. WholeBelow removes the row-5 split without changing the
+            // following rows; AboveSuffix paints the final three dense rows
+            // in native row order, after the GTK text layer. No production
+            // policy or admission changes.
+            #[cfg(test)]
+            let part = match DENSE_LAYER_CONTROL.get() {
+                DenseLayerControl::WholeBelow if row == 5 => {
+                    if layer == gtk4::TextViewLayer::BelowText {
+                        Some(DenseRowPart::Whole)
+                    } else {
+                        None
+                    }
+                }
+                DenseLayerControl::AboveSuffix if (5..8).contains(&row) => {
+                    if layer == gtk4::TextViewLayer::AboveText {
+                        Some(DenseRowPart::Whole)
+                    } else {
+                        None
+                    }
+                }
+                _ => part,
+            };
+            let Some(part) = part else { continue };
             let Some(iter) = self.buffer.iter_at_line(row as i32) else {
                 continue;
             };
@@ -6108,6 +6163,16 @@ impl Presentation {
             snapshot.save();
             snapshot.translate(&graphene::Point::new(left, (y + padding) as f32));
             dense.snapshot(snapshot, part);
+            #[cfg(test)]
+            if matches!(
+                (DENSE_LAYER_CONTROL.get(), layer),
+                (DenseLayerControl::WholeBelow, gtk4::TextViewLayer::BelowText) if row == 5
+            ) || matches!(
+                (DENSE_LAYER_CONTROL.get(), layer),
+                (DenseLayerControl::AboveSuffix, gtk4::TextViewLayer::AboveText) if (5..8).contains(&row)
+            ) {
+                DENSE_LAYER_WITNESS.set(DENSE_LAYER_WITNESS.get() | (1 << row));
+            }
             snapshot.restore();
         }
     }
@@ -8642,7 +8707,8 @@ fn check_dense_row_parity(
         Original,
         Rebuild,
         NativeFirstAfterGap,
-        LeafClip,
+        WholeBelow,
+        AboveSuffix,
     }
     let run = |native: bool, control: ScrollControl| {
         let view = TerminalView::new(theme.clone());
@@ -8952,7 +9018,10 @@ fn check_dense_row_parity(
         let repaint = live_updates(&before, &after, before_gaps ^ after_gaps).unwrap();
         let retained = retained_scroll_rows(&before, &after, before_gaps, after_gaps, &repaint);
         assert!(retained.is_some());
-        if matches!(control, ScrollControl::Rebuild | ScrollControl::LeafClip) {
+        if matches!(
+            control,
+            ScrollControl::Rebuild | ScrollControl::WholeBelow | ScrollControl::AboveSuffix
+        ) {
             // Exercise the existing full presentation route on the same
             // final engine frame, not the retained-scroll splice.
             view.appearance_changed.set(true);
@@ -8983,13 +9052,24 @@ fn check_dense_row_parity(
                 assert!(shown.rows[6].dense.is_some());
             }
         }
-        let scroll_texture = if control == ScrollControl::LeafClip {
-            let (texture, (attempts, admitted)) =
-                dense_rows::with_leaf_clip_experiment(|| draw(false));
-            eprintln!("DENSE_SCROLL_LEAF_ROUTE attempts={attempts} admitted={admitted}");
-            texture
-        } else {
-            draw(control == ScrollControl::NativeFirstAfterGap)
+        let scroll_texture = match control {
+            ScrollControl::WholeBelow | ScrollControl::AboveSuffix => {
+                {
+                    let shown = view.presentation.borrow();
+                    let shown = shown.as_ref().unwrap();
+                    assert!(shown.rows[4].dense.is_none());
+                    assert!(shown.rows[5..8].iter().all(|row| row.dense.is_some()));
+                }
+                let mode = if control == ScrollControl::WholeBelow {
+                    DenseLayerControl::WholeBelow
+                } else {
+                    DenseLayerControl::AboveSuffix
+                };
+                let (texture, mask) = with_dense_layer_control(mode, || draw(false));
+                eprintln!("DENSE_SCROLL_LAYER_ROUTE mode={mode:?} mask={mask:#04x}");
+                texture
+            }
+            _ => draw(control == ScrollControl::NativeFirstAfterGap),
         };
         snapshots.push(scroll_texture);
         if control != ScrollControl::Original {
@@ -9226,12 +9306,17 @@ fn check_dense_row_parity(
                 ] {
                     eprintln!("DENSE_SCROLL_CONTROL_GEOMETRY {label} ({width},{height},{stride})");
                 }
-                let (leaf, stride, width, height) = control(false, ScrollControl::LeafClip);
-                eprintln!(
-                    "DENSE_SCROLL_LEAF_CLIP geometry=({width},{height},{stride}) bytes=({},{}) equal={} summary={:?}",
-                    expected.len(), leaf.len(), expected == leaf,
-                    dense_texture_difference(&expected, &leaf, expected_stride)
-                );
+                for (label, mode) in [
+                    ("whole-below", ScrollControl::WholeBelow),
+                    ("above-suffix", ScrollControl::AboveSuffix),
+                ] {
+                    let (pixels, stride, width, height) = control(false, mode);
+                    eprintln!(
+                        "DENSE_SCROLL_LAYER_CONTROL {label} geometry=({width},{height},{stride}) bytes=({},{}) equal={} summary={:?}",
+                        expected.len(), pixels.len(), expected == pixels,
+                        dense_texture_difference(&expected, &pixels, expected_stride)
+                    );
+                }
                 let (pixels, stride, width, height) =
                     control(false, ScrollControl::NativeFirstAfterGap);
                 eprintln!(
