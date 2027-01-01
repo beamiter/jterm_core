@@ -716,6 +716,59 @@ fn reentrant_delete_during_prompt_edit_rebuilds_the_buffer() {
     assert_eq!(text.as_str(), format!("{:<32}\n{:32}", "abXde", ""));
 }
 
+thread_local! {
+    static TRACE_PROMPT_EDIT: Cell<bool> = const { Cell::new(false) };
+}
+
+// Inspect the proposed row before the actual edit admission. Only the two
+// fixed synthetic packets below enable this witness; no additional GTK
+// signals, tag materialization, text capture, or tag reference retention.
+pub(super) fn record_prompt_attempt(
+    previous: &PresentedRow,
+    next: &PresentedRow,
+    scratch: &RowPaintScratch,
+    block_cursor: bool,
+    gate: &conceal_linear::Gate,
+) {
+    if !TRACE_PROMPT_EDIT.get() {
+        return;
+    }
+    if previous.tags.len() > 64 || next.tags.len() > 64 {
+        eprintln!("PROMPT_EDIT_ATTEMPT oversized style witness");
+        return;
+    }
+    let styles = |row: &PresentedRow| {
+        row.tags
+            .iter()
+            .map(|entry| {
+                (
+                    entry.style.fixed_space,
+                    entry.style.letter_spacing,
+                    entry.tag.get().is_some(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let identity: Vec<Vec<bool>> = previous
+        .tags
+        .iter()
+        .map(|old| next.tags.iter().map(|new| Rc::ptr_eq(old, new)).collect())
+        .collect();
+    eprintln!(
+        "PROMPT_EDIT_ATTEMPT block={block_cursor} trusted={} cursor={:?}->{:?} prompt_runs={}->{} \
+         lengths={:?}->{:?} styles={:?}->{:?} same_style_tag={identity:?}",
+        gate.current(),
+        previous.cursor,
+        next.cursor,
+        previous.has_prompt_runs(),
+        next.has_prompt_runs(),
+        previous.native_run_lengths,
+        scratch.run_lengths,
+        styles(previous),
+        styles(next),
+    );
+}
+
 #[test]
 #[ignore = "requires an isolated GTK display"]
 fn styled_prompt_preserves_prefix_tags_copy_and_cursor_geometry() {
@@ -770,7 +823,16 @@ fn styled_prompt_preserves_prefix_tags_copy_and_cursor_geometry() {
         t.feed(packet.as_bytes()).unwrap();
         let frame = t.frame().unwrap();
         deleted.set(0);
+        let trace = matches!(packet, "终" | "端A");
+        if trace {
+            eprintln!("PROMPT_EDIT_PACKET {packet:?}");
+        }
+        TRACE_PROMPT_EDIT.set(trace);
         live.present(&frame, t.live_margin_gaps(), None, None);
+        TRACE_PROMPT_EDIT.set(false);
+        if trace {
+            eprintln!("PROMPT_EDIT_DELETED {}", deleted.get());
+        }
         reference.appearance_changed.set(true);
         reference.present(&frame, t.live_margin_gaps(), None, None);
         assert!(

@@ -7058,6 +7058,14 @@ impl Presentation {
         block_cursor: bool,
     ) -> Option<bool> {
         let previous = &self.rows[index];
+        #[cfg(test)]
+        repaint_probe::record_prompt_attempt(
+            previous,
+            next,
+            scratch,
+            block_cursor,
+            &self.conceal_trust.gate,
+        );
         let (from, to) = (previous.cursor?, next.cursor?);
         if !previous.has_prompt_runs()
             || !next.has_prompt_runs()
