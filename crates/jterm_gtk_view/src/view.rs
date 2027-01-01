@@ -43,6 +43,7 @@ enum DenseLayerControl {
 thread_local! {
     static DENSE_LAYER_CONTROL: Cell<DenseLayerControl> = const { Cell::new(DenseLayerControl::Original) };
     static DENSE_LAYER_WITNESS: Cell<u8> = const { Cell::new(0) };
+    static DENSE_SHORT_NATIVE_DRAWS: Cell<u64> = const { Cell::new(0) };
 }
 
 #[cfg(test)]
@@ -1145,9 +1146,35 @@ struct Style {
     overline: bool,
 }
 
+impl Style {
+    fn plain_paper(self, paper: Option<gdk::RGBA>) -> bool {
+        paper == Some(self.background)
+            && !self.concealed
+            && !self.bold
+            && !self.italic
+            && !self.fixed_space
+            && self.letter_spacing == 0
+            && self.underline == pango::Underline::None
+            && self.underline_color.is_none()
+            && !self.strikethrough
+            && !self.overline
+    }
+}
+
+// This witness is local to a rendering tag, not the concealment/mutation
+// authority. Start before registration (a host can change a tag in the
+// add callback), and never re-arm a changed tag.
+fn observe_render_tag(tag: &gtk4::TextTag) -> Rc<Cell<bool>> {
+    let pristine = Rc::new(Cell::new(true));
+    let observed = pristine.clone();
+    let _ = tag.connect_notify_local(None, move |_, _| observed.set(false));
+    pristine
+}
+
 struct StyleTag {
     style: Style,
     tag: OnceCell<gtk4::TextTag>,
+    render_pristine: OnceCell<Rc<Cell<bool>>>,
 }
 
 struct PaintTags {
@@ -1155,6 +1182,7 @@ struct PaintTags {
     history_epoch: Cell<Option<[u64; 6]>>,
     row_fit_tags: Rc<RefCell<BTreeMap<(i32, i32), gtk4::TextTag>>>,
     font: gtk4::TextTag,
+    font_render_pristine: Rc<Cell<bool>>,
     hidden_ink: Option<gtk4::TextTag>,
     dense_spacing: BTreeMap<i32, gtk4::TextTag>,
     opaque_paper: Option<gdk::RGBA>,
@@ -5777,6 +5805,7 @@ impl Presentation {
                     Rc::new(StyleTag {
                         style: new,
                         tag: OnceCell::from(tag.clone()),
+                        render_pristine: OnceCell::new(),
                     })
                 };
                 (old, replacement)
@@ -5830,6 +5859,7 @@ impl Presentation {
             .font_desc(&theme.configured.font)
             .fallback(true)
             .build();
+        let font_render_pristine = observe_render_tag(&font);
         buffer.tag_table().add(&font);
         let paper = theme.background();
         let mut tags = PaintTags {
@@ -5837,6 +5867,7 @@ impl Presentation {
             history_epoch: Cell::new(None),
             row_fit_tags: Rc::new(RefCell::new(BTreeMap::new())),
             font,
+            font_render_pristine,
             hidden_ink: None,
             dense_spacing: BTreeMap::new(),
             opaque_paper: (paper.alpha() == 1.0).then_some(paper),
@@ -6104,6 +6135,81 @@ impl Presentation {
         }
     }
 
+    // Paint a dense row as a single node only at a proved, shorter
+    // ordinary native predecessor. Global concealment authority may be
+    // retired after an earlier selection or host edit; do not restore it.
+    // Instead read the actual mounted range and require its two unchanged
+    // rendering tags, no intervening toggles, and an ASCII line.
+    fn dense_after_short_plain_row(
+        &self,
+        view: &CursorTextView,
+        row: usize,
+        y: i32,
+        height: i32,
+    ) -> bool {
+        let Some(previous) = row.checked_sub(1).and_then(|row| self.rows.get(row)) else {
+            return false;
+        };
+        let [tag] = previous.tags.as_slice() else {
+            return false;
+        };
+        if previous.dense.is_some()
+            || previous.cursor.is_some()
+            || previous.copy.wrapped
+            || previous.copy.suffix_start.is_none()
+            || previous.copy.margin_gap.is_some()
+            || previous.conceal_lengths.is_some()
+            || !previous.column_spans.is_empty()
+            || !previous.links.is_empty()
+            || !previous.line_separators.is_empty()
+            || !tag.style.plain_paper(self.tags.opaque_paper)
+            || self.buffer.has_selection()
+            || view.imp().rectangle_active.get()
+            || view.wrap_mode() != gtk4::WrapMode::None
+            || view.justification() != gtk4::Justification::Left
+            || view.direction() != gtk4::TextDirection::Ltr
+            || !self.tags.font_render_pristine.get()
+            || !tag.render_pristine.get().is_some_and(|value| value.get())
+            || self.buffer.tag_table().size() as usize
+                != self.tags.owned_count() + cursor_animation_tag_count(&self.buffer, Some(view))
+        {
+            return false;
+        }
+        let Some(style_tag) = tag.tag.get() else {
+            return false;
+        };
+        if style_tag.priority() <= self.tags.font.priority() {
+            return false;
+        }
+        let Some(begin) = self.buffer.iter_at_line((row - 1) as i32) else {
+            return false;
+        };
+        let (previous_y, previous_height) = view.line_yrange(&begin);
+        if previous_height <= 0
+            || previous_height >= height
+            || previous_y.checked_add(previous_height) != Some(y)
+        {
+            return false;
+        }
+        let mut end = begin;
+        end.forward_to_line_end();
+        if !(1..=4096).contains(&(end.offset() - begin.offset())) {
+            return false;
+        }
+        let actual_tags = begin.tags();
+        let mut toggle = begin;
+        actual_tags.len() == 2
+            && actual_tags.contains(&self.tags.font)
+            && actual_tags.contains(style_tag)
+            && (!toggle.forward_to_tag_toggle(None::<&gtk4::TextTag>) || toggle >= end)
+            && self
+                .buffer
+                .text(&begin, &end, true)
+                .as_str()
+                .bytes()
+                .all(|byte| (b' '..=b'~').contains(&byte))
+    }
+
     fn snapshot_dense_rows(
         &self,
         view: &CursorTextView,
@@ -6120,10 +6226,27 @@ impl Presentation {
             let Some(dense) = &painted.dense else {
                 continue;
             };
-            // GTK draws its rows in order. When the preceding row uses
-            // GTK's renderer, match that order at the fractional line edge.
             let follows_native = row > 0 && self.rows[row - 1].dense.is_none();
-            let part = match (layer, follows_native) {
+            #[cfg(test)]
+            let above_suffix = DENSE_LAYER_CONTROL.get() == DenseLayerControl::AboveSuffix
+                && (5..8).contains(&row);
+            #[cfg(not(test))]
+            let above_suffix = false;
+            if layer != gtk4::TextViewLayer::BelowText && !follows_native && !above_suffix {
+                continue;
+            }
+            let Some(iter) = self.buffer.iter_at_line(row as i32) else {
+                continue;
+            };
+            let (y, height) = view.line_yrange(&iter);
+            if y + height <= visible.y() || y >= visible.y() + visible.height() {
+                continue;
+            }
+            // Retain the original fractional edge ordering except for a
+            // proved short plain native predecessor.
+            let whole_below =
+                follows_native && self.dense_after_short_plain_row(view, row, y, height);
+            let part = match (layer, follows_native && !whole_below) {
                 (gtk4::TextViewLayer::BelowText, false) => Some(DenseRowPart::Whole),
                 (gtk4::TextViewLayer::BelowText, true) => Some(DenseRowPart::Rest),
                 (gtk4::TextViewLayer::AboveText, true) => Some(DenseRowPart::Top),
@@ -6132,8 +6255,8 @@ impl Presentation {
             // Only the controlled eight-script failure chooses an alternative
             // layer. WholeBelow removes the row-5 split without changing the
             // following rows; AboveSuffix paints the final three dense rows
-            // in native row order, after the GTK text layer. No production
-            // policy or admission changes.
+            // in native row order, after the GTK text layer. Both are
+            // diagnostic only.
             #[cfg(test)]
             let part = match DENSE_LAYER_CONTROL.get() {
                 DenseLayerControl::WholeBelow if row == 5 => {
@@ -6153,16 +6276,20 @@ impl Presentation {
                 _ => part,
             };
             let Some(part) = part else { continue };
-            let Some(iter) = self.buffer.iter_at_line(row as i32) else {
-                continue;
-            };
-            let (y, height) = view.line_yrange(&iter);
-            if y + height <= visible.y() || y >= visible.y() + visible.height() {
-                continue;
-            }
             snapshot.save();
             snapshot.translate(&graphene::Point::new(left, (y + padding) as f32));
             dense.snapshot(snapshot, part);
+            #[cfg(test)]
+            if let Some(bit) = (whole_below && layer == gtk4::TextViewLayer::BelowText)
+                .then(|| {
+                    u32::try_from(row)
+                        .ok()
+                        .and_then(|row| 1u64.checked_shl(row))
+                })
+                .flatten()
+            {
+                DENSE_SHORT_NATIVE_DRAWS.set(DENSE_SHORT_NATIVE_DRAWS.get() | bit);
+            }
             #[cfg(test)]
             if matches!(
                 (DENSE_LAYER_CONTROL.get(), layer),
@@ -8390,6 +8517,7 @@ impl PaintTags {
             Rc::new(StyleTag {
                 style,
                 tag: OnceCell::new(),
+                render_pristine: OnceCell::new(),
             })
         });
         Rc::clone(entry)
@@ -8402,6 +8530,9 @@ impl PaintTags {
     ) -> &'a gtk4::TextTag {
         entry.tag.get_or_init(|| {
             let tag = native_style_tag(entry.style, self.opaque_paper);
+            if entry.style.plain_paper(self.opaque_paper) {
+                let _ = entry.render_pristine.set(observe_render_tag(&tag));
+            }
             self.conceal_gate
                 .owned([0, 0, 0, 0, 1, 0], || buffer.tag_table().add(&tag));
             self.native_style_count += 1;
@@ -8589,6 +8720,26 @@ fn dense_recolor_keeps_native_text_and_repairs_a_host_edit() {
 #[ignore = "requires a GTK display"]
 fn dense_rows_match_native_selection_find_and_scroll() {
     gtk4::init().expect("GTK display");
+    // A host can alter the tag synchronously during registration, and
+    // setting it back later must not re-arm the rendering proof.
+    let buffer = gtk4::TextBuffer::new(None::<&gtk4::TextTagTable>);
+    let tag = gtk4::TextTag::builder().build();
+    let witness = observe_render_tag(&tag);
+    let changed = buffer
+        .tag_table()
+        .connect_tag_added(|_, tag| tag.set_invisible(true));
+    assert!(witness.get());
+    assert!(buffer.tag_table().add(&tag));
+    buffer.tag_table().disconnect(changed);
+    assert!(!witness.get());
+    tag.set_invisible(false);
+    assert!(!witness.get());
+    let unchanged = gtk4::TextTag::builder().build();
+    let witness = observe_render_tag(&unchanged);
+    assert!(buffer.tag_table().add(&unchanged));
+    assert!(witness.get());
+    unchanged.set_invisible(true);
+    assert!(!witness.get());
     check_dense_row_parity("ASCII", 56, 28, [&["A", "M"], &["B", "N"]], true);
     check_dense_row_parity("CJK", 96, 24, [&["字", "猫"], &["黑", "明"]], true);
     check_dense_row_parity(
@@ -9052,6 +9203,7 @@ fn check_dense_row_parity(
                 assert!(shown.rows[6].dense.is_some());
             }
         }
+        DENSE_SHORT_NATIVE_DRAWS.set(0);
         let scroll_texture = match control {
             ScrollControl::WholeBelow | ScrollControl::AboveSuffix => {
                 {
@@ -9071,6 +9223,12 @@ fn check_dense_row_parity(
             }
             _ => draw(control == ScrollControl::NativeFirstAfterGap),
         };
+        if scenario == "eight script changes" && control == ScrollControl::Original {
+            eprintln!(
+                "DENSE_SCROLL_SHORT_NATIVE_ROUTE native={native} mask={:#04x}",
+                DENSE_SHORT_NATIVE_DRAWS.get()
+            );
+        }
         snapshots.push(scroll_texture);
         if control != ScrollControl::Original {
             // The normal run has already completed every original stage.
@@ -9119,7 +9277,7 @@ fn check_dense_row_parity(
             let (prior_y, prior_h) = view.widget.line_yrange(&begin);
             let (next_y, next_h) = view.widget.line_yrange(&buffer.iter_at_line(5).unwrap());
             eprintln!(
-                "DENSE_SHORT_NATIVE_ADMISSION native={native} dense={} tags={} cursor={} wrapped={} suffix={} margin={} conceal={} spans={} links={} separators={} style_conceal={} bold={} italic={} fixed_space={} spacing={} underline={} strike={} overline={} paper={} selection={} rectangle={} trusted={} prior_y={} prior_h={} next_y={} next_h={} actual_tags={} font_tag={} style_tag={} whole_range={} ascii={} table_tags={} owned_tags={}",
+                "DENSE_SHORT_NATIVE_ADMISSION native={native} dense={} tags={} cursor={} wrapped={} suffix={} margin={} conceal={} spans={} links={} separators={} style_conceal={} bold={} italic={} fixed_space={} spacing={} underline={} strike={} overline={} paper={} selection={} rectangle={} trusted={} prior_y={} prior_h={} next_y={} next_h={} actual_tags={} font_tag={} style_tag={} whole_range={} ascii={} table_tags={} owned_tags={} font_pristine={} style_pristine={}",
                 prior.dense.is_some(),
                 prior.tags.len(),
                 prior.cursor.is_some(),
@@ -9152,7 +9310,9 @@ fn check_dense_row_parity(
                 whole_range,
                 ascii,
                 buffer.tag_table().size(),
-                shown.tags.owned_count() + cursor_animation_tag_count(&buffer, Some(&view.widget))
+                shown.tags.owned_count() + cursor_animation_tag_count(&buffer, Some(&view.widget)),
+                shown.tags.font_render_pristine.get(),
+                prior.tags.first().and_then(|tag| tag.render_pristine.get()).is_some_and(|value| value.get())
             );
             for index in rows {
                 let begin = buffer
