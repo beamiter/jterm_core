@@ -760,6 +760,7 @@ fn mixed_block_edit_rebuilds_after_foreign_delete() {
     for (initial, packet, expected) in [
         ("\x1b[2 q\x1b[32muser\x1b[m $ 界终", "端A", 3),
         ("\x1b[2 q\x1b[32muser\x1b[m $ 界终端A", "\x08\x1b[K", 1),
+        ("\x1b[6 q\x1b[32mname\x1b[m> abc界", "中", 2),
     ] {
         let view = TerminalView::new(theme.clone());
         let reference = TerminalView::new(theme.clone());

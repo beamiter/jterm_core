@@ -154,9 +154,165 @@ impl MixedBlockErase {
     }
 }
 
+/// A non-block caret advances the final typed run into the existing blank
+/// tail. Both native tags and every preceding run must remain unchanged.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct TailAdvance {
+    pub(super) added: i32,
+    pub(super) removed: i32,
+}
+
+impl TailAdvance {
+    pub(super) fn plan<T>(
+        old: (&[T], &[i32]),
+        new: (&[T], &[i32]),
+        cursors: (i32, i32),
+        totals: (i32, i32),
+        same: impl Fn(&T, &T) -> bool,
+    ) -> Option<Self> {
+        let (old_tags, old_lengths) = old;
+        let (new_tags, new_lengths) = new;
+        let (from, to) = cursors;
+        let sum = |lengths: &[i32]| {
+            lengths.iter().try_fold(
+                0i32,
+                |sum, &len| {
+                    if len > 0 {
+                        sum.checked_add(len)
+                    } else {
+                        None
+                    }
+                },
+            )
+        };
+        let typed = old_tags.len().checked_sub(2)?;
+        if old_tags.len() != old_lengths.len()
+            || new_tags.len() != new_lengths.len()
+            || old_tags.len() != new_tags.len()
+            || !old_tags.iter().zip(new_tags).all(|(a, b)| same(a, b))
+            || same(&old_tags[typed], &old_tags[typed + 1])
+            || old_lengths[..typed] != new_lengths[..typed]
+            || sum(old_lengths)? != totals.0
+            || sum(new_lengths)? != totals.1
+            || sum(&old_lengths[..=typed])? != from
+            || sum(&new_lengths[..=typed])? != to
+        {
+            return None;
+        }
+        let added = new_lengths[typed].checked_sub(old_lengths[typed])?;
+        let removed = old_lengths[typed + 1].checked_sub(new_lengths[typed + 1])?;
+        if !(1..=64).contains(&added)
+            || removed <= 0
+            || removed > added.checked_mul(2)?
+            || to.checked_sub(from)? != added
+        {
+            return None;
+        }
+        Some(Self { added, removed })
+    }
+
+    pub(super) fn insertion<'a>(
+        &self,
+        old: &str,
+        new: &'a str,
+        from: i32,
+        to: i32,
+    ) -> Option<&'a str> {
+        use super::PromptEdit;
+        let (old_left, old_tail) = PromptEdit::split(old, from)?;
+        let (new_left, new_tail) = PromptEdit::split(new, to)?;
+        let inserted = new_left.strip_prefix(old_left)?;
+        let (removed, remaining) = PromptEdit::split(old_tail, self.removed)?;
+        if remaining != new_tail
+            || !removed.chars().all(|ch| ch == ' ')
+            || i32::try_from(inserted.chars().count()).ok()? != self.added
+        {
+            return None;
+        }
+        Some(inserted)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn non_block_wide_advance_preserves_actual_run_shape() {
+        let tags = [0, 1, 2, 1, 3, 1];
+        let old = [4, 1, 1, 3, 1, 53];
+        let new = [4, 1, 1, 3, 2, 51];
+        assert_eq!(
+            TailAdvance::plan((&tags, &old), (&tags, &new), (10, 11), (63, 62), u8::eq),
+            Some(TailAdvance {
+                added: 1,
+                removed: 2
+            })
+        );
+        for i in 0..tags.len() {
+            let mut wrong = tags;
+            wrong[i] = 99;
+            assert!(
+                TailAdvance::plan((&tags, &old), (&wrong, &new), (10, 11), (63, 62), u8::eq)
+                    .is_none()
+            );
+        }
+        for (new, cursors, total) in [
+            ([3, 2, 1, 3, 2, 51], (10, 11), 62),
+            ([4, 1, 1, 3, 2, 50], (10, 11), 61),
+            ([4, 1, 1, 3, 2, 53], (10, 11), 64),
+            ([4, 1, 1, 3, 2, 51], (9, 11), 62),
+            ([4, 1, 1, 3, 2, 51], (10, 12), 62),
+            ([4, 1, 1, 3, 2, 0], (10, 11), 11),
+        ] {
+            assert!(
+                TailAdvance::plan((&tags, &old), (&tags, &new), cursors, (63, total), u8::eq)
+                    .is_none()
+            );
+        }
+        for a in 1..=64 {
+            for r in 1..=2 * a {
+                let old = [3, 2, 129];
+                let new = [3, 2 + a, 129 - r];
+                let tags = [0, 1, 2];
+                assert_eq!(
+                    TailAdvance::plan(
+                        (&tags, &old),
+                        (&tags, &new),
+                        (5, 5 + a),
+                        (134, 134 + a - r),
+                        u8::eq
+                    ),
+                    Some(TailAdvance {
+                        added: a,
+                        removed: r
+                    })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn non_block_advance_checks_exact_text_and_blank_consumption() {
+        let plan = TailAdvance {
+            added: 1,
+            removed: 2,
+        };
+        let old = format!("name> abc界{}", " ".repeat(53));
+        let new = format!("name> abc界中{}", " ".repeat(51));
+        assert_eq!(plan.insertion(&old, &new, 10, 11), Some("中"));
+        assert_eq!(
+            plan.insertion(&old.replacen("界", "字", 1), &new, 10, 11),
+            None
+        );
+        assert_eq!(
+            plan.insertion(&old.replacen("  ", "x ", 1), &new, 10, 11),
+            None
+        );
+        assert_eq!(plan.insertion(&old, &format!("{new}x"), 10, 11), None);
+        assert_eq!(plan.insertion(&old, &new, 9, 11), None);
+        assert_eq!(plan.insertion(&old, &new, 10, 12), None);
+    }
 
     const OLD_TAGS: [u8; 7] = [0, 1, 2, 1, 3, 4, 2];
     const NEW_TAGS: [u8; 8] = [0, 1, 2, 1, 3, 2, 4, 2];

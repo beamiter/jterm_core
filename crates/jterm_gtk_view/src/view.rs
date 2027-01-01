@@ -7099,10 +7099,14 @@ impl Presentation {
         let keep = lengths
             .len()
             .checked_sub(if block_cursor { 3 } else { 1 })?;
-        if previous.native_run_lengths.get(..keep)? != &lengths[..keep]
-            || !previous.line_separators.is_empty()
-            || !next.line_separators.is_empty()
-        {
+        if previous.native_run_lengths.get(..keep)? != &lengths[..keep] {
+            return if block_cursor {
+                None
+            } else {
+                self.advance_prompt_tail(previous, next, scratch, line, end, (from, to))
+            };
+        }
+        if !previous.line_separators.is_empty() || !next.line_separators.is_empty() {
             return None;
         }
         let prefix: i32 = lengths[..keep].iter().sum();
@@ -7144,6 +7148,75 @@ impl Presentation {
             }
         }
         Some(gate.current())
+    }
+
+    // A wide scalar can advance the penultimate run even without a block
+    // caret. Only retain the exact mounted run boundary and remove blanks.
+    fn advance_prompt_tail(
+        &self,
+        previous: &PresentedRow,
+        next: &PresentedRow,
+        scratch: &RowPaintScratch,
+        line: gtk4::TextIter,
+        end: gtk4::TextIter,
+        cursors: (i32, i32),
+    ) -> Option<bool> {
+        let (from, to) = cursors;
+        if !previous.links.is_empty()
+            || !next.links.is_empty()
+            || !previous.line_separators.is_empty()
+            || !next.line_separators.is_empty()
+            || !self.conceal_trust.private_tag_ranges()
+        {
+            return None;
+        }
+        let old = self.buffer.text(&line, &end, true);
+        let new = scratch.text.as_str();
+        let plan = prompt_mixed::TailAdvance::plan(
+            (&previous.tags, &previous.native_run_lengths),
+            (&next.tags, &scratch.run_lengths),
+            (from, to),
+            (
+                end.offset().checked_sub(line.offset())?,
+                i32::try_from(new.chars().count()).ok()?,
+            ),
+            Rc::ptr_eq,
+        )?;
+        let inserted = plan.insertion(&old, new, from, to)?;
+
+        let typed = previous.tags.len().checked_sub(2)?;
+        let tag = previous.tags[typed].tag.get()?;
+        let tail = previous.tags[typed + 1].tag.get()?;
+        let offset = line.offset().checked_add(from)?;
+        let stop = offset.checked_add(plan.removed)?;
+        let finish = offset.checked_add(plan.added)?;
+        let exact = |pos, tag: &gtk4::TextTag| {
+            let tags = self.buffer.iter_at_offset(pos).tags();
+            tags.len() == 2 && tags.contains(&self.tags.font) && tags.contains(tag)
+        };
+        if !exact(offset.checked_sub(1)?, tag)
+            || !self.buffer.iter_at_offset(offset).starts_tag(Some(tail))
+            || !(offset..=stop).all(|pos| exact(pos, tail))
+        {
+            return None;
+        }
+        self.buffer
+            .char_count()
+            .checked_sub(plan.removed)?
+            .checked_add(plan.added)?;
+        let gate = &self.conceal_trust.gate;
+        let mut start = self.buffer.iter_at_offset(offset);
+        let mut end = self.buffer.iter_at_offset(stop);
+        if !gate.delete(&self.buffer, &mut start, &mut end) || !gate.current() {
+            return Some(false);
+        }
+        let mut at = self.buffer.iter_at_offset(offset);
+        if !gate.insert(&self.buffer, &mut at, inserted, &[&self.tags.font, tag]) || !gate.current()
+        {
+            return Some(false);
+        }
+        // If GTK inherited an unexpected style, use the existing repair path.
+        Some((offset..finish).all(|pos| exact(pos, tag)) && exact(finish, tail))
     }
 
     // Admit only a forward block-caret edit that extends the last typed run
