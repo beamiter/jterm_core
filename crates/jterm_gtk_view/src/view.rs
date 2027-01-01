@@ -8715,6 +8715,15 @@ fn check_dense_row_parity(
         palette: default_ansi_palette(),
         cursor: None,
     };
+    // The ordinary fixture retains its original logical-pixel snapshots.
+    // The separately requested native scale probe must prove both the
+    // actual mapped surface scale and the physical-size snapshot.
+    let requested_scale = std::env::var_os("JTERM_DENSE_TEST_SCALE").map(|value| {
+        let scale: i32 = value.to_str().unwrap().parse().unwrap();
+        assert_eq!(scale, 2, "only the independent 2x probe is supported");
+        scale
+    });
+    let snapshot_scale = requested_scale.unwrap_or(1);
     let rows = 8;
     let payload = |phase: bool, partial: bool, first_row: usize| {
         let mut output = String::new();
@@ -8801,22 +8810,44 @@ fn check_dense_row_parity(
                 }
             }
             let snapshot = gtk4::Snapshot::new();
+            if requested_scale.is_some() {
+                snapshot.scale(snapshot_scale as f32, snapshot_scale as f32);
+            }
             window.snapshot_child(&view.widget, &snapshot);
             let node = snapshot.to_node().expect("terminal scene");
-            let clip = graphene::Rect::new(
-                0.0,
-                0.0,
-                view.widget.width() as f32,
-                view.widget.height() as f32,
-            );
+            let width = view.widget.width() * snapshot_scale;
+            let height = view.widget.height() * snapshot_scale;
+            let clip = graphene::Rect::new(0.0, 0.0, width as f32, height as f32);
             let texture = window
                 .renderer()
                 .unwrap()
                 .render_texture(&node, Some(&clip));
+            if requested_scale.is_some() {
+                assert_eq!(texture.width(), width, "physical snapshot width");
+                assert_eq!(texture.height(), height, "physical snapshot height");
+            }
             let (pixels, stride) = gdk::TextureDownloader::new(&texture).download_bytes();
             (pixels.to_vec(), stride, texture.width(), texture.height())
         };
-        let _ = draw(true);
+        let (_, stride, width, height) = draw(true);
+        if let Some(scale) = requested_scale {
+            assert!(window.is_mapped(), "2x fixture must be a mapped window");
+            let surface = window.surface().expect("mapped terminal surface");
+            assert_eq!(surface.scale(), f64::from(scale), "native surface scale");
+            assert_eq!(view.widget.scale_factor(), scale, "native widget scale");
+            assert!(width > 0 && height > 0 && stride > 0);
+            let renderer = window.renderer().expect("mapped terminal renderer");
+            if std::env::var("GSK_RENDERER").is_ok_and(|renderer| renderer == "cairo") {
+                assert!(
+                    renderer.is::<gtk4::gsk::CairoRenderer>(),
+                    "requested Cairo, got {}",
+                    renderer.type_().name()
+                );
+            }
+            eprintln!(
+                "DENSE_SCALE_WITNESS scenario={scenario} native={native} scale={scale} physical={width}x{height} stride={stride}"
+            );
+        }
         if std::env::var("GSK_RENDERER").is_ok_and(|renderer| renderer == "ngl") {
             assert!(window.is_mapped());
             let renderer = window.renderer().expect("mapped terminal renderer");
