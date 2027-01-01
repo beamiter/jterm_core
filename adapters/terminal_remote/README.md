@@ -153,10 +153,40 @@ for short prompts and dense ASCII logs. It excludes networking and UI work.
 cargo test --release --locked --lib compare_plain_projection -- --ignored --nocapture
 ```
 
+## Native windows and tabs
+
+The `jterm-open-v1` catalog probe uses a legacy-compatible Read. An owner
+answers with a Workspace containing its ordinary panes and the IDs of panes
+that can serve as native tab anchors. The host supplies the installed,
+selected applications for new windows even when no panes are running.
+Old peers keep their normal catalog and never receive Open. Both sides
+of a standalone relay require `--allow-input --allow-open`. Managed access
+uses `jterm-phone open on` for the current writable pairing only.
+
+Open selects either an application for a new window or an existing pane
+for a new tab in that owner. Start is one of Shell, Block, Unified, Chat,
+Codex or Agy. No browser path, command line or synthetic input is accepted.
+The host starts windows in the user's home directory. A native owner
+resolves the selected local directory when adding a tab. Check the live
+connection, write permission and deadline again before committing the
+request on the UI thread, including callbacks from a web renderer.
+
+The browser submits the latest catalog revision and shares a sequence
+counter with input. Opened identifies the exact fresh pane. Started
+identifies the app and PID whose first pane will appear in the catalog.
+Unconfirmed never triggers an automatic retry. A late acknowledgment
+cannot redirect the browser after the sheet has closed.
+
+To run all 60 combinations with real apps and two CLI fixtures, follow
+the setup in JWM's `scripts/test-remote-terminal-pty.py` and run
+`python3 ../jwm/scripts/test-remote-terminal-open.py --bin-dir "$BIN" --matrix`.
+Keep `jsh` in PATH for Aether's integrated modes. Add `--jwm PATH --lock`
+to exercise the lock on the isolated X11 display.
+
 ## Codex activity and touch checks
 
-The broker probes `jterm-codex-v1` before falling back to paged or legacy
-catalogs. Only a negotiated Read asks for Codex controls. Full and delta
+The broker tries `jterm-open-v1`, then `jterm-codex-v1` before falling back
+to paged or legacy catalogs. Only a negotiated Read asks for Codex controls. Full and delta
 frames carry the same optional metadata and revision. The gateway checks
 the seen view before dispatch. The owner rechecks the live grid and
 foreground program when admitting the input. Without these capabilities,
