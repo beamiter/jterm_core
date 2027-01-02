@@ -398,7 +398,10 @@ class Phone:
 
     def packet(self, data):
         self.seq += 1
-        return dict(self.target, seq=self.seq, generation=self.frame["generation"], input=data)
+        packet = dict(self.target, seq=self.seq, generation=self.frame["generation"], input=data)
+        if data.get("kind") == "chord":
+            packet["alternate"] = self.frame["alternate"]
+        return packet
 
     def send(self, data):
         packet = self.packet(data)
@@ -480,7 +483,27 @@ def check_keyboard_modes(phone, report, host, app, expected):
     def key(name, encoded):
         check(name, dict(kind="key", key=name), encoded)
 
+    def chord(name, encoded, **mods):
+        check(f"{name} {mods}", dict(kind="chord", key=name, **mods), encoded)
+
+    before = phone.packet(dict(kind="chord", key="left", shift=True))
+    del before["alternate"]
+    phone.post("input", before, 409)
+    phone.post("input", phone.packet(dict(kind="chord", key="ctrl_c", ctrl=True)), 400)
+    phone.post("input", phone.packet(dict(kind="chord", key="\x1b[D", shift=True)), 400)
+    chord("left", b"\x1b[1;2D", shift=True)
+    chord("right", b"\x1b[1;6C", ctrl=True, shift=True)
+    chord("up", b"\x1b[1;8A", ctrl=True, shift=True, alt=True)
+    chord("page_down", b"\x1b[6;3~", alt=True)
+    chord("delete", b"\x1b[3;5~", ctrl=True)
+    chord("tab", b"\x1b[Z", shift=True)
+    chord("b", b"\x1bb", alt=True)
+    chord("p", b"\x10", ctrl=True)
+    chord("2", b"@", shift=True)
+    chord("space", b"\0", ctrl=True)
+    chord("f12", b"\x1b[24;2~", shift=True)
     switch("app")
+    chord("left", b"\x1b[1;2D", shift=True)
     for k, code in zip(("up", "down", "right", "left", "home", "end"), b"ABCDHF"):
         key(k, b"\x1bO" + bytes([code]))
     key("backspace", b"\x08")
@@ -494,21 +517,25 @@ def check_keyboard_modes(phone, report, host, app, expected):
     key("escape", b"\x1b[27u")
     key("ctrl_c", b"\x1b[99;5u")
     key("back_tab", b"\x1b[9;2u")
+    chord("p", b"\x1b[112;5u", ctrl=True)
+    chord("left", b"\x1b[1;2D", shift=True)
     enter = b"\x1b[13u" if enabled & 8 else b"\r"
     key("enter", enter)
     check("submit", dict(kind="text", text="abc", submit=True), b"abc" + enter)
     switch("xterm")
+    chord("p", b"\x1b[27;5;112~", ctrl=True)
     key("ctrl_c", b"\x1b[27;5;99~")
     key("ctrl_r", b"\x1b[27;5;114~")
     key("back_tab", b"\x1b[Z")
     switch("format")
+    chord("p", b"\x1b[112;5u", ctrl=True)
     key("ctrl_c", b"\x1b[99;5u")
     key("ctrl_r", b"\x1b[114;5u")
     switch("normal")
     key("up", b"\x1b[A")
     key("backspace", b"\x7f")
     key("ctrl_c", b"\x03")
-    print("ok ", host, app, f"application cursor, backarrow, Kitty flags {enabled}, xterm, reset", flush=True)
+    print("ok ", host, app, f"Shift+Left and stacked chords, application cursor, backarrow, Kitty flags {enabled}, xterm, reset", flush=True)
     return expected
 
 
@@ -552,6 +579,8 @@ def check_raw(h, phone, catalog):
         assert frame["writable"] == pane["writable"] == (host != "vault")
         if host == "vault":
             phone.post("input", phone.packet({"kind": "key", "key": "enter"}), 403)
+            if h.args.keyboard_modes:
+                phone.post("input", phone.packet(dict(kind="chord", key="left", shift=True)), 403)
             assert report.read_bytes() == b""
             print("ok  remote host read-only", flush=True)
             continue
@@ -606,7 +635,11 @@ def check_raw(h, phone, catalog):
     legacy = phone.post("list")
     full_size = phone.body_size
     snapshot = phone.post("list", catalog_revision=0)
-    assert legacy == {"machines": snapshot["machines"]}
+    assert legacy == {"machines": [{k: v for k, v in m.items() if k != "chords"}
+                                   for m in snapshot["machines"]]}
+    if h.args.keyboard_modes:
+        for machine in snapshot["machines"]:
+            assert set(machine.get("chords", [])) == {p["id"] for p in machine["panes"] if p["writable"]}
     revision = snapshot["revision"]
     assert revision > 0
     phone.post("list", expected=204, catalog_revision=revision)
@@ -701,12 +734,24 @@ def check_webkit(h):
     page.js("document.getElementById('text').value = 'WebKit 验证';"
             "document.getElementById('text').dispatchEvent(new Event('input'))")
     assert page.js("document.getElementById('byte-count').innerText") == "13 / 4000 B"
+    report = h.path / "lab/forge/received"
+    prefix = b""
+    if page.js("!!document.querySelector('#chord-open:not([hidden])')") == "true":
+        page.click("#chord-open")
+        page.click("#modifiers [data-mod=shift]")
+        page.click("#chord-keys [data-chord=left]")
+        prefix = b"\x1b[1;2D"
+        eventually(lambda: report.read_bytes() == prefix, "WebKit Shift+Left")
+        page.wait("document.querySelector('#chord-keys button:enabled')")
+        assert page.js("document.querySelector('[data-mod=shift]').getAttribute('aria-pressed')") == "false"
+        page.click("#chord-close")
+        assert page.js("document.getElementById('text').value") == "WebKit 验证"
+        print("ok  WebKit Shift+Left / one-shot / preserved draft", flush=True)
     page.wait("document.querySelector('#send:enabled')")
     page.click("#send")
-    report = h.path / "lab/forge/received"
-    eventually(lambda: report.stat().st_size > 0, "WebKit submission to Forge")
+    eventually(lambda: report.stat().st_size > len(prefix), "WebKit submission to Forge")
     page.wait("document.getElementById('screen').innerText.includes('WebKit 验证')")
-    assert report.read_bytes() == "WebKit 验证\r".encode()
+    assert report.read_bytes() == prefix + "WebKit 验证\r".encode()
     assert (h.path / "studio/ember/received").read_bytes() == b""
     page.click("#back")
     page.wait("document.getElementById('terminal').hidden")
@@ -808,6 +853,10 @@ def check_tabs(h):
         second = eventually(second_tab, "second " + app)
         assert second["number"] != first["number"]
         eventually((folder / "received2").exists, "second fixture for " + app)
+        snapshot = phone.post("list", catalog_revision=0)
+        chords = next(m.get("chords", []) for m in snapshot["machines"] if m["id"] == "studio")
+        if chords:
+            assert {first["id"], second["id"]} <= set(chords)
         # Background first, then foreground. A stale desktop generation
         # cannot retain an Aether writer across a native tab switch.
         for log, pane in (("received", first), ("received2", second)):
@@ -825,12 +874,21 @@ def check_tabs(h):
                 old = phone.packet({"kind": "key", "key": "enter"})
                 old["generation"] = original
                 phone.post("input", old, 409)
+            prefix = b""
+            if chords:
+                # The desktop's focused tab must not receive the other
+                # tab's modifier or its arrow, even within a single PID.
+                phone.send(dict(kind="chord", key="left", shift=True, ctrl=pane is second))
+                prefix = b"\x1b[1;2D" if pane is first else b"\x1b[1;6D"
+                eventually(lambda: (folder / log).read_bytes() == prefix, app + " chord " + log)
             data = "tab-" + log
             phone.send({"kind": "text", "text": data, "submit": True})
-            eventually(lambda: (folder / log).read_bytes() == data.encode() + b"\r",
+            eventually(lambda: (folder / log).read_bytes() == prefix + data.encode() + b"\r",
                        app + " independent PTY " + log)
-        assert (folder / "received").read_bytes() == b"tab-received\r"
-        assert (folder / "received2").read_bytes() == b"tab-received2\r"
+        assert (folder / "received").read_bytes() == (b"\x1b[1;2D" if chords else b"") + b"tab-received\r"
+        assert (folder / "received2").read_bytes() == (b"\x1b[1;6D" if chords else b"") + b"tab-received2\r"
+        if chords:
+            print("ok ", app, "Shift+Left and Ctrl+Shift+Left reached only the selected panes", flush=True)
         print("ok ", app, "one PID / two independent tabs / background and foreground", flush=True)
         old = phone.packet({"kind": "key", "key": "enter"})
         stop(h.apps["studio", app])
@@ -882,6 +940,7 @@ def run(h):
         env = os.environ.copy()
         env["JTERM_TEST_PHONE_HOST"] = h.https.split(":")[0]
         env["JTERM_TEST_LATENCY_SAMPLES"] = str(h.args.latency_samples)
+        env["JTERM_TEST_CHORDS"] = "1" if h.args.keyboard_modes else "0"
         with subprocess.Popen(args, start_new_session=True, env=env) as client:
             try:
                 marker = h.path / "restart-relay"

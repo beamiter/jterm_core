@@ -120,6 +120,33 @@ async function run() {
     assert.equal(await page.locator(".session").count(), 7);
     console.log("ok  conditional list / cached sessions kept after HTTP 204");
     await shot("02-machines");
+    if (process.env.JTERM_TEST_CHORDS === "1") {
+      for (const [host, app] of [["office","Forge"], ["office","Frost"], ["office","Aether"],
+        ["lab","Anvil"], ["lab","Ember"], ["studio","Ember"]]) {
+        const bytes = () => received(host, app.toLowerCase()), start = bytes();
+        await choose(host, app);
+        await arm();
+        await page.fill("#text", "草稿");
+        await tap("#chord-open:enabled");
+        await tap('[data-mod="shift"]');
+        if (app === "Frost") await shot("02-shift-left");
+        await tap('[data-chord="left"]:enabled');
+        await tap('[data-mod="ctrl"]:enabled');
+        await tap('[data-mod="shift"]');
+        await tap("#chord-hold");
+        for (let i = 0; i < 2; i++) await tap('[data-chord="right"]:enabled');
+        await wait('[data-chord="left"]:enabled');
+        await tap("#chord-close");
+        assert.equal(await page.inputValue("#text"), "草稿");
+        await tap("#lock");
+        const expected = Buffer.concat([start, Buffer.from("\x1b[1;2D\x1b[1;6C\x1b[1;6C")]);
+        for (let i = 0; bytes().length < expected.length && i < 100; i++) await page.waitForTimeout(20);
+        assert.deepEqual(bytes(), expected, host + "/" + app);
+        await tap("#back");
+        await wait("#machines");
+        console.log("ok  touch to PTY, Shift+Left, Ctrl+Shift+Right twice, draft kept", host, app);
+      }
+    }
     await tap("#search");
     await page.fill("#query", "Ember");
     assert.equal(await page.locator(".session:visible").count(), 3);

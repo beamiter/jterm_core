@@ -153,6 +153,25 @@ for short prompts and dense ASCII logs. It excludes networking and UI work.
 cargo test --release --locked --lib compare_plain_projection -- --ignored --nocapture
 ```
 
+## Phone key combinations
+
+The phone can send **Shift+Left** as `{"kind":"chord","key":"left","shift":true}`.
+The three optional boolean fields `shift`, `ctrl` and `alt` describe one
+press. The base is a navigation or editing key, `space`, `f1` through
+`f12`, or one unshifted ASCII key on a US keyboard. The adapter resolves
+Shift and retains the physical base for Kitty. The owner chooses the bytes
+for its current mode, including application cursor, backarrow, Kitty and
+xterm modifyOtherKeys. Each chord uses one PTY admission. There is no
+remote modifier latch, arbitrary escape payload or retry after a lost reply.
+
+Each controlling broker probes `jterm-chords-v1` with the original v1
+Read grammar. Only that probe may return the optional `chords` list of
+writable pane IDs alongside the existing Workspace fields. The list is
+independent of permission to launch windows or tabs. Brokers recheck
+ownership and capability before dispatch. The phone request must include
+the current `alternate` value, view, generation and sequence. Older peers
+can continue using `Input::Key` with their existing preset keys.
+
 ## Native windows and tabs
 
 The `jterm-open-v1` catalog probe uses a legacy-compatible Read. An owner
@@ -185,7 +204,7 @@ to exercise the lock on the isolated X11 display.
 
 ## Codex activity and touch checks
 
-The broker tries `jterm-open-v1`, then `jterm-codex-v1` before falling back
+The broker tries `jterm-chords-v1`, `jterm-open-v1` and `jterm-codex-v1` before falling back
 to paged or legacy catalogs. Only a negotiated Read asks for Codex controls. Full and delta
 frames carry the same optional metadata and revision. The gateway checks
 the seen view before dispatch. The owner rechecks the live grid and
@@ -277,6 +296,7 @@ python3 scripts/terminal-history-smoke.py --bin-dir "$BIN" --exit --cards-evicti
 python3 scripts/terminal-history-smoke.py --bin-dir "$BIN" --wayland-hidden
 python3 "$test_script" --bin-dir "$BIN"
 python3 "$test_script" --bin-dir "$BIN" --browser
+python3 "$test_script" --bin-dir "$BIN" --keyboard-modes --browser
 python3 "$test_script" --bin-dir "$BIN" --browser --latency-samples 30
 python3 "$test_script" --bin-dir "$BIN" --webkit
 python3 "$test_script" --bin-dir "$BIN" --tabs
@@ -333,7 +353,10 @@ or direct client route. Only the relay has access to both the registration
 and HTTPS networks. No network configuration of the real machine is changed.
 
 Raw tests compare the exact PTY bytes at each destination, including all 24
-named keys and, without `--browser`, maximum-length input. They reconstruct
+named keys and, without `--browser`, maximum-length input. With
+`--keyboard-modes` they also check Shift+Left, stacked modifiers, function
+keys, printable keys and negotiated mode changes. Add `--browser` to tap
+the chord controls and verify the bytes at each receiving PTY. They reconstruct
 incremental frames and check that a reconnect keeps the PTY but invalidates
 the original input generation. Bash tests wait for the native prompt before
 submitting a command once and check its output after the next prompt.

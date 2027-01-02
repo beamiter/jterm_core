@@ -634,10 +634,30 @@ impl RuntimeShell {
         shift: bool,
         ctrl: bool,
     ) -> Option<Vec<u8>> {
+        self.attached_key_with_base(
+            expected,
+            name,
+            None,
+            jterm_engine::input::Modifiers {
+                shift,
+                ctrl,
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Encode a layout-resolved chord using only the admitted pane's modes.
+    pub fn attached_key_with_base(
+        &self,
+        expected: &crate::Attachment,
+        name: &str,
+        base: Option<char>,
+        modifiers: jterm_engine::input::Modifiers,
+    ) -> Option<Vec<u8>> {
         self.attached_for_input(expected)?
             .session
             .terminal()
-            .encode_key(name, shift, false, ctrl)
+            .encode_key_with_base(name, base, modifiers.shift, modifiers.alt, modifiers.ctrl)
             .ok()
     }
 
@@ -1533,6 +1553,17 @@ mod tests {
         let shell = RuntimeShell::new(Session::spawn_command(3, 12, &args, None, &[]).unwrap());
         let ticket = shell.view_attachment().unwrap();
         let up = |owner| shell.attached_key_bytes(owner, "ArrowUp", false, false);
+        let select_left = |owner| {
+            shell.attached_key_with_base(
+                owner,
+                "ArrowLeft",
+                None,
+                jterm_engine::input::Modifiers {
+                    shift: true,
+                    ..Default::default()
+                },
+            )
+        };
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             shell.lock().unwrap().poll_session();
@@ -1555,10 +1586,12 @@ mod tests {
         );
         let detached = shell.switch_view(&ticket, false).unwrap();
         assert!(up(&ticket).is_none());
+        assert!(select_left(&ticket).is_none());
         assert!(up(&detached).is_none());
         let replacement = shell.switch_view(&detached, true).unwrap();
         assert!(up(&ticket).is_none());
         assert_eq!(up(&replacement).unwrap(), b"\x1bOA");
+        assert_eq!(select_left(&replacement).unwrap(), b"\x1b[1;2D");
         shell.close();
         assert!(up(&replacement).is_none());
     }
